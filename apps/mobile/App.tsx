@@ -18,10 +18,17 @@ import { ScreenStack, ScreenStackItem } from "react-native-screens";
 import type { LinkPreview } from "../operator/src/link-preview.ts";
 import { t } from "../operator/src/text.ts";
 import { createOutbox, type PendingReply, type ReplyDraft } from "./outbox";
+import type { DeliveryIssue } from "./reply-queue";
 import { AnalyticsScreen } from "./src/analytics-screen";
-import { ApiError, DinghyApi } from "./src/api";
+import { ApiError, ConnectionError, DinghyApi } from "./src/api";
 import { clearSession, readSession, saveSession } from "./src/auth";
-import { BottomNav, ErrorBanner, readableError, type TabPage } from "./src/common";
+import {
+  BottomNav,
+  ConnectionBanner,
+  ErrorBanner,
+  readableError,
+  type TabPage,
+} from "./src/common";
 import { ContactsScreen } from "./src/contacts-screen";
 import { fontFiles } from "./src/fonts";
 import { InboxScreen, SettingsScreen } from "./src/inbox-screens";
@@ -57,6 +64,9 @@ import { useReduceMotion } from "./src/use-reduce-motion";
 import { VisitorsScreen } from "./src/visitors-screen";
 
 const LIVE_COUNT_INTERVAL_MS = 30_000;
+const RECONNECT_INTERVAL_MS = 5_000;
+const RECONNECT_TIMEOUT_MS = 5_000;
+const THREAD_CACHE_LIMIT = 5;
 // Each screen draws its own header, so the native bar stays hidden.
 const HIDDEN_HEADER = { hidden: true } as const;
 
@@ -155,14 +165,21 @@ function SignedInApp({
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [waiting, setWaiting] = useState(0);
   const [thread, setThread] = useState<Thread | null>(null);
-  const threadCache = useRef<Thread | null>(null);
+  const threadCache = useRef(new Map<string, Thread>());
   const [inboxLoading, setInboxLoading] = useState(false);
+  const [hasInbox, setHasInbox] = useState(false);
   const [threadLoading, setThreadLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isOffline, setOffline] = useState(false);
+  const [isChecking, setChecking] = useState(false);
+  const [isForeground, setForeground] = useState(
+    () => AppState.currentState === null || AppState.currentState === "active",
+  );
+  const checkingScope = useRef<string | null>(null);
   const [, setOutboxVersion] = useState(0);
-  const [pendingErrors, setPendingErrors] = useState<
-    Record<string, { message: string; discardable: boolean }>
-  >({});
+  const [sendingId, setSendingId] = useState<string | null>(null);
+  const [replyIssues, setReplyIssues] = useState<Record<string, DeliveryIssue | null>>({});
+  const activeDelivery = useRef<PendingReply | null>(null);
   const [pushStatus, setPushStatus] = useState<PushStatus>("checking");
   const [signingOut, setSigningOut] = useState(false);
   const pendingRoute = useRef<string | null>(null);
@@ -181,26 +198,34 @@ function SignedInApp({
         onSignedOut();
         return;
       }
+      if (failure instanceof ConnectionError) {
+        setOffline(true);
+        return;
+      }
       setError(readableError(failure));
     },
     [onSignedOut],
   );
 
+  const loadMembers = useCallback(async () => {
+    try {
+      const result = await api.members();
+      if (scopeRef.current === scopeKey) setMembers(result.members);
+    } catch (failure) {
+      if (scopeRef.current === scopeKey) await handleFailure(failure);
+    }
+  }, [api, handleFailure, scopeKey]);
+
   useEffect(() => {
-    let active = true;
-    setMembers([]);
-    void api.members().then(
-      (result) => {
-        if (active) setMembers(result.members);
-      },
-      (failure) => {
-        if (active) void handleFailure(failure);
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [api, handleFailure]);
+    void loadMembers();
+  }, [loadMembers]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      setForeground(state === "active");
+    });
+    return () => subscription.remove();
+  }, []);
 
   const refreshInbox = useCallback(
     async (showLoading = true) => {
@@ -213,6 +238,7 @@ function SignedInApp({
         setMe(account);
         setConversations(result.conversations);
         setWaiting(result.waiting);
+        setHasInbox(true);
       } catch (failure) {
         if (scopeRef.current === requestScope && inboxRequest.current === request) {
           await handleFailure(failure);
@@ -232,11 +258,7 @@ function SignedInApp({
       const requestScope = scopeKey;
       if (showLoading) setThreadLoading(true);
       try {
-        const cached = threadCache.current;
-        const result = await api.thread(
-          conversationId,
-          cached?.conversation.id === conversationId ? cached : undefined,
-        );
+        const result = await api.thread(conversationId, threadCache.current.get(conversationId));
         const target = threadTarget.current;
         if (
           scopeRef.current !== requestScope ||
@@ -246,7 +268,11 @@ function SignedInApp({
         ) {
           return;
         }
-        threadCache.current = result;
+        const cache = threadCache.current;
+        cache.delete(conversationId);
+        cache.set(conversationId, result);
+        const first = cache.keys().next().value;
+        if (cache.size > THREAD_CACHE_LIMIT && first !== undefined) cache.delete(first);
         setThread(result);
         setOpened((current) =>
           current?.conversationId === conversationId
@@ -272,16 +298,9 @@ function SignedInApp({
           target?.scope === requestScope &&
           target.conversationId === conversationId
         ) {
-          if (failure instanceof ApiError && [400, 403, 404, 422].includes(failure.status)) {
-            const message = readableError(failure);
-            setPendingErrors((current) => ({
-              ...current,
-              ...Object.fromEntries(
-                outbox
-                  .list(conversationId)
-                  .map((reply) => [reply.clientId, { message, discardable: true }]),
-              ),
-            }));
+          if (failure instanceof ApiError && [403, 404].includes(failure.status)) {
+            threadCache.current.delete(conversationId);
+            setThread(null);
           }
           await handleFailure(failure);
         }
@@ -292,7 +311,7 @@ function SignedInApp({
         }
       }
     },
-    [api, handleFailure, outbox, scopeKey],
+    [api, handleFailure, scopeKey],
   );
 
   // The tabs stay mounted under the conversation, so their search, scroll and open contact are
@@ -312,14 +331,13 @@ function SignedInApp({
       let initialDraft: ReplyDraft = { body: "", removedLinks: [] };
       try {
         initialDraft = outbox.getDraft(conversation.id);
-      } catch (failure) {
-        setError(t("mobileReplySaveFailed", { error: readableError(failure) }));
+      } catch {
+        setError(t("mobileReplySaveFailed"));
       }
       const next = { ...route, conversation, initialDraft };
       openedRef.current = next;
       setOpened(next);
-      threadCache.current = null;
-      setThread(null);
+      setThread(threadCache.current.get(conversation.id) ?? null);
       void loadThread(conversation.id);
     },
     [loadThread, outbox, scopeKey],
@@ -335,7 +353,6 @@ function SignedInApp({
     openedRef.current = null;
     setThreadLoading(false);
     setOpened(null);
-    threadCache.current = null;
     setThread(null);
   }, []);
 
@@ -390,13 +407,18 @@ function SignedInApp({
           setLiveCount(null);
           setPage("inbox");
           setOpened(null);
-          threadCache.current = null;
+          threadCache.current.clear();
           setThread(null);
           setInboxLoading(false);
           setThreadLoading(false);
+          setMe(null);
+          setMembers([]);
+          setHasInbox(false);
           setConversations([]);
           setWaiting(0);
-          setPendingErrors({});
+          setChecking(false);
+          activeDelivery.current = null;
+          setSendingId(null);
           setSession(next);
         } catch (failure) {
           if (routeRequest.current === request && scopeRef.current === scopeKey) {
@@ -421,24 +443,56 @@ function SignedInApp({
   // to it from a conversation or from another app. The first load shows its own spinner.
   const listShown = useRef(false);
   useEffect(() => {
-    if (page !== "inbox" || isThreadOpen) return;
+    if (page !== "inbox" || isThreadOpen || isOffline || !isForeground) return;
     if (listShown.current) void refreshInbox(false);
     listShown.current = true;
-    const timer = setInterval(() => void refreshInbox(false), 30_000);
-    const appState = AppState.addEventListener("change", (state) => {
-      if (state === "active") void refreshInbox(false);
-    });
-    return () => {
-      clearInterval(timer);
-      appState.remove();
-    };
-  }, [isThreadOpen, page, refreshInbox]);
+    const timer = setInterval(() => void refreshInbox(false), LIVE_COUNT_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [isForeground, isOffline, isThreadOpen, page, refreshInbox]);
 
   useEffect(() => {
-    if (!openedId) return;
+    if (!openedId || isOffline || !isForeground) return;
     const timer = setInterval(() => void loadThread(openedId, false), 15_000);
     return () => clearInterval(timer);
-  }, [loadThread, openedId]);
+  }, [isForeground, isOffline, loadThread, openedId]);
+
+  const checkConnection = useCallback(
+    async (showChecking = false) => {
+      if (!isForeground) return;
+      if (showChecking) setChecking(true);
+      if (checkingScope.current === scopeKey) return;
+      checkingScope.current = scopeKey;
+      try {
+        await api.me(RECONNECT_TIMEOUT_MS);
+        if (scopeRef.current !== scopeKey) return;
+        setOffline(false);
+        const target = threadTarget.current;
+        if (target) void loadThread(target.conversationId, false);
+        else if (page !== "inbox") void refreshInbox(false);
+        void loadMembers();
+      } catch (failure) {
+        if (
+          scopeRef.current !== scopeKey ||
+          failure instanceof ConnectionError ||
+          (failure instanceof ApiError && failure.status >= 500)
+        )
+          return;
+        setOffline(false);
+        await handleFailure(failure);
+      } finally {
+        if (checkingScope.current === scopeKey) checkingScope.current = null;
+        if (scopeRef.current === scopeKey) setChecking(false);
+      }
+    },
+    [api, handleFailure, isForeground, loadMembers, loadThread, page, refreshInbox, scopeKey],
+  );
+
+  useEffect(() => {
+    if (!isOffline || !isForeground) return;
+    void checkConnection();
+    const timer = setInterval(() => void checkConnection(), RECONNECT_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [checkConnection, isForeground, isOffline]);
 
   const syncPush = useCallback(
     async (requestPermission: boolean) => {
@@ -515,49 +569,79 @@ function SignedInApp({
     return listenForNotificationRoutes((route) => void openRoute(route));
   }, [openRoute]);
 
-  const deliver = async (reply: PendingReply) => {
-    const deliveryScope = scopeKey;
-    setOutboxVersion((value) => value + 1);
-    try {
-      await outbox.deliver(reply, async (pending) => {
-        await api.reply(
-          pending.conversationId,
-          pending.clientId,
-          pending.body,
-          pending.replyToMessageId ?? undefined,
-          pending.linkPreview ?? undefined,
-        );
-      });
-      if (scopeRef.current !== deliveryScope) return;
-      setPendingErrors((current) => {
-        const next = { ...current };
-        delete next[reply.clientId];
-        return next;
-      });
-      setOutboxVersion((value) => value + 1);
-      if (threadTarget.current?.conversationId === reply.conversationId) {
-        await loadThread(reply.conversationId);
-      }
-      await refreshInbox();
-    } catch (failure) {
-      if (scopeRef.current !== deliveryScope) return;
-      setOutboxVersion((value) => value + 1);
-      if (failure instanceof ApiError && failure.status === 401) {
-        await handleFailure(failure);
+  const deliver = useCallback(
+    async (reply: PendingReply) => {
+      if (isOffline || !isForeground || activeDelivery.current || scopeRef.current !== scopeKey) {
         return;
       }
-      const message = readableError(failure);
-      const discardable =
-        failure instanceof ApiError && [400, 403, 404, 422].includes(failure.status);
-      setPendingErrors((current) => ({
-        ...current,
-        [reply.clientId]: { message, discardable },
-      }));
-      setError(t("mobileReplySaved", { error: readableError(failure) }));
-    }
-  };
+      activeDelivery.current = reply;
+      setSendingId(reply.clientId);
+      try {
+        await outbox.deliver(reply, async (pending) => {
+          await api.reply(
+            pending.conversationId,
+            pending.clientId,
+            pending.body,
+            pending.replyToMessageId ?? undefined,
+            pending.linkPreview ?? undefined,
+          );
+        });
+        if (activeDelivery.current !== reply) return;
+        if (threadTarget.current?.conversationId === reply.conversationId) {
+          await loadThread(reply.conversationId, false);
+        }
+        void refreshInbox(false);
+      } catch (failure) {
+        if (activeDelivery.current !== reply) return;
+        if (failure instanceof ApiError && failure.status === 401) {
+          await handleFailure(failure);
+          return;
+        }
+        let issue: DeliveryIssue | null = "retry";
+        if (failure instanceof ConnectionError) {
+          setOffline(true);
+          issue = null;
+        } else if (failure instanceof ApiError) {
+          if (failure.code === "conversation_closed") issue = "reopen";
+          else if ([400, 403, 404, 413, 422].includes(failure.status)) issue = "rejected";
+        }
+        try {
+          outbox.setDeliveryIssue(reply, issue);
+          setReplyIssues((current) => {
+            if (!Object.hasOwn(current, reply.clientId)) return current;
+            const next = { ...current };
+            delete next[reply.clientId];
+            return next;
+          });
+        } catch {
+          setReplyIssues((current) => ({ ...current, [reply.clientId]: issue }));
+        }
+        if (issue === "reopen" && threadTarget.current?.conversationId === reply.conversationId) {
+          void loadThread(reply.conversationId, false);
+        }
+      } finally {
+        if (activeDelivery.current === reply) {
+          activeDelivery.current = null;
+          setSendingId(null);
+        }
+      }
+    },
+    [api, handleFailure, isForeground, isOffline, loadThread, outbox, refreshInbox, scopeKey],
+  );
 
-  const send = async (
+  const pendingReplies = outbox
+    .list()
+    .map((reply) =>
+      Object.hasOwn(replyIssues, reply.clientId)
+        ? { ...reply, deliveryIssue: replyIssues[reply.clientId] ?? null }
+        : reply,
+    );
+  const nextReply = pendingReplies.find((reply) => reply.deliveryIssue === null);
+  useEffect(() => {
+    if (!isOffline && isForeground && !sendingId && nextReply) void deliver(nextReply);
+  }, [deliver, isForeground, isOffline, nextReply, sendingId]);
+
+  const send = (
     conversationId: string,
     body: string,
     replyToMessageId: string | null,
@@ -567,15 +651,13 @@ function SignedInApp({
     if (!target || target.scope !== scopeKey || target.conversationId !== conversationId) {
       return;
     }
-    let reply: PendingReply;
     try {
-      reply = outbox.enqueue(conversationId, body, replyToMessageId, preview);
-    } catch (failure) {
-      setError(t("mobileReplySaveFailed", { error: readableError(failure) }));
-      throw failure;
+      const reply = outbox.enqueue(conversationId, body, replyToMessageId, preview);
+      setOutboxVersion((value) => value + 1);
+      return reply.clientId;
+    } catch {
+      setError(t("mobileReplySaveFailed"));
     }
-    setOutboxVersion((value) => value + 1);
-    void deliver(reply);
   };
 
   const saveDraft = (conversationId: string, draft: ReplyDraft) => {
@@ -585,8 +667,8 @@ function SignedInApp({
     }
     try {
       outbox.saveDraft(conversationId, draft);
-    } catch (failure) {
-      setError(t("mobileReplySaveFailed", { error: readableError(failure) }));
+    } catch {
+      setError(t("mobileReplySaveFailed"));
     }
   };
 
@@ -597,13 +679,11 @@ function SignedInApp({
         text: t("draftDiscard"),
         style: "destructive",
         onPress: () => {
-          if (!outbox.discard(reply)) return;
-          setPendingErrors((current) => {
-            const next = { ...current };
-            delete next[reply.clientId];
-            return next;
-          });
-          setOutboxVersion((value) => value + 1);
+          try {
+            if (outbox.discard(reply)) setOutboxVersion((value) => value + 1);
+          } catch {
+            setError(t("mobileDiscardFailed"));
+          }
         },
       },
     ]);
@@ -675,13 +755,16 @@ function SignedInApp({
     setLiveCount(null);
     setPage("inbox");
     setOpened(null);
-    threadCache.current = null;
+    threadCache.current.clear();
     setThread(null);
     setMe(null);
     setMembers([]);
+    setHasInbox(false);
     setConversations([]);
     setWaiting(0);
-    setPendingErrors({});
+    setChecking(false);
+    activeDelivery.current = null;
+    setSendingId(null);
     setInboxLoading(false);
     setThreadLoading(false);
     setSession(next);
@@ -714,8 +797,17 @@ function SignedInApp({
     onSignedOut();
   };
 
-  const banner = error && (
-    <ErrorBanner message={error} onDismiss={() => setError(null)} palette={palette} />
+  const banner = (
+    <>
+      {isOffline && (
+        <ConnectionBanner
+          isChecking={isChecking}
+          onCheck={() => void checkConnection(true)}
+          palette={palette}
+        />
+      )}
+      {error && <ErrorBanner message={error} onDismiss={() => setError(null)} palette={palette} />}
+    </>
   );
   const workspace =
     me?.workspaces.find((item) => item.workspaceId === session.workspace.id) ?? null;
@@ -757,13 +849,15 @@ function SignedInApp({
                 {page === "inbox" && (
                   <InboxScreen
                     conversations={conversations}
+                    isOffline={isOffline}
+                    hasInbox={hasInbox}
                     loading={inboxLoading}
                     me={me}
                     onOpen={openConversation}
                     onOpenPending={(id) => openById(id, true)}
                     onRefresh={() => refreshInbox(false)}
                     palette={palette}
-                    pending={outbox.list()}
+                    pending={pendingReplies}
                     session={session}
                     meId={session.operator.id}
                     onAccount={() => setPage("settings")}
@@ -910,6 +1004,7 @@ function SignedInApp({
               api={api}
               bottomInset={insets.bottom}
               conversation={opened.conversation}
+              isOffline={isOffline}
               loading={threadLoading}
               initialDraft={opened.initialDraft}
               meId={session.operator.id}
@@ -933,8 +1028,10 @@ function SignedInApp({
               }
               onStatus={changeStatus}
               palette={palette}
-              pending={outbox.list(opened.conversationId)}
-              pendingErrors={pendingErrors}
+              pending={pendingReplies.filter(
+                (reply) => reply.conversationId === opened.conversationId,
+              )}
+              sendingId={sendingId}
               thread={thread}
             />
           </View>

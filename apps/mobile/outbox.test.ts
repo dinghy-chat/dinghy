@@ -214,6 +214,7 @@ test("an existing outbox adds the reply relation and the card without losing que
         body: "Already queued",
         replyToMessageId: null,
         linkPreview: null,
+        deliveryIssue: null,
       },
     ]);
   } finally {
@@ -260,4 +261,20 @@ test("a draft saved before removed cards were kept opens with none", () => {
     "Older text",
   );
   expect(queue(db).getDraft("conversation")).toEqual(draft("Older text"));
+});
+
+test("a reply that needs manual attention keeps that state when the app reopens", () => {
+  const db = new DatabaseSync(":memory:");
+  try {
+    const outbox = queue(db);
+    const reply = outbox.enqueue("conversation", "Check this reply");
+    const next = outbox.enqueue("conversation", "This one can send automatically");
+    outbox.setDeliveryIssue(reply, "retry");
+
+    expect(queue(db).list()).toEqual([{ ...reply, deliveryIssue: "retry" }, next]);
+    outbox.setDeliveryIssue(reply, null);
+    expect(queue(db).list()).toEqual([reply, next]);
+  } finally {
+    db.close();
+  }
 });

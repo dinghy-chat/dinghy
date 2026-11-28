@@ -44,6 +44,7 @@ export function usePhotoComposer({
   api,
   bottomInset,
   conversationId,
+  isOffline,
   replyToMessageId,
   onError,
   onSent,
@@ -52,6 +53,7 @@ export function usePhotoComposer({
   api: DinghyApi;
   bottomInset: number;
   conversationId: string;
+  isOffline: boolean;
   replyToMessageId?: string | undefined;
   onError(error: unknown): void;
   onSent(message: Message): void | Promise<void>;
@@ -102,7 +104,7 @@ export function usePhotoComposer({
   };
 
   const send = async () => {
-    if (!photo || !clientId || sending) return;
+    if (!photo || !clientId || sending || isOffline) return;
     setSending(true);
     setSendFailed(false);
     try {
@@ -150,21 +152,25 @@ export function usePhotoComposer({
               </Text>
             )}
           </View>
-          {sendFailed && (
+          {(isOffline || sendFailed) && (
             <Text
               accessibilityRole="alert"
               style={[attachmentStyles.sendError, { color: palette.sub, fontFamily: fonts.body }]}
             >
-              {t("mobilePhotoSendFailed")}
+              {t(isOffline ? "mobileOfflinePhotoHint" : "mobilePhotoSendFailed")}
             </Text>
           )}
           <Pressable
             accessibilityRole="button"
-            disabled={sending}
+            accessibilityState={{ disabled: sending || isOffline, busy: sending }}
+            disabled={sending || isOffline}
             onPress={() => void send()}
             style={({ pressed }) => [
               attachmentStyles.sendButton,
-              { backgroundColor: palette.blue, opacity: sending ? 0.5 : pressed ? 0.72 : 1 },
+              {
+                backgroundColor: palette.blue,
+                opacity: sending || isOffline ? 0.5 : pressed ? 0.72 : 1,
+              },
             ]}
           >
             <Text

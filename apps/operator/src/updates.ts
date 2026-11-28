@@ -22,6 +22,13 @@ export interface Update {
 /** Newest first. Add a new entry at the top, in the pull request that makes the change. */
 export const UPDATES: Update[] = [
   {
+    id: "mobile-offline-replies",
+    date: "2026-11-28",
+    kind: "fix",
+    title: "Mobile replies when the connection drops",
+    text: "The app now tells you when it loses its connection. Text replies stay on your phone and send when the app reconnects. The conversation jumps to your newest reply when you send it.",
+  },
+  {
     id: "hidden-tab-online",
     date: "2026-11-27",
     kind: "fix",

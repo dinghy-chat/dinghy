@@ -4,6 +4,11 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- The mobile app explains when it loses its connection. Text replies stay on the phone and send when the app reconnects.
+- When you send a reply in the mobile app, the conversation jumps to the newest message.
+
 ## [0.60.2] - 2026-11-27
 
 ### Fixed

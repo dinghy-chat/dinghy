@@ -164,6 +164,7 @@ function ConversationRow({
 }
 
 function WorkspaceHeader({
+  isOffline,
   me,
   onAccount,
   palette,
@@ -172,6 +173,7 @@ function WorkspaceHeader({
   waiting,
   longest,
 }: {
+  isOffline: boolean;
   me: Me | null;
   onAccount(): void;
   palette: Palette;
@@ -216,7 +218,7 @@ function WorkspaceHeader({
             style={[
               screen.accountStatus,
               {
-                backgroundColor: me?.away ? palette.sub : palette.green,
+                backgroundColor: isOffline || me?.away ? palette.sub : palette.green,
                 borderColor: palette.cover,
               },
             ]}
@@ -225,22 +227,24 @@ function WorkspaceHeader({
       </View>
       <View style={screen.inboxHero}>
         <Text style={[screen.inboxTitle, { color: palette.coverInk }]}>{t("inbox")}</Text>
-        <View style={[screen.shiftPill, { backgroundColor: palette.cover }]}>
-          <View
-            style={[screen.shiftDot, { backgroundColor: me?.away ? palette.sub : palette.green }]}
-          />
-          <Text style={[screen.shiftText, { color: palette.coverSub }]}>
-            <Text style={{ fontFamily: fonts.semibold, color: palette.coverInk }}>
-              {me?.away ? t("statusAway") : t("statusAvailable")}
+        {!isOffline && (
+          <View style={[screen.shiftPill, { backgroundColor: palette.cover }]}>
+            <View
+              style={[screen.shiftDot, { backgroundColor: me?.away ? palette.sub : palette.green }]}
+            />
+            <Text style={[screen.shiftText, { color: palette.coverSub }]}>
+              <Text style={{ fontFamily: fonts.semibold, color: palette.coverInk }}>
+                {me?.away ? t("statusAway") : t("statusAvailable")}
+              </Text>
+              {waiting > 0
+                ? t("mobileHarborQueue", {
+                    count: waiting,
+                    longest: longest ?? t("mobileWaitNow"),
+                  })
+                : t("mobileQueueClear")}
             </Text>
-            {waiting > 0
-              ? t("mobileHarborQueue", {
-                  count: waiting,
-                  longest: longest ?? t("mobileWaitNow"),
-                })
-              : t("mobileQueueClear")}
-          </Text>
-        </View>
+          </View>
+        )}
       </View>
     </View>
   );
@@ -403,6 +407,8 @@ function SectionHeader({
 
 export function InboxScreen({
   conversations,
+  hasInbox,
+  isOffline,
   loading,
   me,
   meId,
@@ -419,6 +425,8 @@ export function InboxScreen({
   onOpenPending,
 }: {
   conversations: Conversation[];
+  hasInbox: boolean;
+  isOffline: boolean;
   loading: boolean;
   me: Me | null;
   meId: string;
@@ -505,6 +513,7 @@ export function InboxScreen({
     >
       {!compact && (
         <WorkspaceHeader
+          isOffline={isOffline}
           longest={longest}
           me={me}
           onAccount={onAccount}
@@ -536,7 +545,9 @@ export function InboxScreen({
       >
         {!searching && pendingByConversation.length > 0 && (
           <View style={[screen.savedReplies, { borderBottomColor: palette.line }]}>
-            <Text style={[screen.savedTitle, { color: palette.ink }]}>{t("pageSavedReplies")}</Text>
+            <Text style={[screen.savedTitle, { color: palette.ink }]}>
+              {t("mobileUnsentReplies")}
+            </Text>
             {pendingByConversation.map((reply) => {
               const conversation = conversations.find((item) => item.id === reply.conversationId);
               return (
@@ -560,7 +571,13 @@ export function InboxScreen({
             })}
           </View>
         )}
-        {loading && !refreshing && conversations.length === 0 ? (
+        {isOffline && !hasInbox ? (
+          <View style={screen.listEmpty}>
+            <Text style={[screen.emptyCopy, { color: palette.sub }]}>
+              {t("mobileInboxOffline")}
+            </Text>
+          </View>
+        ) : loading && !refreshing && conversations.length === 0 ? (
           <ActivityIndicator color={palette.blue} style={screen.loading} />
         ) : searching ? (
           searchResults.length === 0 ? (

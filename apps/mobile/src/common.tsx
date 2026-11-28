@@ -148,6 +148,54 @@ export function ErrorBanner({
   );
 }
 
+export function ConnectionBanner({
+  isChecking,
+  onCheck,
+  palette,
+}: {
+  isChecking: boolean;
+  onCheck(): void;
+  palette: Palette;
+}) {
+  return (
+    <View style={[connectionStyles.banner, { backgroundColor: palette.warm }]}>
+      <Icon name="wifiOff" size={18} color={palette.amber} />
+      <View style={connectionStyles.copy} accessibilityLiveRegion="polite">
+        <Text style={{ color: palette.amber, fontFamily: fonts.semibold, fontSize: 15 }}>
+          {t("mobileOfflineTitle")}
+        </Text>
+        <Text style={{ color: palette.amber, fontFamily: fonts.body, fontSize: 13 }}>
+          {t("mobileOfflineDetail")}
+        </Text>
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ disabled: isChecking, busy: isChecking }}
+        disabled={isChecking}
+        onPress={onCheck}
+        style={connectionStyles.action}
+      >
+        <Text style={{ color: palette.amber, fontFamily: fonts.semibold, fontSize: 13 }}>
+          {t(isChecking ? "mobileCheckingConnection" : "mobileRetry")}
+        </Text>
+      </Pressable>
+    </View>
+  );
+}
+
+const connectionStyles = StyleSheet.create({
+  banner: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 4,
+    gap: 10,
+  },
+  copy: { flexGrow: 1, flexBasis: 156, paddingVertical: 4 },
+  action: { minHeight: 44, justifyContent: "center", paddingHorizontal: 8 },
+});
+
 export function BottomNav({
   page,
   palette,
