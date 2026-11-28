@@ -6,11 +6,14 @@ export interface ReplyScope {
   operatorId: string;
 }
 
+export type DeliveryIssue = "retry" | "reopen" | "rejected";
+
 export interface PendingReply {
   conversationId: string;
   clientId: string;
   body: string;
   replyToMessageId: string | null;
+  deliveryIssue: DeliveryIssue | null;
   /** The card the reply carries, kept so a retry after a restart still sends it. */
   linkPreview: LinkPreview | null;
 }
@@ -67,7 +70,8 @@ export function openReplyQueue(db: QueueDatabase, scope: ReplyScope, newId: () =
     clientId TEXT NOT NULL UNIQUE,
     body TEXT NOT NULL,
     replyToMessageId TEXT,
-    linkPreview TEXT
+    linkPreview TEXT,
+    deliveryIssue TEXT
   )`);
   const columns = db.getAllSync<TableColumn>("PRAGMA table_info(pending_reply)");
   if (!columns.some((column) => column.name === "replyToMessageId")) {
@@ -75,6 +79,9 @@ export function openReplyQueue(db: QueueDatabase, scope: ReplyScope, newId: () =
   }
   if (!columns.some((column) => column.name === "linkPreview")) {
     db.execSync("ALTER TABLE pending_reply ADD COLUMN linkPreview TEXT");
+  }
+  if (!columns.some((column) => column.name === "deliveryIssue")) {
+    db.execSync("ALTER TABLE pending_reply ADD COLUMN deliveryIssue TEXT");
   }
   db.execSync(`CREATE TABLE IF NOT EXISTS public_reply_draft (
     account TEXT NOT NULL,
@@ -89,7 +96,7 @@ export function openReplyQueue(db: QueueDatabase, scope: ReplyScope, newId: () =
   }
   const account = JSON.stringify([scope.origin, scope.workspaceId, scope.operatorId]);
   const select =
-    "SELECT conversationId, clientId, body, replyToMessageId, linkPreview FROM pending_reply WHERE account = ?";
+    "SELECT conversationId, clientId, body, replyToMessageId, linkPreview, deliveryIssue FROM pending_reply WHERE account = ?";
   return {
     list(conversationId?: string) {
       const rows =
@@ -158,7 +165,15 @@ export function openReplyQueue(db: QueueDatabase, scope: ReplyScope, newId: () =
           conversationId,
         );
       });
-      return { conversationId, clientId, body, replyToMessageId, linkPreview };
+      return { conversationId, clientId, body, replyToMessageId, linkPreview, deliveryIssue: null };
+    },
+    setDeliveryIssue(reply: PendingReply, issue: DeliveryIssue | null) {
+      db.runSync(
+        "UPDATE pending_reply SET deliveryIssue = ? WHERE account = ? AND clientId = ?",
+        issue,
+        account,
+        reply.clientId,
+      );
     },
     discard(reply: PendingReply) {
       if (activeSends.has(JSON.stringify([account, reply.clientId]))) return false;

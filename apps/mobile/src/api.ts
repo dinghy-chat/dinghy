@@ -33,6 +33,12 @@ export class ApiError extends Error {
   }
 }
 
+export class ConnectionError extends Error {
+  constructor(cause: unknown) {
+    super(t("mobileConnectionHelp"), { cause });
+  }
+}
+
 function normalizeOrigin(value: string): string {
   const withScheme = /^https?:\/\//i.test(value.trim()) ? value.trim() : `https://${value.trim()}`;
   const parsed = new URL(withScheme);
@@ -72,6 +78,8 @@ export class DinghyApi {
           ...(init.body === undefined ? {} : { "Content-Type": "application/json" }),
           ...(init.headers ?? {}),
         },
+      }).catch((failure: unknown) => {
+        throw new ConnectionError(failure);
       });
       if (!response.ok) {
         const answer = (await response.json().catch(() => null)) as {
@@ -84,7 +92,10 @@ export class DinghyApi {
             : t("mobileServerStatus", { status: response.status });
         throw new ApiError(response.status, code, detail);
       }
-      return (await response.json()) as T;
+      return (await response.json().catch((failure: unknown) => {
+        if (failure instanceof SyntaxError) throw failure;
+        throw new ConnectionError(failure);
+      })) as T;
     } finally {
       clearTimeout(timer);
     }
@@ -104,8 +115,8 @@ export class DinghyApi {
     }
   }
 
-  async me(): Promise<Me> {
-    const account = await this.call<Me>("/v1/operator/me");
+  async me(timeoutMs?: number): Promise<Me> {
+    const account = await this.call<Me>("/v1/operator/me", {}, timeoutMs);
     return {
       ...account,
       pictureUrl: this.pictureUrl(account.pictureUrl),

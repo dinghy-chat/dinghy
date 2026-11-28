@@ -22,7 +22,7 @@ import { markdownText } from "../../../packages/widget/src/markdown.ts";
 import { type LinkPreview, previewCard } from "../../operator/src/link-preview.ts";
 import { t } from "../../operator/src/text.ts";
 import type { ReplyDraft } from "../outbox";
-import { ApiError, type DinghyApi } from "./api";
+import { ApiError, ConnectionError, type DinghyApi } from "./api";
 import { usePhotoComposer } from "./attachments";
 import { readableError } from "./common";
 import { fonts } from "./fonts";
@@ -50,6 +50,7 @@ type ComposerProps = {
   bottomInset: number;
   conversationId: string;
   initialDraft: ReplyDraft;
+  isOffline: boolean;
   inputRef: RefObject<EnrichedTextInputInstance | null>;
   keyboardVisible: boolean;
   /** The visitor's name, for the placeholder and the reply chip. */
@@ -60,8 +61,8 @@ type ComposerProps = {
   onDraftChange(draft: ReplyDraft): void;
   onError(error: unknown): void;
   onNoteAdded(): void;
-  onPhotoSent(): void;
-  onSend(body: string, replyToMessageId: string | null, preview: LinkPreview | null): Promise<void>;
+  onPhotoSent(message: Message): void;
+  onSend(body: string, replyToMessageId: string | null, preview: LinkPreview | null): boolean;
 };
 
 type IconName = Parameters<typeof Icon>[0]["name"];
@@ -126,6 +127,7 @@ export function ThreadComposer({
   bottomInset,
   conversationId,
   initialDraft,
+  isOffline,
   inputRef,
   keyboardVisible,
   name,
@@ -155,7 +157,6 @@ export function ThreadComposer({
   const drafts = useRef({ reply: initialDraft.body, note: "" });
   const [toolsOpen, setToolsOpen] = useState(false);
   const [formatting, setFormatting] = useState(false);
-  const [sending, setSending] = useState(false);
   const [noteBusy, setNoteBusy] = useState(false);
   const [noteError, setNoteError] = useState<string | null>(null);
   const noteClientId = useRef<string | null>(null);
@@ -179,8 +180,8 @@ export function ThreadComposer({
   const slashOpen = typed !== null && typed.from !== dismissedSlash;
   const listOpen = savedToolOpen || slashOpen;
   const showTools = focused || isNote || savedToolOpen || toolsOpen;
-  const busy = isNote ? noteBusy : sending;
-  const canSend = text.trim() !== "" && !busy;
+  const busy = isNote && noteBusy;
+  const canSend = text.trim() !== "" && !busy && !(isNote && isOffline);
   const firstName = name.split(" ")[0] || name;
 
   useEffect(() => {
@@ -244,6 +245,7 @@ export function ThreadComposer({
     api,
     bottomInset,
     conversationId,
+    isOffline,
     replyToMessageId: replyingTo?.id,
     onError,
     onSent: onPhotoSent,
@@ -369,24 +371,16 @@ export function ThreadComposer({
     setSavedToolOpen((open) => !open);
   };
 
-  const sendReply = async () => {
-    const body = replyDraft.trim();
-    if (!body || sending) return;
-    setSending(true);
-    try {
-      await onSend(body, replyingTo?.id ?? null, linkPreview.card);
-      clearSent("reply", body);
-      onCancelReply();
-    } catch {
-      // The parent shows the storage error. Keep the draft so the operator can try again.
-    } finally {
-      setSending(false);
-    }
+  const sendReply = () => {
+    const body = drafts.current.reply.trim();
+    if (!body || !onSend(body, replyingTo?.id ?? null, linkPreview.card)) return;
+    clearSent("reply", body);
+    onCancelReply();
   };
 
   const sendNote = async () => {
     const body = noteDraft.trim();
-    if (!body || noteBusy) return;
+    if (!body || noteBusy || isOffline) return;
     setNoteBusy(true);
     setNoteError(null);
     const clientId = noteClientId.current ?? Crypto.randomUUID();
@@ -394,8 +388,12 @@ export function ThreadComposer({
     try {
       await api.note(conversationId, clientId, body);
     } catch (failure) {
-      if (failure instanceof ApiError && failure.status === 401) onError(failure);
-      else setNoteError(readableError(failure));
+      if (
+        failure instanceof ConnectionError ||
+        (failure instanceof ApiError && failure.status === 401)
+      ) {
+        onError(failure);
+      } else setNoteError(readableError(failure));
       return;
     } finally {
       setNoteBusy(false);
@@ -520,16 +518,18 @@ export function ThreadComposer({
             })}
           </View>
           {isNote && (
-            <Text
-              numberOfLines={1}
-              style={[styles.noteHint, { color: palette.noteInk, fontFamily: fonts.medium }]}
-            >
-              {t("mobileNoteModeHint")}
+            <Text style={[styles.noteHint, { color: palette.noteInk, fontFamily: fonts.medium }]}>
+              {t(isOffline ? "mobileOfflineNoteHint" : "mobileNoteModeHint")}
             </Text>
           )}
         </View>
       )}
-      {isNote && noteError && (
+      {!isNote && isOffline && (
+        <Text style={[styles.connectionHint, { color: palette.amber }]}>
+          {t("mobileOfflineReplyHint")}
+        </Text>
+      )}
+      {isNote && noteError && !isOffline && (
         <Text accessibilityRole="alert" style={[styles.noteError, { color: palette.noteInk }]}>
           {noteError}
         </Text>
@@ -560,6 +560,7 @@ export function ThreadComposer({
               <>
                 {!isNote && (
                   <ToolButton
+                    disabled={isOffline}
                     icon="image"
                     label={t("mobilePhotoTool")}
                     onPress={pickPhoto}
@@ -585,6 +586,11 @@ export function ThreadComposer({
               </>
             )}
           </View>
+        )}
+        {toolsOpen && !formatting && !isNote && isOffline && (
+          <Text style={[styles.connectionHint, { color: palette.amber }]}>
+            {t("mobileOfflinePhotoHint")}
+          </Text>
         )}
         <View style={styles.row}>
           <Pressable
@@ -644,7 +650,9 @@ export function ThreadComposer({
           />
           {text.trim() !== "" && (
             <Pressable
-              accessibilityLabel={isNote ? t("mobileSendNote") : t("mobileSendReply")}
+              accessibilityLabel={t(
+                isNote ? "mobileSendNote" : isOffline ? "mobileQueueReply" : "mobileSendReply",
+              )}
               accessibilityRole="button"
               accessibilityState={{ disabled: !canSend, busy }}
               disabled={!canSend}
@@ -663,7 +671,7 @@ export function ThreadComposer({
               ) : (
                 <Icon
                   color={isNote ? palette.note : palette.onBlue}
-                  name={isNote ? "check" : "send"}
+                  name={isNote ? "check" : isOffline ? "clock" : "send"}
                   size={19}
                 />
               )}
@@ -682,6 +690,7 @@ export function ThreadComposer({
  * shows as lit.
  */
 function ToolButton({
+  disabled = false,
   expanded,
   icon,
   label,
@@ -690,6 +699,7 @@ function ToolButton({
   palette,
   shown = false,
 }: {
+  disabled?: boolean;
   expanded?: boolean;
   icon: IconName;
   label: string;
@@ -704,14 +714,16 @@ function ToolButton({
     <Pressable
       accessibilityLabel={label}
       accessibilityRole={on === undefined ? "button" : "togglebutton"}
-      accessibilityState={
-        on !== undefined ? { checked: on } : expanded === undefined ? undefined : { expanded }
-      }
+      accessibilityState={{ disabled, checked: on, expanded }}
+      disabled={disabled}
       hitSlop={{ top: 4, bottom: 4 }}
       onPress={onPress}
       style={({ pressed }) => [
         shown ? styles.tool : styles.iconTool,
-        { backgroundColor: lit || pressed ? palette.tint : palette.wash },
+        {
+          backgroundColor: lit || pressed ? palette.tint : palette.wash,
+          opacity: disabled ? 0.5 : 1,
+        },
       ]}
     >
       <Icon color={color} name={icon} size={17} />
@@ -768,6 +780,7 @@ const styles = StyleSheet.create({
     elevation: 1,
   },
   segmentText: { fontSize: 13, lineHeight: 17 },
+  connectionHint: { paddingHorizontal: 4, fontSize: 13, fontFamily: fonts.medium },
   noteHint: { flex: 1, fontSize: 13, lineHeight: 17, marginLeft: 4 },
   // A bare chevron, as wide as the field is tall, so it lines up with a one-line field.
   chevron: { width: 30, height: 38, alignItems: "center", justifyContent: "center" },

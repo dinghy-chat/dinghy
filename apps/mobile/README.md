@@ -23,5 +23,5 @@ For Android, set `GOOGLE_SERVICES_JSON` to the path of the Firebase Android conf
 1. Sign in, allow notifications, enable push for incoming conversations, and lock the phone.
 2. Send a message from the widget. Tap its alert and check the visitor and message.
 3. Disconnect the network and send a reply. Quit and reopen the app.
-4. Reconnect, open the thread and retry the saved reply. Check that the widget received it once.
+4. Reconnect with the app open. Check that the banner clears, the saved reply sends automatically, and the widget receives it once.
 5. Sign out. Send another visitor message and check that the signed-out phone receives no alert.

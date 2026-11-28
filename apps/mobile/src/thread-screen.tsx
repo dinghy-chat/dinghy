@@ -1,5 +1,5 @@
 import * as Clipboard from "expo-clipboard";
-import { type ComponentRef, useEffect, useRef, useState } from "react";
+import { type ComponentRef, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -483,8 +483,9 @@ function SmallAction({
 function PendingBubble({
   reply,
   palette,
-  error,
-  canRetry,
+  isOffline,
+  isClosed,
+  sendingId,
   onDiscard,
   onRetry,
   quote,
@@ -492,19 +493,48 @@ function PendingBubble({
 }: {
   reply: PendingReply;
   palette: Palette;
-  error: { message: string; discardable: boolean } | undefined;
-  canRetry: boolean;
+  isOffline: boolean;
+  isClosed: boolean;
+  sendingId: string | null;
   onDiscard(): void;
   onRetry(): void;
   quote: Message["replyTo"];
   visitor: string;
 }) {
+  const issue = reply.deliveryIssue;
+  const isSending = sendingId === reply.clientId;
+  const needsReopen = isClosed || issue === "reopen";
+  const canRetry =
+    !sendingId && !isOffline && !isClosed && (issue === "retry" || issue === "reopen");
+  const state = isSending
+    ? "mobileReplySending"
+    : issue || isClosed
+      ? "mobileReplyFailed"
+      : isOffline
+        ? "mobileReplyWaiting"
+        : "mobileReplyQueued";
+  const detail = isSending
+    ? null
+    : issue === "rejected"
+      ? "mobileReplyRejectedHelp"
+      : needsReopen && isClosed
+        ? "mobileReopenRetry"
+        : issue
+          ? "mobileReplyFailedHelp"
+          : null;
+  const statusColor = issue || isOffline ? palette.amber : palette.sub;
   return (
     <View style={[screenStyles.pending, { backgroundColor: palette.wash }]}>
-      <View style={screenStyles.pendingHeading}>
-        <Icon color={palette.sub} name="clock" size={14} />
-        <Text style={[screenStyles.pendingLabel, { color: palette.sub, fontFamily: fonts.medium }]}>
-          {t("mobileWaitingSend")}
+      <View style={screenStyles.pendingHeading} accessibilityLiveRegion="polite">
+        {isSending ? (
+          <ActivityIndicator color={statusColor} size={14} />
+        ) : (
+          <Icon color={statusColor} name="clock" size={14} />
+        )}
+        <Text
+          style={[screenStyles.pendingLabel, { color: statusColor, fontFamily: fonts.semibold }]}
+        >
+          {t(state)}
         </Text>
       </View>
       {quote && <MessageQuote palette={palette} quote={quote} visitorName={visitor} />}
@@ -522,17 +552,24 @@ function PendingBubble({
           }}
         />
       </View>
-      <View style={screenStyles.pendingFoot}>
-        <Text style={[screenStyles.pendingError, { color: palette.sub, fontFamily: fonts.body }]}>
-          {canRetry ? (error?.message ?? t("mobileConnectionInterrupted")) : t("mobileReopenRetry")}
+      {detail && (
+        <Text style={[screenStyles.pendingDetail, { color: palette.sub, fontFamily: fonts.body }]}>
+          {t(detail)}
         </Text>
+      )}
+      {!isSending && (issue !== null || isOffline || isClosed) && (
         <View style={screenStyles.pendingActions}>
-          {error?.discardable && (
-            <SmallAction label={t("draftDiscard")} onPress={onDiscard} palette={palette} />
-          )}
           {canRetry && <SmallAction label={t("mobileRetry")} onPress={onRetry} palette={palette} />}
+          {issue === "rejected" && (
+            <SmallAction
+              label={t("messageCopyText")}
+              onPress={() => void Clipboard.setStringAsync(reply.body)}
+              palette={palette}
+            />
+          )}
+          <SmallAction label={t("draftDiscard")} onPress={onDiscard} palette={palette} />
         </View>
-      </View>
+      )}
     </View>
   );
 }
@@ -598,7 +635,8 @@ export function ThreadScreen({
   conversation,
   thread,
   pending,
-  pendingErrors,
+  isOffline,
+  sendingId,
   bottomInset,
   initialDraft,
   loading,
@@ -622,7 +660,8 @@ export function ThreadScreen({
   conversation: Conversation;
   thread: Thread | null;
   pending: PendingReply[];
-  pendingErrors: Record<string, { message: string; discardable: boolean }>;
+  isOffline: boolean;
+  sendingId: string | null;
   bottomInset: number;
   initialDraft: ReplyDraft;
   loading: boolean;
@@ -636,7 +675,11 @@ export function ThreadScreen({
   onHandoff(operatorId: string): Promise<void>;
   onError(failure: unknown): void;
   onReload(): void;
-  onSend(body: string, replyToMessageId: string | null, preview: LinkPreview | null): Promise<void>;
+  onSend(
+    body: string,
+    replyToMessageId: string | null,
+    preview: LinkPreview | null,
+  ): string | undefined;
   onRetry(reply: PendingReply): Promise<void>;
   onAssign(): Promise<void>;
   onOpenConversation(conversationId: string): void;
@@ -694,6 +737,7 @@ export function ThreadScreen({
   const input = useRef<EnrichedTextInputInstance>(null);
   const moreButton = useRef<ComponentRef<typeof View>>(null);
   const list = useRef<FlatList<Message | PendingReply>>(null);
+  const [followClientId, setFollowClientId] = useState<string>();
   const current = thread?.conversation ?? conversation;
   const isClosed = current.status === "closed";
   const name = visitorName(current);
@@ -702,7 +746,22 @@ export function ThreadScreen({
   const assignee = members.find((member) => member.id === owner);
   const messages = thread?.messages ?? [];
   // Newest first: the log is inverted, so it opens at the newest message without scrolling there.
-  const rows: (Message | PendingReply)[] = [...messages, ...pending].reverse();
+  const deliveredIds = new Set(messages.map((message) => message.clientId));
+  const rows: (Message | PendingReply)[] = [
+    ...messages,
+    ...pending.filter((reply) => !deliveredIds.has(reply.clientId)),
+  ].reverse();
+  const shouldFollowSend =
+    followClientId !== undefined && rows.some((row) => row.clientId === followClientId);
+  useLayoutEffect(() => {
+    if (!shouldFollowSend) return;
+    const frame = requestAnimationFrame(() => {
+      list.current?.scrollToOffset({ offset: 0, animated: false });
+      setFollowClientId((current) => (current === followClientId ? undefined : current));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [followClientId, shouldFollowSend]);
+
   const receiptByMessage = shownReceipts(messages, thread?.receipts ?? null);
   const canWrite =
     workspace === null || (workspace.active && !workspace.readOnly && !workspace.suspended);
@@ -1057,7 +1116,11 @@ export function ThreadScreen({
         keyboardDismissMode="interactive"
         // The log is inverted, so its footer shows above the oldest message.
         ListFooterComponent={
-          otherCount > 0 ? (
+          thread === null && isOffline ? (
+            <Text style={[screenStyles.offlineHistory, { color: palette.sub }]}>
+              {t("mobileThreadOffline")}
+            </Text>
+          ) : otherCount > 0 ? (
             <OtherConversationsLink
               count={otherCount}
               onPress={() => setOthersOpen(true)}
@@ -1066,23 +1129,24 @@ export function ThreadScreen({
           ) : undefined
         }
         ListEmptyComponent={
-          loading && thread === null ? (
+          loading && thread === null && !isOffline ? (
             <ActivityIndicator accessibilityLabel={t("loading")} color={palette.sub} />
           ) : undefined
         }
-        // A new message keeps an operator who scrolled up to read in place, and shows to one at
-        // the newest message.
-        maintainVisibleContentPosition={{
-          minIndexForVisible: 0,
-          autoscrollToTopThreshold: NEWEST_SLACK,
-        }}
+        // The native anchor can restore the old position during the same commit as our reply.
+        maintainVisibleContentPosition={
+          shouldFollowSend
+            ? undefined
+            : { minIndexForVisible: 0, autoscrollToTopThreshold: NEWEST_SLACK }
+        }
         renderItem={({ item, index: fromNewest }) => {
           if (isPending(item)) {
             const quoted = messages.find((message) => message.id === item.replyToMessageId);
             return (
               <PendingBubble
-                canRetry={!isClosed}
-                error={pendingErrors[item.clientId]}
+                isClosed={isClosed}
+                isOffline={isOffline}
+                sendingId={sendingId}
                 onDiscard={() => onDiscard(item)}
                 onRetry={() => void onRetry(item)}
                 palette={palette}
@@ -1168,6 +1232,7 @@ export function ThreadScreen({
           bottomInset={bottomInset}
           conversationId={current.id}
           initialDraft={initialDraft}
+          isOffline={isOffline}
           inputRef={input}
           keyboardVisible={keyboardVisible}
           name={name}
@@ -1175,14 +1240,15 @@ export function ThreadScreen({
           onDraftChange={onDraftChange}
           onError={onError}
           onNoteAdded={onReload}
-          onPhotoSent={() => {
+          onPhotoSent={(message) => {
+            setFollowClientId(message.clientId);
             setReplyingTo(null);
             onReload();
           }}
           onSend={(body, replyToMessageId, preview) => {
-            // A reply the operator sends shows at once, also after they scrolled up.
-            list.current?.scrollToOffset({ offset: 0, animated: true });
-            return onSend(body, replyToMessageId, preview);
+            const clientId = onSend(body, replyToMessageId, preview);
+            if (clientId !== undefined) setFollowClientId(clientId);
+            return clientId !== undefined;
           }}
           palette={palette}
           replyingTo={replyingTo}
@@ -1386,12 +1452,12 @@ const screenStyles = StyleSheet.create({
   pendingHeading: { flexDirection: "row", alignItems: "center", gap: 7 },
   pendingLabel: { fontSize: 12 },
   pendingBody: { marginVertical: 5 },
-  pendingFoot: { flexDirection: "row", alignItems: "center", gap: 8, flexWrap: "wrap" },
-  pendingError: { flex: 1, minWidth: 120, fontSize: 12 },
-  pendingActions: { flexDirection: "row", alignItems: "center", gap: 4 },
+  pendingDetail: { fontSize: 13, lineHeight: 18, marginTop: 2 },
+  pendingActions: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 6 },
+  offlineHistory: { textAlign: "center", paddingVertical: 12, fontFamily: fonts.body },
   smallAction: {
-    minHeight: 36,
-    borderRadius: 18,
+    minHeight: 44,
+    borderRadius: 22,
     paddingHorizontal: 14,
     alignItems: "center",
     justifyContent: "center",

@@ -1,6 +1,6 @@
 import { fetch } from "expo/fetch";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { DinghyApi, MAX_IMAGE_BYTES } from "./src/api.ts";
+import { ConnectionError, DinghyApi, MAX_IMAGE_BYTES } from "./src/api.ts";
 import type { Session } from "./src/types.ts";
 
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
@@ -25,6 +25,25 @@ beforeEach(() => {
 });
 
 describe("mobile conversation tools API", () => {
+  test("distinguishes a lost connection from a server rejection", async () => {
+    const api = new DinghyApi(session);
+    const nativeFailure = new Error("fetch failed: Fetch request has been canceled");
+    mockedFetch.mockRejectedValueOnce(nativeFailure);
+    await expect(api.reply("conversation", "client", "Reply")).rejects.toMatchObject({
+      constructor: ConnectionError,
+      cause: nativeFailure,
+      message: "Check your internet connection and try again.",
+    });
+
+    mockedFetch.mockResolvedValueOnce(
+      jsonResponse({ error: { code: "conversation_closed", message: "Closed" } }, 409),
+    );
+    await expect(api.reply("conversation", "client", "Reply")).rejects.toMatchObject({
+      status: 409,
+      code: "conversation_closed",
+    });
+  });
+
   test("resolves profile pictures and workspace logos on self-hosted instances", async () => {
     mockedFetch.mockResolvedValue(
       jsonResponse({
