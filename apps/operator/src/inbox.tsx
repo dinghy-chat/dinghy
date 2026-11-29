@@ -158,10 +158,11 @@ export function Inbox({
   // The conversation a search found by its messages, and the words its find bar opens with.
   const [found, setFound] = useState<{ id: string; words: string } | null>(null);
   // Any other way out of that conversation or the Inbox spends the click, so a return leaves it out.
-  useEffect(
-    () => setClicked((id) => (id === selected && view === "inbox" ? id : null)),
-    [selected, view],
-  );
+  useEffect(() => {
+    setClicked((id) => (id === selected && view === "inbox" ? id : null));
+    // A notification or a contact's page opens a conversation without the search's words.
+    setFound((current) => (current?.id === selected ? current : null));
+  }, [selected, view]);
   // Each opening of the shortcuts is a new sheet. A dialog's close event comes a moment after
   // Escape, so a quick ? must not meet the old sheet's late close.
   const selectedNow = useRef(selected);
@@ -278,6 +279,8 @@ export function Inbox({
     if (row === undefined || id === undefined) return;
     setSelected(id);
     setClicked(null);
+    const words = row.dataset.find;
+    setFound(words === undefined ? null : { id, words });
     row.scrollIntoView({ block: "nearest" });
   };
 
@@ -500,7 +503,7 @@ export function Inbox({
                   onChanged={reload}
                   inView={view === "inbox"}
                   clicked={clicked === selected}
-                  find={found?.id === selected ? found.words : null}
+                  find={found?.id === selected ? found : null}
                   onRead={data.markedRead}
                   onLoaded={(conversation) => {
                     if (linked.current !== conversation.id) return;

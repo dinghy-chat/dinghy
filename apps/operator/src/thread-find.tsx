@@ -6,12 +6,11 @@ import { t } from "./text.ts";
 import { isStatusLine } from "./thread-line.tsx";
 import type { Line } from "./thread-lines.ts";
 
-/** Fewer characters would mark most of the thread. */
-const FIND_MIN = 2;
 /** The names of the CSS highlights: every match, and the matches in the chosen message. */
 const MARKED = "find";
 const MARKED_NOW = "find-now";
-/** The parts of a bubble that are not its message's own words. */
+/** The parts of a message that hold its own words, and not a label or a quote. */
+const ITS_WORDS = ".msg, .handoff-text";
 const NOT_ITS_WORDS = ".note-label, .quote, .link-card";
 
 /** The find bar's words, while it is open. */
@@ -23,30 +22,36 @@ export interface Find {
   close(): void;
 }
 
-/** The IDs of the messages and notes that hold the words, oldest first. */
+/** The IDs of the messages, notes and handoff notes that hold the words, oldest first. */
 const foundIds = (lines: Line[], words: string) =>
   lines
-    .filter(
-      (line) =>
-        !line.deleted &&
-        line.handoff === null &&
-        !isStatusLine(line) &&
-        holdsWords(line.body, words),
-    )
+    .filter((line) => !line.deleted && !isStatusLine(line) && holdsWords(line.body, words))
     .map((line) => line.id);
 
-/** A range for each occurrence of the words in the text under `root`. */
+/**
+ * A range for each occurrence of the words in the text under `root`. It reads the text nodes as
+ * one text, so words that a link or bold type splits are found too.
+ */
 function textRanges(root: Element, words: string): Range[] {
-  const ranges: Range[] = [];
+  const pieces: { node: Text; start: number }[] = [];
+  let text = "";
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
-    if (node.parentElement?.closest(NOT_ITS_WORDS)) continue;
-    for (const [start, end] of wordRanges(node.textContent ?? "", words)) {
-      const range = new Range();
-      range.setStart(node, start);
-      range.setEnd(node, end);
-      ranges.push(range);
-    }
+    if (!(node instanceof Text) || node.parentElement?.closest(NOT_ITS_WORDS)) continue;
+    pieces.push({ node, start: text.length });
+    text += node.data;
+  }
+  // The last piece that starts before a position holds it. An end may be the end of a piece.
+  const backwards = [...pieces].reverse();
+  const ranges: Range[] = [];
+  for (const [start, end] of wordRanges(text, words)) {
+    const first = backwards.find((piece) => piece.start <= start);
+    const last = backwards.find((piece) => piece.start < end);
+    if (first === undefined || last === undefined) continue;
+    const range = new Range();
+    range.setStart(first.node, start - first.start);
+    range.setEnd(last.node, end - last.start);
+    ranges.push(range);
   }
   return ranges;
 }
@@ -65,8 +70,10 @@ function useMarks(
     const others: Range[] = [];
     const now: Range[] = [];
     for (const id of ids) {
-      const bubble = log.current.querySelector(`#message-${CSS.escape(id)} .msg`);
-      if (bubble !== null) (id === chosen ? now : others).push(...textRanges(bubble, words));
+      const message = log.current.querySelector(`#message-${CSS.escape(id)}`);
+      for (const part of message?.querySelectorAll(ITS_WORDS) ?? []) {
+        (id === chosen ? now : others).push(...textRanges(part, words));
+      }
     }
     CSS.highlights.set(MARKED, new Highlight(...others));
     CSS.highlights.set(MARKED_NOW, new Highlight(...now));
@@ -78,8 +85,8 @@ function useMarks(
 }
 
 /**
- * The messages that hold the find bar's words, and the one it shows. It shows the newest until the
- * operator steps to another, and scrolls to it.
+ * The messages that hold the find bar's words, and the one it shows. New words go to their newest
+ * match. A match that comes in later does not move the log, nor does a match the operator stepped to.
  */
 export function useFind(
   log: RefObject<HTMLDivElement | null>,
@@ -87,22 +94,21 @@ export function useFind(
   find: Find | null,
   jump: (id: string, smoothly: boolean) => boolean,
 ) {
-  const query = find?.query.trim() ?? "";
-  const words = query.length >= FIND_MIN ? query : "";
+  const words = find?.query.trim() ?? "";
   const ids = useMemo(() => (words === "" ? [] : foundIds(lines, words)), [lines, words]);
   const [picked, setPicked] = useState<{ words: string; id: string } | null>(null);
-  const pickedId = picked?.words === words && ids.includes(picked.id) ? picked.id : null;
-  const newest = pickedId === null ? (ids.at(-1) ?? null) : null;
-  const chosen = pickedId ?? newest;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only a new newest match scrolls.
+  const chosen = picked?.words === words && ids.includes(picked.id) ? picked.id : null;
+  const newest = ids.at(-1) ?? null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: jump is new on each render.
   useEffect(() => {
-    if (newest !== null) jump(newest, false);
-  }, [newest]);
+    if (chosen !== null || newest === null) return;
+    setPicked({ words, id: newest });
+    jump(newest, false);
+  }, [chosen, newest, words]);
   useMarks(log, lines, { words, ids, chosen });
 
   /** Steps to the older match with -1 and the newer one with 1, around the ends. */
   const step = (by: -1 | 1) => {
-    if (ids.length === 0) return;
     const at = chosen === null ? ids.length - 1 : ids.indexOf(chosen);
     const id = ids[(at + by + ids.length) % ids.length];
     if (id === undefined) return;
@@ -120,7 +126,8 @@ export function useFind(
 
 /**
  * The bar over the log that finds words in this conversation. Enter steps to the older match, as
- * it starts at the newest, and Shift+Enter to the newer one. Escape closes it.
+ * it starts at the newest, and Shift+Enter to the newer one. Escape closes it, from any of its
+ * controls, and goes no further, so it never leaves the conversation.
  */
 export function FindBar({ find, found }: { find: Find; found: ReturnType<typeof useFind> }) {
   const input = useRef<HTMLInputElement>(null);
@@ -129,7 +136,14 @@ export function FindBar({ find, found }: { find: Find; found: ReturnType<typeof 
   }, [find.focusAsks]);
   const { words, count, position, step } = found;
   return (
-    <search className="find-bar">
+    <search
+      className="find-bar"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") return;
+        event.preventDefault();
+        find.close();
+      }}
+    >
       <Icon name="search" size={16} />
       <input
         ref={input}
@@ -140,7 +154,6 @@ export function FindBar({ find, found }: { find: Find; found: ReturnType<typeof 
         value={find.query}
         onChange={(event) => find.setQuery(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Escape") find.close();
           if (event.key !== "Enter") return;
           event.preventDefault();
           step(event.shiftKey ? 1 : -1);

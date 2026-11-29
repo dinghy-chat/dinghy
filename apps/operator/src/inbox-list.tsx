@@ -125,6 +125,8 @@ function ConversationRow({
         className={unread ? "row unread" : "row"}
         aria-current={selected}
         data-conversation={id}
+        // J and K open the row with the words its find bar opens with.
+        data-find={match !== null && match.count > 0 ? match.words : undefined}
         {...press}
         onClick={(event) => {
           if (!takesClick()) onSelect(event.detail > 0);
@@ -220,6 +222,8 @@ function useSearch(
   const [answered, setAnswered] = useState("");
   // The words whose search failed, so the list says why it did not change.
   const [failedFor, setFailedFor] = useState<string | null>(null);
+  // The words the rows were found by, which a failed search leaves as they were.
+  const [foundFor, setFoundFor] = useState("");
   const wanted = query.trim();
   // biome-ignore lint/correctness/useExhaustiveDependencies: version asks for a new search.
   useEffect(() => {
@@ -232,6 +236,7 @@ function useSearch(
       api.search(wanted, controller.signal).then(
         (result) => {
           setFound(result.conversations);
+          setFoundFor(wanted);
           setAnswered(wanted);
           setFailedFor(null);
         },
@@ -250,8 +255,7 @@ function useSearch(
   }, [api, wanted, version]);
   if (wanted.length < SEARCH_MIN)
     return { found: null, words: "", searching: false, failed: false };
-  // The rows mark the words they were found by, which lag behind the box while a search runs.
-  return { found, words: answered, searching: answered !== wanted, failed: failedFor === wanted };
+  return { found, words: foundFor, searching: answered !== wanted, failed: failedFor === wanted };
 }
 
 /** The search field at the top of the list. Escape clears it. */

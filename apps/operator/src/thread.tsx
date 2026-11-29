@@ -163,8 +163,11 @@ export function Thread({
   inView: boolean;
   /** The operator opened it with a click, so the caret goes in the reply box. */
   clicked: boolean;
-  /** The inbox search's words, when it found this conversation by its messages. */
-  find: string | null;
+  /**
+   * The inbox search's words, when it found this conversation by its messages. Each opening from
+   * the search is a new object, so the find bar opens again after the operator closed it.
+   */
+  find: { words: string } | null;
   /** The operator read this conversation. */
   onRead(conversationId: string): void;
   onOpenContact(visitorId: string): void;
@@ -172,11 +175,13 @@ export function Thread({
 }) {
   const [problem, setProblem] = useState<TextId | null>(null);
   // The find bar's words, or null while it is closed. A search result opens it with its words.
-  const [findQuery, setFindQuery] = useState(find);
+  const [findQuery, setFindQuery] = useState(find?.words ?? null);
   const [findAsks, setFindAsks] = useState(0);
   useEffect(() => {
-    if (find !== null) setFindQuery(find);
+    if (find !== null) setFindQuery(find.words);
   }, [find]);
+  // Scrolled up, a new message is not seen yet, so it is not read either.
+  const [away, setAway] = useState(false);
   const openFind = () => {
     setFindQuery((current) => current ?? "");
     setFindAsks((asks) => asks + 1);
@@ -205,7 +210,7 @@ export function Thread({
     onLoaded,
   });
   const { conversation, online, welcome, receipts, lines, sendFiles } = thread;
-  useMarkRead(api, conversationId, lines, inView, onRead);
+  useMarkRead(api, conversationId, lines, inView && !away, onRead);
   const actions = useMessageActions({ api, conversationId, act, keep: thread.keep });
   const suggestions = useSuggestedReplies({
     api,
@@ -473,6 +478,7 @@ export function Thread({
           typingDraft={typingDraft}
           botTyping={botTyping}
           draftCount={suggestions.drafts.length}
+          scrolled={{ away, onAway: setAway }}
           find={
             findQuery === null
               ? null

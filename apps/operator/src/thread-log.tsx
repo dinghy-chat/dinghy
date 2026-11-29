@@ -125,8 +125,10 @@ function useJump(log: RefObject<HTMLDivElement | null>) {
   const jump = (id: string, smoothly = true) => {
     const found = log.current?.querySelector(`#message-${CSS.escape(id)}`);
     if (found == null) return false;
+    // A message taller than the log shows from its start, not from its middle.
+    const isTall = found.clientHeight > (log.current?.clientHeight ?? 0);
     found.scrollIntoView({
-      block: "center",
+      block: isTall ? "start" : "center",
       behavior: smoothly && !stillMotion() ? "smooth" : "auto",
     });
     setFlashId(id);
@@ -136,30 +138,32 @@ function useJump(log: RefObject<HTMLDivElement | null>) {
 }
 
 /** How far above the newest line the operator has scrolled before the log stops following it. */
-const AWAY_PX = 200;
+const AWAY_PX = 80;
 
 const stillMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
  * Keeps the log at its newest line while the operator is near it, and jumps to the message a copied
- * link names once it loads. Scrolled further up, or with `held` while the find bar shows a match,
- * the log stays put, and `missed` says a line came in below. The operator's own line still scrolls.
+ * link names once it loads. Scrolled further up, the log stays put, and `missed` says a line came in
+ * below. A reply the operator sends still scrolls down.
  */
 function useLogScroll(
   log: RefObject<HTMLDivElement | null>,
   lines: Line[],
   bottom: (string | number | boolean)[],
-  held: boolean,
+  scrolled: { away: boolean; onAway(away: boolean): void },
   jump: (id: string) => boolean,
 ) {
-  const [away, setAway] = useState(false);
+  const { away, onAway } = scrolled;
   const [missed, setMissed] = useState(false);
-  const seen = useRef(lines.length);
+  const pending = lines.filter((line) => line.seq === null).length;
+  const seen = useRef({ lines: lines.length, pending });
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a new line or what is under the last one scrolls down.
   useEffect(() => {
-    const grew = lines.length > seen.current;
-    seen.current = lines.length;
-    if ((!away && !held) || (grew && lines.at(-1)?.seq === null)) {
+    const grew = lines.length > seen.current.lines;
+    const sent = pending > seen.current.pending;
+    seen.current = { lines: lines.length, pending };
+    if (!away || sent) {
       if (log.current !== null) log.current.scrollTop = log.current.scrollHeight;
     } else if (grew) setMissed(true);
   }, [lines.length, ...bottom]);
@@ -168,7 +172,7 @@ function useLogScroll(
     const box = log.current;
     if (box === null) return;
     const far = box.scrollHeight - box.scrollTop - box.clientHeight > AWAY_PX;
-    setAway(far);
+    onAway(far);
     if (!far) setMissed(false);
   };
   const toNewest = () =>
@@ -186,7 +190,7 @@ function useLogScroll(
     const id = linkedMessage.current;
     if (id !== null && jump(id)) linkedMessage.current = null;
   }, [lines.length]);
-  return { onScroll, away, missed, toNewest };
+  return { onScroll, missed, toNewest };
 }
 
 /**
@@ -207,6 +211,7 @@ export function ThreadLog({
   olderDrafts,
   draftCount,
   find,
+  scrolled,
   onUploadError,
   onRetry,
 }: {
@@ -232,19 +237,22 @@ export function ThreadLog({
   draftCount: number;
   /** The find bar's words, or null when it is closed. */
   find: Find | null;
+  /** Whether the operator scrolled up from the newest line, which the thread reads too. */
+  scrolled: { away: boolean; onAway(away: boolean): void };
   onUploadError(): void;
   onRetry(line: Line): void;
 }) {
   const log = useRef<HTMLDivElement>(null);
   const { flashId, jump } = useJump(log);
-  const found = useFind(log, lines, find, jump);
-  const { onScroll, away, missed, toNewest } = useLogScroll(
+  // Before the find's own effects, so a jump to a match comes after a scroll to the newest line.
+  const { onScroll, missed, toNewest } = useLogScroll(
     log,
     lines,
     [draftCount, typingDraft !== null, botTyping !== null],
-    found.count > 0,
+    scrolled,
     jump,
   );
+  const found = useFind(log, lines, find, jump);
   const [viewing, setViewing] = useState<string | null>(null);
   const { editing, setEditing } = actions;
   const visitorName = title(conversation);
@@ -343,7 +351,7 @@ export function ThreadLog({
           {drafts}
           {botTyping !== null && <BotTyping name={botTyping} />}
         </div>
-        {(away || missed) && (
+        {scrolled.away && (
           <button
             type="button"
             className={missed ? "to-newest missed" : "to-newest"}

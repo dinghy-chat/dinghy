@@ -32,7 +32,7 @@ export function HandoffNote({
         ? t("handoffToYou")
         : (person?.name ?? t("aTeammate"));
   return (
-    <div className="handoff">
+    <div className="handoff" id={`message-${line.id}`}>
       <p className="handoff-line">
         <span className="handoff-pill">
           <span className="handoff-pass" aria-hidden="true">

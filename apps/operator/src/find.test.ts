@@ -17,6 +17,14 @@ describe("wordRanges", () => {
     ]);
   });
 
+  test("keeps positions after a letter that lowercases to two", () => {
+    expect(wordRanges("İstanbul order", "order")).toEqual([[9, 14]]);
+  });
+
+  test("takes the words as text, not a pattern", () => {
+    expect(wordRanges("costs $5 (or more)", "$5 (or")).toEqual([[6, 12]]);
+  });
+
   test("finds nothing for no words", () => {
     expect(wordRanges("text", "")).toEqual([]);
   });
