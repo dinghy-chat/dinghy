@@ -1,20 +1,24 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
 import type { Meta } from "../../apps/operator/src/api.ts";
+import { fixedTexts } from "../../apps/operator/src/text.ts";
 
 /**
  * PostHog for Dinghy Cloud's app: page views, signup steps and session replay. Only the cloud's server
  * names a project, so a self-hosted app loads nothing. PostHog's cookie is shared with dinghy.chat, so
  * a visit to the website and the signup that follows belong to one person.
  *
- * The workspace's screens show customers' chats, so replay records their layout with every letter of
- * their text replaced by "*" and their images left out. Clicks carry no text or attributes, typed text
- * is masked, and addresses lose their query, which can hold a sign-in token.
+ * The workspace's screens show customers' chats, so replay records them with the app's own words
+ * readable, every other letter replaced by "*", and their images left out. Clicks carry no text or
+ * attributes, typed text is masked, and addresses lose their query, which can hold a sign-in token.
  */
 type Method = "capture" | "identify" | "reset";
 type PostHog = Record<Method, (...args: unknown[]) => void>;
 
 /** The workspace's content area, and the dialogs, toasts and tooltips outside it. */
 const CUSTOMER_DATA = ".stage, dialog, .toasts, .tooltip";
+/** Keeps the app's own words, such as a heading or a button, and stars every other letter. */
+const maskCustomerText = (text: string) =>
+  fixedTexts.has(text.trim()) ? text : text.replace(/\S/g, "*");
 /** Images in those places: a customer's photo or an image sent in a chat. */
 const CUSTOMER_IMAGES = ".stage img, dialog img, .toasts img, .tooltip img";
 const METHODS: Method[] = ["capture", "identify", "reset"];
@@ -57,6 +61,7 @@ export function startAnalytics(analytics: Meta["analytics"]): void {
     session_recording: {
       maskAllInputs: true,
       maskTextSelector: CUSTOMER_DATA,
+      maskTextFn: maskCustomerText,
       blockSelector: CUSTOMER_IMAGES,
       // Network timings would list the addresses of customers' images.
       maskCapturedNetworkRequestFn: () => null,
