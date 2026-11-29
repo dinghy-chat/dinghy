@@ -131,7 +131,7 @@ export function CheckEmail({
       <h1>{t("checkEmailTitle")}</h1>
       <p className="note" role="status">
         {before}
-        <strong className="private">{email}</strong>
+        <strong>{email}</strong>
         {after}
       </p>
       {onBack !== undefined && (

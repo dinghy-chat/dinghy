@@ -8,33 +8,41 @@ import { fixedTexts } from "../../apps/operator/src/text.ts";
  * a visit to the website and the signup that follows belong to one person.
  *
  * The workspace's screens show customers' chats, so replay records them with the app's own words
- * readable, every other letter replaced by "*", and their images left out. Attributes that hold text
- * or an address are starred the same way, and the app's `private` elements, such as two-factor keys,
- * are left out everywhere. Clicks carry no text or attributes, typed text is masked, and addresses
+ * readable, every other letter replaced by "*", and their images left out. Attributes that can hold
+ * text or an address are starred the same way, and the app's `private` elements, such as two-factor
+ * keys, are left out everywhere. Clicks carry no text or attributes, typed text is masked, and addresses
  * lose their query, which can hold a sign-in token.
  */
 type Method = "capture" | "identify" | "reset";
 type PostHog = Record<Method, (...args: unknown[]) => void>;
 
-/** The workspace's content area, and the dialogs, toasts and tooltips outside it. */
-const CUSTOMER_DATA = ".stage, dialog, .toasts, .tooltip";
+/** The workspace's content area, the sign-in pages, and the dialogs, toasts and tooltips. */
+const CUSTOMER_DATA = ".stage, .signin, dialog, .toasts, .tooltip";
 /** A chat message, starred even where its words match the app's. */
 const MESSAGE = ".msg";
-/** Attributes that can hold a customer's words or an address. */
-const TEXT_ATTRIBUTE =
-  /^(title|alt|placeholder|href|src|srcset|download|value|content|aria-(label|description|valuetext|placeholder|roledescription)|data-(tip|label|value|placeholder))$/;
-/** Images in those places, a customer's photo or an image sent in a chat, and the app's secrets. */
-const LEFT_OUT = ".private, .stage img, dialog img, .toasts img, .tooltip img";
+/** What's new, which Dinghy writes. */
+const APP_COPY = ".updates";
+/** Attributes that only draw the page. Every other one can hold a customer's words or an address. */
+const LAYOUT_ATTRIBUTE =
+  /^(rr_.+|class|style|role|type|tabindex|disabled|hidden|open|checked|selected|readonly|multiple|rows|cols|dir|width|height|viewBox|d|fill|fill-rule|clip-rule|stroke(-.+)?|cx|cy|r|rx|ry|x|y|x1|x2|y1|y2|points|transform|opacity|xmlns|focusable|aria-(hidden|expanded|selected|pressed|checked|current|disabled|modal|live|busy|haspopup|invalid|orientation)|data-(shortcut|index|folded|color))$/;
+/**
+ * Left out whole: the app's secrets, such as two-factor keys, the file pickers, whose value is a file
+ * name, the live map's dots, which place visitors, and images: a customer's photo or one sent in a chat.
+ */
+const LEFT_OUT =
+  ".private, input[type=file], .live-world button, .stage img, .signin img, dialog img, .toasts img, .tooltip img";
 
 /** Keeps the app's own words, such as a heading or a button, and stars every other letter. */
 function maskCustomerText(text: string, element?: Element): string {
-  const ours = fixedTexts.has(text.trim()) && element?.closest(MESSAGE) == null;
+  const ours =
+    element?.closest(APP_COPY) != null ||
+    (fixedTexts.has(text.trim()) && element?.closest(MESSAGE) == null);
   return ours ? text : text.replace(/\S/g, "*");
 }
 
-/** Stars an attribute that holds text or an address in the places that show customer data. */
+/** Stars an attribute that can hold text or an address in the places that show customer data. */
 function maskCustomerAttribute(name: string, value: string, element?: Element): string {
-  if (!TEXT_ATTRIBUTE.test(name) || element?.closest(CUSTOMER_DATA) == null) return value;
+  if (LAYOUT_ATTRIBUTE.test(name) || element?.closest(CUSTOMER_DATA) == null) return value;
   return maskCustomerText(value, element);
 }
 
