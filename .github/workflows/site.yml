@@ -80,3 +80,13 @@ jobs:
             test "$attempt" -lt 4
             sleep $((attempt * 10))
           done
+      # IndexNow tells Bing, and the search engines that share its index, that the pages changed. The
+      # key file is site/public/358e84a3cde0416d9b82d56822a6d940.txt. A failed ping only warns: the
+      # site is already live, and the crawlers find it from the sitemap anyway.
+      - name: Tell search engines the pages changed
+        run: |
+          grep -o '<loc>[^<]*</loc>' site/public/sitemap.xml | sed 's/<[^>]*>//g' \
+            | jq -R . | jq -s '{host: "dinghy.chat", key: "358e84a3cde0416d9b82d56822a6d940", urlList: .}' \
+            | curl -sS --fail-with-body -X POST https://api.indexnow.org/indexnow \
+                -H 'Content-Type: application/json; charset=utf-8' --data-binary @- \
+            || echo "::warning::IndexNow did not accept the URLs"

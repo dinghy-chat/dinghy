@@ -354,6 +354,8 @@ interface Rendered {
   html: string;
   sections: { id: string; text: string }[];
   images: string[];
+  /** The questions under a "FAQ" or "Questions…" heading, each from its h3 and the text under it. */
+  faqs: { question: string; answer: string }[];
 }
 
 /** A quote under a bold "Before" or "After" line shows as a chat reply, with the line as its label. */
@@ -454,7 +456,24 @@ function render(page: Page): Rendered {
   const lede = isLede ? marked.parseInline((ledeToken as Tokens.Paragraph).text) : "";
   const body = tokens.filter((_, index) => index !== titleAt && (!lede || index !== ledeAt));
   const html = chatQuotes(marked.parser(body));
-  return { title, lede: typeof lede === "string" ? lede : "", html, sections, images };
+  return { title, lede: typeof lede === "string" ? lede : "", html, sections, images, faqs: faqsOf(marked, body) };
+}
+
+const isFaqHeading = (token: Token) => token.type === "heading" && token.depth === 2 && /\b(faq|questions)\b/i.test(token.text);
+
+/** Reads the FAQ section's questions. Call it after the page's own parse, which numbers the code blocks. */
+function faqsOf(marked: Marked, tokens: Token[]): Rendered["faqs"] {
+  const start = tokens.findIndex(isFaqHeading);
+  if (start < 0) return [];
+  const faqs: { question: string; answer: Token[] }[] = [];
+  for (const token of tokens.slice(start + 1)) {
+    if (token.type === "heading" && token.depth <= 2) break;
+    if (token.type === "heading" && token.depth === 3) faqs.push({ question: plain(marked.parseInline(token.text) as string), answer: [] });
+    else faqs.at(-1)?.answer.push(token);
+  }
+  return faqs
+    .map(({ question, answer }) => ({ question, answer: plain(marked.parser(answer)).replace(/\s+/g, " ").trim() }))
+    .filter((faq) => faq.answer);
 }
 
 const MONTHS = "January February March April May June July August September October November December".split(" ");
@@ -469,29 +488,62 @@ export const OG_SIZE = [1200, 630] as const;
 /** A content page's share image, which `bun run og:build` renders from its title, illustration and logo. */
 export const ogImageFor = (page: Page) => `/img/og/${page.path.slice(1).replace(/\/$/, "").replaceAll("/", "-")}.png`;
 
-/** Structured data for a content page. The CSP allows it: a browser never runs a JSON block. */
-function articleData(page: Page, headline: string, description: string): string {
-  const data = {
-    "@context": "https://schema.org",
-    "@type": "Article",
-    headline,
-    description,
-    datePublished: page.date,
-    dateModified: page.updated,
-    mainEntityOfPage: SITE + page.path,
-    image: SITE + ogImageFor(page),
-    author: { "@type": "Organization", name: "Dinghy", url: `${SITE}/` },
-    publisher: { "@type": "Organization", name: "Dinghy", url: `${SITE}/` },
-  };
-  const json = JSON.stringify(data).replace(/</g, "\\u003c");
+const listItem = (position: number, name: string, path: string) => ({
+  "@type": "ListItem",
+  position,
+  name,
+  item: SITE + path,
+});
+
+/** Home, then the page's section when it has one, then the page. */
+function breadcrumbs(page: Page): { "@type": string; itemListElement: ReturnType<typeof listItem>[] } {
+  const trail: [string, string][] = [["Dinghy", "/"]];
+  const docs = page.kind === "docs";
+  const section = docs ? "/docs/" : page.path.replace(/[^/]*$/, "");
+  const name = docs ? "Docs" : page.group;
+  if (section === page.path) trail.push([name, section]);
+  else {
+    if (section !== "/") trail.push([name, section]);
+    trail.push([page.nav, page.path]);
+  }
+  return { "@type": "BreadcrumbList", itemListElement: trail.map(([name, path], index) => listItem(index + 1, name, path)) };
+}
+
+/** Structured data for a page: its breadcrumbs, its FAQ and, on a content page, the article. The CSP
+ * allows it: a browser never runs a JSON block. */
+function structuredData(page: Page, headline: string, description: string, faqs: Rendered["faqs"]): string {
+  const graph: object[] = [breadcrumbs(page)];
+  if (page.kind === "content")
+    graph.push({
+      "@type": "Article",
+      headline,
+      description,
+      datePublished: page.date,
+      dateModified: page.updated,
+      mainEntityOfPage: SITE + page.path,
+      image: SITE + ogImageFor(page),
+      author: { "@type": "Organization", name: "Dinghy", url: `${SITE}/` },
+      publisher: { "@type": "Organization", name: "Dinghy", url: `${SITE}/` },
+    });
+  if (faqs.length)
+    graph.push({
+      "@type": "FAQPage",
+      mainEntity: faqs.map(({ question, answer }) => ({
+        "@type": "Question",
+        name: question,
+        acceptedAnswer: { "@type": "Answer", text: answer },
+      })),
+    });
+  const json = JSON.stringify({ "@context": "https://schema.org", "@graph": graph }).replace(/</g, "\\u003c");
   return `\n  <script type="application/ld+json">${json}</script>`;
 }
 
-function head(page: Page, heading: string, description: string): string {
+function head(page: Page, doc: Rendered, description: string): string {
+  const heading = plain(doc.title);
   const url = SITE + page.path;
   const docs = page.kind === "docs";
   const fullTitle = docs ? (page.path === "/docs/" ? "Dinghy docs" : `${page.nav}: Dinghy docs`) : (page.title ?? heading);
-  const data = docs ? "" : articleData(page, heading, description);
+  const data = structuredData(page, heading, description, doc.faqs);
   const image = SITE + (docs ? "/og.png" : ogImageFor(page));
   const alt = docs
     ? "A boat on the water, with the words: Live chat for your website 80% cheaper than Crisp. A table shows that screenshots in chat, analytics and connecting your AI cost $95 a month on Crisp, and $9 on Dinghy."
@@ -740,7 +792,7 @@ function buildStory(page: Page): { html: string; images: string[] } {
         ${cards(next, page)}
       </section>`
     : "";
-  const html = `${head(page, plain(doc.title), description)}
+  const html = `${head(page, doc, description)}
 <body>
   <a class="skip-link" href="#main">Skip to the content</a>
 
@@ -773,7 +825,7 @@ function buildPage(page: Page): { html: string; images: string[] } {
     .map((section) => `<li><a href="#${section.id}">${escape(section.text)}</a></li>`)
     .join("\n          ");
   const home = page.path === "/docs/";
-  const html = `${head(page, plain(doc.title), description)}
+  const html = `${head(page, doc, description)}
 <body>
   <a class="skip-link" href="#main">Skip to the content</a>
 

@@ -236,3 +236,30 @@ test("the Cloud price in the comparison and structured data matches the home pag
   expect(home).toContain(`"name":"Dinghy Cloud","price":"${price}","priceCurrency":"USD"`);
   expect(readPage("compare/index.html")).toContain(`$${price} a month for up to 5 people`);
 });
+
+test("each generated page has breadcrumbs, and a page with an FAQ marks up every question", () => {
+  const data = (page: string) =>
+    JSON.parse(
+      readPage(page).match(/<script type="application\/ld\+json">(.+?)<\/script>/)?.[1] ?? "{}",
+    );
+  for (const page of pages.filter((page) =>
+    /^(docs|compare|for|tools|templates|guides|blog)\//.test(page),
+  )) {
+    const graph: { "@type": string; itemListElement?: { item: string }[] }[] =
+      data(page)["@graph"] ?? [];
+    const trail = graph.find((node) => node["@type"] === "BreadcrumbList")?.itemListElement ?? [];
+    expect(trail[0]?.item, page).toBe("https://dinghy.chat/");
+    for (const { item } of trail)
+      expect(fileForPath(item.replace("https://dinghy.chat", "")), item).toBeDefined();
+    expect(trail.at(-1)?.item, page).toBe(
+      readPage(page).match(/<link rel="canonical" href="([^"]+)">/)?.[1],
+    );
+  }
+  const faq = data("compare/intercom-pricing.html")["@graph"].find(
+    (node: { "@type": string }) => node["@type"] === "FAQPage",
+  );
+  expect(faq.mainEntity[0]).toMatchObject({
+    name: "How much does Intercom cost per month?",
+    acceptedAnswer: { text: expect.stringMatching(/^Essential is \$29 a seat a month/) },
+  });
+});
