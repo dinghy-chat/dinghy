@@ -80,3 +80,30 @@ jobs:
             test "$attempt" -lt 4
             sleep $((attempt * 10))
           done
+      # IndexNow tells Bing, and the search engines that share its index, which pages changed. The key
+      # file is site/public/358e84a3cde0416d9b82d56822a6d940.txt. Only the pages whose source file this
+      # push changed are sent: a change to the builder or the CSS waits for the crawlers. A failed ping
+      # only warns, because the site is already live.
+      - name: Tell search engines which pages changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" --jq '.files[].filename' \
+            | sed -nE \
+                -e 's#^docs/README\.md$#/docs/#p' \
+                -e 's#^docs/([^/]+)\.md$#/docs/\1#p' \
+                -e 's#^site/content/(.+/)?index\.md$#/\1#p' \
+                -e 's#^site/content/(.+)\.md$#/\1#p' \
+                -e 's#^site/public/index\.html$#/#p' \
+                -e 's#^site/public/([^/]+)\.html$#/\1#p' \
+                -e 's#^apps/operator/src/updates\.ts$#/changelog/#p' \
+            | sed 's#^#https://dinghy.chat#' \
+            | grep -Fx -f <(grep -o '<loc>[^<]*</loc>' site/public/sitemap.xml | sed 's/<[^>]*>//g') \
+            | sort -u > changed.txt || true
+          if [ ! -s changed.txt ]; then echo "No page changed"; exit 0; fi
+          cat changed.txt
+          jq -R . changed.txt | jq -s '{host: "dinghy.chat", key: "358e84a3cde0416d9b82d56822a6d940", urlList: .}' \
+            | curl -sS --max-time 30 --fail-with-body -X POST https://api.indexnow.org/indexnow \
+                -H 'Content-Type: application/json; charset=utf-8' --data-binary @- \
+            || echo "::warning::IndexNow did not accept the URLs"

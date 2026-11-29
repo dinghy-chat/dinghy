@@ -214,15 +214,17 @@ test("the sitemap lists every page, and robots.txt points to it", () => {
   );
 });
 
+/** The pages written by hand in site/public. The others are built from Markdown. */
+const staticPages = new Set([
+  "index.html",
+  "404.html",
+  "privacy.html",
+  "terms.html",
+  "support.html",
+]);
+
 test("llms.txt links to each content page at its canonical address", () => {
   const index = readFileSync(join(PUBLIC, "llms.txt"), "utf8");
-  const staticPages = new Set([
-    "index.html",
-    "404.html",
-    "privacy.html",
-    "terms.html",
-    "support.html",
-  ]);
   for (const page of pages.filter((file) => !staticPages.has(file) && !file.startsWith("docs/"))) {
     const canonical = readPage(page).match(/<link rel="canonical" href="([^"]+)">/)?.[1];
     expect(index, page).toContain(`](${canonical})`);
@@ -235,4 +237,28 @@ test("the Cloud price in the comparison and structured data matches the home pag
   expect(price).toBeDefined();
   expect(home).toContain(`"name":"Dinghy Cloud","price":"${price}","priceCurrency":"USD"`);
   expect(readPage("compare/index.html")).toContain(`$${price} a month for up to 5 people`);
+});
+
+test("each generated page has breadcrumbs, and a page with an FAQ marks up every question", () => {
+  const graphOf = (page: string): { "@type": string; [key: string]: unknown }[] =>
+    JSON.parse(
+      readPage(page).match(/<script type="application\/ld\+json">(.+?)<\/script>/)?.[1] ?? "{}",
+    )["@graph"] ?? [];
+  for (const page of pages.filter((page) => !staticPages.has(page))) {
+    const breadcrumbs = graphOf(page).find((node) => node["@type"] === "BreadcrumbList");
+    const trail = (breadcrumbs?.itemListElement ?? []) as { item: string }[];
+    expect(trail[0]?.item, page).toBe("https://dinghy.chat/");
+    expect(trail.at(-1)?.item, page).toBe(
+      readPage(page).match(/<link rel="canonical" href="([^"]+)">/)?.[1],
+    );
+    for (const { item } of trail)
+      expect(fileForPath(item.replace("https://dinghy.chat", "")), item).toBeDefined();
+  }
+  const faq = graphOf("compare/intercom-pricing.html").find((node) => node["@type"] === "FAQPage");
+  const questions = (faq?.mainEntity ?? []) as { name: string; acceptedAnswer: { text: string } }[];
+  const markdown = readFileSync("site/content/compare/intercom-pricing.md", "utf8");
+  expect(questions.map((question) => question.name)).toEqual(
+    [...(markdown.split("\n## FAQ\n")[1] ?? "").matchAll(/^### (.+)$/gm)].map((match) => match[1]),
+  );
+  expect(questions[0]?.acceptedAnswer.text).toMatch(/^Essential is \$29 a seat a month/);
 });
