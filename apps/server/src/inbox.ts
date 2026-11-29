@@ -750,13 +750,18 @@ const replyUploadRoute = createRoute({
   },
 });
 
+const FoundConversation = Conversation.extend({
+  // 0 when only the visitor's name, email or user ID matches.
+  matchCount: z.number().int(),
+}).openapi("FoundConversation");
+
 const searchRoute = createRoute({
   method: "get",
   path: `${PREFIX}/{workspaceId}/conversations/search`,
   security: SESSION_OR_KEY,
   summary: "Search open and closed conversations, newest activity first",
   description:
-    "Matches the visitor's name, email or user ID, or the text of a message, ignoring case. A conversation found by a message shows that message as its `lastMessage`.",
+    "Matches the visitor's name, email or user ID, or the text of a message, ignoring case. A conversation found by a message shows that message as its `lastMessage`, and `matchCount` counts the messages and notes that hold the text.",
   request: {
     params: workspaceParams,
     query: z.object({ q: z.string().trim().min(3).max(100) }),
@@ -766,7 +771,9 @@ const searchRoute = createRoute({
     200: {
       description: "At most 50 conversations",
       content: {
-        "application/json": { schema: z.object({ conversations: z.array(Conversation) }) },
+        "application/json": {
+          schema: z.object({ conversations: z.array(FoundConversation) }),
+        },
       },
     },
     ...MEMBER_ERRORS,
@@ -1387,7 +1394,10 @@ export function createInbox({
         };
       });
       return {
-        conversations: rows.map((row) => listedView(row, pictures.get(row.id) ?? null)),
+        conversations: rows.map((row) => ({
+          ...listedView(row, pictures.get(row.id) ?? null),
+          matchCount: row.matchCount,
+        })),
       };
     },
 

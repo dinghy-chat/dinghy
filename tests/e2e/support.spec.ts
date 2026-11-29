@@ -131,9 +131,68 @@ test("search finds a conversation by its text, and Escape returns to the list", 
   await field.fill("invoice number");
   await expect(owner.locator(".row")).toHaveCount(1);
   await expect(owner.locator(".row .preview")).toHaveText("My invoice number is 4417");
+  await expect(owner.locator(".row .preview mark")).toHaveText("invoice number");
+  await expect(owner.locator(".row .chip", { hasText: "1 match" })).toBeVisible();
+  // The conversation opens with its find bar on the match.
+  await owner.locator(".row").click();
+  const find = owner.getByRole("textbox", { name: "Find in this conversation" });
+  await expect(find).toHaveValue("invoice number");
+  await expect(owner.locator(".find-count")).toHaveText("1 of 1");
+  await find.press("Escape");
+  await expect(find).toHaveCount(0);
   await field.press("Escape");
   await expect(field).toHaveValue("");
   await expect(owner.locator(".row", { hasText: "Something unrelated" })).toBeVisible();
+});
+
+test("the find bar steps through the messages that hold the words, newest first", async ({
+  browser,
+}) => {
+  const customer = await visitor(browser, server, "/pricing", "The refund for order A is late");
+  await say(customer, "Nothing about it here");
+  await say(customer, "Any news on the REFUND?");
+  const owner = await signedIn(browser, server, "owner@example.com");
+  await owner.locator(".row", { hasText: "Any news on the REFUND?" }).click();
+  await owner.locator(".log").click();
+  await owner.keyboard.press("f");
+  const find = owner.getByRole("textbox", { name: "Find in this conversation" });
+  await expect(find).toBeFocused();
+  await find.fill("refund");
+  await expect(owner.locator(".find-count")).toHaveText("2 of 2");
+  await find.press("Enter");
+  await expect(owner.locator(".find-count")).toHaveText("1 of 2");
+  await expect(owner.locator(".bubble-row.flash")).toContainText("The refund for order A");
+  await find.press("Shift+Enter");
+  await expect(owner.locator(".find-count")).toHaveText("2 of 2");
+  await find.fill("nowhere");
+  await expect(owner.locator(".find-count")).toHaveText("No matches");
+  await find.press("Escape");
+  await expect(find).toHaveCount(0);
+  await owner.getByRole("button", { name: "More actions" }).click();
+  await owner.getByRole("menuitem", { name: "Find in this conversation" }).click();
+  await expect(find).toBeFocused();
+});
+
+test("scrolled up, the log stays put and an arrow goes back to the newest message", async ({
+  browser,
+}) => {
+  const customer = await visitor(browser, server, "/pricing", "A long question");
+  for (let reply = 1; reply <= 30; reply++) await server.reply(`Answer part ${reply}`);
+  const owner = await signedIn(browser, server, "owner@example.com");
+  await owner.locator(".row", { hasText: "Answer part 30" }).click();
+  const log = owner.locator(".log");
+  const newest = owner.locator(".msg", { hasText: "Answer part 30" });
+  await expect(newest).toBeInViewport();
+  const arrow = owner.getByRole("button", { name: "Go to the newest message" });
+  await expect(arrow).toHaveCount(0);
+  await log.evaluate((box) => box.scrollTo({ top: 0 }));
+  await expect(arrow).toBeVisible();
+  await say(customer, "One more thing");
+  await expect(owner.getByRole("button", { name: "New messages below" })).toBeVisible();
+  await expect(owner.locator(".msg", { hasText: "One more thing" })).not.toBeInViewport();
+  await owner.getByRole("button", { name: "New messages below" }).click();
+  await expect(owner.locator(".msg", { hasText: "One more thing" })).toBeInViewport();
+  await expect(owner.getByRole("button", { name: "New messages below" })).toHaveCount(0);
 });
 
 test("a visitor who never chatted stores nothing and reports no page", async ({ page }) => {

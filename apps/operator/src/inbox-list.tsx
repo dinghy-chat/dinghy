@@ -1,7 +1,14 @@
 /** @jsxImportSource react */
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { markdownText } from "../../../packages/widget/src/markdown.ts";
-import type { Conversation, Label, Member, OpenCounts, WorkspaceApi } from "./api.ts";
+import type {
+  Conversation,
+  FoundConversation,
+  Label,
+  Member,
+  OpenCounts,
+  WorkspaceApi,
+} from "./api.ts";
 import type { Draft } from "./drafts.ts";
 import {
   chooseLook,
@@ -10,6 +17,7 @@ import {
   lookKey,
   type PaneLook,
 } from "./empty-look.ts";
+import { aroundWords, wordRanges } from "./find.ts";
 import { dayTime, shortTime } from "./format.ts";
 import { rowHandler } from "./handler.tsx";
 import { Icon } from "./icons.tsx";
@@ -33,6 +41,24 @@ import { avatarLetters, isWaiting, messagePreview, title } from "./visitor.ts";
 const SEARCH_WAIT_MS = 250;
 const SEARCH_MIN = 3;
 
+/** A search result's words, and how many messages hold them. */
+interface RowMatch {
+  words: string;
+  count: number;
+}
+
+/** The text with each occurrence of the words marked. */
+function Marked({ text, words }: { text: string; words: string }) {
+  const parts: ReactNode[] = [];
+  let from = 0;
+  for (const [start, end] of wordRanges(text, words)) {
+    parts.push(text.slice(from, start), <mark key={start}>{text.slice(start, end)}</mark>);
+    from = end;
+  }
+  parts.push(text.slice(from));
+  return <>{parts}</>;
+}
+
 function ConversationRow({
   conversation,
   selected,
@@ -42,7 +68,7 @@ function ConversationRow({
   replying,
   typing,
   draft,
-  showClosed,
+  match,
   onSelect,
 }: {
   conversation: Conversation;
@@ -55,8 +81,11 @@ function ConversationRow({
   typing: boolean;
   /** The operator's unsent reply here. */
   draft: string | undefined;
-  /** Search results mix open and closed conversations, so a closed one says so. */
-  showClosed: boolean;
+  /**
+   * Set in search results, which mark the words and mix open and closed conversations, so a closed
+   * one says so.
+   */
+  match: RowMatch | null;
   /** `clicked` is true for a pointer click, false for a key or J and K. */
   onSelect(clicked: boolean): void;
 }) {
@@ -65,7 +94,8 @@ function ConversationRow({
   const preview = last === null ? "" : messagePreview(last.body, last.kind);
   const waits = isWaiting(conversation);
   const { snooze } = conversation;
-  const closed = showClosed && conversation.status === "closed";
+  const closed = match !== null && conversation.status === "closed";
+  const matchCount = match?.count ?? 0;
   const isTest = conversation.visitor.isTest;
   const handler = rowHandler(conversation, assignee);
   // The open conversation shows its draft in the composer, and is read. A blank draft is no draft.
@@ -112,7 +142,13 @@ function ConversationRow({
         </span>
         <span className="row-text">
           <span className="row-top">
-            <strong>{title(conversation)}</strong>
+            <strong>
+              {match === null ? (
+                title(conversation)
+              ) : (
+                <Marked text={title(conversation)} words={match.words} />
+              )}
+            </strong>
             <time dateTime={conversation.updatedAt}>{shortTime(conversation.updatedAt)}</time>
             {unread && <span className="unread-dot" role="img" aria-label={t("unread")} />}
           </span>
@@ -123,9 +159,16 @@ function ConversationRow({
               <b className="draft-label">{t("draft")}</b> {markdownText(shownDraft)}
             </span>
           ) : (
-            <span className="preview">{preview}</span>
+            <span className="preview">
+              {match === null ? (
+                preview
+              ) : (
+                <Marked text={aroundWords(preview, match.words)} words={match.words} />
+              )}
+            </span>
           )}
           {(waits ||
+            matchCount > 0 ||
             snooze !== null ||
             closed ||
             isTest ||
@@ -140,6 +183,9 @@ function ConversationRow({
                     ? t("snoozed")
                     : t("snoozedUntil", { time: dayTime(snooze.until) })}
                 </span>
+              )}
+              {matchCount > 0 && (
+                <span className="chip">{plural(matchCount, "matchOne", "matchMany")}</span>
               )}
               {closed && <span className="chip">{t("closed")}</span>}
               {isTest && (
@@ -169,8 +215,8 @@ function useSearch(
   query: string,
   /** Grows when the results may have changed, such as after a read. */
   version: number,
-): { found: Conversation[] | null; searching: boolean; failed: boolean } {
-  const [found, setFound] = useState<Conversation[] | null>(null);
+): { found: FoundConversation[] | null; words: string; searching: boolean; failed: boolean } {
+  const [found, setFound] = useState<FoundConversation[] | null>(null);
   const [answered, setAnswered] = useState("");
   // The words whose search failed, so the list says why it did not change.
   const [failedFor, setFailedFor] = useState<string | null>(null);
@@ -202,8 +248,10 @@ function useSearch(
       controller.abort();
     };
   }, [api, wanted, version]);
-  if (wanted.length < SEARCH_MIN) return { found: null, searching: false, failed: false };
-  return { found, searching: answered !== wanted, failed: failedFor === wanted };
+  if (wanted.length < SEARCH_MIN)
+    return { found: null, words: "", searching: false, failed: false };
+  // The rows mark the words they were found by, which lag behind the box while a search runs.
+  return { found, words: answered, searching: answered !== wanted, failed: failedFor === wanted };
 }
 
 /** The search field at the top of the list. Escape clears it. */
@@ -397,7 +445,8 @@ export function InboxList({
   /** An owner or admin, who may send a test message. */
   maySetUp: boolean;
   onFilter(filter: Filter): void;
-  onSelect(conversationId: string, clicked: boolean): void;
+  /** `findWords` are the search's words, when the conversation was found by its messages. */
+  onSelect(conversationId: string, clicked: boolean, findWords: string | null): void;
   onMore(): void;
   /** A bulk action changed conversations, so the list loads again. */
   onChanged(): void;
@@ -407,10 +456,11 @@ export function InboxList({
   const [query, setQuery] = useState("");
   // Grows with each bulk action, so a search shows its changes too.
   const [bulkRuns, setBulkRuns] = useState(0);
-  const { found, searching, failed: searchFailed } = useSearch(api, query, reads + bulkRuns);
+  const { found, words, searching, failed: searchFailed } = useSearch(api, query, reads + bulkRuns);
   const searchTooShort = query.trim().length > 0 && query.trim().length < SEARCH_MIN;
   const { status } = filter;
   const rows = found ?? conversations;
+  const matchCounts = found === null ? null : new Map(found.map((row) => [row.id, row.matchCount]));
   const selection = useSelection(rows, selected);
   const look = chooseLook({
     shows: listShows(found, listed, conversations.length),
@@ -467,21 +517,27 @@ export function InboxList({
       )}
       {found === null && !listed && <RowsSkeleton />}
       <ul className={selection.chosen.length > 0 ? "rows selecting" : "rows"} aria-busy={searching}>
-        {rows.map((conversation) => (
-          <ConversationRow
-            key={conversation.id}
-            conversation={conversation}
-            selected={conversation.id === selected}
-            selection={selection}
-            members={members}
-            labels={labels}
-            replying={replying(conversation.id)}
-            typing={conversation.id in typing}
-            draft={drafts[conversation.id]?.text}
-            showClosed={found !== null}
-            onSelect={(clicked) => onSelect(conversation.id, clicked)}
-          />
-        ))}
+        {rows.map((conversation) => {
+          const match =
+            matchCounts === null ? null : { words, count: matchCounts.get(conversation.id) ?? 0 };
+          return (
+            <ConversationRow
+              key={conversation.id}
+              conversation={conversation}
+              selected={conversation.id === selected}
+              selection={selection}
+              members={members}
+              labels={labels}
+              replying={replying(conversation.id)}
+              typing={conversation.id in typing}
+              draft={drafts[conversation.id]?.text}
+              match={match}
+              onSelect={(clicked) =>
+                onSelect(conversation.id, clicked, match !== null && match.count > 0 ? words : null)
+              }
+            />
+          );
+        })}
       </ul>
       {/* A running or failed search still holds the last query's answer, which would name the
           new query as matching nothing. The pane keeps its scene, as its words name no query. */}

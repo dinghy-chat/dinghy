@@ -137,6 +137,12 @@ export interface Analytics {
 /** Values a page sent about the visitor, unsigned. */
 type PageContext = Record<string, string | number | boolean | null>;
 
+/** A search result. */
+export interface FoundConversation extends Conversation {
+  /** How many messages and notes hold the words. 0 when only the visitor's details match. */
+  matchCount: number;
+}
+
 export interface Conversation {
   id: string;
   status: "open" | "closed";
@@ -1203,7 +1209,7 @@ export function workspaceApi(workspaceId: string) {
       }>(`${conversation(id)}/messages?after=${after}`),
     /** Open and closed conversations by visitor or message text. A newer search aborts this one. */
     search: (query: string, signal: AbortSignal) =>
-      call<{ conversations: Conversation[] }>(
+      call<{ conversations: FoundConversation[] }>(
         `${base}/conversations/search?q=${encodeURIComponent(query)}`,
         { signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]) },
       ),

@@ -9,6 +9,7 @@ import { lineMenu, type MessageActions, type Rights } from "./message-actions.ts
 import { composerPicks, mentionsIn } from "./picker.tsx";
 import { shownReceipts } from "./receipts.tsx";
 import { t } from "./text.ts";
+import { type Find, FindBar, useFind } from "./thread-find.tsx";
 import {
   BotTyping,
   dayLabel,
@@ -121,26 +122,61 @@ function useJump(log: RefObject<HTMLDivElement | null>) {
     const timer = setTimeout(() => setFlashId(null), FLASH_MS);
     return () => clearTimeout(timer);
   }, [flashId]);
-  const jump = (id: string) => {
+  const jump = (id: string, smoothly = true) => {
     const found = log.current?.querySelector(`#message-${CSS.escape(id)}`);
     if (found == null) return false;
-    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    found.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
+    found.scrollIntoView({
+      block: "center",
+      behavior: smoothly && !stillMotion() ? "smooth" : "auto",
+    });
     setFlashId(id);
     return true;
   };
   return { flashId, jump };
 }
 
-/** Keeps the log at its newest line, and jumps to the message a copied link names once it loads. */
-function useLogScroll(lines: Line[], bottom: (string | number | boolean)[]) {
-  const log = useRef<HTMLDivElement>(null);
+/** How far above the newest line the operator has scrolled before the log stops following it. */
+const AWAY_PX = 200;
+
+const stillMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/**
+ * Keeps the log at its newest line while the operator is near it, and jumps to the message a copied
+ * link names once it loads. Scrolled further up, or with `held` while the find bar shows a match,
+ * the log stays put, and `missed` says a line came in below. The operator's own line still scrolls.
+ */
+function useLogScroll(
+  log: RefObject<HTMLDivElement | null>,
+  lines: Line[],
+  bottom: (string | number | boolean)[],
+  held: boolean,
+  jump: (id: string) => boolean,
+) {
+  const [away, setAway] = useState(false);
+  const [missed, setMissed] = useState(false);
+  const seen = useRef(lines.length);
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a new line or what is under the last one scrolls down.
   useEffect(() => {
-    if (log.current !== null) log.current.scrollTop = log.current.scrollHeight;
+    const grew = lines.length > seen.current;
+    seen.current = lines.length;
+    if ((!away && !held) || (grew && lines.at(-1)?.seq === null)) {
+      if (log.current !== null) log.current.scrollTop = log.current.scrollHeight;
+    } else if (grew) setMissed(true);
   }, [lines.length, ...bottom]);
 
-  const { flashId, jump } = useJump(log);
+  const onScroll = () => {
+    const box = log.current;
+    if (box === null) return;
+    const far = box.scrollHeight - box.scrollTop - box.clientHeight > AWAY_PX;
+    setAway(far);
+    if (!far) setMissed(false);
+  };
+  const toNewest = () =>
+    log.current?.scrollTo({
+      top: log.current.scrollHeight,
+      behavior: stillMotion() ? "auto" : "smooth",
+    });
+
   // A copied link to a message ends with #message-<id>, and this scrolls to it once it is loaded.
   const linkedMessage = useRef(
     location.hash.startsWith("#message-") ? location.hash.slice("#message-".length) : null,
@@ -150,7 +186,7 @@ function useLogScroll(lines: Line[], bottom: (string | number | boolean)[]) {
     const id = linkedMessage.current;
     if (id !== null && jump(id)) linkedMessage.current = null;
   }, [lines.length]);
-  return { log, flashId, jump };
+  return { onScroll, away, missed, toNewest };
 }
 
 /**
@@ -170,6 +206,7 @@ export function ThreadLog({
   drafts,
   olderDrafts,
   draftCount,
+  find,
   onUploadError,
   onRetry,
 }: {
@@ -193,14 +230,21 @@ export function ThreadLog({
    */
   olderDrafts: { node: ReactNode; before: string | null };
   draftCount: number;
+  /** The find bar's words, or null when it is closed. */
+  find: Find | null;
   onUploadError(): void;
   onRetry(line: Line): void;
 }) {
-  const { log, flashId, jump } = useLogScroll(lines, [
-    draftCount,
-    typingDraft !== null,
-    botTyping !== null,
-  ]);
+  const log = useRef<HTMLDivElement>(null);
+  const { flashId, jump } = useJump(log);
+  const found = useFind(log, lines, find, jump);
+  const { onScroll, away, missed, toNewest } = useLogScroll(
+    log,
+    lines,
+    [draftCount, typingDraft !== null, botTyping !== null],
+    found.count > 0,
+    jump,
+  );
   const [viewing, setViewing] = useState<string | null>(null);
   const { editing, setEditing } = actions;
   const visitorName = title(conversation);
@@ -275,27 +319,41 @@ export function ThreadLog({
 
   return (
     <>
-      <div className="log" role="log" aria-live="polite" ref={log}>
-        {lines.length === 0 && <p className="empty">{t("noMessages")}</p>}
-        {lines.map((line, index) => (
-          <Fragment key={line.id}>
-            {index === staleAt && olderDrafts.node}
-            {line.createdAt !== undefined && dayOf(line) !== dayOf(lines[index - 1]) && (
-              <div className="day">{dayLabel(line.createdAt)}</div>
-            )}
-            {isStatusLine(line) ? (
-              <StatusNote line={line} meId={who.meId} />
-            ) : line.handoff !== null && !line.deleted ? (
-              <HandoffNote line={line} meId={who.meId} members={members} />
-            ) : (
-              renderLine(line, index)
-            )}
-          </Fragment>
-        ))}
-        {staleAt < 0 && olderDrafts.node}
-        {typingDraft !== null && <TypingDraft draft={typingDraft} />}
-        {drafts}
-        {botTyping !== null && <BotTyping name={botTyping} />}
+      <div className="log-wrap">
+        {find !== null && <FindBar find={find} found={found} />}
+        <div className="log" role="log" aria-live="polite" ref={log} onScroll={onScroll}>
+          {lines.length === 0 && <p className="empty">{t("noMessages")}</p>}
+          {lines.map((line, index) => (
+            <Fragment key={line.id}>
+              {index === staleAt && olderDrafts.node}
+              {line.createdAt !== undefined && dayOf(line) !== dayOf(lines[index - 1]) && (
+                <div className="day">{dayLabel(line.createdAt)}</div>
+              )}
+              {isStatusLine(line) ? (
+                <StatusNote line={line} meId={who.meId} />
+              ) : line.handoff !== null && !line.deleted ? (
+                <HandoffNote line={line} meId={who.meId} members={members} />
+              ) : (
+                renderLine(line, index)
+              )}
+            </Fragment>
+          ))}
+          {staleAt < 0 && olderDrafts.node}
+          {typingDraft !== null && <TypingDraft draft={typingDraft} />}
+          {drafts}
+          {botTyping !== null && <BotTyping name={botTyping} />}
+        </div>
+        {(away || missed) && (
+          <button
+            type="button"
+            className={missed ? "to-newest missed" : "to-newest"}
+            aria-label={t(missed ? "newMessagesBelow" : "scrollToNewest")}
+            title={t(missed ? "newMessagesBelow" : "scrollToNewest")}
+            onClick={toNewest}
+          >
+            <Icon name="arrowDown" size={18} />
+          </button>
+        )}
       </div>
       {viewing !== null && (
         <ImageViewer

@@ -114,6 +114,7 @@ export function Thread({
   onLoaded,
   inView,
   clicked,
+  find,
   onRead,
   onOpenContact,
   onOpenConversation,
@@ -162,12 +163,24 @@ export function Thread({
   inView: boolean;
   /** The operator opened it with a click, so the caret goes in the reply box. */
   clicked: boolean;
+  /** The inbox search's words, when it found this conversation by its messages. */
+  find: string | null;
   /** The operator read this conversation. */
   onRead(conversationId: string): void;
   onOpenContact(visitorId: string): void;
   onOpenConversation(id: string, status: "open" | "closed"): void;
 }) {
   const [problem, setProblem] = useState<TextId | null>(null);
+  // The find bar's words, or null while it is closed. A search result opens it with its words.
+  const [findQuery, setFindQuery] = useState(find);
+  const [findAsks, setFindAsks] = useState(0);
+  useEffect(() => {
+    if (find !== null) setFindQuery(find);
+  }, [find]);
+  const openFind = () => {
+    setFindQuery((current) => current ?? "");
+    setFindAsks((asks) => asks + 1);
+  };
   // A failure shows below the thread unless `report` puts it elsewhere.
   const act: Act = async (work, { fallback = "actionFailed", report = setProblem } = {}) => {
     setProblem(null);
@@ -284,6 +297,7 @@ export function Thread({
       ? {}
       : {
           r: () => write("reply"),
+          f: openFind,
           n: () => write("note"),
           // It takes Shift, so a stray E does not close a chat.
           // biome-ignore lint/correctness/noComponentHookFactories: a key name, not a component.
@@ -410,6 +424,7 @@ export function Thread({
           onGiveBack={() => void change.giveBack()}
           emailAvailable={emailAvailable}
           panel={panel}
+          onFind={openFind}
         />
         {change.confirming && (
           <Confirm
@@ -458,6 +473,16 @@ export function Thread({
           typingDraft={typingDraft}
           botTyping={botTyping}
           draftCount={suggestions.drafts.length}
+          find={
+            findQuery === null
+              ? null
+              : {
+                  query: findQuery,
+                  focusAsks: findAsks,
+                  setQuery: setFindQuery,
+                  close: () => setFindQuery(null),
+                }
+          }
           drafts={<DraftCards drafts={suggestions.drafts} {...draftHandlers} />}
           olderDrafts={{
             node: <OlderDrafts drafts={suggestions.drafts} {...draftHandlers} />,

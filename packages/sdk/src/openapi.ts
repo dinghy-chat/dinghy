@@ -504,7 +504,7 @@ export interface paths {
     };
     /**
      * Search open and closed conversations, newest activity first
-     * @description Matches the visitor's name, email or user ID, or the text of a message, ignoring case. A conversation found by a message shows that message as its `lastMessage`.
+     * @description Matches the visitor's name, email or user ID, or the text of a message, ignoring case. A conversation found by a message shows that message as its `lastMessage`, and `matchCount` counts the messages and notes that hold the text.
      */
     get: {
       parameters: {
@@ -526,7 +526,7 @@ export interface paths {
           };
           content: {
             "application/json": {
-              conversations: components["schemas"]["Conversation"][];
+              conversations: components["schemas"]["FoundConversation"][];
             };
           };
         };
@@ -8240,6 +8240,9 @@ export interface components {
         sent: boolean;
       }[];
       notEmailed: string[];
+    };
+    FoundConversation: components["schemas"]["Conversation"] & {
+      matchCount: number;
     };
     Draft: {
       id: string;

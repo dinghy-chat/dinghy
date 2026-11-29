@@ -38,7 +38,11 @@ While a visitor with an open conversation types in the widget, the thread shows 
 
 **Visitors** shows who is on your site now: a world map with a yellow dot for each country, larger with more people, and below it each open page with its country, the visitor's local time, the page, how long they have been on the site, their device and where they came from. A visitor who has chatted shows their name and **Chatting**, which opens their conversation, or **Waiting** with the minutes since their last message when it still has no reply. The filters at the top show **Everyone**, **Chatting**, **Waiting** and **Known**, and next to the count of people on the site a small chart shows the last hour. Under the list, a line gives the median and longest time on site of the people listed, and how many are in daytime where they are. Below the map, **Pages now**, **Came from now**, **Countries** and **Devices** count the people here now. The site's numbers over a period are on [Analytics](#see-how-support-is-going). The number next to **Visitors** in the sidebar counts them. A tab leaves the list a minute and a half after it closes or goes to the background. [What the widget sends](add-to-your-site.md#what-operators-see-about-a-visitor) explains what this collects.
 
-To find a conversation, type at least three characters in the search box above the list. It searches open and closed conversations by the visitor's name, email or user ID, and by what anyone wrote, and shows the matching message under each one. Press Escape or empty the box to go back to the list.
+To find a conversation, type at least three characters in the search box above the list. It searches open and closed conversations by the visitor's name, email or user ID, and by what anyone wrote, including notes. Each result shows the matching message under it with your words marked, and how many messages match, such as **3 matches**. Press Escape or empty the box to go back to the list.
+
+A conversation that you open from the search opens with its find bar at the top, at the newest message that holds your words, with every match marked. To find words in any conversation, choose **Find in this conversation** in its **…** menu, or press **F**. The bar counts the messages that hold the words, such as **2 of 5**. Press Enter or the up arrow for an older match, Shift+Enter or the down arrow for a newer one, and Esc or the cross to close the bar.
+
+When you scroll up in a conversation, a new message does not move you down. A round arrow at the bottom takes you back to the newest message, and shows a blue dot when a message came in below. Your own reply always takes you down.
 
 Under the visitor's name, the header shows their email and user ID, when the name does not already show them, and the page where they started. The next line shows **Chat is open** while the visitor has the chat open, or when they were last seen, then their browser and system, such as "Chrome on macOS". Below that is the last page they were on, which opens in a new tab; when it is the page where they started, the header names it only once. If Dinghy cannot tell whether they are online, it says nothing about it. On the right are the controls:
 
@@ -73,6 +77,7 @@ Press **?** anywhere in the app, or open **Help** at the bottom of the sidebar, 
 | **Shift+E** | Closes the conversation and opens the next one in the list. On a closed conversation, reopens it |
 | **A** and **I** | Open **Who answers**, or assign the conversation to you |
 | **L** | Opens the conversation's labels |
+| **F** | Opens the find bar, to find words in the conversation |
 | **.** | Opens the **…** menu |
 | **P** | Shows or hides the visitor's panel |
 | **Esc** | Leaves the reply box, so the keys work again. On a small screen, it also goes back to the list |
