@@ -3,6 +3,7 @@ import * as SplashScreen from "expo-splash-screen";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
+  Appearance,
   AppState,
   Keyboard,
   KeyboardAvoidingView,
@@ -1049,6 +1050,10 @@ function AppContent() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const isNight = displayTheme(session != null, theme ?? "system", systemTheme) === "dark";
   const palette = isNight ? night : day;
+  // Native alerts, action sheets and keyboards follow the app's theme, not the phone's.
+  const nativeTheme =
+    session == null ? "light" : theme === "light" || theme === "dark" ? theme : "unspecified";
+  useEffect(() => Appearance.setColorScheme(nativeTheme), [nativeTheme]);
   useEffect(() => {
     let active = true;
     void readThemePreference().then(

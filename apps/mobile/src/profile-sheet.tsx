@@ -21,7 +21,7 @@ import { Avatar, readableError } from "./common";
 import { fonts } from "./fonts";
 import { Icon } from "./icon";
 import { Sheet } from "./sheet";
-import { night, type Palette } from "./theme";
+import type { Palette } from "./theme";
 import type { Me } from "./types";
 
 export function ProfileSheet({
@@ -91,7 +91,6 @@ export function ProfileSheet({
           options: [t("mobileChoosePhoto"), t("mobileRemovePhoto"), t("cancel")],
           destructiveButtonIndex: 1,
           cancelButtonIndex: 2,
-          userInterfaceStyle: palette === night ? "dark" : "light",
         },
         (index) => {
           if (index === 0) choosePhoto();
