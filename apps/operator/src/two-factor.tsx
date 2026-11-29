@@ -47,7 +47,12 @@ function QrCode({ text }: { text: string }) {
     .flatMap((row, y) => row.map((dark, x) => (dark ? `M${x} ${y}h1v1h-1z` : "")))
     .join("");
   return (
-    <svg className="qr" viewBox={`0 0 ${size} ${size}`} role="img" aria-label={t("twoFactorQr")}>
+    <svg
+      className="qr private"
+      viewBox={`0 0 ${size} ${size}`}
+      role="img"
+      aria-label={t("twoFactorQr")}
+    >
       <rect width={size} height={size} fill="#fff" />
       <path d={squares} fill="#000" />
     </svg>
@@ -140,7 +145,7 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone(): void }) {
     <div className="stack" role="status">
       <strong>{t("twoFactorRecoveryTitle")}</strong>
       <p className="hint">{t("twoFactorRecoveryHelp")}</p>
-      <ul className="recovery-codes">
+      <ul className="recovery-codes private">
         {codes.map((code) => (
           <li key={code}>
             <code>{code}</code>
@@ -154,7 +159,7 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone(): void }) {
           label={t("twoFactorRecoveryCopy")}
         />
         <a
-          className="pill small"
+          className="pill small private"
           href={`data:text/plain;charset=utf-8,${encodeURIComponent(`${text}\n`)}`}
           download={RECOVERY_FILE}
         >

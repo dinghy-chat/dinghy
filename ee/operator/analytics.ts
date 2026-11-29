@@ -1,20 +1,51 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
 import type { Meta } from "../../apps/operator/src/api.ts";
+import { fixedTexts } from "../../apps/operator/src/text.ts";
 
 /**
  * PostHog for Dinghy Cloud's app: page views, signup steps and session replay. Only the cloud's server
  * names a project, so a self-hosted app loads nothing. PostHog's cookie is shared with dinghy.chat, so
  * a visit to the website and the signup that follows belong to one person.
  *
- * The workspace's screens show customers' chats, so replay blocks them whole: it records the sidebar
- * and the clicks, and an empty box for the rest. Clicks carry no text or attributes, typed text is
- * masked, and addresses lose their query, which can hold a sign-in token.
+ * The workspace's screens show customers' chats, so replay records them with the app's own words
+ * readable, every other letter replaced by "*", and their images left out. Attributes that can hold
+ * text or an address are starred the same way, and the app's `private` elements, such as two-factor
+ * keys, are left out everywhere. Clicks carry no text or attributes, typed text is masked, and addresses
+ * lose their query, which can hold a sign-in token.
  */
 type Method = "capture" | "identify" | "reset";
 type PostHog = Record<Method, (...args: unknown[]) => void>;
 
-/** The Inbox's content area, and the dialogs, toasts and tooltips outside it. */
-const CUSTOMER_DATA = ".stage, dialog, .toasts, .tooltip";
+/** The workspace's content area, the sign-in pages, and the dialogs, toasts and tooltips. */
+const CUSTOMER_DATA = ".stage, .signin, dialog, .toasts, .tooltip";
+/** A chat message, starred even where its words match the app's. */
+const MESSAGE = ".msg";
+/** What's new, which Dinghy writes. */
+const APP_COPY = ".updates";
+/** Attributes that only draw the page. Every other one can hold a customer's words or an address. */
+const LAYOUT_ATTRIBUTE =
+  /^(rr_.+|class|style|role|type|tabindex|disabled|hidden|open|checked|selected|readonly|multiple|rows|cols|dir|width|height|viewBox|d|fill|fill-rule|clip-rule|stroke(-.+)?|cx|cy|r|rx|ry|x|y|x1|x2|y1|y2|points|transform|opacity|xmlns|focusable|aria-(hidden|expanded|selected|pressed|checked|current|disabled|modal|live|busy|haspopup|invalid|orientation)|data-(shortcut|index|folded|color))$/;
+/**
+ * Left out whole: the app's secrets, such as two-factor keys, the file pickers, whose value is a file
+ * name, the live map, whose dots and zoom place visitors, and images: a customer's photo or one sent in a chat.
+ */
+const LEFT_OUT =
+  ".private, input[type=file], .live-map, .stage img, .signin img, dialog img, .toasts img, .tooltip img";
+
+/** Keeps the app's own words, such as a heading or a button, and stars every other letter. */
+function maskCustomerText(text: string, element?: Element): string {
+  const ours =
+    element?.closest(APP_COPY) != null ||
+    (fixedTexts.has(text.trim()) && element?.closest(MESSAGE) == null);
+  return ours ? text : text.replace(/\S/g, "*");
+}
+
+/** Stars an attribute that can hold text or an address in the places that show customer data. */
+function maskCustomerAttribute(name: string, value: string, element?: Element): string {
+  if (LAYOUT_ATTRIBUTE.test(name) || element?.closest(CUSTOMER_DATA) == null) return value;
+  return maskCustomerText(value, element);
+}
+
 const METHODS: Method[] = ["capture", "identify", "reset"];
 
 let operatorId: string | null = null;
@@ -54,7 +85,10 @@ export function startAnalytics(analytics: Meta["analytics"]): void {
     before_send: stripQueries,
     session_recording: {
       maskAllInputs: true,
-      blockSelector: CUSTOMER_DATA,
+      maskTextSelector: CUSTOMER_DATA,
+      maskTextFn: maskCustomerText,
+      maskAttributeFn: maskCustomerAttribute,
+      blockSelector: LEFT_OUT,
       // Network timings would list the addresses of customers' images.
       maskCapturedNetworkRequestFn: () => null,
     },

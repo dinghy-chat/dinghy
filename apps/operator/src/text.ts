@@ -2178,6 +2178,11 @@ Ask me before you change anything outside the install. Never ask for a secret or
 
 export type TextId = keyof typeof en;
 
+/** The app's own words with no value filled in, which session replay leaves readable. */
+export const fixedTexts: ReadonlySet<string> = new Set(
+  Object.values(en).filter((text) => !text.includes("{")),
+);
+
 type Values = Record<string, string | number>;
 
 /** The text key for `count` things: `one` for 1, else `many`. */
