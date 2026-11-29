@@ -6,15 +6,17 @@ import type { Meta } from "../../apps/operator/src/api.ts";
  * names a project, so a self-hosted app loads nothing. PostHog's cookie is shared with dinghy.chat, so
  * a visit to the website and the signup that follows belong to one person.
  *
- * The workspace's screens show customers' chats, so replay blocks them whole: it records the sidebar
- * and the clicks, and an empty box for the rest. Clicks carry no text or attributes, typed text is
- * masked, and addresses lose their query, which can hold a sign-in token.
+ * The workspace's screens show customers' chats, so replay records their layout with every letter of
+ * their text replaced by "*" and their images left out. Clicks carry no text or attributes, typed text
+ * is masked, and addresses lose their query, which can hold a sign-in token.
  */
 type Method = "capture" | "identify" | "reset";
 type PostHog = Record<Method, (...args: unknown[]) => void>;
 
-/** The Inbox's content area, and the dialogs, toasts and tooltips outside it. */
+/** The workspace's content area, and the dialogs, toasts and tooltips outside it. */
 const CUSTOMER_DATA = ".stage, dialog, .toasts, .tooltip";
+/** Images in those places: a customer's photo or an image sent in a chat. */
+const CUSTOMER_IMAGES = ".stage img, dialog img, .toasts img, .tooltip img";
 const METHODS: Method[] = ["capture", "identify", "reset"];
 
 let operatorId: string | null = null;
@@ -54,7 +56,8 @@ export function startAnalytics(analytics: Meta["analytics"]): void {
     before_send: stripQueries,
     session_recording: {
       maskAllInputs: true,
-      blockSelector: CUSTOMER_DATA,
+      maskTextSelector: CUSTOMER_DATA,
+      blockSelector: CUSTOMER_IMAGES,
       // Network timings would list the addresses of customers' images.
       maskCapturedNetworkRequestFn: () => null,
     },
