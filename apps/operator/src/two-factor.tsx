@@ -137,7 +137,7 @@ function CodeForm({
 function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone(): void }) {
   const text = codes.join("\n");
   return (
-    <div className="stack" role="status">
+    <div className="stack private" role="status">
       <strong>{t("twoFactorRecoveryTitle")}</strong>
       <p className="hint">{t("twoFactorRecoveryHelp")}</p>
       <ul className="recovery-codes">
@@ -181,7 +181,7 @@ function Setup({
   onCancel(): void;
 }) {
   return (
-    <div className="stack">
+    <div className="stack private">
       <p className="hint">{t("twoFactorScan")}</p>
       <QrCode text={uri} />
       <CopyField

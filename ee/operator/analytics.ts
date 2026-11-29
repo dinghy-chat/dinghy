@@ -8,19 +8,36 @@ import { fixedTexts } from "../../apps/operator/src/text.ts";
  * a visit to the website and the signup that follows belong to one person.
  *
  * The workspace's screens show customers' chats, so replay records them with the app's own words
- * readable, every other letter replaced by "*", and their images left out. Clicks carry no text or
- * attributes, typed text is masked, and addresses lose their query, which can hold a sign-in token.
+ * readable, every other letter replaced by "*", and their images left out. Attributes that hold text
+ * or an address are starred the same way, and the app's `private` elements, such as two-factor keys,
+ * are left out everywhere. Clicks carry no text or attributes, typed text is masked, and addresses
+ * lose their query, which can hold a sign-in token.
  */
 type Method = "capture" | "identify" | "reset";
 type PostHog = Record<Method, (...args: unknown[]) => void>;
 
 /** The workspace's content area, and the dialogs, toasts and tooltips outside it. */
 const CUSTOMER_DATA = ".stage, dialog, .toasts, .tooltip";
+/** A chat message, starred even where its words match the app's. */
+const MESSAGE = ".msg";
+/** Attributes that can hold a customer's words or an address. */
+const TEXT_ATTRIBUTE =
+  /^(title|alt|placeholder|href|src|srcset|download|value|content|aria-(label|description|valuetext|placeholder|roledescription)|data-(tip|label|value|placeholder))$/;
+/** Images in those places, a customer's photo or an image sent in a chat, and the app's secrets. */
+const LEFT_OUT = ".private, .stage img, dialog img, .toasts img, .tooltip img";
+
 /** Keeps the app's own words, such as a heading or a button, and stars every other letter. */
-const maskCustomerText = (text: string) =>
-  fixedTexts.has(text.trim()) ? text : text.replace(/\S/g, "*");
-/** Images in those places: a customer's photo or an image sent in a chat. */
-const CUSTOMER_IMAGES = ".stage img, dialog img, .toasts img, .tooltip img";
+function maskCustomerText(text: string, element?: Element): string {
+  const ours = fixedTexts.has(text.trim()) && element?.closest(MESSAGE) == null;
+  return ours ? text : text.replace(/\S/g, "*");
+}
+
+/** Stars an attribute that holds text or an address in the places that show customer data. */
+function maskCustomerAttribute(name: string, value: string, element?: Element): string {
+  if (!TEXT_ATTRIBUTE.test(name) || element?.closest(CUSTOMER_DATA) == null) return value;
+  return maskCustomerText(value, element);
+}
+
 const METHODS: Method[] = ["capture", "identify", "reset"];
 
 let operatorId: string | null = null;
@@ -62,7 +79,8 @@ export function startAnalytics(analytics: Meta["analytics"]): void {
       maskAllInputs: true,
       maskTextSelector: CUSTOMER_DATA,
       maskTextFn: maskCustomerText,
-      blockSelector: CUSTOMER_IMAGES,
+      maskAttributeFn: maskCustomerAttribute,
+      blockSelector: LEFT_OUT,
       // Network timings would list the addresses of customers' images.
       maskCapturedNetworkRequestFn: () => null,
     },
