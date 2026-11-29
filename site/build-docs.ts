@@ -456,23 +456,31 @@ function render(page: Page): Rendered {
   const lede = isLede ? marked.parseInline((ledeToken as Tokens.Paragraph).text) : "";
   const body = tokens.filter((_, index) => index !== titleAt && (!lede || index !== ledeAt));
   const html = chatQuotes(marked.parser(body));
-  return { title, lede: typeof lede === "string" ? lede : "", html, sections, images, faqs: faqsOf(marked, body) };
+  return { title, lede: typeof lede === "string" ? lede : "", html, sections, images, faqs: faqsOf(body) };
 }
 
-const isFaqHeading = (token: Token) => token.type === "heading" && token.depth === 2 && /\b(faq|questions)\b/i.test(token.text);
+/** The headings that start a page's FAQ section. */
+const FAQ_HEADINGS = new Set(["FAQ", "Questions people ask"]);
 
-/** Reads the FAQ section's questions. Call it after the page's own parse, which numbers the code blocks. */
-function faqsOf(marked: Marked, tokens: Token[]): Rendered["faqs"] {
-  const start = tokens.findIndex(isFaqHeading);
+/** A renderer with no page state, for the structured data: the page's own one numbers code blocks and
+ * collects sections and images. */
+const PLAIN_MARKED = new Marked({ gfm: true });
+
+/** The FAQ section's questions, each from its h3 and the text under it. */
+function faqsOf(tokens: Token[]): Rendered["faqs"] {
+  const start = tokens.findIndex(
+    (token) => token.type === "heading" && token.depth === 2 && FAQ_HEADINGS.has(token.text),
+  );
   if (start < 0) return [];
-  const faqs: { question: string; answer: Token[] }[] = [];
+  const faqs: { question: Token; answer: Token[] }[] = [];
   for (const token of tokens.slice(start + 1)) {
     if (token.type === "heading" && token.depth <= 2) break;
-    if (token.type === "heading" && token.depth === 3) faqs.push({ question: plain(marked.parseInline(token.text) as string), answer: [] });
+    if (token.type === "heading" && token.depth === 3) faqs.push({ question: token, answer: [] });
     else faqs.at(-1)?.answer.push(token);
   }
+  const text = (tokens: Token[]) => plain(PLAIN_MARKED.parser(tokens)).replace(/\s+/g, " ").trim();
   return faqs
-    .map(({ question, answer }) => ({ question, answer: plain(marked.parser(answer)).replace(/\s+/g, " ").trim() }))
+    .map(({ question, answer }) => ({ question: text([question]), answer: text(answer) }))
     .filter((faq) => faq.answer);
 }
 
