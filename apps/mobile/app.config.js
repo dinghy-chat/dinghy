@@ -8,6 +8,10 @@ module.exports = {
   ios: {
     buildNumber: "15",
     config: { usesNonExemptEncryption: false },
+    // The share sheet's Save Image adds a chat image to Photos.
+    infoPlist: {
+      NSPhotoLibraryAddUsageDescription: "Dinghy Chat saves the images you choose to Photos.",
+    },
     bundleIdentifier: "chat.dinghy.operator",
     icon: { light: "./assets/icon.png", dark: "./assets/icon.png" },
     supportsTablet: false,

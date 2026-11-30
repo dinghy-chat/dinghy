@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- The mobile app's full-screen image viewer has a share button next to the close button. It opens the phone's share sheet, which has **Save Image** to put the image in Photos.
+
 ## [0.61.0] - 2026-11-30
 
 ### Added
