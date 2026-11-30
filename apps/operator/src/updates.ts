@@ -22,6 +22,14 @@ export interface Update {
 /** Newest first. Add a new entry at the top, in the pull request that makes the change. */
 export const UPDATES: Update[] = [
   {
+    id: "find-in-conversation",
+    date: "2026-11-29",
+    kind: "feature",
+    title: "Find words in a conversation",
+    text: "Search results mark your words and count the matching messages. A conversation you open from a search shows its matches, and Enter steps through them. Press F, or use the … menu, to find words in any conversation. When you scroll up, an arrow takes you back to the newest message. The mobile app does all of this too.",
+    docs: "operator-guide#answer-a-chat",
+  },
+  {
     id: "mobile-offline-replies",
     date: "2026-11-28",
     kind: "fix",

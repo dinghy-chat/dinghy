@@ -40,6 +40,9 @@
   --red: #e5352b;
   --red-deep: #bf241b;
   --cream: #fff8df;
+  /* Found words: every match, and the matches in the message the find bar shows. */
+  --mark: light-dark(#ffe9a3, #5a4a10);
+  --mark-now: #ffc917;
   --line: light-dark(#e6e4dd, #263443);
   --text: light-dark(#44546a, #b9c5d2);
   --mute: light-dark(#5f6e80, #8e9cad);
@@ -3237,6 +3240,82 @@ img.ws-tile {
   border-radius: 50%;
   background: var(--green);
   vertical-align: 1px;
+}
+/* The log, and the button over its bottom edge that goes back to the newest line. */
+.log-wrap {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+/* The find bar over the log, and the words it finds. */
+.find-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 12px 8px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--mute);
+}
+.find-bar input {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  margin-left: 6px;
+  border-radius: 999px;
+}
+.find-count {
+  padding: 0 6px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.find-bar .icon-button {
+  width: 34px;
+  height: 34px;
+}
+::highlight(find) {
+  background: var(--mark);
+  color: inherit;
+}
+::highlight(find-now) {
+  background: var(--mark-now);
+  color: var(--map-ink);
+}
+.row mark {
+  border-radius: 2px;
+  background: var(--mark);
+  color: inherit;
+}
+.to-newest {
+  position: absolute;
+  right: 50%;
+  bottom: 14px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--navy);
+  transform: translateX(50%);
+}
+.to-newest:hover {
+  background: var(--soft);
+}
+/* A line came in below while the operator read further up. */
+.to-newest.missed::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--blue);
 }
 .log {
   display: flex;

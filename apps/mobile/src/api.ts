@@ -5,6 +5,7 @@ import { t } from "../../operator/src/text.ts";
 import type {
   AlertSettings,
   Conversation,
+  FoundConversation,
   Label,
   LabelColor,
   Me,
@@ -184,6 +185,17 @@ export class DinghyApi {
     } catch {
       return conversation;
     }
+  }
+
+  /** Open and closed conversations by the visitor's details or a message's text, at most 50. */
+  async searchConversations(query: string): Promise<FoundConversation[]> {
+    const { conversations } = await this.call<{ conversations: FoundConversation[] }>(
+      this.workspace(`/conversations/search?${new URLSearchParams({ q: query })}`),
+    );
+    return conversations.map((item) => ({
+      ...this.withVisitorPicture(item),
+      matchCount: item.matchCount,
+    }));
   }
 
   liveVisitorCount(): Promise<{ count: number | null }> {

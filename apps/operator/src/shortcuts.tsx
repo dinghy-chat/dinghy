@@ -161,6 +161,7 @@ const GROUPS: { title: TextId; rows: [keys: string, text: TextId][] }[] = [
       ["a", "keysAssign"],
       ["i", "keysAssignMe"],
       ["l", "keysLabels"],
+      ["f", "keysFind"],
       [".", "keysMore"],
       ["p", "keysPanel"],
     ],

@@ -52,6 +52,9 @@ type Handler =
   | { kind: "team"; since: string }
   | null;
 
+/** A search result, with how many messages and notes hold the words. */
+export type FoundConversation = Conversation & { matchCount: number };
+
 export type Conversation = {
   id: string;
   status: "open" | "closed";

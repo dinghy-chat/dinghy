@@ -83,6 +83,7 @@ export function ThreadHead({
   onGiveBack,
   emailAvailable,
   panel,
+  onFind,
 }: {
   conversation: Conversation;
   welcome: WelcomeChat | null;
@@ -109,6 +110,8 @@ export function ThreadHead({
   onGiveBack(): void;
   /** This server sends email, so a transcript can go. */
   emailAvailable: boolean;
+  /** Opens the find bar, or puts the caret in it. */
+  onFind(): void;
 }) {
   const closed = conversation.status === "closed";
   const keysOn = useShortcutsOn();
@@ -119,6 +122,12 @@ export function ThreadHead({
       ? t("transcriptNoEmail")
       : undefined;
   const more: MenuItem[] = [
+    {
+      label: t("findLabel"),
+      lead: <Icon name="search" size={18} />,
+      shortcut: "f",
+      onSelect: onFind,
+    },
     ...(canGiveBack
       ? [{ label: t("giveBack"), lead: <Icon name="robot" size={18} />, onSelect: onGiveBack }]
       : []),

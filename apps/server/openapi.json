@@ -1598,6 +1598,22 @@
         },
         "required": ["readSeq", "emails", "notEmailed"]
       },
+      "FoundConversation": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Conversation"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "matchCount": {
+                "type": "integer"
+              }
+            },
+            "required": ["matchCount"]
+          }
+        ]
+      },
       "Draft": {
         "type": "object",
         "properties": {
@@ -10512,7 +10528,7 @@
           }
         ],
         "summary": "Search open and closed conversations, newest activity first",
-        "description": "Matches the visitor's name, email or user ID, or the text of a message, ignoring case. A conversation found by a message shows that message as its `lastMessage`.",
+        "description": "Matches the visitor's name, email or user ID, or the text of a message, ignoring case. A conversation found by a message shows that message as its `lastMessage`, and `matchCount` counts the messages and notes that hold the text.",
         "parameters": [
           {
             "schema": {
@@ -10545,7 +10561,7 @@
                     "conversations": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/Conversation"
+                        "$ref": "#/components/schemas/FoundConversation"
                       }
                     }
                   },

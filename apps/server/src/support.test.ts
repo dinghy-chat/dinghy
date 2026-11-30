@@ -586,7 +586,7 @@ describe("search", () => {
     return {
       status: response.status,
       body: (await response.json()) as {
-        conversations: { id: string; lastMessage: { body: string } | null }[];
+        conversations: { id: string; lastMessage: { body: string } | null; matchCount: number }[];
       },
     };
   };
@@ -624,6 +624,22 @@ describe("search", () => {
       lastMessage: { body: string; fromVisitor: boolean } | null;
     }[];
     expect(row?.lastMessage).toMatchObject({ body: `Refund ${tag} please`, fromVisitor: false });
+  });
+
+  test("counts the messages and notes that hold the text", async () => {
+    const tag = randomUUID().slice(0, 8);
+    const token = await hostToken({ name: `Counted ${tag}` }, `user-${tag}`);
+    const { conversationId } = await send(token, `Parcel ${tag} is late`);
+    await send(token, `Where is parcel ${tag}?`);
+    await send(token, "Hello?");
+    await asOperator(inA(`/conversations/${conversationId}/messages`), ownerCookie, {
+      method: "POST",
+      body: JSON.stringify({ clientId: randomUUID(), body: `Checked PARCEL ${tag}`, note: true }),
+    });
+    const count = async (q: string) => (await search(q)).body.conversations[0]?.matchCount;
+    expect(await count(`parcel ${tag}`)).toBe(3);
+    // Found by the visitor's name, with no message that holds it.
+    expect(await count(`counted ${tag}`)).toBe(0);
   });
 
   test("% and _ match only themselves", async () => {

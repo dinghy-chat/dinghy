@@ -58,6 +58,10 @@ export const day = {
   cover: "#e3f2ee",
   coverInk: "#142f3c",
   coverSub: "#264654",
+  /** Found words: every match, and the matches in the message the find bar shows. */
+  mark: "#ffe9a3",
+  markNow: "#ffc917",
+  markNowInk: "#122a36",
 };
 
 export type Palette = typeof day;
@@ -89,6 +93,9 @@ export const night: Palette = {
   cover: "#162b40",
   coverInk: "#f5efe0",
   coverSub: "#d2e1e7",
+  mark: "#5a4a10",
+  markNow: "#ffc917",
+  markNowInk: "#122a36",
 };
 
 export const styles = StyleSheet.create({

@@ -12,6 +12,8 @@ const paths = {
   androidBack: "M20 12H4m7-7-7 7 7 7",
   next: "m9 6 6 6-6 6",
   down: "m6 9 6 6 6-6",
+  up: "m6 15 6-6 6 6",
+  newest: "M12 4v15m-6-6 6 6 6-6",
   more: "M4 12h.3m7.4 0h.3m7.4 0h.3",
   vertical: "M12 4v.3m0 7.4v.3m0 7.4v.3",
   inbox: "M3 13l3-8h12l3 8v7H3z M3 13h5l2 3h4l2-3h5",

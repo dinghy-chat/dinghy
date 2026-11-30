@@ -4,6 +4,13 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- Search results in the inbox mark the words they matched, start the preview near them and count the matching messages. A conversation opened from a search opens a find bar at the newest match. **F**, or **Find in this conversation** in the **…** menu, opens the find bar in any conversation, to step through the messages that hold some words.
+- When you scroll up in a conversation, a new message no longer moves you down. An arrow takes you back to the newest message, with a dot when one came in below.
+- The mobile app's inbox search also finds closed conversations and words in messages, marks them and counts the matches. A conversation opened from a search, or **Find in this conversation** in its **…** menu, shows a find bar that steps through the matches. An arrow takes you back to the newest message when you scroll up.
+- API: each conversation that `GET /v1/operator/workspaces/{workspaceId}/conversations/search` returns has `matchCount`, the number of its messages and notes that hold the text.
+
 ### Fixed
 
 - The mobile app explains when it loses its connection. Text replies stay on the phone and send when the app reconnects.

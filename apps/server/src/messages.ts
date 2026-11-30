@@ -2084,7 +2084,8 @@ export const containing = (text: string) => `%${text.replace(/[\\%_]/g, "\\$&")}
 
 /**
  * Conversations, open and closed, whose visitor's name, email or user ID, or one of whose messages,
- * holds the text, newest activity first. A match in a message becomes the preview.
+ * holds the text, newest activity first. A match in a message becomes the preview, and
+ * `matchCount` counts the messages and notes that hold it.
  */
 export async function searchConversations(
   tx: Transaction,
@@ -2092,7 +2093,7 @@ export async function searchConversations(
   operatorId: string | null,
   text: string,
   limit: number,
-): Promise<ConversationSummary[]> {
+): Promise<(ConversationSummary & { matchCount: number })[]> {
   const pattern = containing(text);
   // The matches first, so the previews below are read for one page of them only. The trigram index
   // on (workspace_id, body) serves this. Under row-level security Postgres uses only its workspace
@@ -2134,6 +2135,18 @@ export async function searchConversations(
     .orderBy(desc(message.seq))
     .limit(1)
     .as("hit");
+  const hits = tx
+    .select({ count: sql<number>`count(*)::int`.as("count") })
+    .from(message)
+    .where(
+      and(
+        eq(message.workspaceId, workspaceId),
+        eq(message.conversationId, conversation.id),
+        isNull(message.deletedAt),
+        ilike(message.body, pattern),
+      ),
+    )
+    .as("hits");
   const newest = tx
     .select({
       body: message.body,
@@ -2161,6 +2174,7 @@ export async function searchConversations(
       hasReadyDraft: hasReadyDraft(operatorId),
       unread: unreadBy(operatorId),
       hitBody: hit.body,
+      matchCount: hits.count,
       lastBody: previewBody(newest.body, newest.metadata),
       lastKind: newest.kind,
       lastAuthorVisitorId: newest.authorVisitorId,
@@ -2169,6 +2183,7 @@ export async function searchConversations(
     .from(conversation)
     .innerJoin(visitor, joinVisitor())
     .leftJoinLateral(hit, sql`true`)
+    .innerJoinLateral(hits, sql`true`)
     .leftJoinLateral(newest, sql`true`)
     .where(and(eq(conversation.workspaceId, workspaceId), inArray(conversation.id, matched)))
     .orderBy(desc(conversation.updatedAt), desc(conversation.id));

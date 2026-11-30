@@ -114,6 +114,7 @@ export function Thread({
   onLoaded,
   inView,
   clicked,
+  find,
   onRead,
   onOpenContact,
   onOpenConversation,
@@ -162,12 +163,31 @@ export function Thread({
   inView: boolean;
   /** The operator opened it with a click, so the caret goes in the reply box. */
   clicked: boolean;
+  /**
+   * The inbox search's words, when it found this conversation by its messages. Each opening from
+   * the search is a new object, so the find bar opens again after the operator closed it.
+   */
+  find: { words: string } | null;
   /** The operator read this conversation. */
   onRead(conversationId: string): void;
   onOpenContact(visitorId: string): void;
   onOpenConversation(id: string, status: "open" | "closed"): void;
 }) {
   const [problem, setProblem] = useState<TextId | null>(null);
+  // The find bar's words, or null while it is closed. A search result opens it with its words.
+  const [finding, setFinding] = useState<{ query: string; opening: object } | null>(
+    find === null ? null : { query: find.words, opening: find },
+  );
+  const [findAsks, setFindAsks] = useState(0);
+  useEffect(() => {
+    if (find !== null) setFinding({ query: find.words, opening: find });
+  }, [find]);
+  // Scrolled up, a new message is not seen yet, so it is not read either.
+  const [away, setAway] = useState(false);
+  const openFind = () => {
+    setFinding((current) => current ?? { query: "", opening: {} });
+    setFindAsks((asks) => asks + 1);
+  };
   // A failure shows below the thread unless `report` puts it elsewhere.
   const act: Act = async (work, { fallback = "actionFailed", report = setProblem } = {}) => {
     setProblem(null);
@@ -192,7 +212,7 @@ export function Thread({
     onLoaded,
   });
   const { conversation, online, welcome, receipts, lines, sendFiles } = thread;
-  useMarkRead(api, conversationId, lines, inView, onRead);
+  useMarkRead(api, conversationId, lines, inView && !away, onRead);
   const actions = useMessageActions({ api, conversationId, act, keep: thread.keep });
   const suggestions = useSuggestedReplies({
     api,
@@ -204,17 +224,17 @@ export function Thread({
   const { quoting, setQuoting, info, setInfo, deleting, setDeleting } = actions;
   // A click on the row puts the caret in the reply once the chat loads, unless the operator
   // already moved the focus elsewhere.
-  const loaded = conversation !== null;
+  const hasConversation = conversation !== null;
   useEffect(() => {
     const focused = document.activeElement;
     if (
-      loaded &&
+      hasConversation &&
       clicked &&
       (focused === document.body || focused?.matches('.row[aria-current="true"]'))
     ) {
       focusComposer();
     }
-  }, [loaded, clicked]);
+  }, [hasConversation, clicked]);
   // A reply to a message goes in the box, so the caret goes there.
   useEffect(() => {
     if (quoting !== null) focusComposer();
@@ -284,6 +304,7 @@ export function Thread({
       ? {}
       : {
           r: () => write("reply"),
+          f: openFind,
           n: () => write("note"),
           // It takes Shift, so a stray E does not close a chat.
           // biome-ignore lint/correctness/noComponentHookFactories: a key name, not a component.
@@ -410,6 +431,7 @@ export function Thread({
           onGiveBack={() => void change.giveBack()}
           emailAvailable={emailAvailable}
           panel={panel}
+          onFind={openFind}
         />
         {change.confirming && (
           <Confirm
@@ -458,6 +480,18 @@ export function Thread({
           typingDraft={typingDraft}
           botTyping={botTyping}
           draftCount={suggestions.drafts.length}
+          scrolled={{ away, onAway: setAway }}
+          loaded={thread.loaded}
+          find={
+            finding === null
+              ? null
+              : {
+                  ...finding,
+                  focusAsks: findAsks,
+                  setQuery: (query) => setFinding({ ...finding, query }),
+                  close: () => setFinding(null),
+                }
+          }
           drafts={<DraftCards drafts={suggestions.drafts} {...draftHandlers} />}
           olderDrafts={{
             node: <OlderDrafts drafts={suggestions.drafts} {...draftHandlers} />,

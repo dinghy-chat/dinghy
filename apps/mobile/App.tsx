@@ -71,8 +71,15 @@ const THREAD_CACHE_LIMIT = 5;
 // Each screen draws its own header, so the native bar stays hidden.
 const HIDDEN_HEADER = { hidden: true } as const;
 
-/** The conversation on top of the tabs, with the draft it opened with. */
-type OpenThread = ThreadRoute & { conversation: Conversation; initialDraft: ReplyDraft };
+/**
+ * The conversation on top of the tabs, with the draft it opened with, and the search's words when a
+ * search found it by its messages.
+ */
+type OpenThread = ThreadRoute & {
+  conversation: Conversation;
+  initialDraft: ReplyDraft;
+  find: { words: string } | null;
+};
 
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
@@ -318,12 +325,17 @@ function SignedInApp({
   // The tabs stay mounted under the conversation, so their search, scroll and open contact are
   // still there after Back. A second open of the conversation on top refreshes it in place.
   const openConversation = useCallback(
-    (conversation: Conversation) => {
+    (conversation: Conversation, find: { words: string } | null = null) => {
       Keyboard.dismiss();
       const current = openedRef.current;
       const route = openThreadRoute(current, conversation.id, threadSerial.current + 1);
       threadTarget.current = { scope: scopeKey, conversationId: conversation.id };
-      if (route === current) {
+      if (current !== null && route === current) {
+        if (find !== null) {
+          const next = { ...current, find };
+          openedRef.current = next;
+          setOpened(next);
+        }
         void loadThread(conversation.id, false);
         return;
       }
@@ -335,7 +347,7 @@ function SignedInApp({
       } catch {
         setError(t("mobileReplySaveFailed"));
       }
-      const next = { ...route, conversation, initialDraft };
+      const next = { ...route, conversation, initialDraft, find };
       openedRef.current = next;
       setOpened(next);
       setThread(threadCache.current.get(conversation.id) ?? null);
@@ -849,6 +861,7 @@ function SignedInApp({
               <View style={styles.mainPage}>
                 {page === "inbox" && (
                   <InboxScreen
+                    api={api}
                     conversations={conversations}
                     isOffline={isOffline}
                     hasInbox={hasInbox}
@@ -1005,6 +1018,7 @@ function SignedInApp({
               api={api}
               bottomInset={insets.bottom}
               conversation={opened.conversation}
+              find={opened.find}
               isOffline={isOffline}
               loading={threadLoading}
               initialDraft={opened.initialDraft}

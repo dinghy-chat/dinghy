@@ -7,6 +7,7 @@ import {
 } from "../../../packages/widget/src/markdown.ts";
 import { t } from "../../operator/src/text.ts";
 import { fonts } from "./fonts";
+import { type Marked, markedParts } from "./marked-text";
 import type { Palette } from "./theme";
 import { displayLink } from "./thread-logic";
 
@@ -64,25 +65,28 @@ export function MessageMarkdown({
   tone,
   size = 16,
   lineHeight = 22,
+  marked = null,
 }: {
   source: string;
   palette: Palette;
   tone: MarkdownTone;
   size?: number;
   lineHeight?: number;
+  /** The find bar's words, marked in the text. */
+  marked?: Marked | null;
 }) {
   const base = { color: tone.ink, fontSize: size, lineHeight, fontFamily: fonts.body };
   const inline = (parts: Inline[], marks: Marks, key: string): React.ReactNode[] =>
     parts.map((part, index) => {
       const id = `${key}.${index}`;
-      if (typeof part === "string") return part;
+      if (typeof part === "string") return markedParts(part, marked, id);
       if (part.tag === "code") {
         return (
           <Text
             key={id}
             style={{ fontFamily: mono, fontSize: size - 2, backgroundColor: palette.codeWash }}
           >
-            {` ${part.text} `}
+            {markedParts(` ${part.text} `, marked, id)}
           </Text>
         );
       }
@@ -153,7 +157,7 @@ export function MessageMarkdown({
                   lineHeight: lineHeight - 4,
                 }}
               >
-                {block.text}
+                {markedParts(block.text, marked, key)}
               </Text>
             </View>
           );

@@ -744,6 +744,7 @@ test("the … menu blocks with the keyboard too", async ({ browser }) => {
   await expect(menu).toBeFocused();
   // Email transcript says why it is unavailable: this visitor gave no email.
   await expect(menu.getByRole("menuitem")).toHaveText([
+    "Find in this conversation",
     "Block",
     "Email transcriptThe visitor gave no email",
     "Snooze",
@@ -766,8 +767,9 @@ test("the … menu blocks with the keyboard too", async ({ browser }) => {
   await expect(menu).toHaveAttribute("aria-activedescendant", /-sub-0$/);
   await operator.keyboard.press("ArrowLeft");
   await expect(snooze).toHaveCount(0);
-  await expect(menu.getByRole("menuitem")).toHaveCount(4);
+  await expect(menu.getByRole("menuitem")).toHaveCount(5);
   await operator.keyboard.press("Home");
+  await operator.keyboard.press("ArrowDown");
   await operator.keyboard.press("Enter");
   await expect(operator.getByText("This visitor is blocked")).toBeVisible();
   await expect(more).toBeFocused();
