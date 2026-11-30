@@ -87,17 +87,20 @@ const AWAY_PT = 80;
 
 /**
  * Whether the operator scrolled up from the newest message in the inverted log, and whether a
- * message came in below since.
+ * message came in below since, by the newest message's position.
  */
-export function useNewestArrow(newestId: string | null) {
+export function useNewestArrow(newestSeq: string | null) {
   const [away, setAway] = useState(false);
   const [missed, setMissed] = useState(false);
-  const seen = useRef(newestId);
+  const seen = useRef(newestSeq);
   useEffect(() => {
-    if (newestId === seen.current) return;
-    seen.current = newestId;
-    if (away) setMissed(true);
-  }, [newestId, away]);
+    if (newestSeq === seen.current) return;
+    // A deleted newest message makes an older one the newest, which is nothing new.
+    const grew =
+      newestSeq !== null && (seen.current === null || BigInt(newestSeq) > BigInt(seen.current));
+    seen.current = newestSeq;
+    if (away && grew) setMissed(true);
+  }, [newestSeq, away]);
   const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     // The log is inverted, so an offset of 0 is the newest message.
     const far = event.nativeEvent.contentOffset.y > AWAY_PT;

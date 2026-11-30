@@ -41,6 +41,8 @@ import type { Conversation, Member, Message, Thread, Workspace } from "./types";
 
 /** How close to the newest message, in points, still follows a new message. */
 const NEWEST_SLACK = 80;
+/** How many times the find tries again to scroll to a row the list had not measured. */
+const SHOW_TRIES = 3;
 
 function SheetTools({ onClose, palette }: { onClose(): void; palette: Palette }) {
   return (
@@ -776,9 +778,16 @@ export function ThreadScreen({
   useEffect(() => {
     if (find !== null) setFinding({ query: find.words, opening: find, focus: false });
   }, [find]);
+  // The message the find scrolls to. A row the list has not measured yet takes a few tries, and
+  // each try finds the message again, as a new message moves every row.
+  const showing = useRef<{ id: string; tries: number } | null>(null);
+  const rowsNow = useRef(rows);
+  rowsNow.current = rows;
   const showMessage = (id: string, animated: boolean) => {
-    const index = rows.findIndex((row) => !isPending(row) && row.id === id);
-    if (index >= 0) list.current?.scrollToIndex({ index, viewPosition: 0.5, animated });
+    const index = rowsNow.current.findIndex((row) => !isPending(row) && row.id === id);
+    if (index < 0) return;
+    showing.current = { id, tries: 0 };
+    list.current?.scrollToIndex({ index, viewPosition: 0.5, animated });
   };
   const found = useThreadFind(finding, messages, thread !== null && !loading, showMessage);
   const foundIds = useMemo(() => new Set(found.ids), [found.ids]);
@@ -792,7 +801,7 @@ export function ThreadScreen({
               ? { backgroundColor: palette.markNow, color: palette.markNowInk }
               : { backgroundColor: palette.mark },
         };
-  const newestArrow = useNewestArrow(messages.at(-1)?.id ?? null);
+  const newestArrow = useNewestArrow(messages.at(-1)?.seq ?? null);
 
   const receiptByMessage = shownReceipts(messages, thread?.receipts ?? null);
   const canWrite =
@@ -1161,9 +1170,14 @@ export function ThreadScreen({
           // A row the list has not measured yet: go near it, then to it once it is drawn.
           onScrollToIndexFailed={({ index, averageItemLength }) => {
             list.current?.scrollToOffset({ offset: index * averageItemLength, animated: false });
-            requestAnimationFrame(() =>
-              list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false }),
-            );
+            const target = showing.current;
+            if (target === null || target.tries >= SHOW_TRIES) return;
+            target.tries += 1;
+            requestAnimationFrame(() => {
+              if (showing.current !== target) return;
+              showMessage(target.id, false);
+              if (showing.current !== null) showing.current.tries = target.tries;
+            });
           }}
           keyExtractor={(item) => (isPending(item) ? `pending-${item.clientId}` : item.id)}
           contentContainerStyle={screenStyles.log}

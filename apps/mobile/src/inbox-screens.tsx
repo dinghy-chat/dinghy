@@ -58,7 +58,8 @@ type SearchAnswer = { words: string; found: FoundConversation[] | null };
  * answer stale. After a failure the list stays on the conversations the phone has.
  */
 function useServerSearch(api: DinghyApi, query: string): SearchAnswer | null {
-  const wanted = query.trim();
+  // Spaces count once, as in the filter of the conversations on the phone.
+  const wanted = query.trim().replaceAll(/\s+/g, " ");
   const [answer, setAnswer] = useState<SearchAnswer | null>(null);
   useEffect(() => {
     if (wanted.length < SEARCH_MIN) return;
@@ -565,7 +566,7 @@ export function InboxScreen({
     return normalized(fields.join(" ")).includes(wanted);
   });
   const serverFound = answer?.found ?? null;
-  const awaitingServer = query.trim().length >= SEARCH_MIN && answer === null;
+  const awaitingServer = wanted.length >= SEARCH_MIN && answer === null;
   const searchResults =
     serverFound === null
       ? localResults
