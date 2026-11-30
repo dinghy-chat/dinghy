@@ -208,12 +208,13 @@ export function usePhotoComposer({
 type VisibleAttachment = Exclude<MessageAttachment, null>;
 
 /** The share sheet has Save Image for the photos, but only for a file on the phone. */
-async function shareImage(url: string) {
+async function shareImage(url: string): Promise<boolean> {
   try {
     const file = await File.downloadFileAsync(url, Paths.cache, { idempotent: true });
-    await Sharing.shareAsync(file.uri, { mimeType: file.type, UTI: "public.image" });
+    await Sharing.shareAsync(file.uri, { mimeType: file.type });
+    return true;
   } catch {
-    Alert.alert(t("imageSaveFailed"));
+    return false;
   }
 }
 
@@ -231,6 +232,7 @@ export function MessageAttachmentView({
   palette: Palette;
 }) {
   const [viewing, setViewing] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const sideStyle = fromVisitor ? attachmentStyles.incoming : attachmentStyles.outgoing;
 
@@ -345,8 +347,17 @@ export function MessageAttachmentView({
             <Pressable
               accessibilityLabel={t("imageSave")}
               accessibilityRole="button"
-              onPress={() => void shareImage(attachment.url)}
-              style={attachmentStyles.previewAction}
+              disabled={sharing}
+              onPress={async () => {
+                setSharing(true);
+                const shared = await shareImage(attachment.url);
+                setSharing(false);
+                if (shared) return;
+                // The signed address may have expired: fetch a new one for the next try.
+                Alert.alert(t("imageSaveFailed"));
+                void onReload();
+              }}
+              style={[attachmentStyles.previewAction, sharing && { opacity: 0.5 }]}
             >
               <Icon color="#ffffff" name="share" size={22} />
             </Pressable>
