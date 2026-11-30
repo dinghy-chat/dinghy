@@ -164,6 +164,13 @@ test("the find bar steps through the messages that hold the words, newest first"
   await expect(owner.locator(".bubble-row.flash")).toContainText("The refund for order A");
   await find.press("Shift+Enter");
   await expect(owner.locator(".find-count")).toHaveText("2 of 2");
+  // A new opening of the bar starts again at the newest match.
+  await find.press("Enter");
+  await expect(owner.locator(".find-count")).toHaveText("1 of 2");
+  await find.press("Escape");
+  await owner.keyboard.press("f");
+  await find.fill("refund");
+  await expect(owner.locator(".find-count")).toHaveText("2 of 2");
   await find.fill("nowhere");
   await expect(owner.locator(".find-count")).toHaveText("No matches");
   await find.press("Escape");
@@ -210,12 +217,26 @@ test("a search result in a long conversation opens on its newest match", async (
   // More than one page of messages, which the thread loads oldest first.
   for (let reply = 1; reply <= 110; reply++) await server.reply(`Checking, step ${reply}`);
   await say(customer, "Still no parcel 9921");
+  // Below the newest match, so only the find's jump shows it.
+  for (let reply = 1; reply <= 30; reply++) await server.reply(`Still checking, ${reply}`);
   const owner = await signedIn(browser, server, "owner@example.com");
   await owner.getByRole("searchbox", { name: "Search conversations" }).fill("parcel 9921");
   await expect(owner.locator(".row .chip", { hasText: "2 matches" })).toBeVisible();
   await owner.locator(".row").click();
   await expect(owner.locator(".find-count")).toHaveText("2 of 2");
   await expect(owner.locator(".msg", { hasText: "Still no parcel 9921" })).toBeInViewport();
+});
+
+test("a find mark never runs across paragraphs", async ({ browser }) => {
+  await visitor(browser, server, "/pricing", "Three paragraphs, please");
+  await server.reply("Your refund is on its way\n\nre\n\nfund");
+  const owner = await signedIn(browser, server, "owner@example.com");
+  await owner.locator(".row", { hasText: "Your refund is on its way" }).click();
+  await owner.locator(".log").click();
+  await owner.keyboard.press("f");
+  await owner.getByRole("textbox", { name: "Find in this conversation" }).fill("refund");
+  await expect(owner.locator(".find-count")).toHaveText("1 of 1");
+  await expect.poll(() => owner.evaluate(() => CSS.highlights.get("find-now")?.size ?? 0)).toBe(1);
 });
 
 test("a visitor who never chatted stores nothing and reports no page", async ({ page }) => {

@@ -224,17 +224,17 @@ export function Thread({
   const { quoting, setQuoting, info, setInfo, deleting, setDeleting } = actions;
   // A click on the row puts the caret in the reply once the chat loads, unless the operator
   // already moved the focus elsewhere.
-  const loaded = conversation !== null;
+  const hasConversation = conversation !== null;
   useEffect(() => {
     const focused = document.activeElement;
     if (
-      loaded &&
+      hasConversation &&
       clicked &&
       (focused === document.body || focused?.matches('.row[aria-current="true"]'))
     ) {
       focusComposer();
     }
-  }, [loaded, clicked]);
+  }, [hasConversation, clicked]);
   // A reply to a message goes in the box, so the caret goes there.
   useEffect(() => {
     if (quoting !== null) focusComposer();

@@ -101,8 +101,8 @@ function useMarks(
 
 /**
  * The messages that hold the find bar's words, and the one it shows. Once the thread has loaded,
- * each opening of the bar and each new words go to their newest match, once. A match that comes in
- * later does not move the log, nor does a match the operator stepped to.
+ * each opening of the bar and each new words go to their newest match, once, unless the operator
+ * stepped first. A match that comes in later does not move the log.
  */
 export function useFind(
   log: RefObject<HTMLDivElement | null>,
@@ -125,6 +125,8 @@ export function useFind(
   const started = useRef<{ opening: object; words: string } | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: jump is new on each render.
   useEffect(() => {
+    // Emptied words start again, so the same words typed back go to their newest match.
+    if (words === "") started.current = null;
     if (!loaded || opening === null || words === "") return;
     if (started.current?.opening === opening && started.current.words === words) return;
     started.current = { opening, words };
@@ -139,6 +141,8 @@ export function useFind(
     const at = shown === null ? ids.length - 1 : ids.indexOf(shown);
     const id = ids[(at + by + ids.length) % ids.length];
     if (id === undefined || opening === null) return;
+    // A step before the thread has loaded keeps its match when the last page comes.
+    started.current = { opening, words };
     setPicked({ opening, words, id });
     jump(id, true, words);
   };
