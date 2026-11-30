@@ -1,7 +1,19 @@
 import { randomUUID } from "expo-crypto";
+import { File, Paths } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
+import * as Sharing from "expo-sharing";
 import { useState } from "react";
-import { Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import {
+  Alert,
+  Image,
+  Linking,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { t } from "../../operator/src/text.ts";
 import { type DinghyApi, MAX_IMAGE_BYTES } from "./api";
 import { fonts } from "./fonts";
@@ -195,6 +207,16 @@ export function usePhotoComposer({
 
 type VisibleAttachment = Exclude<MessageAttachment, null>;
 
+/** The share sheet has Save Image for the photos, but only for a file on the phone. */
+async function shareImage(url: string) {
+  try {
+    const file = await File.downloadFileAsync(url, Paths.cache, { idempotent: true });
+    await Sharing.shareAsync(file.uri, { mimeType: file.type, UTI: "public.image" });
+  } catch {
+    Alert.alert(t("imageSaveFailed"));
+  }
+}
+
 export function MessageAttachmentView({
   attachment,
   fromVisitor,
@@ -319,14 +341,24 @@ export function MessageAttachmentView({
             source={{ uri: attachment.url }}
             style={attachmentStyles.previewImage}
           />
-          <Pressable
-            accessibilityLabel={t("mobileDismiss")}
-            accessibilityRole="button"
-            onPress={() => setViewing(false)}
-            style={attachmentStyles.previewClose}
-          >
-            <Icon color="#ffffff" name="x" size={24} />
-          </Pressable>
+          <View style={attachmentStyles.previewActions}>
+            <Pressable
+              accessibilityLabel={t("imageSave")}
+              accessibilityRole="button"
+              onPress={() => void shareImage(attachment.url)}
+              style={attachmentStyles.previewAction}
+            >
+              <Icon color="#ffffff" name="share" size={22} />
+            </Pressable>
+            <Pressable
+              accessibilityLabel={t("mobileDismiss")}
+              accessibilityRole="button"
+              onPress={() => setViewing(false)}
+              style={attachmentStyles.previewAction}
+            >
+              <Icon color="#ffffff" name="x" size={24} />
+            </Pressable>
+          </View>
         </View>
       </Modal>
     </>
@@ -374,10 +406,8 @@ const attachmentStyles = StyleSheet.create({
   messageImage: { width: "100%" },
   previewRoot: { flex: 1, backgroundColor: "rgba(0, 0, 0, 0.94)" },
   previewImage: { flex: 1, width: "100%" },
-  previewClose: {
-    position: "absolute",
-    top: 48,
-    right: 14,
+  previewActions: { position: "absolute", top: 48, right: 14, flexDirection: "row", gap: 10 },
+  previewAction: {
     width: 48,
     height: 48,
     borderRadius: 24,
