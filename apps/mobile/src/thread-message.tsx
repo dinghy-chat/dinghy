@@ -21,6 +21,7 @@ import { readableError } from "./common";
 import { fonts } from "./fonts";
 import { Icon } from "./icon";
 import { LinkCardView } from "./link-card";
+import type { Marked } from "./marked-text";
 import { MessageIcon, type MessageIconName } from "./message-icon";
 import { MessageMarkdown, markdownLinks, openMarkdownLink } from "./message-markdown";
 import { canDeleteMessage, editAvailability, hasReceipt, type ReceiptState } from "./message-state";
@@ -457,6 +458,7 @@ export function ThreadMessage({
   receipt,
   receipts,
   visitorName,
+  marked,
 }: {
   api: DinghyApi;
   bottomInset: number;
@@ -475,6 +477,8 @@ export function ThreadMessage({
   receipt: ReceiptState | null;
   receipts: ReplyReceipts | null;
   visitorName: string;
+  /** The find bar's words, when this message holds them. */
+  marked: Marked | null;
 }) {
   const [menuAnchor, setMenuAnchor] = useState<Rect | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -596,6 +600,7 @@ export function ThreadMessage({
           palette={palette}
           size={14.5}
           source={message.body ?? ""}
+          marked={marked}
           tone={{
             ink: palette.noteInk,
             link: palette.noteInk,
@@ -634,6 +639,7 @@ export function ThreadMessage({
         <MessageMarkdown
           palette={palette}
           source={message.body}
+          marked={marked}
           tone={{
             ink: palette.ink,
             link: palette.blue,

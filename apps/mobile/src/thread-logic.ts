@@ -2,7 +2,8 @@
 // header, and how `/` picks a saved reply in the composer. No React Native here, so tests run in Node.
 
 import { plainText } from "../../../packages/widget/src/markdown.ts";
-import type { SavedReply } from "./types";
+import { holdsWords } from "../../operator/src/find.ts";
+import type { Message, SavedReply } from "./types";
 
 export type Rect = { x: number; y: number; width: number; height: number };
 
@@ -122,3 +123,15 @@ export const savedReplyPreview = (reply: SavedReply) => plainText(reply.body).re
 export function displayLink(href: string): string {
   return href.replace(/^(https?:\/\/|mailto:)/i, "").replace(/^([^/]+)\/$/, "$1");
 }
+
+/** The IDs of the messages and notes whose text holds the find bar's words, oldest first. */
+export const foundMessageIds = (messages: Message[], words: string): string[] =>
+  messages
+    .filter(
+      (message) =>
+        (message.kind === "text" || message.kind === "note") &&
+        !message.deleted &&
+        message.body !== null &&
+        holdsWords(message.body, words),
+    )
+    .map((message) => message.id);

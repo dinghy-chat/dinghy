@@ -12,7 +12,8 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { t } from "../../operator/src/text.ts";
+import { aroundWords } from "../../operator/src/find.ts";
+import { plural, t } from "../../operator/src/text.ts";
 import { Harbor } from "../Harbor";
 import type { PendingReply } from "../outbox";
 import { AdminTools } from "./AdminTools";
@@ -23,15 +24,63 @@ import { fonts } from "./fonts";
 import { Icon } from "./icon";
 import { inboxPreview } from "./inbox-preview";
 import { inboxStyles as screen } from "./inbox-styles";
+import { markedParts } from "./marked-text";
 import type { PushStatus } from "./notifications";
 import { ProfileSheet } from "./profile-sheet";
 import { MovingPatch } from "./scene-motion";
 import { Sheet } from "./sheet";
 import { useTabBarInset } from "./tab-bar-inset";
 import { night, type Palette, type ThemePreference } from "./theme";
-import type { AlertSettings, Conversation, Me, Member, SavedReply, Session } from "./types";
+import type {
+  AlertSettings,
+  Conversation,
+  FoundConversation,
+  Me,
+  Member,
+  SavedReply,
+  Session,
+} from "./types";
 
 type Scope = "all" | "mine" | "unassigned";
+
+/** The server searches message text and closed conversations from this many characters. */
+const SEARCH_MIN = 3;
+const SEARCH_WAIT_MS = 250;
+
+/** A search result's words, and how many of its messages hold them. */
+type RowMatch = { words: string; count: number };
+
+/** The server's answer for some words. `found` is null when the search failed, such as offline. */
+type SearchAnswer = { words: string; found: FoundConversation[] | null };
+
+/**
+ * The server's answer for the search words, or null until it comes. A newer search makes an older
+ * answer stale. After a failure the list stays on the conversations the phone has.
+ */
+function useServerSearch(api: DinghyApi, query: string): SearchAnswer | null {
+  const wanted = query.trim();
+  const [answer, setAnswer] = useState<SearchAnswer | null>(null);
+  useEffect(() => {
+    if (wanted.length < SEARCH_MIN) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      api.searchConversations(wanted).then(
+        (found) => {
+          if (active) setAnswer({ words: wanted, found });
+        },
+        () => {
+          if (active) setAnswer({ words: wanted, found: null });
+        },
+      );
+    }, SEARCH_WAIT_MS);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [api, wanted]);
+  return answer?.words === wanted ? answer : null;
+}
+
 type Group = "needsReply" | "teammates" | "waiting" | "bot";
 
 const groupOrder: Group[] = ["needsReply", "teammates", "waiting", "bot"];
@@ -86,15 +135,20 @@ function ConversationRow({
   conversation,
   meId,
   palette,
+  match = null,
   onPress,
 }: {
   conversation: Conversation;
   meId: string;
   palette: Palette;
+  /** Set in the server's search results, which mark the words and mix in closed conversations. */
+  match?: RowMatch | null;
   onPress(): void;
 }) {
   const name = visitorName(conversation);
   const preview = inboxPreview(conversation.lastMessage);
+  const marked =
+    match === null ? null : { words: match.words, style: { backgroundColor: palette.mark } };
   const waits = isWaiting(conversation);
   const late = waits && isLate(conversation);
   const botHandoff = conversation.bot != null && conversation.handler?.kind !== "bot";
@@ -122,7 +176,7 @@ function ConversationRow({
       <View style={[screen.rowCopy, { borderBottomColor: lineColor(palette) }]}>
         <View style={screen.rowNameLine}>
           <Text numberOfLines={1} style={[screen.rowName, { color: palette.ink }]}>
-            {name}
+            {markedParts(name, marked, "name")}
           </Text>
           <View style={screen.timeLine}>
             {waits && <Icon name="clock" size={14} color={late ? palette.amber : palette.sub} />}
@@ -133,7 +187,9 @@ function ConversationRow({
         </View>
         {preview !== null && (
           <Text numberOfLines={1} style={[screen.rowPreview, { color: palette.sub }]}>
-            {preview}
+            {match === null
+              ? preview
+              : markedParts(aroundWords(preview, match.words), marked, "preview")}
           </Text>
         )}
         <View style={screen.rowMetaLine}>
@@ -143,6 +199,14 @@ function ConversationRow({
               {ownerLabel(conversation, meId)}
             </Text>
           </View>
+          {match !== null && match.count > 0 && (
+            <Text style={[screen.rowMeta, { color: palette.sub }]}>
+              {plural(match.count, "matchOne", "matchMany")}
+            </Text>
+          )}
+          {match !== null && conversation.status === "closed" && (
+            <Text style={[screen.rowMeta, { color: palette.sub }]}>{t("closed")}</Text>
+          )}
           {(conversation.hasReadyDraft || botHandoff) && (
             <View style={screen.rowMetaItem}>
               <Icon
@@ -406,6 +470,7 @@ function SectionHeader({
 }
 
 export function InboxScreen({
+  api,
   conversations,
   hasInbox,
   isOffline,
@@ -424,6 +489,7 @@ export function InboxScreen({
   onOpen,
   onOpenPending,
 }: {
+  api: DinghyApi;
   conversations: Conversation[];
   hasInbox: boolean;
   isOffline: boolean;
@@ -439,7 +505,8 @@ export function InboxScreen({
   waiting: number;
   onAccount(): void;
   onRefresh(): Promise<void>;
-  onOpen(conversation: Conversation): void;
+  /** `find` holds the search's words, when the search found the conversation by its messages. */
+  onOpen(conversation: Conversation, find?: { words: string }): void;
   onOpenPending(conversationId: string): void;
 }) {
   const dockInset = useTabBarInset();
@@ -483,7 +550,10 @@ export function InboxScreen({
       pending.findIndex((other) => other.conversationId === reply.conversationId) === index,
   );
   const wanted = normalized(query);
-  const searchResults = conversations.filter((conversation) => {
+  const answer = useServerSearch(api, query);
+  // The conversations on the phone match at once. The server's answer, with message text and
+  // closed conversations, takes their place when it comes.
+  const localResults = conversations.filter((conversation) => {
     if (!wanted || !isInScope(conversation, scope, meId)) return false;
     const fields = [
       visitorName(conversation),
@@ -494,6 +564,18 @@ export function InboxScreen({
     ];
     return normalized(fields.join(" ")).includes(wanted);
   });
+  const serverFound = answer?.found ?? null;
+  const awaitingServer = query.trim().length >= SEARCH_MIN && answer === null;
+  const searchResults =
+    serverFound === null
+      ? localResults
+      : serverFound.filter((conversation) => isInScope(conversation, scope, meId));
+  const matchOf = (conversation: Conversation): RowMatch | null => {
+    const found = serverFound?.find((item) => item.id === conversation.id);
+    return answer === null || found === undefined
+      ? null
+      : { words: answer.words, count: found.matchCount };
+  };
   const searching = query.trim().length > 0;
   const visibleCount = groupOrder.reduce((count, group) => count + groups[group].length, 0);
 
@@ -580,7 +662,9 @@ export function InboxScreen({
         ) : loading && !refreshing && conversations.length === 0 ? (
           <ActivityIndicator color={palette.blue} style={screen.loading} />
         ) : searching ? (
-          searchResults.length === 0 ? (
+          searchResults.length === 0 && awaitingServer ? (
+            <ActivityIndicator color={palette.blue} style={screen.loading} />
+          ) : searchResults.length === 0 ? (
             <View style={screen.listEmpty}>
               <Image source={require("../assets/boat.png")} style={screen.emptyBoat} />
               <Text style={[screen.emptyTitle, { color: palette.ink }]}>
@@ -604,15 +688,24 @@ export function InboxScreen({
               <Text style={[screen.resultHeading, { color: palette.ink }]}>
                 {t("mobileHarborConversations")}
               </Text>
-              {searchResults.map((conversation) => (
-                <ConversationRow
-                  conversation={conversation}
-                  key={conversation.id}
-                  meId={meId}
-                  onPress={() => onOpen(conversation)}
-                  palette={palette}
-                />
-              ))}
+              {searchResults.map((conversation) => {
+                const match = matchOf(conversation);
+                return (
+                  <ConversationRow
+                    conversation={conversation}
+                    key={conversation.id}
+                    match={match}
+                    meId={meId}
+                    onPress={() =>
+                      onOpen(
+                        conversation,
+                        match !== null && match.count > 0 ? { words: match.words } : undefined,
+                      )
+                    }
+                    palette={palette}
+                  />
+                );
+              })}
             </View>
           )
         ) : visibleCount === 0 ? (

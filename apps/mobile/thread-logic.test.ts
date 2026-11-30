@@ -1,12 +1,13 @@
 import { describe, expect, test } from "vitest";
 import {
   displayLink,
+  foundMessageIds,
   matchSavedReplies,
   menuPlacement,
   typedSlash,
   visitorContext,
 } from "./src/thread-logic.ts";
-import type { SavedReply } from "./src/types.ts";
+import type { Message, SavedReply } from "./src/types.ts";
 
 const screen = { width: 390, height: 844, top: 59, bottom: 34 };
 const menu = { width: 248, height: 4 * 46 };
@@ -79,4 +80,17 @@ test("bare links show without their scheme", () => {
   );
   expect(displayLink("https://dinghy.chat/")).toBe("dinghy.chat");
   expect(displayLink("mailto:hello@dinghy.chat")).toBe("hello@dinghy.chat");
+});
+
+test("find counts text and notes that hold the words, not deleted or status lines", () => {
+  const message = (id: string, kind: Message["kind"], body: string | null, deleted = false) =>
+    ({ id, kind, body, deleted }) as Message;
+  const messages = [
+    message("a", "text", "Where is my REFUND?"),
+    message("b", "note", "Refund sent"),
+    message("c", "text", "Refund?", true),
+    message("d", "closed", null),
+    message("e", "text", "Thanks"),
+  ];
+  expect(foundMessageIds(messages, "refund")).toEqual(["a", "b"]);
 });

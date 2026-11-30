@@ -1,5 +1,5 @@
 import * as Clipboard from "expo-clipboard";
-import { type ComponentRef, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ComponentRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -34,6 +34,7 @@ import { MessageMarkdown } from "./message-markdown";
 import { shownReceipts } from "./message-state";
 import { Sheet } from "./sheet";
 import { day as dayTheme, night as nightTheme, type Palette } from "./theme";
+import { FindBar, type Finding, NewestArrow, useNewestArrow, useThreadFind } from "./thread-find";
 import { type Rect, visitorContext } from "./thread-logic";
 import { MessageQuote, ThreadMessage } from "./thread-message";
 import type { Conversation, Member, Message, Thread, Workspace } from "./types";
@@ -655,6 +656,7 @@ export function ThreadScreen({
   onAssign,
   onOpenConversation,
   onStatus,
+  find,
 }: {
   api: DinghyApi;
   conversation: Conversation;
@@ -684,6 +686,11 @@ export function ThreadScreen({
   onAssign(): Promise<void>;
   onOpenConversation(conversationId: string): void;
   onStatus(): Promise<void>;
+  /**
+   * The inbox search's words, when it found this conversation by its messages. Each opening from
+   * the search is a new object, so the find bar opens again after the operator closed it.
+   */
+  find: { words: string } | null;
 }) {
   const isNight = useColorScheme() === "dark";
   const [keyboardVisible, setKeyboardVisible] = useState(Keyboard.isVisible());
@@ -762,11 +769,35 @@ export function ThreadScreen({
     return () => cancelAnimationFrame(frame);
   }, [followClientId, shouldFollowSend]);
 
+  const isPending = (row: Message | PendingReply): row is PendingReply => !("kind" in row);
+  const [finding, setFinding] = useState<Finding | null>(
+    find === null ? null : { query: find.words, opening: find, focus: false },
+  );
+  useEffect(() => {
+    if (find !== null) setFinding({ query: find.words, opening: find, focus: false });
+  }, [find]);
+  const showMessage = (id: string, animated: boolean) => {
+    const index = rows.findIndex((row) => !isPending(row) && row.id === id);
+    if (index >= 0) list.current?.scrollToIndex({ index, viewPosition: 0.5, animated });
+  };
+  const found = useThreadFind(finding, messages, thread !== null && !loading, showMessage);
+  const foundIds = useMemo(() => new Set(found.ids), [found.ids]);
+  const markOf = (id: string) =>
+    !foundIds.has(id)
+      ? null
+      : {
+          words: found.words,
+          style:
+            id === found.shown
+              ? { backgroundColor: palette.markNow, color: palette.markNowInk }
+              : { backgroundColor: palette.mark },
+        };
+  const newestArrow = useNewestArrow(messages.at(-1)?.id ?? null);
+
   const receiptByMessage = shownReceipts(messages, thread?.receipts ?? null);
   const canWrite =
     workspace === null || (workspace.active && !workspace.readOnly && !workspace.suspended);
   const mayDeleteAnyone = workspace?.role === "owner" || workspace?.role === "admin";
-  const isPending = (row: Message | PendingReply): row is PendingReply => !("kind" in row);
 
   // The header's place, page and local time come from the contact record. A new request also runs
   // when the details open, so both show the page the visitor is on now.
@@ -889,6 +920,11 @@ export function ThreadScreen({
     });
   };
   const menuItems: MenuItem[] = [
+    {
+      label: t("findLabel"),
+      icon: (color: string) => <Icon color={color} name="search" size={19} />,
+      run: () => setFinding((current) => current ?? { query: "", opening: {}, focus: true }),
+    },
     ...(!isClosed && owner !== meId
       ? [
           {
@@ -1106,106 +1142,135 @@ export function ThreadScreen({
         )}
       </View>
 
-      <FlatList
-        ref={list}
-        data={rows}
-        inverted
-        keyExtractor={(item) => (isPending(item) ? `pending-${item.clientId}` : item.id)}
-        contentContainerStyle={screenStyles.log}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="interactive"
-        // The log is inverted, so its footer shows above the oldest message.
-        ListFooterComponent={
-          thread === null && isOffline ? (
-            <Text style={[screenStyles.offlineHistory, { color: palette.sub }]}>
-              {t("mobileThreadOffline")}
-            </Text>
-          ) : otherCount > 0 ? (
-            <OtherConversationsLink
-              count={otherCount}
-              onPress={() => setOthersOpen(true)}
-              palette={palette}
-            />
-          ) : undefined
-        }
-        ListEmptyComponent={
-          loading && thread === null && !isOffline ? (
-            <ActivityIndicator accessibilityLabel={t("loading")} color={palette.sub} />
-          ) : undefined
-        }
-        // The native anchor can restore the old position during the same commit as our reply.
-        maintainVisibleContentPosition={
-          shouldFollowSend
-            ? undefined
-            : { minIndexForVisible: 0, autoscrollToTopThreshold: NEWEST_SLACK }
-        }
-        renderItem={({ item, index: fromNewest }) => {
-          if (isPending(item)) {
-            const quoted = messages.find((message) => message.id === item.replyToMessageId);
-            return (
-              <PendingBubble
-                isClosed={isClosed}
-                isOffline={isOffline}
-                sendingId={sendingId}
-                onDiscard={() => onDiscard(item)}
-                onRetry={() => void onRetry(item)}
-                palette={palette}
-                reply={item}
-                quote={
-                  quoted
-                    ? {
-                        id: quoted.id,
-                        authorName: quoted.authorName,
-                        fromVisitor: quoted.fromVisitor,
-                        text:
-                          quoted.attachment?.type === "file" && !quoted.attachment.removed
-                            ? quoted.attachment.name
-                            : (quoted.body ?? ""),
-                        hasImage: quoted.kind === "image",
-                      }
-                    : null
-                }
-                visitor={name}
-              />
+      {finding !== null && (
+        <FindBar
+          finding={finding}
+          found={found}
+          onClose={() => setFinding(null)}
+          onQuery={(query) => setFinding({ ...finding, query })}
+          palette={palette}
+        />
+      )}
+      <View style={screenStyles.logWrap}>
+        <FlatList
+          ref={list}
+          data={rows}
+          inverted
+          onScroll={newestArrow.onScroll}
+          scrollEventThrottle={100}
+          // A row the list has not measured yet: go near it, then to it once it is drawn.
+          onScrollToIndexFailed={({ index, averageItemLength }) => {
+            list.current?.scrollToOffset({ offset: index * averageItemLength, animated: false });
+            requestAnimationFrame(() =>
+              list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false }),
             );
-          }
-          const index = rows.length - 1 - fromNewest;
-          const previous = messages[index - 1];
-          const startsDay =
-            !previous ||
-            new Date(previous.createdAt).toDateString() !== new Date(item.createdAt).toDateString();
-          return (
-            <View>
-              {startsDay && (
-                <Text
-                  style={[screenStyles.day, { color: palette.sub, fontFamily: fonts.semibold }]}
-                >
-                  {dayLabel(item.createdAt)}
-                </Text>
-              )}
-              <ThreadMessage
-                api={api}
-                bottomInset={bottomInset}
-                canReply={!isClosed && canWrite}
-                canWrite={canWrite}
-                conversationId={current.id}
-                mayDeleteAnyone={mayDeleteAnyone}
-                meId={meId}
-                message={item}
-                meta={messageMeta(messages, index, meId)}
-                onAttachmentError={onReload}
-                onChanged={onReload}
-                onError={onError}
-                onReply={replyTo}
+          }}
+          keyExtractor={(item) => (isPending(item) ? `pending-${item.clientId}` : item.id)}
+          contentContainerStyle={screenStyles.log}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          // The log is inverted, so its footer shows above the oldest message.
+          ListFooterComponent={
+            thread === null && isOffline ? (
+              <Text style={[screenStyles.offlineHistory, { color: palette.sub }]}>
+                {t("mobileThreadOffline")}
+              </Text>
+            ) : otherCount > 0 ? (
+              <OtherConversationsLink
+                count={otherCount}
+                onPress={() => setOthersOpen(true)}
                 palette={palette}
-                receipt={receiptByMessage.get(item.id) ?? null}
-                receipts={thread?.receipts ?? null}
-                visitorName={name}
               />
-            </View>
-          );
-        }}
-      />
+            ) : undefined
+          }
+          ListEmptyComponent={
+            loading && thread === null && !isOffline ? (
+              <ActivityIndicator accessibilityLabel={t("loading")} color={palette.sub} />
+            ) : undefined
+          }
+          // The native anchor can restore the old position during the same commit as our reply.
+          maintainVisibleContentPosition={
+            shouldFollowSend
+              ? undefined
+              : { minIndexForVisible: 0, autoscrollToTopThreshold: NEWEST_SLACK }
+          }
+          renderItem={({ item, index: fromNewest }) => {
+            if (isPending(item)) {
+              const quoted = messages.find((message) => message.id === item.replyToMessageId);
+              return (
+                <PendingBubble
+                  isClosed={isClosed}
+                  isOffline={isOffline}
+                  sendingId={sendingId}
+                  onDiscard={() => onDiscard(item)}
+                  onRetry={() => void onRetry(item)}
+                  palette={palette}
+                  reply={item}
+                  quote={
+                    quoted
+                      ? {
+                          id: quoted.id,
+                          authorName: quoted.authorName,
+                          fromVisitor: quoted.fromVisitor,
+                          text:
+                            quoted.attachment?.type === "file" && !quoted.attachment.removed
+                              ? quoted.attachment.name
+                              : (quoted.body ?? ""),
+                          hasImage: quoted.kind === "image",
+                        }
+                      : null
+                  }
+                  visitor={name}
+                />
+              );
+            }
+            const index = rows.length - 1 - fromNewest;
+            const previous = messages[index - 1];
+            const startsDay =
+              !previous ||
+              new Date(previous.createdAt).toDateString() !==
+                new Date(item.createdAt).toDateString();
+            return (
+              <View>
+                {startsDay && (
+                  <Text
+                    style={[screenStyles.day, { color: palette.sub, fontFamily: fonts.semibold }]}
+                  >
+                    {dayLabel(item.createdAt)}
+                  </Text>
+                )}
+                <ThreadMessage
+                  api={api}
+                  bottomInset={bottomInset}
+                  canReply={!isClosed && canWrite}
+                  canWrite={canWrite}
+                  conversationId={current.id}
+                  mayDeleteAnyone={mayDeleteAnyone}
+                  meId={meId}
+                  message={item}
+                  meta={messageMeta(messages, index, meId)}
+                  onAttachmentError={onReload}
+                  onChanged={onReload}
+                  onError={onError}
+                  onReply={replyTo}
+                  palette={palette}
+                  receipt={receiptByMessage.get(item.id) ?? null}
+                  receipts={thread?.receipts ?? null}
+                  visitorName={name}
+                  marked={markOf(item.id)}
+                />
+              </View>
+            );
+          }}
+        />
+        {newestArrow.away && (
+          <NewestArrow
+            missed={newestArrow.missed}
+            onPress={() => list.current?.scrollToOffset({ offset: 0, animated: true })}
+            palette={palette}
+          />
+        )}
+      </View>
 
       {isClosed ? (
         <Pressable
@@ -1429,6 +1494,7 @@ const screenStyles = StyleSheet.create({
   context: { fontSize: 12.5, lineHeight: 16 },
   contextPlace: { flexShrink: 1 },
   contextTime: { flexShrink: 0 },
+  logWrap: { flex: 1 },
   // The log is inverted, so its top padding shows under the newest message.
   log: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 12 },
   othersLink: {
