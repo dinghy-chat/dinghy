@@ -9,7 +9,7 @@ import { lineMenu, type MessageActions, type Rights } from "./message-actions.ts
 import { composerPicks, mentionsIn } from "./picker.tsx";
 import { shownReceipts } from "./receipts.tsx";
 import { t } from "./text.ts";
-import { type Find, FindBar, useFind } from "./thread-find.tsx";
+import { type Find, FindBar, firstMatch, useFind } from "./thread-find.tsx";
 import {
   BotTyping,
   dayLabel,
@@ -122,15 +122,19 @@ function useJump(log: RefObject<HTMLDivElement | null>) {
     const timer = setTimeout(() => setFlashId(null), FLASH_MS);
     return () => clearTimeout(timer);
   }, [flashId]);
-  const jump = (id: string, smoothly = true) => {
-    const found = log.current?.querySelector(`#message-${CSS.escape(id)}`);
-    if (found == null) return false;
-    // A message taller than the log shows from its start, not from its middle.
-    const isTall = found.clientHeight > (log.current?.clientHeight ?? 0);
-    found.scrollIntoView({
-      block: isTall ? "start" : "center",
-      behavior: smoothly && !stillMotion() ? "smooth" : "auto",
-    });
+  /** With `words`, a message taller than the log scrolls to its first match, not its middle. */
+  const jump = (id: string, smoothly = true, words = "") => {
+    const box = log.current;
+    const found = box?.querySelector(`#message-${CSS.escape(id)}`);
+    if (box == null || found == null) return false;
+    const behavior = smoothly && !stillMotion() ? "smooth" : "auto";
+    const match =
+      words !== "" && found.clientHeight > box.clientHeight ? firstMatch(found, words) : null;
+    if (match === null) found.scrollIntoView({ block: "center", behavior });
+    else {
+      const offset = match.getBoundingClientRect().top - box.getBoundingClientRect().top;
+      box.scrollTo({ top: box.scrollTop + offset - box.clientHeight / 2, behavior });
+    }
     setFlashId(id);
     return true;
   };
@@ -166,7 +170,7 @@ function useLogScroll(
     if (!away || sent) {
       if (log.current !== null) log.current.scrollTop = log.current.scrollHeight;
     } else if (grew) setMissed(true);
-  }, [lines.length, ...bottom]);
+  }, [lines.length, pending, ...bottom]);
 
   const onScroll = () => {
     const box = log.current;
@@ -212,6 +216,7 @@ export function ThreadLog({
   draftCount,
   find,
   scrolled,
+  loaded,
   onUploadError,
   onRetry,
 }: {
@@ -239,6 +244,8 @@ export function ThreadLog({
   find: Find | null;
   /** Whether the operator scrolled up from the newest line, which the thread reads too. */
   scrolled: { away: boolean; onAway(away: boolean): void };
+  /** Every message has loaded once, so the find bar can go to the newest match. */
+  loaded: boolean;
   onUploadError(): void;
   onRetry(line: Line): void;
 }) {
@@ -252,7 +259,7 @@ export function ThreadLog({
     scrolled,
     jump,
   );
-  const found = useFind(log, lines, find, jump);
+  const found = useFind(log, lines, find, loaded, jump);
   const [viewing, setViewing] = useState<string | null>(null);
   const { editing, setEditing } = actions;
   const visitorName = title(conversation);

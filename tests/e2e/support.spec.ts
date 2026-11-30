@@ -193,6 +193,29 @@ test("scrolled up, the log stays put and an arrow goes back to the newest messag
   await owner.getByRole("button", { name: "New messages below" }).click();
   await expect(owner.locator(".msg", { hasText: "One more thing" })).toBeInViewport();
   await expect(owner.getByRole("button", { name: "New messages below" })).toHaveCount(0);
+  // The operator's own replies still go down, the second one too.
+  const reply = owner.getByRole("textbox", { name: "Your reply" });
+  for (const text of ["First reply", "Second reply"]) {
+    await log.evaluate((box) => box.scrollTo({ top: 0 }));
+    await expect(arrow).toBeVisible();
+    await reply.fill(text);
+    await reply.press("Enter");
+    await expect(owner.locator(".msg", { hasText: text })).toBeInViewport();
+    await expect(owner.locator(".state", { hasText: "Sending" })).toHaveCount(0);
+  }
+});
+
+test("a search result in a long conversation opens on its newest match", async ({ browser }) => {
+  const customer = await visitor(browser, server, "/pricing", "Where is my parcel 9921?");
+  // More than one page of messages, which the thread loads oldest first.
+  for (let reply = 1; reply <= 110; reply++) await server.reply(`Checking, step ${reply}`);
+  await say(customer, "Still no parcel 9921");
+  const owner = await signedIn(browser, server, "owner@example.com");
+  await owner.getByRole("searchbox", { name: "Search conversations" }).fill("parcel 9921");
+  await expect(owner.locator(".row .chip", { hasText: "2 matches" })).toBeVisible();
+  await owner.locator(".row").click();
+  await expect(owner.locator(".find-count")).toHaveText("2 of 2");
+  await expect(owner.locator(".msg", { hasText: "Still no parcel 9921" })).toBeInViewport();
 });
 
 test("a visitor who never chatted stores nothing and reports no page", async ({ page }) => {

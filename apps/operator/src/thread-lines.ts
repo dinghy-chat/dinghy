@@ -133,6 +133,8 @@ export function useThreadLines({
   const [lines, setLines] = useState<Line[]>([]);
   // Why the last load failed, shown only while nothing has loaded yet.
   const [loadFailure, setLoadFailure] = useState<TextId | null>(null);
+  // Every page has loaded once. A long thread loads in several pages, oldest first.
+  const [loaded, setLoaded] = useState(false);
   const lastRefresh = useRef(0);
   const position = useRef("0");
 
@@ -156,6 +158,7 @@ export function useThreadLines({
       if (last !== undefined) position.current = last.seq;
       more = page.hasMore;
     }
+    setLoaded(true);
   });
   /** Loads every message again: an edit or a delete keeps the message's position. */
   const reloadAll = () => {
@@ -283,6 +286,7 @@ export function useThreadLines({
     welcome,
     receipts,
     lines,
+    loaded,
     loadFailure,
     refreshUploads,
     retry: (line: Line) => void deliver(line),

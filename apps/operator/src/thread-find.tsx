@@ -12,10 +12,14 @@ const MARKED_NOW = "find-now";
 /** The parts of a message that hold its own words, and not a label or a quote. */
 const ITS_WORDS = ".msg, .handoff-text";
 const NOT_ITS_WORDS = ".note-label, .quote, .link-card";
+/** The elements that start a new line, which no match runs across. */
+const BLOCKS = "p, li, pre, blockquote, h1, h2, h3, h4, h5, h6, div";
 
 /** The find bar's words, while it is open. */
 export interface Find {
   query: string;
+  /** Stands for one opening of the bar. A new one starts again at the newest match. */
+  opening: object;
   /** Grows each time the operator asks for the bar, so it takes the focus. */
   focusAsks: number;
   setQuery(query: string): void;
@@ -30,14 +34,19 @@ const foundIds = (lines: Line[], words: string) =>
 
 /**
  * A range for each occurrence of the words in the text under `root`. It reads the text nodes as
- * one text, so words that a link or bold type splits are found too.
+ * one text, so words that a link or bold type splits are found too, with a line break between
+ * paragraphs, which the words never hold.
  */
 function textRanges(root: Element, words: string): Range[] {
   const pieces: { node: Text; start: number }[] = [];
   let text = "";
+  let block: Element | null = null;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
     if (!(node instanceof Text) || node.parentElement?.closest(NOT_ITS_WORDS)) continue;
+    const nodeBlock = node.parentElement?.closest(BLOCKS) ?? null;
+    if (pieces.length > 0 && nodeBlock !== block) text += "\n";
+    block = nodeBlock;
     pieces.push({ node, start: text.length });
     text += node.data;
   }
@@ -56,6 +65,14 @@ function textRanges(root: Element, words: string): Range[] {
   return ranges;
 }
 
+/** The ranges of the words in a message's own text. */
+const messageRanges = (message: Element, words: string) =>
+  [...message.querySelectorAll(ITS_WORDS)].flatMap((part) => textRanges(part, words));
+
+/** The first occurrence of the words in a message, to scroll a long one to it. */
+export const firstMatch = (message: Element, words: string): Range | null =>
+  messageRanges(message, words)[0] ?? null;
+
 /** Marks the words in the found messages, without touching the DOM that React draws. */
 function useMarks(
   log: RefObject<HTMLDivElement | null>,
@@ -71,9 +88,7 @@ function useMarks(
     const now: Range[] = [];
     for (const id of ids) {
       const message = log.current.querySelector(`#message-${CSS.escape(id)}`);
-      for (const part of message?.querySelectorAll(ITS_WORDS) ?? []) {
-        (id === chosen ? now : others).push(...textRanges(part, words));
-      }
+      if (message !== null) (id === chosen ? now : others).push(...messageRanges(message, words));
     }
     CSS.highlights.set(MARKED, new Highlight(...others));
     CSS.highlights.set(MARKED_NOW, new Highlight(...now));
@@ -85,41 +100,53 @@ function useMarks(
 }
 
 /**
- * The messages that hold the find bar's words, and the one it shows. New words go to their newest
- * match. A match that comes in later does not move the log, nor does a match the operator stepped to.
+ * The messages that hold the find bar's words, and the one it shows. Once the thread has loaded,
+ * each opening of the bar and each new words go to their newest match, once. A match that comes in
+ * later does not move the log, nor does a match the operator stepped to.
  */
 export function useFind(
   log: RefObject<HTMLDivElement | null>,
   lines: Line[],
   find: Find | null,
-  jump: (id: string, smoothly: boolean) => boolean,
+  loaded: boolean,
+  jump: (id: string, smoothly: boolean, words: string) => boolean,
 ) {
   const words = find?.query.trim() ?? "";
+  const opening = find?.opening ?? null;
   const ids = useMemo(() => (words === "" ? [] : foundIds(lines, words)), [lines, words]);
-  const [picked, setPicked] = useState<{ words: string; id: string } | null>(null);
-  const chosen = picked?.words === words && ids.includes(picked.id) ? picked.id : null;
+  const [picked, setPicked] = useState<{ opening: object; words: string; id: string } | null>(null);
+  const isPicked =
+    picked !== null &&
+    picked.opening === opening &&
+    picked.words === words &&
+    ids.includes(picked.id);
   const newest = ids.at(-1) ?? null;
+  const shown = isPicked ? picked.id : newest;
+  const started = useRef<{ opening: object; words: string } | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: jump is new on each render.
   useEffect(() => {
-    if (chosen !== null || newest === null) return;
-    setPicked({ words, id: newest });
-    jump(newest, false);
-  }, [chosen, newest, words]);
-  useMarks(log, lines, { words, ids, chosen });
+    if (!loaded || opening === null || words === "") return;
+    if (started.current?.opening === opening && started.current.words === words) return;
+    started.current = { opening, words };
+    if (newest === null) return;
+    setPicked({ opening, words, id: newest });
+    jump(newest, false, words);
+  }, [loaded, opening, words, newest]);
+  useMarks(log, lines, { words, ids, chosen: shown });
 
   /** Steps to the older match with -1 and the newer one with 1, around the ends. */
   const step = (by: -1 | 1) => {
-    const at = chosen === null ? ids.length - 1 : ids.indexOf(chosen);
+    const at = shown === null ? ids.length - 1 : ids.indexOf(shown);
     const id = ids[(at + by + ids.length) % ids.length];
-    if (id === undefined) return;
-    setPicked({ words, id });
-    jump(id, true);
+    if (id === undefined || opening === null) return;
+    setPicked({ opening, words, id });
+    jump(id, true, words);
   };
   return {
     words,
     count: ids.length,
     /** 1 for the oldest match. */
-    position: chosen === null ? 0 : ids.indexOf(chosen) + 1,
+    position: shown === null ? 0 : ids.indexOf(shown) + 1,
     step,
   };
 }

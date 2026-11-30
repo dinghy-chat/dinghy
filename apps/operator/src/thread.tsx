@@ -175,15 +175,17 @@ export function Thread({
 }) {
   const [problem, setProblem] = useState<TextId | null>(null);
   // The find bar's words, or null while it is closed. A search result opens it with its words.
-  const [findQuery, setFindQuery] = useState(find?.words ?? null);
+  const [finding, setFinding] = useState<{ query: string; opening: object } | null>(
+    find === null ? null : { query: find.words, opening: find },
+  );
   const [findAsks, setFindAsks] = useState(0);
   useEffect(() => {
-    if (find !== null) setFindQuery(find.words);
+    if (find !== null) setFinding({ query: find.words, opening: find });
   }, [find]);
   // Scrolled up, a new message is not seen yet, so it is not read either.
   const [away, setAway] = useState(false);
   const openFind = () => {
-    setFindQuery((current) => current ?? "");
+    setFinding((current) => current ?? { query: "", opening: {} });
     setFindAsks((asks) => asks + 1);
   };
   // A failure shows below the thread unless `report` puts it elsewhere.
@@ -479,14 +481,15 @@ export function Thread({
           botTyping={botTyping}
           draftCount={suggestions.drafts.length}
           scrolled={{ away, onAway: setAway }}
+          loaded={thread.loaded}
           find={
-            findQuery === null
+            finding === null
               ? null
               : {
-                  query: findQuery,
+                  ...finding,
                   focusAsks: findAsks,
-                  setQuery: setFindQuery,
-                  close: () => setFindQuery(null),
+                  setQuery: (query) => setFinding({ ...finding, query }),
+                  close: () => setFinding(null),
                 }
           }
           drafts={<DraftCards drafts={suggestions.drafts} {...draftHandlers} />}
