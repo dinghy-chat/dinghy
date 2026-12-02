@@ -1325,6 +1325,8 @@ describe("the lifecycle emails", () => {
     const paid = await paidWorkspace({ onboarding: true });
     const workspaceField = ["Workspace", { name: paid.name, id: paid.workspaceId }];
     await lifecycle({ notify });
+    // The first notice reads Stripe first, so the failure waits for it to keep the order.
+    await expect.poll(() => notices).toHaveLength(1);
     later(ONBOARDING_DAYS.install);
     await lifecycle({ notify });
     expect(subjectsTo(paid.email)).toHaveLength(2);
@@ -1337,7 +1339,7 @@ describe("the lifecycle emails", () => {
         topic: "billing",
         notice: {
           title: "New customer",
-          fields: [workspaceField, ["Owner", paid.email], ["Paid", "$9.00"]],
+          fields: [workspaceField, ["Owner", paid.email], ["Paid", "$9"]],
         },
       },
       { topic: "billing", notice: { title: "Payment failed", fields: [workspaceField] } },
@@ -1361,7 +1363,7 @@ describe("the lifecycle emails", () => {
     await lifecycle({ notify });
     await expect.poll(() => notices).toHaveLength(1);
     expect(notices[0]?.fields.slice(2)).toEqual([
-      ["Paid", "$0.00 instead of $9.00"],
+      ["Paid", "$0 instead of $9"],
       ["Code", "FRIEND: 100% off for 12 months"],
     ]);
     expect(notices[0]?.fields[1]).toEqual(["Owner", paid.email]);

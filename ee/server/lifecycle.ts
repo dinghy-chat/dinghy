@@ -14,6 +14,7 @@ import { type Database, type Transaction, withWorkspace } from "../../apps/serve
 import { letter } from "../../apps/server/src/letter.ts";
 import type { Mailer } from "../../apps/server/src/mailer.ts";
 import { recordBillingChange } from "../../apps/server/src/messages.ts";
+import { formatMoney } from "../operator/money.ts";
 import type { Billing, StripeCoupon } from "./billing.ts";
 import type { BillingStateName } from "./billing-states.ts";
 import {
@@ -655,17 +656,24 @@ async function sendLifecycleEmails({
       return null;
     });
     if (charge === null) return [];
-    const paid = money(charge.paid, charge.currency);
+    const { currency, discounts } = charge;
+    const paid = formatMoney({ amount: charge.paid, currency });
+    // Only a discount compares with the price: tax alone also makes the amounts differ.
     const fields: Notice["fields"] = [
       [
         "Paid",
-        charge.paid === charge.price
+        discounts.length === 0
           ? paid
-          : `${paid} instead of ${money(charge.price, charge.currency)}`,
+          : `${paid} instead of ${formatMoney({ amount: charge.price, currency })}`,
       ],
     ];
-    for (const { code, coupon } of charge.discounts) {
-      fields.push(["Code", `${code ?? coupon.name ?? coupon.id}: ${couponTerms(coupon)}`]);
+    for (const { code, coupon } of discounts) {
+      const terms = couponTerms(coupon);
+      fields.push(
+        code === null
+          ? ["Coupon", `${coupon.name ?? coupon.id}: ${terms}`]
+          : ["Code", `${code}: ${terms}`],
+      );
     }
     return fields;
   }
@@ -688,19 +696,13 @@ const BILLING_TITLES: Partial<Record<LifecycleEmailKind, string>> = {
   deleted: "Workspace deleted",
 };
 
-/** An amount in the currency's smallest unit, as Stripe gives it, such as "$9.00". */
-function money(amount: number, currency: string): string {
-  const format = new Intl.NumberFormat("en-US", { style: "currency", currency });
-  return format.format(amount / 10 ** (format.resolvedOptions().maximumFractionDigits ?? 2));
-}
-
 /** What a coupon takes off and for how long, such as "100% off for 12 months". */
 function couponTerms(coupon: StripeCoupon): string {
   const off =
     coupon.percent_off != null
       ? `${coupon.percent_off}% off`
       : coupon.amount_off != null && coupon.currency != null
-        ? `${money(coupon.amount_off, coupon.currency)} off`
+        ? `${formatMoney({ amount: coupon.amount_off, currency: coupon.currency })} off`
         : "a discount";
   const months = coupon.duration_in_months;
   if (coupon.duration === "forever") return `${off} forever`;
