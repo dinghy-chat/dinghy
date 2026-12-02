@@ -170,7 +170,6 @@ export async function startFakeStripe() {
         .map((one) => ({
           ...one,
           total: one.amount_paid,
-          subtotal: 900,
           currency: "usd",
           hosted_invoice_url: `${origin}/invoice/${one.id}`,
         }));

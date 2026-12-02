@@ -74,6 +74,8 @@ COPY packages/widget/src packages/widget/src
 # Dinghy Cloud's code, under ee/LICENSE. It stays inactive unless the cloud's settings are set.
 COPY ee/package.json ee/LICENSE ee/
 COPY ee/server ee/server
+# Admin notices format amounts as the billing page does.
+COPY ee/operator/money.ts ee/operator/
 COPY LICENSE LICENSE-NOTICE.md ./
 COPY --from=bundles /out/widget public/widget
 COPY --from=bundles /out/operator public/operator

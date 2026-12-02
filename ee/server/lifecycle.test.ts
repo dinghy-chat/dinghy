@@ -33,6 +33,7 @@ import { widgetWorkspace, workspaceKeys } from "../../apps/server/src/workspaces
 import { createTestDatabase, type TestDatabase } from "../../apps/server/test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../../apps/server/test/env.ts";
 import { signIn } from "../../apps/server/test/operators.ts";
+import { formatMoney } from "../operator/money.ts";
 import { type BillingOptions, createBilling } from "./billing.ts";
 import {
   BILLING_CLEAR_DELAY_MS,
@@ -1339,7 +1340,11 @@ describe("the lifecycle emails", () => {
         topic: "billing",
         notice: {
           title: "New customer",
-          fields: [workspaceField, ["Owner", paid.email], ["Paid", "$9"]],
+          fields: [
+            workspaceField,
+            ["Owner", paid.email],
+            ["Paid", formatMoney({ amount: 900, currency: "usd" })],
+          ],
         },
       },
       { topic: "billing", notice: { title: "Payment failed", fields: [workspaceField] } },
@@ -1363,7 +1368,7 @@ describe("the lifecycle emails", () => {
     await lifecycle({ notify });
     await expect.poll(() => notices).toHaveLength(1);
     expect(notices[0]?.fields.slice(2)).toEqual([
-      ["Paid", "$0 instead of $9"],
+      ["Paid", formatMoney({ amount: 0, currency: "usd" })],
       ["Code", "FRIEND: 100% off for 12 months"],
     ]);
     expect(notices[0]?.fields[1]).toEqual(["Owner", paid.email]);

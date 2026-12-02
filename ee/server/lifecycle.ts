@@ -656,18 +656,11 @@ async function sendLifecycleEmails({
       return null;
     });
     if (charge === null) return [];
-    const { currency, discounts } = charge;
-    const paid = formatMoney({ amount: charge.paid, currency });
-    // Only a discount compares with the price: tax alone also makes the amounts differ.
+    // The amount charged, tax included. A code row explains a discount.
     const fields: Notice["fields"] = [
-      [
-        "Paid",
-        discounts.length === 0
-          ? paid
-          : `${paid} instead of ${formatMoney({ amount: charge.price, currency })}`,
-      ],
+      ["Paid", formatMoney({ amount: charge.paid, currency: charge.currency })],
     ];
-    for (const { code, coupon } of discounts) {
+    for (const { code, coupon } of charge.discounts) {
       const terms = couponTerms(coupon);
       fields.push(
         code === null

@@ -282,7 +282,6 @@ const stripeChargedInvoices = z.object({
   data: z.array(
     z.object({
       amount_paid: z.number().int(),
-      subtotal: z.number().int(),
       currency: z.string(),
       discounts: z.array(
         z.object({
@@ -590,8 +589,8 @@ export function createBilling(
   }
 
   /**
-   * What the subscription's newest invoice charged, its price before discounts, and the coupons
-   * that took the difference, each with the promotion code the customer typed, if any.
+   * What the subscription's newest invoice charged, and its coupons, each with the promotion code
+   * the customer typed, if any.
    */
   async function latestCharge(subscriptionId: string) {
     const [invoice] = stripeChargedInvoices.parse(
@@ -604,7 +603,6 @@ export function createBilling(
     if (invoice === undefined) return null;
     return {
       paid: invoice.amount_paid,
-      price: invoice.subtotal,
       currency: invoice.currency,
       discounts: invoice.discounts.flatMap(({ promotion_code: promotion, source }) =>
         source?.coupon ? [{ code: promotion?.code ?? null, coupon: source.coupon }] : [],
