@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- On Dinghy Cloud, the admins' Telegram notice for a first payment is titled **New customer**. It names the owner, the amount the first invoice charged, and the promotion code or coupon with what it takes off, such as `100% off for 12 months`. The notice for a new signup says it waits for payment.
+
 ## [0.62.1] - 2026-12-02
 
 ### Fixed
