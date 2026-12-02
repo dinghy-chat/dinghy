@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.62.1] - 2026-12-02
+
 ### Fixed
 
 - The widget's unread badge and `on("unread")` count a reply within a minute when an operator reopens a closed conversation and replies, even if the operator closes it again. Before, a page with no open conversation showed the reply only after a reload or a tab switch.
@@ -944,7 +946,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.62.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.62.1...HEAD
+[0.62.1]: https://github.com/dinghy-chat/dinghy/compare/v0.62.0...v0.62.1
 [0.62.0]: https://github.com/dinghy-chat/dinghy/compare/v0.61.0...v0.62.0
 [0.61.0]: https://github.com/dinghy-chat/dinghy/compare/v0.60.2...v0.61.0
 [0.60.2]: https://github.com/dinghy-chat/dinghy/compare/v0.60.1...v0.60.2
