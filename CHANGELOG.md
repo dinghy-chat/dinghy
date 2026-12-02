@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- The widget's unread badge and `on("unread")` count a reply within a minute when an operator reopens a closed conversation and replies, even if the operator closes it again. Before, a page with no open conversation showed the reply only after a reload or a tab switch.
+
 ## [0.62.0] - 2026-12-02
 
 ### Added

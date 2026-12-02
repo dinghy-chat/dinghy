@@ -342,6 +342,7 @@ test.describe("the host page API", () => {
       identify(token: unknown): void;
       reset(): void;
       on(event: "unread", callback: (count: number) => void): () => void;
+      state: { conversation: boolean };
     };
     counts: number[];
     renewals: number;
@@ -349,6 +350,26 @@ test.describe("the host page API", () => {
 
   const identify = (page: Page, token: string) =>
     page.evaluate((value) => (window as unknown as Win).Dinghy.identify(value), token);
+
+  const countUnread = (page: Page) =>
+    page.evaluate(() => {
+      const win = window as unknown as Win;
+      win.counts = [];
+      win.Dinghy.on("unread", (count) => win.counts.push(count));
+    });
+  const lastUnread = (page: Page) => page.evaluate(() => (window as unknown as Win).counts.at(-1));
+  const conversationOpen = (page: Page) =>
+    page.evaluate(() => (window as unknown as Win).Dinghy.state.conversation);
+  // The chat's wait between two /me checks while it holds no stream.
+  const RECHECK_MS = 60_000;
+  /** The page's requests to a widget route such as "/me" or "/stream", from now on. */
+  const requestsTo = (page: Page, route: string) => {
+    const urls: string[] = [];
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname.endsWith(route)) urls.push(request.url());
+    });
+    return urls;
+  };
 
   test("open and close work, including a call queued before the loader", async ({ page }) => {
     await page.goto(`${server.hostOrigin}/queued`);
@@ -677,19 +698,15 @@ test.describe("the host page API", () => {
     await page.goto(`${server.hostOrigin}/plain`);
     await sendMessage(page, "Unread test");
     await page.keyboard.press("Escape");
-    await page.evaluate(() => {
-      const win = window as unknown as Win;
-      win.counts = [];
-      win.Dinghy.on("unread", (count) => win.counts.push(count));
-    });
+    await countUnread(page);
 
     await server.reply("One reply");
-    await expect.poll(() => page.evaluate(() => (window as unknown as Win).counts.at(-1))).toBe(1);
+    await expect.poll(() => lastUnread(page)).toBe(1);
     await expect(page.getByRole("button", { name: "Open chat (1)" })).toBeVisible();
 
     const read = page.waitForResponse("**/read");
     await launcher(page).click();
-    await expect.poll(() => page.evaluate(() => (window as unknown as Win).counts.at(-1))).toBe(0);
+    await expect.poll(() => lastUnread(page)).toBe(0);
     await read;
 
     // The read position is stored, so the count stays at 0 after a reload.
@@ -714,15 +731,13 @@ test.describe("the host page API", () => {
     await server.reply("A reply not read yet");
     await expect(page.getByRole("button", { name: "Open chat (1)" })).toBeVisible();
 
-    const streams: URL[] = [];
-    page.on("request", (request) => {
-      if (request.url().includes("/stream")) streams.push(new URL(request.url()));
-    });
+    const streams = requestsTo(page, "/stream");
     await page.reload();
     await expect(page.getByRole("button", { name: "Open chat (1)" })).toBeVisible();
     await expect.poll(() => streams.length).toBe(1);
     // It starts at the read position, so the history it skips never leaves the server.
-    expect(streams[0]?.searchParams.get("after")).toMatch(/^\d+\.[1-9]\d*$/);
+    const cursors = () => streams.map((url) => new URL(url).searchParams.get("after"));
+    expect(cursors()[0]).toMatch(/^\d+\.[1-9]\d*$/);
 
     await page.getByRole("button", { name: "Open chat (1)" }).click();
     await expect(page.locator(".msg")).toHaveText([
@@ -730,7 +745,7 @@ test.describe("the host page API", () => {
       "A reply already read",
       "A reply not read yet",
     ]);
-    expect(streams.at(-1)?.searchParams.get("after")).toBeNull();
+    expect(cursors().at(-1)).toBeNull();
     await context.close();
   });
 
@@ -744,11 +759,96 @@ test.describe("the host page API", () => {
     await page.keyboard.press("Escape");
     await server.reply("Reply before closing");
     await server.closeConversations();
-    const requests: string[] = [];
-    page.on("request", (request) => requests.push(request.url()));
+    const streams = requestsTo(page, "/stream");
     await page.reload();
     await expect(page.getByRole("button", { name: "Open chat (1)" })).toBeVisible();
-    expect(requests.filter((url) => url.includes("/stream"))).toEqual([]);
+    expect(streams).toEqual([]);
+    await context.close();
+  });
+
+  test("a reply in a conversation the operator reopened and closed again counts within a minute", async ({
+    browser,
+  }) => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await page.goto(`${server.hostOrigin}/plain`);
+    await sendMessage(page, "Closed before the page loads");
+    await page.keyboard.press("Escape");
+    await server.closeConversations();
+    await page.clock.install();
+    const asked = requestsTo(page, "/me");
+    const streams = requestsTo(page, "/stream");
+    const answered = page.waitForResponse("**/me");
+    await page.reload();
+    await answered;
+    await countUnread(page);
+    const rechecked = page.waitForResponse("**/me");
+    await page.clock.runFor(RECHECK_MS);
+    await rechecked;
+    expect(asked).toHaveLength(2);
+    expect(await lastUnread(page)).toBe(0);
+
+    await server.setLatestStatus("open");
+    await server.reply("Fixed, closing this");
+    await server.setLatestStatus("closed");
+    await page.clock.runFor(RECHECK_MS);
+    await expect.poll(() => lastUnread(page)).toBe(1);
+    await expect(page.getByRole("button", { name: "Open chat (1)" })).toBeVisible();
+    expect(streams).toEqual([]);
+    await context.close();
+  });
+
+  test("a reply after an operator closes and reopens the conversation counts within a minute, and the returning stream never drops it", async ({
+    browser,
+  }) => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await page.clock.install();
+    await page.goto(`${server.hostOrigin}/plain`);
+    await sendMessage(page, "Closed while the page is open");
+    await page.keyboard.press("Escape");
+    await countUnread(page);
+    await expect.poll(() => conversationOpen(page)).toBe(true);
+
+    await server.setLatestStatus("closed");
+    await expect.poll(() => conversationOpen(page)).toBe(false);
+    await server.setLatestStatus("open");
+    await server.reply("Reopened while you were here");
+    await server.setLatestStatus("closed");
+    await page.clock.runFor(RECHECK_MS);
+    await expect.poll(() => lastUnread(page)).toBe(1);
+
+    await server.setLatestStatus("open");
+    await page.clock.runFor(RECHECK_MS);
+    await expect.poll(() => conversationOpen(page)).toBe(true);
+    await server.reply("And one more");
+    await expect.poll(() => lastUnread(page)).toBe(2);
+    const counts = await page.evaluate(() => (window as unknown as Win).counts);
+    expect(counts.slice(counts.indexOf(1))).toEqual([1, 2]);
+    await context.close();
+  });
+
+  test("a visitor who never chatted, or whose tab holds a stream, asks /me only once", async ({
+    browser,
+  }) => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await page.clock.install();
+    await page.goto(`${server.hostOrigin}/plain`);
+    const asked = requestsTo(page, "/me");
+    await identify(page, await server.hostToken("never-chatted"));
+    await expect.poll(() => asked.length).toBe(1);
+    await page.clock.runFor(3 * RECHECK_MS);
+    await page.waitForTimeout(300);
+    expect(asked).toHaveLength(1);
+
+    await sendMessage(page, "Now chatting");
+    await page.keyboard.press("Escape");
+    await expect.poll(() => conversationOpen(page)).toBe(true);
+    const before = asked.length;
+    await page.clock.runFor(3 * RECHECK_MS);
+    await page.waitForTimeout(300);
+    expect(asked).toHaveLength(before);
     await context.close();
   });
 });
