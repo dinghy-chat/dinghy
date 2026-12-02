@@ -11,6 +11,8 @@ import {
   ActivityIndicator,
   Alert,
   Keyboard,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -602,7 +604,12 @@ export function ContactView({
   ];
 
   return (
-    <View style={[s.page, { backgroundColor: palette.paper }]}>
+    // iOS insets the scroll view for the keyboard. Android draws edge to edge, so the page pads
+    // itself above the keyboard there.
+    <KeyboardAvoidingView
+      behavior={Platform.OS === "android" ? "padding" : undefined}
+      style={[s.page, { backgroundColor: palette.paper }]}
+    >
       <View
         style={s.page}
         accessibilityElementsHidden={full !== null}
@@ -856,7 +863,7 @@ export function ContactView({
         visible={menuOpen}
       />
       <CopiedToast palette={palette} visible={copied} />
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 

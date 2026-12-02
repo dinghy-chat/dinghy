@@ -13,9 +13,20 @@ appId: chat.dinghy.operator
       - tapOn: "Sign in"
       - tapOn: "you@example.com"
       - inputText: ${EMAIL}
+      # Android's keyboard can cover the button while the sheet moves above it.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - hideKeyboard
       - tapOn: "Email me a code"
       - tapOn: "123456"
       - inputText: ${CODE}
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - hideKeyboard
       - tapOn: "Continue"
       - runFlow:
           when:
