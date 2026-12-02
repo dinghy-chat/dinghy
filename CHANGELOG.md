@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.62.0] - 2026-12-02
+
 ### Added
 
 - The mobile app's full-screen image viewer has a share button next to the close button. It opens the phone's share sheet, which has **Save Image** to put the image in Photos.
@@ -938,7 +940,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.61.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.62.0...HEAD
+[0.62.0]: https://github.com/dinghy-chat/dinghy/compare/v0.61.0...v0.62.0
 [0.61.0]: https://github.com/dinghy-chat/dinghy/compare/v0.60.2...v0.61.0
 [0.60.2]: https://github.com/dinghy-chat/dinghy/compare/v0.60.1...v0.60.2
 [0.60.1]: https://github.com/dinghy-chat/dinghy/compare/v0.60.0...v0.60.1
