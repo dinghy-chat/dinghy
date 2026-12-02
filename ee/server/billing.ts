@@ -266,6 +266,34 @@ const stripeInvoices = z.object({
 });
 const SHOWN_INVOICE = billingDetails.shape.invoices.element.shape.status;
 
+const stripeCoupon = z.object({
+  id: z.string(),
+  name: z.string().nullish(),
+  percent_off: z.number().nullish(),
+  amount_off: z.number().int().nullish(),
+  currency: z.string().nullish(),
+  duration: z.string(),
+  duration_in_months: z.number().int().nullish(),
+});
+export type StripeCoupon = z.infer<typeof stripeCoupon>;
+
+/** A subscription's newest invoice, with each discount's promotion code and coupon expanded. */
+const stripeChargedInvoices = z.object({
+  data: z.array(
+    z.object({
+      amount_paid: z.number().int(),
+      subtotal: z.number().int(),
+      currency: z.string(),
+      discounts: z.array(
+        z.object({
+          promotion_code: z.object({ code: z.string() }).nullish(),
+          source: z.object({ coupon: stripeCoupon.nullish() }).nullish(),
+        }),
+      ),
+    }),
+  ),
+});
+
 /** A recurring price with one amount, or null for a metered or tiered one. */
 function flatPrice({ unit_amount: amount, currency, recurring }: StripePrice) {
   if (amount === null || recurring === null) return null;
@@ -561,7 +589,30 @@ export function createBilling(
     throw new Error("The subscription kept changing while a webhook applied it");
   }
 
-  return { stripe, now, listSubscriptions, cancelAll, customerGone, apply, changed };
+  /**
+   * What the subscription's newest invoice charged, its price before discounts, and the coupons
+   * that took the difference, each with the promotion code the customer typed, if any.
+   */
+  async function latestCharge(subscriptionId: string) {
+    const [invoice] = stripeChargedInvoices.parse(
+      await stripe(
+        "GET",
+        `/v1/invoices?subscription=${encodeURIComponent(subscriptionId)}&limit=1` +
+          "&expand[]=data.discounts.promotion_code&expand[]=data.discounts.source.coupon",
+      ),
+    ).data;
+    if (invoice === undefined) return null;
+    return {
+      paid: invoice.amount_paid,
+      price: invoice.subtotal,
+      currency: invoice.currency,
+      discounts: invoice.discounts.flatMap(({ promotion_code: promotion, source }) =>
+        source?.coupon ? [{ code: promotion?.code ?? null, coupon: source.coupon }] : [],
+      ),
+    };
+  }
+
+  return { stripe, now, listSubscriptions, cancelAll, customerGone, apply, changed, latestCharge };
 }
 
 export type Billing = ReturnType<typeof createBilling>;

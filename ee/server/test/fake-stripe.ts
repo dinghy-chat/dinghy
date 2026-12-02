@@ -21,6 +21,12 @@ interface FakeSession {
   expired?: boolean;
 }
 
+/** An invoice's discount, with its promotion code and coupon expanded. */
+interface FakeDiscount {
+  promotion_code: { code: string } | null;
+  source: { coupon: { id: string; name?: string } & Record<string, unknown> };
+}
+
 interface FakeSubscription {
   id: string;
   customer: string;
@@ -54,8 +60,17 @@ export async function startFakeStripe() {
   const counts = { subscriptionFetches: 0, cancels: 0 };
   /** The subscriptions' own payment method, which tests set. Null leaves the customer's default. */
   const paymentMethods: { subscription: unknown } = { subscription: null };
-  /** Invoices, newest last, which a payment adds. */
-  const invoices: { id: string; customer: string; created: number; status: string }[] = [];
+  /** Invoices, newest last, which a payment adds, with the discounts tests set on the next one. */
+  const invoices: {
+    id: string;
+    customer: string;
+    subscription: string;
+    created: number;
+    status: string;
+    amount_paid: number;
+    discounts: FakeDiscount[];
+  }[] = [];
+  const discounts: { next: FakeDiscount[] } = { next: [] };
   /** Billing portal sessions, by ID, with the customer and return URL they were made for. */
   const portals = new Map<string, URLSearchParams>();
   /** How many coming Checkout creates fail, with which status, as Stripe does at times. */
@@ -145,12 +160,17 @@ export async function startFakeStripe() {
     }
     if (method === "GET" && path === "/v1/invoices") {
       const data = invoices
-        .filter((one) => one.customer === params.get("customer"))
+        .filter((one) =>
+          params.has("subscription")
+            ? one.subscription === params.get("subscription")
+            : one.customer === params.get("customer"),
+        )
         .reverse()
         .slice(0, Number(params.get("limit") ?? 10))
         .map((one) => ({
           ...one,
-          total: 900,
+          total: one.amount_paid,
+          subtotal: 900,
           currency: "usd",
           hosted_invoice_url: `${origin}/invoice/${one.id}`,
         }));
@@ -278,6 +298,7 @@ export async function startFakeStripe() {
     counts,
     portals,
     paymentMethods,
+    discounts,
     failures,
     hooks,
     /** Pays a session: Stripe makes a subscription with the session's metadata. */
@@ -294,13 +315,20 @@ export async function startFakeStripe() {
         metadata: { workspace_id: session.params.get("client_reference_id") ?? "" },
       };
       subscriptions.set(id, subscription);
+      const invoice = { customer: subscription.customer, subscription: id, discounts: [] };
+      const paid = discounts.next;
+      discounts.next = [];
+      // A coupon in a test takes the whole price.
+      const amount = paid.length > 0 ? 0 : 900;
       invoices.push(
-        { id: `in_${++next}`, customer: subscription.customer, created: 0, status: "draft" },
+        { ...invoice, id: `in_${++next}`, created: 0, status: "draft", amount_paid: 0 },
         {
+          ...invoice,
           id: `in_${++next}`,
-          customer: subscription.customer,
           created: Math.floor(Date.now() / 1000),
           status: "paid",
+          amount_paid: amount,
+          discounts: paid,
         },
       );
       return subscription;

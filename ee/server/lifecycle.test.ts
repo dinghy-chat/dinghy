@@ -1331,10 +1331,40 @@ describe("the lifecycle emails", () => {
     await stripeSays(paid.workspaceId, paid.subscriptionId, "past_due");
     await lifecycle({ notify });
     await lifecycle({ notify });
+    await expect.poll(() => notices).toHaveLength(2);
     expect(notices).toEqual([
-      { topic: "billing", notice: { title: "Payment started", fields: [workspaceField] } },
+      {
+        topic: "billing",
+        notice: {
+          title: "New customer",
+          fields: [workspaceField, ["Owner", paid.email], ["Paid", "$9.00"]],
+        },
+      },
       { topic: "billing", notice: { title: "Payment failed", fields: [workspaceField] } },
     ]);
+  });
+
+  test("a new customer's notice names the code that paid for them, and what it takes off", async () => {
+    const notices: Notice[] = [];
+    const notify: Notify = async (_topic, notice) => {
+      notices.push(notice);
+    };
+    stripe.discounts.next = [
+      {
+        promotion_code: { code: "FRIEND" },
+        source: {
+          coupon: { id: "c_1", percent_off: 100, duration: "repeating", duration_in_months: 12 },
+        },
+      },
+    ];
+    const paid = await paidWorkspace({ onboarding: true });
+    await lifecycle({ notify });
+    await expect.poll(() => notices).toHaveLength(1);
+    expect(notices[0]?.fields.slice(2)).toEqual([
+      ["Paid", "$0.00 instead of $9.00"],
+      ["Code", "FRIEND: 100% off for 12 months"],
+    ]);
+    expect(notices[0]?.fields[1]).toEqual(["Owner", paid.email]);
   });
 
   test("two workers that send at once send each email once", async () => {
