@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.63.0] - 2026-12-02
+
 ### Changed
 
 - On Dinghy Cloud, the admins' Telegram notice for a first payment is titled **New customer**. It names the owner, the amount the first invoice charged, and the promotion code or coupon with what it takes off, such as `100% off for 12 months`. The notice for a new signup says it waits for payment.
@@ -950,7 +952,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.62.1...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.63.0...HEAD
+[0.63.0]: https://github.com/dinghy-chat/dinghy/compare/v0.62.1...v0.63.0
 [0.62.1]: https://github.com/dinghy-chat/dinghy/compare/v0.62.0...v0.62.1
 [0.62.0]: https://github.com/dinghy-chat/dinghy/compare/v0.61.0...v0.62.0
 [0.61.0]: https://github.com/dinghy-chat/dinghy/compare/v0.60.2...v0.61.0
