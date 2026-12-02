@@ -44,7 +44,7 @@ jobs:
     runs-on: ${{ vars.RUNNER_NIGHTLY || 'ubuntu-24.04' }}
     # Each slow step has its own limit. A slow Ubuntu mirror once took 12 minutes in apt and used up
     # a 15-minute job limit before the tests ran.
-    timeout-minutes: 35
+    timeout-minutes: 40
     services:
       postgres:
         image: postgres:18-alpine@sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395
@@ -75,8 +75,9 @@ jobs:
       - run: bun x playwright install --with-deps chromium firefox webkit
         timeout-minutes: 20
       # Chromium runs every file. Firefox and WebKit run the widget-facing ones (playwright.config.ts).
+      # The 480 tests took 9 to 17 minutes on the same runner image in late November 2026.
       - run: bun x playwright test
-        timeout-minutes: 12
+        timeout-minutes: 22
 
   install:
     needs: changes
