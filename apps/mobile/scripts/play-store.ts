@@ -300,7 +300,14 @@ async function upload(api: Api, options: Options) {
     console.log(`Uploaded versionCode ${versionCode}.`);
     await api.send("PUT", `/edits/${editId}/tracks/${options.track}`, {
       track: options.track,
-      releases: [trackRelease(versionCode, options.status, options.notes)],
+      // The PUT replaces the track's releases, so keep the ones with another status, such as the
+      // completed release that testers or users have now.
+      releases: [
+        ...(tracks.find((one) => one.track === options.track)?.releases ?? []).filter(
+          (release) => release.status !== options.status,
+        ),
+        trackRelease(versionCode, options.status, options.notes),
+      ],
     });
     return api.commit(editId);
   });

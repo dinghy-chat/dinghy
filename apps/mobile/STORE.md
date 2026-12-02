@@ -101,7 +101,7 @@ The script never prints the key or the token.
 `plugins/android-release.js` signs the release build with the upload key when `DINGHY_UPLOAD_STORE_FILE` is set at Gradle time. Without it, the release build keeps the debug key, and Google Play refuses the bundle. Raise `android.versionCode` in `app.config.js` before each upload. Run this from `apps/mobile`:
 
 ```sh
-GOOGLE_SERVICES_JSON=<path> bun x expo prebuild --platform android
+GOOGLE_SERVICES_JSON=<path> bun x expo prebuild --platform android --clean
 cd android && ./gradlew bundleRelease
 ```
 
@@ -115,8 +115,15 @@ The screenshots come from a release APK on a booted Android emulator, signed in 
 2. Build a release APK against that server. An Android emulator reaches the Mac at `10.0.2.2`. The plugin lets this build use plain HTTP because the origin starts with `http:`. Run this from `apps/mobile`:
 
    ```sh
-   EXPO_PUBLIC_DINGHY_ORIGIN=http://10.0.2.2:<port> bun x expo prebuild --platform android
+   export EXPO_PUBLIC_DINGHY_ORIGIN=http://10.0.2.2:<port>
+   bun x expo prebuild --platform android --clean
    cd android && ./gradlew assembleRelease
+   ```
+
+   Gradle bundles the JavaScript, so the origin must stay in the environment for both commands. Unset it afterwards:
+
+   ```sh
+   unset EXPO_PUBLIC_DINGHY_ORIGIN
    ```
 
 3. `node apps/mobile/scripts/store-screenshots.ts capture --platform android --apk apps/mobile/android/app/build/outputs/apk/release/app-release.apk --code <code>` puts the emulator in light mode and demo mode, with the clock at 09:41 and a full battery. It installs the APK, clears the app's data and saves one raw screen per slide in `apps/mobile/store/output/raw-android`. Pass `--device` with the adb serial to choose another emulator than the first one.
@@ -129,7 +136,7 @@ Prebuild the project again without `EXPO_PUBLIC_DINGHY_ORIGIN` before you build 
 1. `node apps/mobile/scripts/play-store.ts check` opens an edit, compares the contact details, the en-US listing and the images with the listing and the composed art, then deletes the edit. It exits 1 while something is missing or different.
 2. `node apps/mobile/scripts/play-store.ts push --dry-run` prints every write that `push` would make.
 3. `node apps/mobile/scripts/play-store.ts push` writes the contact details and the listing, replaces each image type whose files differ, and commits the edit. Add `--screenshots <dir>` for another folder.
-4. `node apps/mobile/scripts/play-store.ts upload --aab <path>` uploads the bundle, sets it as the only release of the internal track and commits the edit. Add `--track <name>` for another track and `--notes <text>` for the en-US release notes. It refuses a bundle whose version code is not above every version code on a track. The release is a draft, because Google Play accepts only drafts until the app is first published. After that, add `--status completed`.
+4. `node apps/mobile/scripts/play-store.ts upload --aab <path>` uploads the bundle, adds it to the internal track and commits the edit. The track keeps its releases with another status, and the new release replaces the one with the same status. Add `--track <name>` for another track and `--notes <text>` for the en-US release notes. It refuses a bundle whose version code is not above every version code on a track. The release is a draft, because Google Play accepts only drafts until the app is first published. After that, add `--status completed`. If Google Play refuses the first bundle through the API, upload that one in Play Console under Test and release, Internal testing.
 
 ## 5. Play Console
 

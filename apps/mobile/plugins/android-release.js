@@ -19,10 +19,10 @@ const RELEASE_SIGNING = /(release\s*\{[^}]*?)signingConfig signingConfigs\.debug
 function withUploadSigning(config) {
   return withAppBuildGradle(config, (gradle) => {
     const source = gradle.modResults.contents;
+    if (source.includes("DINGHY_UPLOAD_STORE_FILE")) return gradle;
     if (gradle.modResults.language !== "groovy" || !RELEASE_SIGNING.test(source)) {
       throw new Error("android-release: app/build.gradle has no release signing line to replace.");
     }
-    if (source.includes("DINGHY_UPLOAD_STORE_FILE")) return gradle;
     gradle.modResults.contents = source
       .replace(/signingConfigs\s*\{/, (match) => `${match}${UPLOAD_SIGNING}`)
       .replace(
@@ -34,10 +34,13 @@ function withUploadSigning(config) {
 }
 
 function withLoopbackCleartext(config) {
-  if (!process.env.EXPO_PUBLIC_DINGHY_ORIGIN?.startsWith("http:")) return config;
+  const allowsHttp = process.env.EXPO_PUBLIC_DINGHY_ORIGIN?.startsWith("http:") === true;
   return withAndroidManifest(config, (manifest) => {
     const application = manifest.modResults.manifest.application?.[0];
-    if (application) application.$["android:usesCleartextTraffic"] = "true";
+    // A prebuild without --clean keeps the manifest on disk, so a store build removes the setting
+    // that an earlier screenshot build added.
+    if (application && allowsHttp) application.$["android:usesCleartextTraffic"] = "true";
+    else if (application) delete application.$["android:usesCleartextTraffic"];
     return manifest;
   });
 }
