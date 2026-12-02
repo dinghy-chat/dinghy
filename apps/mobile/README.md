@@ -18,6 +18,10 @@ The iOS bundle identifier and Android application ID are `chat.dinghy.operator`.
 
 For Android, set `GOOGLE_SERVICES_JSON` to the path of the Firebase Android configuration before generating the native project. Re-run `bun x expo prebuild` and build the app after changing native configuration. Keep signing files and provider credentials outside the repository.
 
+## Store releases
+
+`STORE.md` gives the release steps for the App Store and Google Play, from screenshots to upload.
+
 ## Check delivery on a phone
 
 1. Sign in, allow notifications, enable push for incoming conversations, and lock the phone.

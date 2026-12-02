@@ -79,3 +79,80 @@ The app does not track people, shows no ads and uses no third-party analytics or
 Answer "No" for location, health, financial info, contacts, browsing history, search history, purchases, usage data, diagnostics and sensitive info.
 
 The messages that website visitors send belong to the workspace, which decides how they are used. The app shows them to the operator and does not collect them for itself, so they are not listed. See `site/public/privacy.html`.
+
+# Google Play release
+
+`scripts/play-store.ts` writes the Dinghy Chat listing to Google Play through the Google Play Developer API and uploads release bundles. The copy lives in `PLAY_LISTING` in `store/listing.ts`. The version code comes from `android.versionCode` in `app.config.js`. The App content forms stay in Play Console, because the API cannot set them.
+
+The script needs Node 24 and nothing else. Run every command from the repository root.
+
+## 1. Environment
+
+Infisical prod holds every Google Play secret. Give them to a command with `infisical run --env=prod`.
+
+- `PLAY_SERVICE_ACCOUNT_KEY`: the JSON key of `play-uploader@dinghy-chat.iam.gserviceaccount.com`, a service account in the Google Cloud project `dinghy-chat` of ops@oncebyte.com. Play Console gives it access to Dinghy Chat only: view, draft apps, testing tracks and store presence.
+- `ANDROID_GOOGLE_SERVICES_JSON`: the Firebase configuration of the Android app, from the Firebase project `dinghy-chat`. Write it to a file outside the repository and pass its path in `GOOGLE_SERVICES_JSON` to prebuild.
+- `ANDROID_UPLOAD_KEYSTORE_BASE64`, `DINGHY_UPLOAD_STORE_PASSWORD`, `DINGHY_UPLOAD_KEY_ALIAS` and `DINGHY_UPLOAD_KEY_PASSWORD`: the upload key. Decode the keystore to a file outside the repository and give its absolute path in `DINGHY_UPLOAD_STORE_FILE`. Google Play signs the published app with its own app signing key, so a lost upload key can be reset in Play Console under App integrity.
+
+The script never prints the key or the token.
+
+## 2. Build the bundle
+
+`plugins/android-release.js` signs the release build with the upload key when `DINGHY_UPLOAD_STORE_FILE` is set at Gradle time. Without it, the release build keeps the debug key, and Google Play refuses the bundle. Raise `android.versionCode` in `app.config.js` before each upload. Run this from `apps/mobile`:
+
+```sh
+GOOGLE_SERVICES_JSON=<path> bun x expo prebuild --platform android
+cd android && ./gradlew bundleRelease
+```
+
+Run Gradle with the four `DINGHY_UPLOAD_*` values in the environment. The bundle is at `android/app/build/outputs/bundle/release/app-release.aab`.
+
+## 3. Store art
+
+The screenshots come from a release APK on a booted Android emulator, signed in to the same local server as the iOS screenshots. Capture needs the Android SDK and Maestro.
+
+1. Start the local server and seed the demo as in steps 1 and 2 of the App Store screenshots.
+2. Build a release APK against that server. An Android emulator reaches the Mac at `10.0.2.2`. The plugin lets this build use plain HTTP because the origin starts with `http:`. Run this from `apps/mobile`:
+
+   ```sh
+   EXPO_PUBLIC_DINGHY_ORIGIN=http://10.0.2.2:<port> bun x expo prebuild --platform android
+   cd android && ./gradlew assembleRelease
+   ```
+
+3. `node apps/mobile/scripts/store-screenshots.ts capture --platform android --apk apps/mobile/android/app/build/outputs/apk/release/app-release.apk --code <code>` puts the emulator in light mode and demo mode, with the clock at 09:41 and a full battery. It installs the APK, clears the app's data and saves one raw screen per slide in `apps/mobile/store/output/raw-android`. Pass `--device` with the adb serial to choose another emulator than the first one.
+4. `node apps/mobile/scripts/store-screenshots.ts compose --platform android` writes one 1080x1920 PNG per slide to `apps/mobile/store/output/composed/android-phone`. It also writes `feature-graphic.png` at 1024x500 and `icon-512.png` at 512x512.
+
+Prebuild the project again without `EXPO_PUBLIC_DINGHY_ORIGIN` before you build the bundle for Google Play.
+
+## 4. Commands
+
+1. `node apps/mobile/scripts/play-store.ts check` opens an edit, compares the contact details, the en-US listing and the images with the listing and the composed art, then deletes the edit. It exits 1 while something is missing or different.
+2. `node apps/mobile/scripts/play-store.ts push --dry-run` prints every write that `push` would make.
+3. `node apps/mobile/scripts/play-store.ts push` writes the contact details and the listing, replaces each image type whose files differ, and commits the edit. Add `--screenshots <dir>` for another folder.
+4. `node apps/mobile/scripts/play-store.ts upload --aab <path>` uploads the bundle, sets it as the only release of the internal track and commits the edit. Add `--track <name>` for another track and `--notes <text>` for the en-US release notes. It refuses a bundle whose version code is not above every version code on a track. The release is a draft, because Google Play accepts only drafts until the app is first published. After that, add `--status completed`.
+
+## 5. Play Console
+
+Set these in Play Console under App content before the first review:
+
+- Privacy policy: `https://dinghy.chat/privacy`.
+- App access: all functions need an account. Give the review account `review@dinghy.chat` and the code from Infisical prod, `CLOUD_APP_REVIEW_CODE`, with the sign-in steps from the review notes in `store/listing.ts`.
+- Ads: the app has no ads.
+- Content rating: answer the questionnaire as for the App Store. Users talk to each other, and the app shares no location.
+- Target audience: 18 and over.
+- Data safety: see below.
+- Countries: the owner picks them under Production, Countries and regions.
+
+The data safety answers match the App Privacy answers. The app collects data, and it shares none with third parties. All data is encrypted in transit. Users can delete their account in the app under Settings, and Play Console also asks for a web link, which is `https://dinghy.chat/privacy`. Every item below is collected, not shared, not processed ephemerally, and used only for app functionality.
+
+| Data type                                  | What the app collects                                                      |
+| ------------------------------------------ | -------------------------------------------------------------------------- |
+| Personal info: name                        | The operator's name on their account                                       |
+| Personal info: email address               | The email address the operator signs in with                               |
+| Personal info: user IDs                    | The operator's account ID on the Dinghy server                             |
+| Photos and videos: photos                  | The operator's profile picture, and images they send in a conversation     |
+| Messages: other in-app messages            | The replies and notes the operator writes in conversations                 |
+| App activity: other user-generated content | Text the operator types, such as a workspace name or a contact note        |
+| Device or other IDs                        | The push notification token, so the server can send alerts about new chats |
+
+Answer "No" for location, financial info, health and fitness, contacts, calendar, audio, files and docs, web browsing, app info and performance, and the other app activity types.

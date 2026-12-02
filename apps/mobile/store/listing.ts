@@ -53,3 +53,24 @@ export const SLIDES = [
   { name: "04-contact", headline: "See each customer's", accent: "details and chats" },
   { name: "05-analytics", headline: "Track how fast", accent: "your team replies" },
 ] as const;
+
+/**
+ * The Google Play listing, in en-US. `scripts/play-store.ts push` writes it, and `check` compares it
+ * with what Google Play has. Google's limits: title 30 characters, short description 80, full
+ * description 4000. The privacy policy URL is set in Play Console under App content, because the
+ * API has no field for it.
+ */
+export const PLAY_LISTING = {
+  language: "en-US",
+  title: LISTING.name,
+  shortDescription:
+    "Answer the people on your website from your phone and hand chats to teammates.",
+  fullDescription: LISTING.description,
+  contactEmail: "support@dinghy.chat",
+  contactWebsite: "https://dinghy.chat",
+} as const;
+
+/** The Google Play screenshots: the same slides, with an accent that names no brand of phone. */
+export const PLAY_SLIDES = SLIDES.map((slide) =>
+  slide.name === "01-inbox" ? { ...slide, accent: "on your phone" } : slide,
+);

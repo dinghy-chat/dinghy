@@ -23,6 +23,17 @@ module.exports = {
       monochromeImage: "./assets/adaptive-monochrome.png",
     },
     package: "chat.dinghy.operator",
+    // Google Play refuses a bundle whose versionCode is not above every one it has.
+    versionCode: 1,
+    // Permissions that Expo's template and modules add and the app never uses. The image picker
+    // uses the system photo picker, which needs no storage permission.
+    blockedPermissions: [
+      "android.permission.SYSTEM_ALERT_WINDOW",
+      "android.permission.READ_EXTERNAL_STORAGE",
+      "android.permission.WRITE_EXTERNAL_STORAGE",
+      // The app shows no ads. Play Console declares that it does not use the advertising ID.
+      "com.google.android.gms.permission.AD_ID",
+    ],
     ...(process.env.GOOGLE_SERVICES_JSON && {
       googleServicesFile: process.env.GOOGLE_SERVICES_JSON,
     }),
@@ -53,5 +64,7 @@ module.exports = {
     ],
     "expo-secure-store",
     "expo-sqlite",
+    // Signs the release build with the upload key from the environment: see STORE.md.
+    "./plugins/android-release.js",
   ],
 };
