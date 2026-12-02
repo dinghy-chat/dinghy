@@ -3,6 +3,7 @@ import { type ComponentType, type ReactNode, useEffect, useMemo, useRef, useStat
 import {
   AccessibilityInfo,
   Animated,
+  Keyboard,
   Modal,
   type NativeSyntheticEvent,
   PanResponder,
@@ -217,7 +218,10 @@ function SheetPanel({
   const drag = useRef(new Animated.Value(0)).current;
   const reduceMotion = useRef(false);
   const releaseVelocity = useRef(0);
-  const bottomPadding = Math.max(bottomInset ?? insets.bottom, 14);
+  const keyboardHeight = useKeyboardHeight(presented);
+  // Above the keyboard, the content keeps a small gap instead of the navigation bar's inset.
+  const bottomPadding =
+    keyboardHeight > 0 ? KEYBOARD_GAP : Math.max(bottomInset ?? insets.bottom, 14);
   const latest = useRef({ onClose, onDismiss, visible, panelHeight });
   latest.current = { onClose, onDismiss, visible, panelHeight };
 
@@ -335,7 +339,10 @@ function SheetPanel({
             style={sheet.fill}
           />
         </Animated.View>
-        <View pointerEvents="box-none" style={[sheet.container, { paddingTop: insets.top + 8 }]}>
+        <View
+          pointerEvents="box-none"
+          style={[sheet.container, { paddingTop: insets.top + 8, paddingBottom: keyboardHeight }]}
+        >
           <Animated.View
             onLayout={(event) => setPanelHeight(event.nativeEvent.layout.height)}
             style={[
@@ -359,6 +366,27 @@ function SheetPanel({
       </View>
     </Modal>
   );
+}
+
+/**
+ * The keyboard's height while it is open. The app draws edge to edge and the panel is in a Modal,
+ * so Android does not resize the window for the keyboard, and the panel moves itself above it.
+ */
+function useKeyboardHeight(active: boolean) {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    if (!active) return;
+    const show = Keyboard.addListener("keyboardDidShow", (event) =>
+      setHeight(event.endCoordinates.height),
+    );
+    const hide = Keyboard.addListener("keyboardDidHide", () => setHeight(0));
+    return () => {
+      show.remove();
+      hide.remove();
+      setHeight(0);
+    };
+  }, [active]);
+  return height;
 }
 
 /** Springs the drag offset back, carrying the finger's speed in points per second. */

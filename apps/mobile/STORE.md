@@ -112,17 +112,13 @@ Run Gradle with the four `DINGHY_UPLOAD_*` values in the environment. The bundle
 The screenshots come from a release APK on a booted Android emulator, signed in to the same local server as the iOS screenshots. Capture needs the Android SDK and Maestro.
 
 1. Start the local server and seed the demo as in steps 1 and 2 of the App Store screenshots.
-2. Build a release APK against that server. An Android emulator reaches the Mac at `10.0.2.2`. The plugin lets this build use plain HTTP because the origin starts with `http:`. Run this from `apps/mobile`:
+2. Build a release APK against that server. The server accepts sign-in only from its own address, so forward the port and use `localhost`, not the emulator's `10.0.2.2`. The plugin lets this build use plain HTTP because the origin starts with `http:`. Gradle bundles the JavaScript, so keep the origin in the environment for both commands. Run this from `apps/mobile`:
 
    ```sh
-   export EXPO_PUBLIC_DINGHY_ORIGIN=http://10.0.2.2:<port>
+   adb reverse tcp:<port> tcp:<port>
+   export EXPO_PUBLIC_DINGHY_ORIGIN=http://localhost:<port>
    bun x expo prebuild --platform android --clean
-   cd android && ./gradlew assembleRelease
-   ```
-
-   Gradle bundles the JavaScript, so the origin must stay in the environment for both commands. Unset it afterwards:
-
-   ```sh
+   cd android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a
    unset EXPO_PUBLIC_DINGHY_ORIGIN
    ```
 

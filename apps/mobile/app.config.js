@@ -24,7 +24,7 @@ module.exports = {
     },
     package: "chat.dinghy.operator",
     // Google Play refuses a bundle whose versionCode is not above every one it has.
-    versionCode: 1,
+    versionCode: 2,
     // Permissions that Expo's template and modules add and the app never uses. The image picker
     // uses the system photo picker, which needs no storage permission.
     blockedPermissions: [

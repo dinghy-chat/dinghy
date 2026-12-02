@@ -990,8 +990,10 @@ export function ThreadScreen({
         : { text: t("mobileNobodyOwns"), action: t("keysAssignMe"), run: confirmAssign };
 
   return (
+    // Android draws edge to edge and no longer resizes the window for the keyboard, so both
+    // platforms pad the screen above it.
     <KeyboardAvoidingView
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      behavior="padding"
       style={[screenStyles.page, { backgroundColor: palette.paper }]}
     >
       <View style={[screenStyles.header, { borderBottomColor: palette.line }]}>

@@ -47,6 +47,8 @@ const PLATFORMS = {
     width: 1320,
     height: 2868,
     scale: 1,
+    /** The phone frame's corner radius, in slide pixels. */
+    screenRadius: 118,
   },
   /** Google Play's phone screenshots are 16:9. The whole emulator screen fits under the bubble. */
   android: {
@@ -56,6 +58,8 @@ const PLATFORMS = {
     width: 1080,
     height: 1920,
     scale: 0.68,
+    /** Android screens have smaller corners, and a larger radius cuts into the status bar's clock. */
+    screenRadius: 40,
   },
 };
 
@@ -297,7 +301,7 @@ i { position: absolute; background: url(${ART}) no-repeat; background-size: ${ar
   font: 800 ${px(104)}px/1.04 Gabarito, sans-serif; letter-spacing: ${px(-2)}px; color: #0b2239; }
 .bubble span { display: block; color: #e5352b; }
 .phone { position: absolute; top: ${px(700)}px; left: 50%; width: ${px(920)}px; transform: translateX(-50%);
-  border-radius: ${px(118)}px; overflow: hidden; box-shadow: 0 0 0 ${px(16)}px #0b2239, 0 ${px(50)}px ${px(100)}px rgba(11, 34, 57, .45); }
+  border-radius: ${platform.screenRadius}px; overflow: hidden; box-shadow: 0 0 0 ${px(16)}px #0b2239, 0 ${px(50)}px ${px(100)}px rgba(11, 34, 57, .45); }
 .phone img { display: block; width: 100%; }
 </style></head><body>
 <div class="scene"><canvas class="sea" width="${slides.length * width}" height="${height - HORIZON}"></canvas>${SPRITES.map(sprite).join("")}</div>
