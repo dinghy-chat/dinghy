@@ -54,6 +54,7 @@ import { larger, useUnread } from "./use-unread.ts";
 
 const NEW_REPLY_SHOWN_MS = 5000;
 const RETRY_LIMIT_MS = 30_000;
+const RECHECK_DELAY_MS = 60_000;
 
 const noop = () => {};
 
@@ -193,12 +194,16 @@ function Chat({
   // Whether the visitor gave an email, from the server. Undefined until it answers.
   const [hasEmail, setHasEmail] = useState<boolean>();
   const [loaded, setLoaded] = useState(false);
+  // A ref, as a /me answer must know whether a stream runs now, not when its request started.
+  const streaming = useRef(false);
   // The newest position the stream has delivered. A send's own response does not move this, so a
   // reply that has not arrived yet cannot be marked as read.
   const [delivered, setDelivered] = useState(0n);
   const [renewing, setRenewing] = useState(typeof identity === "function");
   const [renewAttempt, setRenewAttempt] = useState(0);
   const [tokenEpoch, setTokenEpoch] = useState(0);
+  const [meAnswers, setMeAnswers] = useState(0);
+  const [meRechecks, setMeRechecks] = useState(0);
   const renewDelay = useRef(0);
   const sends = useRef(0);
   // The newest message this chat sent. A reply after it is new even inside a stream's first replay,
@@ -412,7 +417,7 @@ function Chat({
   // One request when a visible tab has a token gives the unread count and says whether a stream is
   // needed. A visitor with only closed conversations holds no stream. It runs again when a tab
   // becomes visible, because another tab may have read messages or started a conversation.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: tokenEpoch asks for a request.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: tokenEpoch and meRechecks ask for a request.
   useEffect(() => {
     if (token === null || !visible) return;
     // A newer request replaces this one, so a late 401 cannot erase a replacement token.
@@ -433,16 +438,23 @@ function Chat({
         // A send during this request leaves a conversation open that this response may not show.
         const hasOpenConversation = me.openConversation || sends.current !== sendsAtStart;
         setOpenConversation(hasOpenConversation);
+        // Lines from an earlier stream miss what came since, so the server's count stands until a
+        // new stream is ready. Set with this answer, so no render counts the old lines meanwhile.
+        if (!streaming.current) setLoaded(false);
         // Only closed conversations keep the chat closed, so a closed one does not pop up again.
         if (restoring) restored(hasOpenConversation || !me.chatted);
         setChatted((current) => current || me.chatted);
         setHasEmail(me.hasEmail);
         serverSaid(me.unread, BigInt(me.lastReadSeq));
         readCursor.current = me.readCursor;
+        setMeAnswers((current) => current + 1);
       })
       .catch((error: unknown) => {
         if (replaced) return;
+        // A refused token gets no next check: a plain string cannot renew, and a renewal or a
+        // cleared token asks again by itself.
         if (!(error instanceof ApiError) || error.status !== 401) {
+          setMeAnswers((current) => current + 1);
           // With no answer, the widget asks for an email rather than wait for it forever.
           setHasEmail((current) => current ?? false);
           if (restoring) restored(false);
@@ -464,6 +476,7 @@ function Chat({
     fullPage,
     identity,
     publicKey,
+    meRechecks,
     restored,
     restoring,
     token,
@@ -481,6 +494,7 @@ function Chat({
   // biome-ignore lint/correctness/useExhaustiveDependencies: tokenEpoch asks for a new stream.
   useEffect(() => {
     if (!wantsStream || token === null) return;
+    streaming.current = true;
     const controller = new AbortController();
     let retryMs = 1000;
     if (wantsReplay.current) {
@@ -581,8 +595,22 @@ function Chat({
         if (refusedMs === undefined) retryMs = Math.min(retryMs * 2, RETRY_LIMIT_MS);
       }
     })();
-    return () => controller.abort();
+    return () => {
+      streaming.current = false;
+      controller.abort();
+    };
   }, [client, identity, token, tokenEpoch, wantsStream, replay]);
+
+  // A tab with only closed conversations holds no stream, so an operator who reopens one, replies
+  // and closes it again tells it nothing. A visitor who has chatted asks /me again a minute after
+  // each answer, which gives the count and starts a stream once a conversation is open.
+  const wantsRecheck = token !== null && visible && chatted && !wantsStream && !renewing;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each answer starts the next wait.
+  useEffect(() => {
+    if (!wantsRecheck) return;
+    const timer = setTimeout(() => setMeRechecks((current) => current + 1), RECHECK_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [meAnswers, wantsRecheck]);
 
   // The panel opens on a stream that skipped the read history, so it replays it from the start.
   useEffect(() => {

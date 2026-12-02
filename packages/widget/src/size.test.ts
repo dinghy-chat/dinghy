@@ -5,11 +5,12 @@ import { buildWidget } from "../build.ts";
 // Limits in gzipped bytes. The loader runs on every page of the host site and the chat loads on
 // every visit, so a feature that grows them must be worth the bytes to every visitor.
 // Campaigns added 200 bytes to the loader, which matches a page campaign's URL and waits its
-// seconds so the chat loads only then, and 750 to the chat, for the campaign's card.
+// seconds so the chat loads only then, and 750 to the chat, for the campaign's card. The chat's
+// check each minute while it holds no stream added 60, so a page left open counts every reply.
 const LIMITS: Record<string, number> = {
   "loader.js": 3190,
   "page.js": 1000,
-  "widget.js": 28_800,
+  "widget.js": 28_860,
 };
 
 test("each language but English is a file of its own, and the chat holds no other", async () => {

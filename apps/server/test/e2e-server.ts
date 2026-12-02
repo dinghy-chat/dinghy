@@ -37,7 +37,7 @@ import { type Database, withWorkspace } from "../src/db/tenant.ts";
 import { sha256Hex } from "../src/identity.ts";
 import { createLive, createSignals, OPERATORS } from "../src/live.ts";
 import { createLiveVisitors, type LiveVisitors } from "../src/live-visitors.ts";
-import { appendMessage } from "../src/messages.ts";
+import { appendMessage, setConversationStatus } from "../src/messages.ts";
 import type { FetchClientDocument } from "../src/oauth-client.ts";
 import { newToken, STATIC_KEY_PREFIX } from "../src/oauth-grants.ts";
 import { runDueOutbound } from "../src/outbound.ts";
@@ -186,6 +186,12 @@ export async function startE2EServer(
   await owner
     .insert(workspaceMember)
     .values({ workspaceId: workspace.id, operatorId: OPERATOR, role: "owner" });
+  const latestConversation = async () => {
+    const rows = await withWorkspace(db, workspace.id, (tx) => tx.select().from(conversation));
+    const latest = rows.sort((x, y) => x.createdAt.getTime() - y.createdAt.getTime()).at(-1);
+    if (latest === undefined) throw new Error("No conversation yet");
+    return latest;
+  };
 
   return {
     pushed,
@@ -408,12 +414,21 @@ export async function startE2EServer(
     },
     /** Sends an operator reply to the latest conversation and wakes the visitor's stream. */
     async reply(body: string) {
-      const rows = await withWorkspace(db, workspace.id, (tx) => tx.select().from(conversation));
-      const latest = rows.sort((x, y) => x.createdAt.getTime() - y.createdAt.getTime()).at(-1);
-      if (latest === undefined) throw new Error("No conversation to reply to");
+      const latest = await latestConversation();
       const sent = await sendOperatorMessage(db, workspace.id, OPERATOR, latest.id, body);
       live.wake(workspace.id, latest.visitorId);
       return sent.seq;
+    },
+    /** Closes or reopens the latest conversation as an operator, with the line the visitor sees. */
+    async setLatestStatus(status: "open" | "closed") {
+      const latest = await latestConversation();
+      await withWorkspace(db, workspace.id, (tx) =>
+        setConversationStatus(tx, workspace.id, latest.id, status, {
+          kind: "operator",
+          operatorId: OPERATOR,
+        }),
+      );
+      live.wake(workspace.id, latest.visitorId);
     },
     /** Moves the latest conversation `hours` back, with its replies `replyAfterSeconds` later. */
     async backdateLatest(hours: number, replyAfterSeconds: number) {
