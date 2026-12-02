@@ -33,6 +33,7 @@ import { widgetWorkspace, workspaceKeys } from "../../apps/server/src/workspaces
 import { createTestDatabase, type TestDatabase } from "../../apps/server/test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../../apps/server/test/env.ts";
 import { signIn } from "../../apps/server/test/operators.ts";
+import { formatMoney } from "../operator/money.ts";
 import { type BillingOptions, createBilling } from "./billing.ts";
 import {
   BILLING_CLEAR_DELAY_MS,
@@ -1325,16 +1326,52 @@ describe("the lifecycle emails", () => {
     const paid = await paidWorkspace({ onboarding: true });
     const workspaceField = ["Workspace", { name: paid.name, id: paid.workspaceId }];
     await lifecycle({ notify });
+    // The first notice reads Stripe first, so the failure waits for it to keep the order.
+    await expect.poll(() => notices).toHaveLength(1);
     later(ONBOARDING_DAYS.install);
     await lifecycle({ notify });
     expect(subjectsTo(paid.email)).toHaveLength(2);
     await stripeSays(paid.workspaceId, paid.subscriptionId, "past_due");
     await lifecycle({ notify });
     await lifecycle({ notify });
+    await expect.poll(() => notices).toHaveLength(2);
     expect(notices).toEqual([
-      { topic: "billing", notice: { title: "Payment started", fields: [workspaceField] } },
+      {
+        topic: "billing",
+        notice: {
+          title: "New customer",
+          fields: [
+            workspaceField,
+            ["Owner", paid.email],
+            ["Paid", formatMoney({ amount: 900, currency: "usd" })],
+          ],
+        },
+      },
       { topic: "billing", notice: { title: "Payment failed", fields: [workspaceField] } },
     ]);
+  });
+
+  test("a new customer's notice names the code that paid for them, and what it takes off", async () => {
+    const notices: Notice[] = [];
+    const notify: Notify = async (_topic, notice) => {
+      notices.push(notice);
+    };
+    stripe.discounts.next = [
+      {
+        promotion_code: { code: "FRIEND" },
+        source: {
+          coupon: { id: "c_1", percent_off: 100, duration: "repeating", duration_in_months: 12 },
+        },
+      },
+    ];
+    const paid = await paidWorkspace({ onboarding: true });
+    await lifecycle({ notify });
+    await expect.poll(() => notices).toHaveLength(1);
+    expect(notices[0]?.fields.slice(2)).toEqual([
+      ["Paid", formatMoney({ amount: 0, currency: "usd" })],
+      ["Code", "FRIEND: 100% off for 12 months"],
+    ]);
+    expect(notices[0]?.fields[1]).toEqual(["Owner", paid.email]);
   });
 
   test("two workers that send at once send each email once", async () => {

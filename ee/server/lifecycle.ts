@@ -14,7 +14,8 @@ import { type Database, type Transaction, withWorkspace } from "../../apps/serve
 import { letter } from "../../apps/server/src/letter.ts";
 import type { Mailer } from "../../apps/server/src/mailer.ts";
 import { recordBillingChange } from "../../apps/server/src/messages.ts";
-import type { Billing } from "./billing.ts";
+import { formatMoney } from "../operator/money.ts";
+import type { Billing, StripeCoupon } from "./billing.ts";
 import type { BillingStateName } from "./billing-states.ts";
 import {
   LIFECYCLE_SIGN_OFF,
@@ -473,6 +474,7 @@ async function loadEmailState(tx: Transaction, email: ClaimedEmail) {
     .select({
       name: workspace.name,
       deletedAt: workspace.deletedAt,
+      subscriptionId: subscription.stripeSubscriptionId,
       status: subscription.status,
       paidAt: subscription.paidAt,
       paymentFailedAt: subscription.paymentFailedAt,
@@ -515,7 +517,7 @@ async function loadEmailState(tx: Transaction, email: ClaimedEmail) {
     isDeleted: found.deletedAt !== null,
     hasWidgetSite: widgetSites.length > 0,
   };
-  return { name: found.name, state, owners };
+  return { name: found.name, subscriptionId: found.subscriptionId, state, owners };
 }
 
 /**
@@ -525,6 +527,7 @@ async function loadEmailState(tx: Transaction, email: ClaimedEmail) {
  */
 async function sendLifecycleEmails({
   db,
+  billing,
   logger,
   mailer,
   publicUrl,
@@ -622,9 +625,50 @@ async function sendLifecycleEmails({
     await withWorkspace(db, email.workspaceId, (tx) =>
       tx.update(lifecycleEmail).set({ sentAt: now, claimedUntil: null }).where(isEmail(email)),
     );
-    // Not awaited: a slow Telegram never holds up the worker's other jobs.
-    const notice = notify && billingNotice(email, found.name, found.state);
-    if (notice !== undefined) void notify?.("billing", notice);
+    // Not awaited: a slow Telegram or Stripe never holds up the worker's other jobs.
+    if (notify !== undefined) {
+      void billingNotice(email, found).then((notice) => notice && notify("billing", notice));
+    }
+  }
+
+  /** The admins' notice for a billing email, or none for the onboarding and reminder kinds. */
+  async function billingNotice(
+    email: ClaimedEmail,
+    found: NonNullable<Awaited<ReturnType<typeof loadEmailState>>>,
+  ): Promise<Notice | undefined> {
+    const title = BILLING_TITLES[email.kind];
+    if (title === undefined) return undefined;
+    const fields: Notice["fields"] = [["Workspace", { name: found.name, id: email.workspaceId }]];
+    if (email.kind === "ready") {
+      fields.push(["Owner", found.owners.map((owner) => owner.email).join(", ")]);
+      fields.push(...(await chargeFields(found.subscriptionId)));
+    }
+    const end = email.kind === "cancellation" ? serviceEnd(found.state) : null;
+    if (end !== null) fields.push(["Service ends", end.toISOString().slice(0, 10)]);
+    return { title, fields };
+  }
+
+  /** What the first invoice charged, or nothing when Stripe cannot say: the notice goes anyway. */
+  async function chargeFields(subscriptionId: string | null): Promise<Notice["fields"]> {
+    if (subscriptionId === null) return [];
+    const charge = await billing.latestCharge(subscriptionId).catch((err: unknown) => {
+      logger.warn({ err, subscriptionId }, "the new customer notice has no amount");
+      return null;
+    });
+    if (charge === null) return [];
+    // The amount charged, tax included. A code row explains a discount.
+    const fields: Notice["fields"] = [
+      ["Paid", formatMoney({ amount: charge.paid, currency: charge.currency })],
+    ];
+    for (const { code, coupon } of charge.discounts) {
+      const terms = couponTerms(coupon);
+      fields.push(
+        code === null
+          ? ["Coupon", `${coupon.name ?? coupon.id}: ${terms}`]
+          : ["Code", `${code}: ${terms}`],
+      );
+    }
+    return fields;
   }
 
   /** The reason passed before the email was due, so it never goes. */
@@ -636,7 +680,7 @@ async function sendLifecycleEmails({
 }
 
 const BILLING_TITLES: Partial<Record<LifecycleEmailKind, string>> = {
-  ready: "Payment started",
+  ready: "New customer",
   payment_failed: "Payment failed",
   payment_recovered: "Payment recovered",
   cancellation: "Subscription canceled",
@@ -645,14 +689,20 @@ const BILLING_TITLES: Partial<Record<LifecycleEmailKind, string>> = {
   deleted: "Workspace deleted",
 };
 
-/** The admins' notice for a billing email, or none for the onboarding and reminder kinds. */
-function billingNotice(email: ClaimedEmail, name: string, state: EmailState): Notice | undefined {
-  const title = BILLING_TITLES[email.kind];
-  if (title === undefined) return undefined;
-  const fields: Notice["fields"] = [["Workspace", { name, id: email.workspaceId }]];
-  const end = email.kind === "cancellation" ? serviceEnd(state) : null;
-  if (end !== null) fields.push(["Service ends", end.toISOString().slice(0, 10)]);
-  return { title, fields };
+/** What a coupon takes off and for how long, such as "100% off for 12 months". */
+function couponTerms(coupon: StripeCoupon): string {
+  const off =
+    coupon.percent_off != null
+      ? `${coupon.percent_off}% off`
+      : coupon.amount_off != null && coupon.currency != null
+        ? `${formatMoney({ amount: coupon.amount_off, currency: coupon.currency })} off`
+        : "a discount";
+  const months = coupon.duration_in_months;
+  if (coupon.duration === "forever") return `${off} forever`;
+  if (coupon.duration === "repeating" && months != null) {
+    return `${off} for ${months} ${months === 1 ? "month" : "months"}`;
+  }
+  return `${off} on the first payment`;
 }
 
 /** The numbers of days that the emails name. */

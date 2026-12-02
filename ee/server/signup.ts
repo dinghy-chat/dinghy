@@ -47,6 +47,12 @@ import { startWelcomeChat, type WelcomeSettings } from "./welcome.ts";
  */
 export type SignupMode = "payment" | "early";
 
+/** The admins' notice for a new workspace, which waits for its payment or for the cloud. */
+const SIGNUP_TITLES: Record<SignupMode, string> = {
+  payment: "Signup started, waiting for payment",
+  early: "Signup started, waiting for the cloud to open",
+};
+
 /** Where operators of a suspended cloud workspace write to, and where the welcome sends questions. */
 export const CLOUD_CONTACT = "hello@dinghy.chat";
 
@@ -285,11 +291,10 @@ export function registerSignup(
     if (welcomed) welcome(c.get("operatorEmail"), body.name, body.workspaceName);
     // At most once, after the commit, out of the request's way.
     void notify?.("signups", {
-      title: "Workspace created",
+      title: SIGNUP_TITLES[mode],
       fields: [
         ["Workspace", { id: keys.id, name: body.workspaceName }],
         ["Owner", c.get("operatorEmail")],
-        ["Mode", mode],
       ],
     });
     if (welcomeChat !== undefined) {

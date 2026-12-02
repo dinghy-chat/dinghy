@@ -729,14 +729,13 @@ describe("the admins' Telegram notices", () => {
 
   test("a new workspace, its widget's first site and a new operator each post once to signups", async () => {
     const created = await signup(noticed, "Notice <Co>");
-    await expect.poll(() => titled("Workspace created")).toHaveLength(1);
-    expect(titled("Workspace created")[0]).toEqual({
+    await expect.poll(() => titled("Signup started")).toHaveLength(1);
+    expect(titled("Signup started")[0]).toEqual({
       thread: SIGNUPS_TOPIC,
       text:
-        "<b>Workspace created</b>\n\n" +
+        "<b>Signup started, waiting for the cloud to open</b>\n\n" +
         `<b>Workspace:</b> Notice &lt;Co&gt; (<code>${created.workspaceId}</code>)\n` +
-        `<b>Owner:</b> ${created.email}\n` +
-        "<b>Mode:</b> early",
+        `<b>Owner:</b> ${created.email}`,
     });
 
     await owner
