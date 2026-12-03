@@ -323,20 +323,23 @@ function RolePicker({
  * "Invite someone": an email and a role. With a mail server the invite goes by email. Without one,
  * the dialog shows a link to copy.
  */
-function InviteDialog({
+export function InviteDialog({
   api,
   role,
   emailAvailable,
+  email: firstEmail = "",
   onClose,
 }: {
   api: WorkspaceApi;
   role: Role;
   /** The server sends email, so the invite goes by email. */
   emailAvailable: boolean;
+  /** The email to start with, such as an imported teammate's. */
+  email?: string;
   onClose(): void;
 }) {
   const titleId = useId();
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(firstEmail);
   const [inviteRole, setInviteRole] = useState<"admin" | "member">("member");
   // After a send: the email it went to, and the link to hand out when the server sends no email.
   const [made, setMade] = useState<{ email: string; url: string | null } | null>(null);

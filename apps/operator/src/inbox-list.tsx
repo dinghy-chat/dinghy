@@ -1,9 +1,10 @@
 /** @jsxImportSource react */
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { markdownText } from "../../../packages/widget/src/markdown.ts";
 import type {
   Conversation,
   FoundConversation,
+  ImportedConversation,
   Label,
   Member,
   OpenCounts,
@@ -18,9 +19,11 @@ import {
   type PaneLook,
 } from "./empty-look.ts";
 import { aroundWords, wordRanges } from "./find.ts";
-import { dayTime, shortTime } from "./format.ts";
+import { dayTime, shortDate, shortTime } from "./format.ts";
 import { rowHandler } from "./handler.tsx";
 import { Icon } from "./icons.tsx";
+import { fromTool } from "./import-tools.ts";
+import { ImportedThread, importedTitle } from "./imported.tsx";
 import {
   ALL_OPEN,
   emptyLook,
@@ -217,8 +220,15 @@ function useSearch(
   query: string,
   /** Grows when the results may have changed, such as after a read. */
   version: number,
-): { found: FoundConversation[] | null; words: string; searching: boolean; failed: boolean } {
+): {
+  found: FoundConversation[] | null;
+  imported: ImportedConversation[];
+  words: string;
+  searching: boolean;
+  failed: boolean;
+} {
   const [found, setFound] = useState<FoundConversation[] | null>(null);
+  const [imported, setImported] = useState<ImportedConversation[]>([]);
   const [answered, setAnswered] = useState("");
   // The words whose search failed, so the list says why it did not change.
   const [failedFor, setFailedFor] = useState<string | null>(null);
@@ -236,6 +246,7 @@ function useSearch(
       api.search(wanted, controller.signal).then(
         (result) => {
           setFound(result.conversations);
+          setImported(result.imported);
           setFoundFor(wanted);
           setAnswered(wanted);
           setFailedFor(null);
@@ -254,8 +265,68 @@ function useSearch(
     };
   }, [api, wanted, version]);
   if (wanted.length < SEARCH_MIN)
-    return { found: null, words: "", searching: false, failed: false };
-  return { found, words: foundFor, searching: answered !== wanted, failed: failedFor === wanted };
+    return { found: null, imported: [], words: "", searching: false, failed: false };
+  return {
+    found,
+    imported,
+    words: foundFor,
+    searching: answered !== wanted,
+    failed: failedFor === wanted,
+  };
+}
+
+/** A search's conversations from another tool, under their own heading. Each opens read-only. */
+function ImportedResults({
+  conversations,
+  words,
+  onOpen,
+}: {
+  conversations: ImportedConversation[];
+  words: string;
+  onOpen(id: string): void;
+}) {
+  const headingId = useId();
+  return (
+    <section aria-labelledby={headingId}>
+      <h3 className="list-subhead" id={headingId}>
+        {t("searchImported")}
+      </h3>
+      <ul className="rows">
+        {conversations.map((one) => {
+          const name = one.contactName ?? one.contactEmail ?? t("importedVisitor");
+          const from = fromTool(one.source);
+          return (
+            <li key={one.id}>
+              <button type="button" className="row" onClick={() => onOpen(one.id)}>
+                <span className="avatar-wrap">
+                  <Avatar name={name} />
+                </span>
+                <span className="row-text">
+                  <span className="row-top">
+                    <strong>
+                      <Marked text={name} words={words} />
+                    </strong>
+                    <time dateTime={one.startedAt}>{shortDate(one.startedAt)}</time>
+                  </span>
+                  <span className="preview">
+                    <Marked
+                      text={aroundWords(markdownText(one.preview ?? importedTitle(one)), words)}
+                      words={words}
+                    />
+                  </span>
+                  {from !== null && (
+                    <span className="row-meta">
+                      <span className="chip">{t(from)}</span>
+                    </span>
+                  )}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
 }
 
 /** The search field at the top of the list. Escape clears it. */
@@ -309,9 +380,12 @@ function listContext(status: Status, waiting: number): string {
   return t("waitingMany", { count: waiting });
 }
 
-/** What the list shows: rows, nothing yet, or nothing at all, from a search or not. */
-function listShows(found: Conversation[] | null, listed: boolean, count: number): ListShows {
-  if (found !== null) return found.length === 0 ? "searchEmpty" : "searchRows";
+/**
+ * What the list shows: rows, nothing yet, or nothing at all, from a search or not. `foundCount`
+ * counts a search's imported conversations too.
+ */
+function listShows(foundCount: number | null, listed: boolean, count: number): ListShows {
+  if (foundCount !== null) return foundCount === 0 ? "searchEmpty" : "searchRows";
   if (!listed) return "loading";
   return count === 0 ? "empty" : "rows";
 }
@@ -460,14 +534,25 @@ export function InboxList({
   const [query, setQuery] = useState("");
   // Grows with each bulk action, so a search shows its changes too.
   const [bulkRuns, setBulkRuns] = useState(0);
-  const { found, words, searching, failed: searchFailed } = useSearch(api, query, reads + bulkRuns);
+  const {
+    found,
+    imported,
+    words,
+    searching,
+    failed: searchFailed,
+  } = useSearch(api, query, reads + bulkRuns);
+  const [earlierId, setEarlierId] = useState<string | null>(null);
   const searchTooShort = query.trim().length > 0 && query.trim().length < SEARCH_MIN;
   const { status } = filter;
   const rows = found ?? conversations;
   const matchCounts = found === null ? null : new Map(found.map((row) => [row.id, row.matchCount]));
   const selection = useSelection(rows, selected);
   const look = chooseLook({
-    shows: listShows(found, listed, conversations.length),
+    shows: listShows(
+      found === null ? null : found.length + imported.length,
+      listed,
+      conversations.length,
+    ),
     isFiltered: isFiltered(filter),
     steps,
     maySetUp,
@@ -543,6 +628,12 @@ export function InboxList({
           );
         })}
       </ul>
+      {found !== null && imported.length > 0 && (
+        <ImportedResults conversations={imported} words={words} onOpen={setEarlierId} />
+      )}
+      {earlierId !== null && (
+        <ImportedThread api={api} conversationId={earlierId} onClose={() => setEarlierId(null)} />
+      )}
       {/* A running or failed search still holds the last query's answer, which would name the
           new query as matching nothing. The pane keeps its scene, as its words name no query. */}
       {!((searching || searchFailed) && look.kind === "noMatch" && look.by === "search") && (

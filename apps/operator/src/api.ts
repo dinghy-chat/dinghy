@@ -14,7 +14,13 @@ import type {
   CampaignView,
 } from "../../server/src/campaign-schemas.ts";
 import type { Condition } from "../../server/src/conditions.ts";
-import type { EventKind, LABEL_COLORS } from "../../server/src/db/schema.ts";
+import type {
+  EventKind,
+  ImportedSide,
+  ImportStatus,
+  LABEL_COLORS,
+} from "../../server/src/db/schema.ts";
+import type { CountKind, ImportKind, SkipReason } from "../../server/src/imports/types.ts";
 import type { OperatorNotice } from "../../server/src/live.ts";
 import { type LinkCard, type LinkPreview, sentPreview } from "./link-preview.ts";
 
@@ -407,6 +413,82 @@ export interface ContactDetail extends Contact {
    */
   sameEmail: (ContactConversation & { visitorId: string; signedIn: boolean })[];
   pages: PageView[];
+}
+
+export type { CountKind, ImportKind, SkipReason };
+/** A tool Dinghy imports from: Crisp, or a CSV file from any tool. */
+export type ImportSourceId = "crisp" | "csv";
+
+/** One import from another tool: its progress while it runs, then its summary. */
+export interface ImportJob {
+  id: string;
+  source: string;
+  status: ImportStatus;
+  bring: ImportKind[];
+  appUserIdsConfirmed: boolean;
+  counts: Partial<Record<CountKind, number>>;
+  skipped: { name: string; reason: SkipReason }[];
+  /** `workspace_closed`, `key_unreadable`, `write_failed`, or the tool's own message. */
+  error: string | null;
+  /** A rate limit or a failure: the next page waits until then. */
+  retryAt: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
+/** What a tool's key can read, before an import starts. */
+export interface ImportPreview {
+  /** Estimates. Null when the tool cannot say before the import runs. */
+  counts: Partial<Record<ImportKind, number | null>>;
+  sampleAppUserIds: string[];
+  /** The tool's teammates, with the member whose email matched, or null. */
+  teammates: { sourceId: string; name: string; email: string | null; operatorId: string | null }[];
+}
+
+/** A person from another tool. */
+export interface ImportedContact {
+  id: string;
+  source: string;
+  name: string | null;
+  email: string | null;
+  /** Set only when the team confirmed that the tool's user IDs are its app's. */
+  appUserId: string | null;
+  attributes: Record<string, string>;
+  createdAt: string;
+}
+
+/** A conversation from another tool, which opens read-only. */
+export interface ImportedConversation {
+  id: string;
+  source: string;
+  subject: string | null;
+  labels: string[];
+  startedAt: string;
+  endedAt: string | null;
+  messageCount: number;
+  /** The first words that were not a note, or the words a search found. */
+  preview: string | null;
+  contactName: string | null;
+  contactEmail: string | null;
+}
+
+export interface ImportedMessage {
+  id: string;
+  side: ImportedSide;
+  authorName: string | null;
+  operatorId: string | null;
+  /** Dinghy Markdown. */
+  body: string;
+  note: boolean;
+  createdAt: string;
+  /** `name` is null for an image. */
+  files: { id: string; name: string | null; contentType: string; size: number; url: string }[];
+}
+
+/** Imported contacts and the conversations they had, newest first. */
+export interface ImportedHistory {
+  contacts: ImportedContact[];
+  conversations: ImportedConversation[];
 }
 
 /** How far the visitor has seen the replies: read up to a position, and the ranges emails carried. */
@@ -1158,6 +1240,36 @@ export function workspaceApi(workspaceId: string) {
     changeLabel: (id: string, change: { name: string; color: LabelColor }) =>
       call<Label>(`${base}/labels/${id}`, { method: "PATCH", body: JSON.stringify(change) }),
     deleteLabel: (id: string) => call<{ ok: true }>(`${base}/labels/${id}`, { method: "DELETE" }),
+    imports: () => call<{ imports: ImportJob[] }>(`${base}/imports`),
+    checkImport: (source: ImportSourceId, credential: Record<string, string>) =>
+      post<ImportPreview>(`${base}/imports/check`, { source, credential }),
+    startImport: (start: {
+      source: ImportSourceId;
+      credential: Record<string, string>;
+      bring: ImportKind[];
+      appUserIdsConfirmed: boolean;
+    }) => post<ImportJob>(`${base}/imports`, start),
+    importJob: (id: string) => call<ImportJob>(`${base}/imports/${id}`),
+    cancelImport: (id: string) => post<ImportJob>(`${base}/imports/${id}/cancel`, {}),
+    /** The imported contacts that are this contact, by email or confirmed user ID. */
+    contactHistory: (visitorId: string) =>
+      call<ImportedHistory>(`${base}/contacts/${visitorId}/imported`),
+    /** Imported contacts with no visitor yet, newest first. */
+    importedContacts: (q: string, before: string | null) => {
+      const search = new URLSearchParams();
+      if (q.trim() !== "") search.set("q", q.trim());
+      if (before !== null) search.set("before", before);
+      return call<{ contacts: ImportedContact[]; next: string | null }>(
+        `${base}/imported-contacts?${search}`,
+      );
+    },
+    importedContact: (id: string) => call<ImportedHistory>(`${base}/imported-contacts/${id}`),
+    deleteImportedContact: (id: string) =>
+      call<{ ok: true }>(`${base}/imported-contacts/${id}`, { method: "DELETE" }),
+    importedConversation: (id: string) =>
+      call<{ conversation: ImportedConversation; messages: ImportedMessage[] }>(
+        `${base}/imported-conversations/${id}`,
+      ),
     /** Puts one label on a conversation with `added`, or takes it off. */
     setLabel: (id: string, labelId: string, added: boolean) =>
       call<{ ok: true }>(`${conversation(id)}/labels/${labelId}`, {
@@ -1229,7 +1341,7 @@ export function workspaceApi(workspaceId: string) {
       }>(`${conversation(id)}/messages?after=${after}`),
     /** Open and closed conversations by visitor or message text. A newer search aborts this one. */
     search: (query: string, signal: AbortSignal) =>
-      call<{ conversations: FoundConversation[] }>(
+      call<{ conversations: FoundConversation[]; imported: ImportedConversation[] }>(
         `${base}/conversations/search?q=${encodeURIComponent(query)}`,
         { signal: AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)]) },
       ),

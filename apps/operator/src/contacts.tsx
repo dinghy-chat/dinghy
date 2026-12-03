@@ -1,9 +1,18 @@
 /** @jsxImportSource react */
 import { type ReactNode, useEffect, useState } from "react";
-import type { Contact, ContactDetail, ContactSort, Role, WorkspaceApi } from "./api.ts";
+import type {
+  Contact,
+  ContactDetail,
+  ContactSort,
+  ImportedContact,
+  Role,
+  WorkspaceApi,
+} from "./api.ts";
 import { ContactData } from "./contact-data.tsx";
 import { duration, shortDate } from "./format.ts";
 import { Icon } from "./icons.tsx";
+import { EarlierCards, ImportedThread } from "./imported.tsx";
+import { ImportedContactList, ImportedContactView, importedName } from "./imported-contacts.tsx";
 import { useLoad, useSettled } from "./load.ts";
 import { MessageButton, OutboundList } from "./outbound.tsx";
 import { countryName, flag, zoneCity, zoneClock } from "./place.ts";
@@ -43,11 +52,15 @@ import {
   useNow,
 } from "./visitor-panel.tsx";
 
-/** Who the list shows: people with a conversation, or also those your server created or messaged. */
-type Shown = "chatted" | "everyone";
+/**
+ * Who the list shows: people with a conversation, also those your server created or messaged, or
+ * people from another tool who have not visited yet.
+ */
+type Shown = "chatted" | "everyone" | "imported";
 const SHOWN: { value: Shown; label: TextId }[] = [
   { value: "chatted", label: "contactsHasChatted" },
   { value: "everyone", label: "contactsEveryone" },
+  { value: "imported", label: "contactsImported" },
 ];
 const SORTS: { value: ContactSort; label: TextId }[] = [
   { value: "lastSeen", label: "sortLastSeen" },
@@ -99,23 +112,29 @@ function ContactRow({ contact, onOpen }: { contact: Contact; onOpen(): void }) {
 function ContactList({
   api,
   tabs,
+  shownFilter,
+  onShownFilter,
   onOpen,
+  onOpenImported,
 }: {
   api: WorkspaceApi;
   /** People, or attributes and events, above the list. */
   tabs: ReactNode;
+  shownFilter: Shown;
+  onShownFilter(shown: Shown): void;
   onOpen(visitorId: string): void;
+  onOpenImported(importedContactId: string): void;
 }) {
   const [typed, setTyped] = useState("");
   const q = useSettled(typed);
   const [sort, setSort] = useState<ContactSort>("lastSeen");
-  const [shownFilter, setShownFilter] = useState<Shown>("chatted");
+  const isImported = shownFilter === "imported";
   const hasChatted = shownFilter === "chatted";
   const [pages, setPages] = useState<{ contacts: Contact[]; next: string | null } | null>(null);
   const [failure, setFailure] = useState<TextId | null>(null);
   const first = useLoad(
-    () => api.contacts({ q, sort, before: null, hasChatted }),
-    [api, q, sort, hasChatted],
+    () => (isImported ? null : api.contacts({ q, sort, before: null, hasChatted })),
+    [api, q, sort, hasChatted, isImported],
   );
   // A new search or sort starts at its first page.
   const [shown, setShown] = useState(first.data);
@@ -161,18 +180,22 @@ function ContactList({
           label={t("contactsShown")}
           value={shownFilter}
           choices={SHOWN.map((one) => ({ value: one.value, label: t(one.label) }))}
-          onChange={setShownFilter}
+          onChange={onShownFilter}
           side="end"
         />
-        <Select<ContactSort>
-          label={t("contactsSort")}
-          value={sort}
-          choices={SORTS.map((one) => ({ value: one.value, label: t(one.label) }))}
-          onChange={setSort}
-          side="end"
-        />
+        {!isImported && (
+          <Select<ContactSort>
+            label={t("contactsSort")}
+            value={sort}
+            choices={SORTS.map((one) => ({ value: one.value, label: t(one.label) }))}
+            onChange={setSort}
+            side="end"
+          />
+        )}
       </div>
-      {pages === null ? (
+      {isImported ? (
+        <ImportedContactList api={api} q={q} onOpen={onOpenImported} />
+      ) : pages === null ? (
         <Loading failure={first.failure}>
           <TableSkeleton />
         </Loading>
@@ -472,6 +495,8 @@ function ContactView({
   const loaded = useLoad(() => api.contact(visitorId), [api, visitorId, version]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: version asks for a load.
   const outbound = useLoad(() => api.outboundMessages(visitorId), [api, visitorId, version]);
+  const history = useLoad(() => api.contactHistory(visitorId), [api, visitorId]);
+  const [earlierId, setEarlierId] = useState<string | null>(null);
   const { reload } = loaded;
   useEffect(() => {
     const timer = setInterval(reload, ONLINE_EVERY_MS);
@@ -479,9 +504,17 @@ function ContactView({
   }, [reload]);
   const [tab, setTab] = useState<ContactTab>("conversations");
   const [editing, setEditing] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<ImportedContact[] | null>(null);
   const [failure, setFailure] = useState<TextId | null>(null);
   const contact = loaded.data;
+  const askDelete = async () => {
+    setFailure(null);
+    try {
+      setConfirming((await api.contactHistory(visitorId)).contacts);
+    } catch (error) {
+      setFailure(failureText(error, {}, "actionFailed"));
+    }
+  };
   const change = async (next: Parameters<WorkspaceApi["changeContact"]>[1]) => {
     loaded.setData(await api.changeContact(visitorId, next));
   };
@@ -490,7 +523,7 @@ function ContactView({
       await api.deleteContact(visitorId);
       onBack();
     } catch (error) {
-      setConfirming(false);
+      setConfirming(null);
       setFailure(failureText(error, {}, "deleteFailed"));
     }
   };
@@ -542,7 +575,7 @@ function ContactView({
             lead: <Icon name="trash" size={18} />,
             danger: true,
             divider: true,
-            onSelect: () => setConfirming(true),
+            onSelect: () => void askDelete(),
           },
         ]),
   ];
@@ -617,6 +650,10 @@ function ContactView({
                   />
                 </>
               )}
+              <EarlierCards
+                conversations={history.data?.conversations ?? []}
+                onOpen={setEarlierId}
+              />
             </>
           ) : tab === "outbound" ? (
             <OutboundList
@@ -650,14 +687,31 @@ function ContactView({
       {editing && (
         <IdentityForm contact={contact} onSave={change} onClose={() => setEditing(false)} />
       )}
-      {confirming && (
+      {confirming !== null && (
         <Confirm
           title={t("deleteContactTitle", { name })}
           text={t("deleteContactConfirm", { count: contact.conversations.length })}
           confirm={t("deleteContact")}
           onConfirm={() => void remove()}
-          onCancel={() => setConfirming(false)}
-        />
+          onCancel={() => setConfirming(null)}
+        >
+          {confirming.length > 0 && (
+            <div className="dialog-text">
+              <p>{t("deleteContactImported")}</p>
+              <ul className="import-names">
+                {confirming.map((one) => (
+                  <li key={one.id}>
+                    {importedName(one)}
+                    {one.email !== null && one.name !== null && ` (${one.email})`}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </Confirm>
+      )}
+      {earlierId !== null && (
+        <ImportedThread api={api} conversationId={earlierId} onClose={() => setEarlierId(null)} />
       )}
     </section>
   );
@@ -693,14 +747,35 @@ export function ContactsPage({
       />
     );
   }
-  return <ContactsHome api={api} onOpen={onContact} />;
+  return <ContactsHome api={api} canDelete={role !== "member"} onOpen={onContact} />;
 }
 
 type ContactsView = "people" | "data";
 
 /** The list of people, or the attributes and events your app sends about them. */
-function ContactsHome({ api, onOpen }: { api: WorkspaceApi; onOpen(visitorId: string): void }) {
+function ContactsHome({
+  api,
+  canDelete,
+  onOpen,
+}: {
+  api: WorkspaceApi;
+  /** An owner or admin, who may delete an imported contact. */
+  canDelete: boolean;
+  onOpen(visitorId: string): void;
+}) {
   const [view, setView] = useState<ContactsView>("people");
+  const [shownFilter, setShownFilter] = useState<Shown>("chatted");
+  const [importedId, setImportedId] = useState<string | null>(null);
+  if (importedId !== null) {
+    return (
+      <ImportedContactView
+        api={api}
+        id={importedId}
+        canDelete={canDelete}
+        onBack={() => setImportedId(null)}
+      />
+    );
+  }
   const tabs = (
     <Choices<ContactsView>
       label={t("contactsViews")}
@@ -713,7 +788,18 @@ function ContactsHome({ api, onOpen }: { api: WorkspaceApi; onOpen(visitorId: st
       onChange={setView}
     />
   );
-  if (view === "people") return <ContactList api={api} tabs={tabs} onOpen={onOpen} />;
+  if (view === "people") {
+    return (
+      <ContactList
+        api={api}
+        tabs={tabs}
+        shownFilter={shownFilter}
+        onShownFilter={setShownFilter}
+        onOpen={onOpen}
+        onOpenImported={setImportedId}
+      />
+    );
+  }
   return (
     <Page title={t("contacts")} context={t("contactsContext")}>
       {tabs}
