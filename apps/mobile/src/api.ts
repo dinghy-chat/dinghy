@@ -128,6 +128,14 @@ export class DinghyApi {
     };
   }
 
+  /** In each of the operator's workspaces, the open conversations that wait for a reply. */
+  async waitingByWorkspace(): Promise<Record<string, number>> {
+    const { workspaces } = await this.call<{
+      workspaces: { workspaceId: string; waiting: number }[];
+    }>("/v1/operator/waiting");
+    return Object.fromEntries(workspaces.map((one) => [one.workspaceId, one.waiting]));
+  }
+
   updateName(name: string): Promise<unknown> {
     return this.call("/v1/auth/update-user", { method: "POST", body: JSON.stringify({ name }) });
   }

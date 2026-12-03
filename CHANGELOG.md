@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- In the mobile app, an operator with several workspaces selects the workspace name at the top of the Inbox to switch workspaces. A red dot on the workspace logo shows that chats wait in another workspace, and the list shows how many chats wait in each one.
+
 ## [0.67.0] - 2026-12-03
 
 ### Changed

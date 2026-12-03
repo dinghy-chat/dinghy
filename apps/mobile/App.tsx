@@ -172,6 +172,8 @@ function SignedInApp({
   const [me, setMe] = useState<Me | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [waiting, setWaiting] = useState(0);
+  // Each workspace's waiting count, for the switcher. Empty with one workspace.
+  const [waitingBy, setWaitingBy] = useState<Record<string, number>>({});
   const [thread, setThread] = useState<Thread | null>(null);
   const threadCache = useRef(new Map<string, Thread>());
   const [inboxLoading, setInboxLoading] = useState(false);
@@ -247,6 +249,15 @@ function SignedInApp({
         setConversations(result.conversations);
         setWaiting(result.waiting);
         setHasInbox(true);
+        if (account.workspaces.length > 1) {
+          // The other workspaces have no stream here, so their counts load with the list.
+          void api.waitingByWorkspace().then(
+            (counts) => {
+              if (scopeRef.current === requestScope) setWaitingBy(counts);
+            },
+            () => undefined,
+          );
+        }
       } catch (failure) {
         if (scopeRef.current === requestScope && inboxRequest.current === request) {
           await handleFailure(failure);
@@ -875,10 +886,12 @@ function SignedInApp({
                     session={session}
                     meId={session.operator.id}
                     onAccount={() => setPage("settings")}
+                    onWorkspace={(workspaceId) => void switchWorkspace(workspaceId)}
                     query={inboxQuery}
                     onClearSearch={() => setInboxQuery("")}
                     topInset={0}
                     waiting={waiting}
+                    waitingBy={waitingBy}
                   />
                 )}
                 {page === "contacts" && (

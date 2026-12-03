@@ -24,6 +24,15 @@ export const inboxStyles = StyleSheet.create({
     justifyContent: "center",
   },
   workspaceBoat: { width: 23, height: 23 },
+  workspaceAlert: {
+    position: "absolute",
+    top: -3,
+    right: -3,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    borderWidth: 2,
+  },
   workspaceName: { fontFamily: fonts.semibold, fontSize: 17, letterSpacing: -0.3, maxWidth: "72%" },
   accountButton: { width: 52, height: 52, alignItems: "center", justifyContent: "center" },
   accountFace: {
@@ -374,6 +383,15 @@ export const inboxStyles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   workspaceChoiceCopy: { flex: 1, minWidth: 0 },
+  workspaceWaiting: {
+    minWidth: 22,
+    height: 22,
+    paddingHorizontal: 6,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  workspaceWaitingText: { fontFamily: fonts.semibold, fontSize: 13 },
   // Team rows: 64 pt, inset to the sheet title. Every text style sets lineHeight, because
   // Hanken's tall iOS metrics otherwise push text above the avatar's center.
   teamList: { maxHeight: 620 },

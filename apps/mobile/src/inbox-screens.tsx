@@ -232,41 +232,85 @@ function WorkspaceHeader({
   isOffline,
   me,
   onAccount,
+  onWorkspace,
   palette,
   session,
   topInset,
   waiting,
+  waitingBy,
   longest,
 }: {
   isOffline: boolean;
   me: Me | null;
   onAccount(): void;
+  onWorkspace(workspaceId: string): void;
   palette: Palette;
   session: Session;
   topInset: number;
   waiting: number;
+  waitingBy: Record<string, number>;
   longest: string | null;
 }) {
-  const workspace = me?.workspaces.find((item) => item.workspaceId === session.workspace.id);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const currentId = session.workspace.id;
+  const workspace = me?.workspaces.find((item) => item.workspaceId === currentId);
   const workspaceName = workspace?.name ?? session.workspace.name;
+  // The name opens the switcher only when the operator has another workspace.
+  const switches = me !== null && me.workspaces.length > 1;
+  // This workspace's count is live; the others' load with the list.
+  const waitingIn = { ...waitingBy, [currentId]: waiting };
+  const elsewhere =
+    switches &&
+    me.workspaces.some(
+      (one) => one.workspaceId !== currentId && (waitingIn[one.workspaceId] ?? 0) > 0,
+    );
+  const face = (
+    <>
+      <View>
+        <Avatar
+          kind="workspace"
+          name={workspaceName}
+          picture={workspace?.logoUrl ?? null}
+          size={32}
+          palette={palette}
+        />
+        {elsewhere && (
+          <View
+            style={[
+              screen.workspaceAlert,
+              { backgroundColor: palette.danger, borderColor: palette.cover },
+            ]}
+          />
+        )}
+      </View>
+      <Text numberOfLines={1} style={[screen.workspaceName, { color: palette.coverInk }]}>
+        {workspaceName}
+      </Text>
+      {switches && <Icon name="down" size={16} color={palette.coverSub} />}
+    </>
+  );
   return (
     <View style={[screen.inboxCover, { paddingTop: topInset, backgroundColor: palette.cover }]}>
       <View pointerEvents="none" style={[screen.harborArt, { top: topInset }]}>
         <Harbor night={palette === night} shore={palette.paper} moving />
       </View>
       <View style={screen.workspaceLine}>
-        <View style={screen.workspaceButton}>
-          <Avatar
-            kind="workspace"
-            name={workspaceName}
-            picture={workspace?.logoUrl ?? null}
-            size={32}
-            palette={palette}
-          />
-          <Text numberOfLines={1} style={[screen.workspaceName, { color: palette.coverInk }]}>
-            {workspaceName}
-          </Text>
-        </View>
+        {switches ? (
+          <Pressable
+            accessibilityLabel={
+              elsewhere
+                ? `${t("workspaceMenu", { name: workspaceName })}, ${t("waitingElsewhere")}`
+                : t("workspaceMenu", { name: workspaceName })
+            }
+            accessibilityRole="button"
+            onPress={() => setSwitcherOpen(true)}
+            style={({ pressed }) => [screen.workspaceButton, pressed && { opacity: 0.6 }]}
+          >
+            {face}
+          </Pressable>
+        ) : (
+          <View style={screen.workspaceButton}>{face}</View>
+        )}
         <Pressable
           accessibilityLabel={t("settings")}
           accessibilityRole="button"
@@ -311,6 +355,27 @@ function WorkspaceHeader({
           </View>
         )}
       </View>
+      {switches && (
+        <Sheet
+          onClose={() => setSwitcherOpen(false)}
+          palette={palette}
+          title={t("pageWorkspace")}
+          visible={switcherOpen}
+        >
+          <ScrollView style={screen.settingsSheetScroll}>
+            <WorkspaceChoices
+              currentId={currentId}
+              me={me}
+              palette={palette}
+              waitingBy={waitingIn}
+              onPick={(workspaceId) => {
+                setSwitcherOpen(false);
+                onWorkspace(workspaceId);
+              }}
+            />
+          </ScrollView>
+        </Sheet>
+      )}
     </View>
   );
 }
@@ -485,10 +550,12 @@ export function InboxScreen({
   session,
   topInset,
   waiting,
+  waitingBy,
   onAccount,
   onRefresh,
   onOpen,
   onOpenPending,
+  onWorkspace,
 }: {
   api: DinghyApi;
   conversations: Conversation[];
@@ -504,11 +571,14 @@ export function InboxScreen({
   session: Session;
   topInset: number;
   waiting: number;
+  /** Each workspace's waiting count, for the switcher. */
+  waitingBy: Record<string, number>;
   onAccount(): void;
   onRefresh(): Promise<void>;
   /** `find` holds the search's words, when the search found the conversation by its messages. */
   onOpen(conversation: Conversation, find?: { words: string }): void;
   onOpenPending(conversationId: string): void;
+  onWorkspace(workspaceId: string): void;
 }) {
   const dockInset = useTabBarInset();
   const [scope, setScope] = useState<Scope>("all");
@@ -600,10 +670,12 @@ export function InboxScreen({
           longest={longest}
           me={me}
           onAccount={onAccount}
+          onWorkspace={onWorkspace}
           palette={palette}
           session={session}
           topInset={topInset}
           waiting={waiting}
+          waitingBy={waitingBy}
         />
       )}
       <ScopeTabs
@@ -1021,6 +1093,60 @@ function ThemeChoice({
   );
 }
 
+/** The operator's workspaces, with how many chats wait in each when known. */
+function WorkspaceChoices({
+  currentId,
+  me,
+  palette,
+  waitingBy = {},
+  onPick,
+}: {
+  currentId: string;
+  me: Me;
+  palette: Palette;
+  waitingBy?: Record<string, number>;
+  onPick(workspaceId: string): void;
+}) {
+  return me.workspaces.map((workspace) => {
+    const selected = workspace.workspaceId === currentId;
+    const count = waitingBy[workspace.workspaceId] ?? 0;
+    return (
+      <Pressable
+        accessibilityRole="radio"
+        accessibilityState={{ checked: selected }}
+        key={workspace.workspaceId}
+        onPress={() => {
+          if (!selected) onPick(workspace.workspaceId);
+        }}
+        style={[screen.workspaceChoice, { borderBottomColor: palette.line }]}
+      >
+        <Avatar
+          kind="workspace"
+          name={workspace.name}
+          picture={workspace.logoUrl}
+          size={38}
+          palette={palette}
+        />
+        <View style={screen.workspaceChoiceCopy}>
+          <Text style={[screen.sheetChoiceText, { color: palette.ink }]}>{workspace.name}</Text>
+          <Text style={[screen.preferenceDetail, { color: palette.sub }]}>
+            {roleLabel(workspace.role)}
+          </Text>
+        </View>
+        {count > 0 && (
+          <View
+            accessibilityLabel={t("waitingCount", { count })}
+            style={[screen.workspaceWaiting, { backgroundColor: palette.danger }]}
+          >
+            <Text style={[screen.workspaceWaitingText, { color: palette.paper }]}>{count}</Text>
+          </View>
+        )}
+        {selected && <Icon name="check" size={20} color={palette.blue} />}
+      </Pressable>
+    );
+  });
+}
+
 function WorkspaceSheet({
   api,
   currentId,
@@ -1062,40 +1188,15 @@ function WorkspaceSheet({
   return (
     <Sheet onClose={onClose} palette={palette} title={t("pageWorkspace")} visible={visible}>
       <ScrollView keyboardShouldPersistTaps="handled" style={screen.settingsSheetScroll}>
-        {me.workspaces.map((workspace) => {
-          const selected = workspace.workspaceId === currentId;
-          return (
-            <Pressable
-              accessibilityRole="radio"
-              accessibilityState={{ checked: selected }}
-              key={workspace.workspaceId}
-              onPress={() => {
-                if (!selected) {
-                  onClose();
-                  onWorkspace(workspace.workspaceId);
-                }
-              }}
-              style={[screen.workspaceChoice, { borderBottomColor: palette.line }]}
-            >
-              <Avatar
-                kind="workspace"
-                name={workspace.name}
-                picture={workspace.logoUrl}
-                size={38}
-                palette={palette}
-              />
-              <View style={screen.workspaceChoiceCopy}>
-                <Text style={[screen.sheetChoiceText, { color: palette.ink }]}>
-                  {workspace.name}
-                </Text>
-                <Text style={[screen.preferenceDetail, { color: palette.sub }]}>
-                  {roleLabel(workspace.role)}
-                </Text>
-              </View>
-              {selected && <Icon name="check" size={20} color={palette.blue} />}
-            </Pressable>
-          );
-        })}
+        <WorkspaceChoices
+          currentId={currentId}
+          me={me}
+          palette={palette}
+          onPick={(workspaceId) => {
+            onClose();
+            onWorkspace(workspaceId);
+          }}
+        />
         {current !== undefined &&
           current.role !== "member" &&
           current.active &&
