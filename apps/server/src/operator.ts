@@ -9,7 +9,7 @@ import { type Actor, apiKeyToken, authenticateRequest } from "./api-keys.ts";
 import { SESSION } from "./api-security.ts";
 import type { App } from "./app.ts";
 import { audit } from "./audit.ts";
-import { type Auth, confirmUrl, deliverLinks, redeemSignInToken } from "./auth.ts";
+import { type Auth, confirmUrl, deliverLinks, redeemSignInToken, signInLink } from "./auth.ts";
 import { operator, operatorPicture, operatorTwoFactor, twoFactorRemoval } from "./db/schema.ts";
 import { accessFlags, type Database, operatorWorkspaces, withWorkspace } from "./db/tenant.ts";
 import {
@@ -25,7 +25,7 @@ import {
   WRONG_ORIGIN,
 } from "./errors.ts";
 import { emailAddressHash } from "./identity.ts";
-import { noAccountMail, signInMail } from "./letter.ts";
+import { signInMail, signupMail } from "./letter.ts";
 import { SENT_PREVIEW_MAX_BYTES } from "./link-preview.ts";
 import { createLinkLimit, createNativeEmailCodeLimit, tooManyAttempts } from "./login-limit.ts";
 import type { Mailer } from "./mailer.ts";
@@ -252,7 +252,7 @@ export function registerOperatorRoutes(
   const links = createLinkLimit(valkey, logger);
   const nativeEmailCodes = createNativeEmailCodeLimit(valkey, logger);
 
-  /** Sends a link to an operator. On the cloud, any other email gets a note that points to signup. */
+  /** Sends a link to an operator. On the cloud, any other email gets the signup link instead. */
   const sendLink = async (email: string, ip: string) => {
     if (mailer === undefined) return;
     const [known] = await db
@@ -263,7 +263,7 @@ export function registerOperatorRoutes(
       // Only where anyone may sign up, which already mails any address. A self-hosted server mails
       // only its operators, so nobody can make it write to strangers.
       if (!signup) return;
-      const mail = noAccountMail(`${publicOrigin}/signup`);
+      const mail = signupMail(await signInLink(auth, email, "signup", "email"));
       await mailer.send(email, mail.subject, mail.body, { html: mail.html });
       audit(logger, "sign_in.no_account", { account: emailAddressHash(email).slice(0, 16), ip });
       return;

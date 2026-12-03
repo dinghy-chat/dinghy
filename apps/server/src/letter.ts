@@ -44,12 +44,12 @@ const text = {
     `It works once, for the next ${minutes} minutes.`,
     "Didn't ask for it? You can ignore this email. Nobody gets in without the code.",
   ],
-  noAccountSubject: "You don't have a Dinghy account yet",
-  // Fixed text only: anyone can type any email on the sign-in page.
-  noAccountBody: (signupUrl: string): Paragraph[] => [
-    "Someone, hopefully you, asked to sign in to Dinghy with this email, but it has no account yet.",
-    ["To create one, ", link("sign up here", signupUrl), "."],
-    "Didn't ask? You can ignore this email.",
+  signupSubject: "Finish signing up for Dinghy",
+  // Fixed text only: nobody has proved this address yet.
+  signupBody: (url: string): Paragraph[] => [
+    ["Thanks for trying Dinghy! ", link("Confirm your email and set up your workspace", url), "."],
+    text.linkLasts,
+    "Didn't sign up? You can ignore this email, and nothing happens.",
   ],
   joinSubject: (workspace: string) => `Join ${workspace} on Dinghy`,
   joinBody: (url: string, workspace: string, inviter: string): Paragraph[] => [
@@ -253,7 +253,7 @@ interface LetterOptions {
 }
 
 /** One email from Dinghy, as plain text and as HTML. */
-export const note = (subject: string, paragraphs: Paragraph[]): Mail => ({
+const note = (subject: string, paragraphs: Paragraph[]): Mail => ({
   subject,
   body: letter(paragraphs),
   html: plainLetterHtml(paragraphs),
@@ -329,9 +329,11 @@ export const signInMail = (url: string) => note(text.signInSubject, text.signInB
 export const nativeSignInCodeMail = (code: string, minutes: number) =>
   note(text.nativeCodeSubject, text.nativeCodeBody(code, minutes));
 
-/** Sent instead of a sign-in link to an email with no account, so nobody waits for nothing. */
-export const noAccountMail = (signupUrl: string) =>
-  note(text.noAccountSubject, text.noAccountBody(signupUrl));
+/**
+ * The link that creates an account, on the cloud. It goes to an email with no account from either
+ * the signup page or the sign-in page, so nobody needs to know which page to use.
+ */
+export const signupMail = (url: string) => note(text.signupSubject, text.signupBody(url));
 
 /**
  * The link that joins an existing account to a workspace, from an invite that was emailed to it. It
@@ -406,6 +408,3 @@ export function teamResetMail(actorName: string, account: { name: string; email:
     text.teamResetBody(shownName(actorName), name, account.email),
   );
 }
-
-/** The sentence that says how long a link works, for the emails in ee/. */
-export const LINK_LASTS = text.linkLasts;

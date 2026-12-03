@@ -636,7 +636,6 @@ test("each emailed link's page says what it is for", async ({ page }) => {
   const pages: [string, string, string][] = [
     ["sign-in", "Welcome back", "Sign in"],
     ["signup", "Welcome to Dinghy", "Get started"],
-    ["add-workspace", "Welcome back", "Sign in"],
     ["join", "Join your team", "Join the team"],
   ];
   for (const [purpose, heading, button] of pages) {

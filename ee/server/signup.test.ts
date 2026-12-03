@@ -574,15 +574,18 @@ describe("signup by link", () => {
     expect(created.status).toBe(200);
   });
 
-  test("an unknown email on the sign-in page gets a note with the signup page, and no link", async () => {
+  test("an unknown email on the sign-in page gets the signup link, and no account before it", async () => {
     const email = `lost-${randomUUID()}@example.com`;
     const asked = await request(early, "POST", "/v1/auth/sign-in/magic-link", { body: { email } });
     expect(asked.status).toBe(200);
-    expect(await linkFor(email, "You don't have a Dinghy account yet")).toBe(`${ORIGIN}/signup`);
+    const link = await linkFor(email, "Finish signing up for Dinghy");
+    expect(link.startsWith(`${ORIGIN}/link?for=signup&token=`)).toBe(true);
     expect(await operatorRow(email)).toBeUndefined();
+    await openSignInLink(early, link);
+    expect(await operatorRow(email)).toMatchObject({ name: "", emailVerified: true });
   });
 
-  test("a known email gets a sign-in link to the same account, with a note about the attempt", async () => {
+  test("a known email gets the sign-in page's own link to the same account", async () => {
     const email = `taken-${randomUUID()}@example.com`;
     await linkSignup(early, email);
     const { id } = (await operatorRow(email)) ?? { id: "" };
@@ -590,11 +593,10 @@ describe("signup by link", () => {
     await askSignup(early, email);
     const link = await linkFor(email, "Your Dinghy sign-in link");
     const sent = mails.find((mail) => mail.to === email);
-    expect(sent?.text).toContain("tried to sign up for Dinghy with this email");
+    expect(sent?.text).toContain("Here's your link to sign in to Dinghy");
     expect(sent?.text).toContain("15 minutes");
-    expect(sent?.text.startsWith("Hi,\n\n")).toBe(true);
-    // It signs in, then lands on the workspace setup.
-    expect(link.startsWith(`${ORIGIN}/link?for=add-workspace&token=`)).toBe(true);
+    // It signs in, and the app opens the account's workspaces.
+    expect(link.startsWith(`${ORIGIN}/link?for=sign-in&token=`)).toBe(true);
     const cookie = await openSignInLink(early, link);
     const me = await request(early, "GET", "/v1/operator/me", { cookie });
     expect(await me.json()).toMatchObject({ id, email });
