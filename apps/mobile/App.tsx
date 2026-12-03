@@ -253,7 +253,9 @@ function SignedInApp({
           // The other workspaces have no stream here, so their counts load with the list.
           void api.waitingByWorkspace().then(
             (counts) => {
-              if (scopeRef.current === requestScope) setWaitingBy(counts);
+              if (scopeRef.current === requestScope && inboxRequest.current === request) {
+                setWaitingBy(counts);
+              }
             },
             () => undefined,
           );
@@ -440,6 +442,7 @@ function SignedInApp({
           setHasInbox(false);
           setConversations([]);
           setWaiting(0);
+          setWaitingBy({});
           setChecking(false);
           activeDelivery.current = null;
           setSendingId(null);
@@ -786,6 +789,7 @@ function SignedInApp({
     setHasInbox(false);
     setConversations([]);
     setWaiting(0);
+    setWaitingBy({});
     setChecking(false);
     activeDelivery.current = null;
     setSendingId(null);
@@ -872,6 +876,8 @@ function SignedInApp({
               <View style={styles.mainPage}>
                 {page === "inbox" && (
                   <InboxScreen
+                    // A switch starts the Inbox fresh, so no search results stay from the other workspace.
+                    key={session.workspace.id}
                     api={api}
                     conversations={conversations}
                     isOffline={isOffline}
