@@ -187,7 +187,6 @@ describe("tawk.to", () => {
         sourceId: "chat-1",
         contactSourceId: "visitor-chat-1",
         participantSourceIds: [],
-        visitorVisible: false,
         subject: null,
         labels: ["billing"],
         startedAt: new Date("2026-03-01T09:00:00.000Z"),

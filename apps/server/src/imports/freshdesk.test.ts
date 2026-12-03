@@ -210,7 +210,6 @@ describe("the Freshdesk source", () => {
       sourceId: "18",
       contactSourceId: "2",
       participantSourceIds: [],
-      visitorVisible: false,
       subject: "Please help",
       labels: ["billing"],
       startedAt: new Date("2015-08-17T12:02:50Z"),

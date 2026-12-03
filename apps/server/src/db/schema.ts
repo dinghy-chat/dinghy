@@ -2624,8 +2624,8 @@ export const importedFile = pgTable(
 
 /**
  * An object an import stores before the page that uses it commits. The row comes first, so a worker
- * that stops between the upload and the commit leaves a key that the job's next page, its cancel,
- * retention or the workspace's purge can delete.
+ * that stops between the upload and the commit leaves a key that the job's next page, the worker's
+ * sweep of ended jobs (`import_staged_ended()`), retention or the workspace's purge can delete.
  */
 export const importStagedFile = pgTable(
   "import_staged_file",

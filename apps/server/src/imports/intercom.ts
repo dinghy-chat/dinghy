@@ -112,6 +112,8 @@ const after = (cursor: string | null) =>
 const VISITOR_AUTHORS = new Set(["user", "lead", "contact"]);
 /** The part types the customer saw. Any other, such as `note_and_unsnooze`, stays a note. */
 const PUBLIC_PARTS = new Set(["comment"]);
+/** Part types that show a thread had people come or go, so it was a group once. */
+const GROUP_PARTS = new Set(["participant_added", "participant_removed"]);
 
 /** Intercom's author types: people, admins, and Fin or other bots. A team stands for no one member. */
 function authorOf(author: z.infer<typeof Author> | null | undefined) {
@@ -179,7 +181,6 @@ function conversationItems(conversation: Conversation, bring: ReadonlySet<Import
       sourceId: conversation.id,
       contactSourceId: people[0]?.id ?? null,
       participantSourceIds: people.slice(1).map((person) => person.id),
-      visitorVisible: people.length === 1,
       subject: conversation.title || source.subject || null,
       labels,
       startedAt: fromSeconds(conversation.created_at),
@@ -193,11 +194,33 @@ function conversationItems(conversation: Conversation, bring: ReadonlySet<Import
   ];
 }
 
+/**
+ * The thread's only customer as the list shows it: its one contact, who also wrote its first message
+ * if a customer did. Null for any other thread.
+ */
+function soleContactOf(conversation: Conversation): string | null {
+  const [only, ...others] = conversation.contacts?.contacts ?? [];
+  if (only === undefined || others.length > 0) return null;
+  const author = conversation.source.author;
+  return author != null && VISITOR_AUTHORS.has(author.type) && author.id !== only.id
+    ? null
+    : only.id;
+}
+
+/** A part that shows another customer on the thread than its sole contact. */
+const showsOthers = (part: Part, soleContact: string) =>
+  GROUP_PARTS.has(part.part_type) ||
+  (part.author != null && VISITOR_AUTHORS.has(part.author.type) && part.author.id !== soleContact);
+
 const ContactsAt = z.object({ stage: z.literal("contacts"), after: z.string().nullable() });
 const ConversationsAt = z.object({
   stage: z.literal("conversations"),
   after: z.string().nullable(),
   ids: z.array(z.string()),
+  /** Each listed thread's sole contact, or "" for none. */
+  soleContacts: z.array(z.string()),
+  /** The current thread showed another customer on a page before. */
+  isShared: z.boolean(),
   index: z.number().int().min(0),
   part: z.number().int().min(1),
   more: z.boolean(),
@@ -224,7 +247,16 @@ function stageAfter(stage: At["stage"] | null, bring: ReadonlySet<ImportKind>): 
   if (found === "tags") return { stage: "tags" };
   if (found === "contacts") return { stage: "contacts", after: null };
   if (found === "conversations") {
-    return { stage: "conversations", after: null, ids: [], index: 0, part: 1, more: true };
+    return {
+      stage: "conversations",
+      after: null,
+      ids: [],
+      soleContacts: [],
+      isShared: false,
+      index: 0,
+      part: 1,
+      more: true,
+    };
   }
   return null;
 }
@@ -242,21 +274,42 @@ async function conversationsPage(
     );
     const nextAfter = list.pages?.next?.starting_after ?? null;
     const ids = list.conversations.map((one) => one.id);
+    const soleContacts = list.conversations.map((one) => soleContactOf(one) ?? "");
     const items = list.conversations.flatMap((one) => conversationItems(one, bring));
     if (ids.length === 0) return { items, next: null };
-    return { items, next: { ...at, ids, after: nextAfter, more: nextAfter !== null } };
+    return {
+      items,
+      next: { ...at, ids, soleContacts, after: nextAfter, more: nextAfter !== null },
+    };
   }
   const id = at.ids[at.index] ?? "";
+  const soleContact = at.soleContacts[at.index] || null;
   const thread = await read(
     http,
     `/conversations/${encodeURIComponent(id)}?page=${at.part}&per_page=${PAGE_MESSAGES_MAX}`,
     Thread,
   );
   const { conversation_parts: parts, pages } = thread.conversation_parts;
-  const items = parts.flatMap((part) => messageItem(id, part) ?? []);
-  if (pages?.next) return { items, next: { ...at, part: at.part + 1 } };
-  if (at.index + 1 < at.ids.length) return { items, next: { ...at, index: at.index + 1, part: 1 } };
-  return { items, next: at.more ? { ...at, ids: [], index: 0, part: 1 } : null };
+  const messages = parts.flatMap((part) => messageItem(id, part) ?? []);
+  const isShared =
+    at.isShared || soleContact === null || parts.some((part) => showsOthers(part, soleContact));
+  if (pages?.next) return { items: messages, next: { ...at, isShared, part: at.part + 1 } };
+  const items: Imported[] = [
+    ...messages,
+    {
+      kind: "threadRead",
+      conversationSourceId: id,
+      soleContactSourceId: isShared ? null : soleContact,
+    },
+  ];
+  const nextThread = { isShared: false, part: 1 };
+  if (at.index + 1 < at.ids.length) {
+    return { items, next: { ...at, ...nextThread, index: at.index + 1 } };
+  }
+  return {
+    items,
+    next: at.more ? { ...at, ...nextThread, ids: [], soleContacts: [], index: 0 } : null,
+  };
 }
 
 /**

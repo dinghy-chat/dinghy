@@ -1002,7 +1002,9 @@ function Chat({
           {earlier.conversations.length > 0 && (
             <Earlier
               conversations={earlier.conversations}
-              onOpen={hold}
+              threads={earlier.threads}
+              onHold={hold}
+              onOpen={earlier.open}
               onExpired={earlier.refresh}
               onMore={earlier.more}
             />

@@ -209,7 +209,6 @@ describe("the Papercups source", () => {
       sourceId: "conv-1",
       contactSourceId: "cus-1",
       participantSourceIds: [],
-      visitorVisible: false,
       subject: null,
       labels: ["billing"],
       startedAt: new Date("2022-06-01T08:59:00Z"),

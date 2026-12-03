@@ -147,7 +147,6 @@ function conversationItems(
       sourceId: String(conversation.id),
       contactSourceId: contact === null ? null : String(contact.id),
       participantSourceIds: [],
-      visitorVisible: false,
       subject: null,
       labels,
       startedAt: new Date(conversation.createdAt),

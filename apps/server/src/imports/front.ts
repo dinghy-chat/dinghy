@@ -175,7 +175,6 @@ function conversationItems(conversation: Conversation, bring: ReadonlySet<Import
       sourceId: conversation.id,
       contactSourceId: contactId,
       participantSourceIds: [],
-      visitorVisible: false,
       subject: conversation.subject || null,
       labels,
       startedAt: fromSeconds(conversation.created_at),

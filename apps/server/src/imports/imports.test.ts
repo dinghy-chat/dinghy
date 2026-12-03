@@ -36,6 +36,7 @@ import { localStore, type ObjectStore } from "../storage.ts";
 import { createUploads } from "../uploads.ts";
 import { purgeDeletedWorkspaces } from "../workspace-delete.ts";
 import { createWorkspace, type NewWorkspace } from "../workspaces.ts";
+import { widgetThread } from "./history.ts";
 import { type ImportRunner, runImports } from "./runner.ts";
 import type { Imported } from "./source.ts";
 import { type JobScope, writePage } from "./writer.ts";
@@ -608,19 +609,27 @@ describe("who sees imported history", () => {
     const { space } = await team();
     const userId = `user-${randomUUID()}`;
     const email = `jo-${randomUUID()}@example.com`;
-    await seedHistory(space.id, { email, appUserId: userId });
+    const seeded = await seedHistory(space.id, { email, appUserId: userId });
     const earlier = async (token: string) => {
-      const response = await app.request(`/v1/widget/${space.publicKey}/earlier`, {
-        headers: { origin: SITE, authorization: `Bearer ${token}` },
-      });
-      expect(response.status).toBe(200);
-      return ((await response.json()) as { conversations: { messages: { body: string }[] }[] })
-        .conversations;
+      const listed = await widgetEarlier(space, token);
+      expect(listed.status).toBe(200);
+      return listed.body.conversations;
     };
-    const signedIn = await earlier(await hostToken(space, userId));
-    expect(signedIn.map((one) => one.messages.map((m) => m.body))).toEqual([
-      ["Old refund question"],
+    const token = await hostToken(space, userId);
+    const signedIn = await earlier(token);
+    expect(signedIn).toEqual([
+      {
+        id: seeded.conversationId,
+        source: "crisp",
+        subject: "Old refund",
+        startedAt: "2025-01-01T10:00:00.000Z",
+        endedAt: null,
+      },
     ]);
+    const thread = await widgetEarlier(space, token, `earlier/${seeded.conversationId}`);
+    expect(thread.status).toBe(200);
+    expect(thread.body).toMatchObject({ messages: [{ body: "Old refund question" }], next: null });
+    expect(JSON.stringify(thread.body)).not.toContain("Secret note");
     expect(await earlier(await hostToken(space, `other-${randomUUID()}`, { email }))).toEqual([]);
     expect(await earlier((await newVisitor(app, space.publicKey)).token)).toEqual([]);
   });
@@ -718,20 +727,17 @@ describe("a deleted workspace", () => {
   });
 });
 
-interface EarlierPage {
-  conversations: {
-    id: string;
-    subject: string | null;
-    messages: { body: string }[];
-    next: string | null;
-  }[];
+interface EarlierAnswer {
+  conversations: { id: string; subject: string | null }[];
+  messages: { body: string }[];
+  next: string | null;
 }
 
 async function widgetEarlier(space: NewWorkspace, token: string, path = "earlier") {
   const response = await app.request(`/v1/widget/${space.publicKey}/${path}`, {
     headers: { origin: SITE, authorization: `Bearer ${token}` },
   });
-  return { status: response.status, body: (await response.json()) as EarlierPage };
+  return { status: response.status, body: (await response.json()) as EarlierAnswer };
 }
 
 describe("the widget's earlier conversations", () => {
@@ -768,6 +774,47 @@ describe("the widget's earlier conversations", () => {
   });
 });
 
+/**
+ * An app connection that runs `before` once, on another connection, just before its first query
+ * that reads imported message bodies.
+ */
+function beforeBodiesAreRead(before: () => Promise<unknown>) {
+  const { db: hooked, pool } = database.connect("app", 1);
+  let isPending = true;
+  pool.on("connect", (client) => {
+    const query = client.query.bind(client) as (config: unknown, values?: unknown) => unknown;
+    const hookedQuery = async (config: { text?: string } | string, values?: unknown) => {
+      const text = typeof config === "string" ? config : (config.text ?? "");
+      if (isPending && text.includes('"body"') && text.includes('from "imported_message"')) {
+        isPending = false;
+        await before();
+      }
+      return query(config, values);
+    };
+    Object.assign(client, { query: hookedQuery });
+  });
+  return { db: hooked, ran: () => !isPending };
+}
+
+describe("a widget thread that an import hides while it is read", () => {
+  test("returns none of its messages", async () => {
+    const { space } = await team();
+    const userId = `user-${randomUUID()}`;
+    const seeded = await seedHistory(space.id, { email: null, appUserId: userId });
+    const hooked = beforeBodiesAreRead(() =>
+      owner
+        .update(importedConversation)
+        .set({ visitorVisible: false })
+        .where(eq(importedConversation.id, seeded.conversationId)),
+    );
+    const page = await withWorkspace(hooked.db, space.id, (tx) =>
+      widgetThread(tx, space.id, userId, seeded.conversationId, undefined, undefined),
+    );
+    expect(hooked.ran()).toBe(true);
+    expect(page).toBeNull();
+  });
+});
+
 describe("a contact's delete", () => {
   test("keeps an imported contact with the same email but another confirmed user ID", async () => {
     const { space, call } = await team();
@@ -799,16 +846,11 @@ describe("Import again", () => {
     attributes: {},
     createdAt: null,
   });
-  const thread = (
-    contactSourceId: string,
-    others: string[],
-    visitorVisible: boolean,
-  ): Imported => ({
+  const thread = (contactSourceId: string, others: string[]): Imported => ({
     kind: "conversation",
     sourceId: "t1",
     contactSourceId,
     participantSourceIds: others,
-    visitorVisible,
     subject: null,
     labels: [],
     startedAt: new Date("2025-01-01T10:00:00Z"),
@@ -828,6 +870,12 @@ describe("Import again", () => {
     files: [],
   });
 
+  const read = (soleContactSourceId: string | null): Imported => ({
+    kind: "threadRead",
+    conversationSourceId: "t1",
+    soleContactSourceId,
+  });
+
   test("takes the thread's current contact, people, visibility, text and privacy", async () => {
     const { space } = await team();
     const scope: JobScope = {
@@ -839,12 +887,12 @@ describe("Import again", () => {
     const write = (items: Imported[]) =>
       withWorkspace(db, space.id, (tx) => writePage(tx, scope, items, [], NO_LIMITS));
     const people = ["a", "b", "c"].map(contact);
-    expect((await write([...people, thread("a", [], true), said("Hello", false)])).counts).toEqual({
+    expect((await write([...people, thread("a", []), said("Hello", false)])).counts).toEqual({
       contacts: 3,
       conversations: 1,
       messages: 1,
     });
-    await write([thread("b", ["c"], true), said("Edited", true)]);
+    await write([thread("b", ["c"]), said("Edited", true), read("b")]);
 
     const ids = new Map(
       (
@@ -870,7 +918,7 @@ describe("Import again", () => {
       .where(eq(importedMessage.workspaceId, space.id));
     expect(message1).toMatchObject({ body: "Edited", note: true });
 
-    await write([thread("b", [], true)]);
+    await write([thread("b", [])]);
     expect(
       await owner
         .select()
@@ -881,7 +929,69 @@ describe("Import again", () => {
       .select()
       .from(importedConversation)
       .where(eq(importedConversation.workspaceId, space.id));
-    expect(alone?.visitorVisible).toBe(true);
+    expect(alone?.visitorVisible).toBe(false);
+    await write([read("b")]);
+    const [opened] = await owner
+      .select()
+      .from(importedConversation)
+      .where(eq(importedConversation.workspaceId, space.id));
+    expect(opened?.visitorVisible).toBe(true);
+  });
+
+  test("a thread opens to the widget only once read in full, and closes again when its contact changes", async () => {
+    const { space } = await team();
+    const scope: JobScope = {
+      workspaceId: space.id,
+      source: "intercom",
+      sourceAccount: `app-${randomUUID()}`,
+      options: { bring: ["conversations"], teammates: {}, appUserIdsConfirmed: true },
+    };
+    const write = (items: Imported[]) =>
+      withWorkspace(db, space.id, (tx) => writePage(tx, scope, items, [], NO_LIMITS));
+    const visible = async () => {
+      const [row] = await owner
+        .select({ visitorVisible: importedConversation.visitorVisible })
+        .from(importedConversation)
+        .where(eq(importedConversation.workspaceId, space.id));
+      return row?.visitorVisible;
+    };
+    await write([contact("a"), contact("b"), thread("a", []), said("Hello", false)]);
+    expect(await visible()).toBe(false);
+    await write([read("a")]);
+    expect(await visible()).toBe(true);
+    await write([thread("b", [])]);
+    expect(await visible()).toBe(false);
+    await write([read("a")]);
+    expect(await visible()).toBe(false);
+    await write([read(null)]);
+    expect(await visible()).toBe(false);
+    await write([read("b")]);
+    expect(await visible()).toBe(true);
+  });
+
+  test("an answer of No clears the user IDs a Yes kept before", async () => {
+    const { space } = await team();
+    const scope = (appUserIdsConfirmed: boolean): JobScope => ({
+      workspaceId: space.id,
+      source: "intercom",
+      sourceAccount: "same-app",
+      options: { bring: ["contacts"], teammates: {}, appUserIdsConfirmed },
+    });
+    const write = (confirmed: boolean, item: Imported) =>
+      withWorkspace(db, space.id, (tx) => writePage(tx, scope(confirmed), [item], [], NO_LIMITS));
+    const appUserId = async () => {
+      const [row] = await owner
+        .select({ appUserId: importedContact.appUserId })
+        .from(importedContact)
+        .where(eq(importedContact.workspaceId, space.id));
+      return row?.appUserId;
+    };
+    await write(true, contact("a"));
+    expect(await appUserId()).toBe("app-a");
+    await write(true, contactItem("a"));
+    expect(await appUserId()).toBe("app-a");
+    await write(false, contact("a"));
+    expect(await appUserId()).toBeNull();
   });
 
   test("retries a file that did not fit, and keeps a file it has", async () => {
@@ -992,62 +1102,155 @@ describe("a long imported thread", () => {
     expect(rest.next).toBeNull();
 
     const token = await hostToken(space, userId);
-    const widget = (await widgetEarlier(space, token)).body.conversations[0];
-    expect(widget?.messages).toHaveLength(200);
+    const listed = (await widgetEarlier(space, token)).body.conversations;
+    expect(listed.map((one) => Object.keys(one).sort())).toEqual([
+      ["endedAt", "id", "source", "startedAt", "subject"],
+    ]);
+    const thread = `earlier/${seeded.conversationId}`;
+    const widget = (await widgetEarlier(space, token, thread)).body;
+    expect(widget.messages).toHaveLength(200);
     const more = await widgetEarlier(
       space,
       token,
-      `earlier/${seeded.conversationId}?after=${encodeURIComponent(widget?.next ?? "")}`,
+      `${thread}?after=${encodeURIComponent(widget.next ?? "")}`,
     );
     expect(more.status).toBe(200);
-    const page = more.body as unknown as { messages: { body: string }[]; next: string | null };
-    expect(page.messages.map((one) => one.body)).toEqual(["m199"]);
-    expect(page.next).toBeNull();
-    const stranger = await widgetEarlier(
-      space,
-      await hostToken(space, `other-${randomUUID()}`),
-      `earlier/${seeded.conversationId}?after=${encodeURIComponent(widget?.next ?? "")}`,
-    );
-    expect(stranger.status).toBe(404);
+    expect(more.body.messages.map((one) => one.body)).toEqual(["m199"]);
+    expect(more.body.next).toBeNull();
+    const stranger = await hostToken(space, `other-${randomUUID()}`);
+    expect((await widgetEarlier(space, stranger, thread)).status).toBe(404);
+    expect(
+      (
+        await widgetEarlier(
+          space,
+          stranger,
+          `${thread}?after=${encodeURIComponent(widget.next ?? "")}`,
+        )
+      ).status,
+    ).toBe(404);
+  });
+
+  test("a cursor that is no position and message ID is refused with 400", async () => {
+    const { space, call } = await team();
+    const userId = `user-${randomUUID()}`;
+    const seeded = await seedHistory(space.id, { email: null, appUserId: userId });
+    const token = await hostToken(space, userId);
+    for (const after of [
+      `9223372036854775808:${randomUUID()}`,
+      `-9223372036854775809:${randomUUID()}`,
+      `1:${"-".repeat(36)}`,
+    ]) {
+      const query = `?after=${encodeURIComponent(after)}`;
+      expect(
+        (await call("GET", `/imported-conversations/${seeded.conversationId}${query}`)).status,
+      ).toBe(400);
+      expect(
+        (await widgetEarlier(space, token, `earlier/${seeded.conversationId}${query}`)).status,
+      ).toBe(400);
+    }
+    const largest = `?after=${encodeURIComponent(`9223372036854775807:${randomUUID()}`)}`;
+    expect(
+      (await call("GET", `/imported-conversations/${seeded.conversationId}${largest}`)).status,
+    ).toBe(200);
   });
 });
 
 describe("an object stored before its page commits", () => {
-  test("is deleted after a worker stops between its upload and the commit", async () => {
+  const conversationsOnly = {
+    source: "crisp",
+    credential: crispKey(),
+    bring: ["conversations"],
+    appUserIdsConfirmed: false,
+  };
+  const stagedKeys = async (workspaceId: string) =>
+    (
+      await owner
+        .select({ key: importStagedFile.storageKey })
+        .from(importStagedFile)
+        .where(eq(importStagedFile.workspaceId, workspaceId))
+    ).map((row) => row.key);
+
+  test("is queued when its upload stores it and then fails, even on the job's last attempt", async () => {
     const { space, email, start, job } = await team();
     crisp(email);
-    const started = await start({
-      source: "crisp",
-      credential: crispKey(),
-      bring: ["conversations"],
-      appUserIdsConfirmed: false,
-    });
+    const started = await start(conversationsOnly);
     const keys: string[] = [];
-    const stopping: ObjectStore = {
+    const failing: ObjectStore = {
       ...store,
       put: async (key, data, type) => {
         await store.put(key, data, type);
         keys.push(key);
-        throw new Error("The worker stopped");
+        throw new Error("The connection dropped after the upload");
       },
     };
-    await runAll(runner({ store: stopping }));
-    expect(keys).toHaveLength(1);
-    const staged = await owner
-      .select()
-      .from(importStagedFile)
-      .where(eq(importStagedFile.workspaceId, space.id));
-    expect(staged.map((row) => row.storageKey)).toEqual(keys);
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await runAll(runner({ store: failing }));
+      await owner
+        .update(importJob)
+        .set({ cursor: sql`${importJob.cursor} - 'retryAt'` })
+        .where(eq(importJob.id, started.id));
+    }
+    expect((await job(started.id)).status).toBe("failed");
+    expect(keys).toHaveLength(3);
+    expect(await queued(space.id)).toEqual(expect.arrayContaining(keys));
+    expect(await stagedKeys(space.id)).toEqual([]);
+  });
 
+  test("a cancel during its upload leaves it to the upload, which queues it once it ends", async () => {
+    const { space, email, start, call } = await team();
+    crisp(email);
+    const started = await start(conversationsOnly);
+    const seenDuringUpload: { staged: string[]; queued: string[] }[] = [];
+    const slow: ObjectStore = {
+      ...store,
+      put: async (key, data, type) => {
+        expect((await call("POST", `/imports/${started.id}/cancel`)).status).toBe(200);
+        seenDuringUpload.push({
+          staged: await stagedKeys(space.id),
+          queued: await queued(space.id),
+        });
+        await store.put(key, data, type);
+      },
+    };
+    await runAll(runner({ store: slow }));
+    const [during] = seenDuringUpload;
+    expect(during?.staged).toHaveLength(1);
+    expect(during?.queued).toEqual([]);
+    expect(await queued(space.id)).toEqual(during?.staged);
+    expect(await stagedKeys(space.id)).toEqual([]);
+  });
+
+  test("a key a stopped worker left on a running job is deleted when its next page is claimed", async () => {
+    const { space, email, start, job } = await team();
+    crisp(email);
+    const started = await start(conversationsOnly);
+    const left = `${space.id}/import-${randomUUID()}`;
     await owner
-      .update(importJob)
-      .set({ cursor: sql`${importJob.cursor} - 'retryAt'` })
-      .where(eq(importJob.id, started.id));
+      .insert(importStagedFile)
+      .values({ workspaceId: space.id, storageKey: left, jobId: started.id });
     await runAll();
-    expect(await queued(space.id)).toContain(keys[0]);
     expect((await job(started.id)).status).toBe("done");
-    expect(
-      await owner.select().from(importStagedFile).where(eq(importStagedFile.workspaceId, space.id)),
-    ).toEqual([]);
+    expect(await queued(space.id)).toEqual([left]);
+    expect(await stagedKeys(space.id)).toEqual([]);
+  });
+
+  test("a worker that stopped leaves keys the sweep of ended jobs deletes once no upload can run", async () => {
+    const { space, email, start, call } = await team();
+    crisp(email);
+    const started = await start(conversationsOnly);
+    expect((await call("POST", `/imports/${started.id}/cancel`)).status).toBe(200);
+    const [old, recent] = [randomUUID(), randomUUID()].map((id) => `${space.id}/import-${id}`);
+    await owner.insert(importStagedFile).values([
+      {
+        workspaceId: space.id,
+        storageKey: old ?? "",
+        jobId: started.id,
+        createdAt: new Date(Date.now() - 11 * 60_000),
+      },
+      { workspaceId: space.id, storageKey: recent ?? "", jobId: started.id },
+    ]);
+    await runAll();
+    expect(await queued(space.id)).toEqual([old]);
+    expect(await stagedKeys(space.id)).toEqual([recent]);
   });
 });

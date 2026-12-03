@@ -173,7 +173,6 @@ function conversationItems(conversation: Conversation, bring: ReadonlySet<Import
       sourceId: String(conversation.id),
       contactSourceId: customer ? String(customer.id) : null,
       participantSourceIds: [],
-      visitorVisible: false,
       subject: conversation.subject ?? null,
       labels,
       startedAt: new Date(conversation.createdAt),

@@ -138,7 +138,6 @@ function ticketItems(ticket: Ticket): Imported[] {
       sourceId: String(ticket.id),
       contactSourceId: customer ? String(customer.id) : null,
       participantSourceIds: [],
-      visitorVisible: false,
       subject: ticket.subject ?? null,
       labels: (ticket.tags ?? []).map((tag) => tag.name),
       startedAt: utc(ticket.created_datetime),

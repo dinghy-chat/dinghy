@@ -126,7 +126,6 @@ function ticketItems(ticket: Ticket, withLabels: boolean): Imported[] {
       sourceId: String(ticket.id),
       contactSourceId: ticket.requester_id == null ? null : String(ticket.requester_id),
       participantSourceIds: [],
-      visitorVisible: false,
       subject: ticket.subject ?? null,
       labels,
       startedAt: new Date(ticket.created_at),

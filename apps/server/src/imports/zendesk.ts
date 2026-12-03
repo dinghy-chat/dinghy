@@ -72,9 +72,10 @@ const AuditEvent = z.object({
   comment_id: z.number().nullish(),
   public: z.boolean().nullish(),
 });
+/** An archived ticket's audits come in one answer, without `meta`. */
 const Audits = z.object({
   audits: z.array(z.object({ events: z.array(AuditEvent) })),
-  meta: CursorMeta,
+  meta: CursorMeta.nullish(),
 });
 
 const Macro = z.object({
@@ -203,7 +204,6 @@ async function ticketList(http: ImportHttp, base: string, at: TicketsAt): Promis
         sourceId: String(ticket.id),
         contactSourceId: ticket.requester_id == null ? null : String(ticket.requester_id),
         participantSourceIds: [],
-        visitorVisible: false,
         subject: ticket.subject ?? null,
         labels: ticket.tags ?? [],
         startedAt: new Date(ticket.created_at),
@@ -235,7 +235,7 @@ async function hiddenComments(http: ImportHttp, base: string, ticketId: string) 
   do {
     const page: z.infer<typeof Audits> = await read(
       http,
-      `${base}/api/v2/tickets/${ticketId}/audits?page[size]=${PAGE_SIZE}${after(cursor)}`,
+      `${base}/api/v2/tickets/${ticketId}/audits?page[size]=${PAGE_SIZE}&include_boundary_indicators=true${after(cursor)}`,
       Audits,
     );
     for (const change of page.audits.flatMap((audit) => audit.events)) {
@@ -243,7 +243,7 @@ async function hiddenComments(http: ImportHttp, base: string, ticketId: string) 
       if (change.public === true) hidden.delete(String(change.comment_id));
       else hidden.add(String(change.comment_id));
     }
-    cursor = page.meta.has_more ? (page.meta.after_cursor ?? null) : null;
+    cursor = page.meta?.has_more ? (page.meta.after_cursor ?? null) : null;
   } while (cursor !== null);
   return [...hidden];
 }

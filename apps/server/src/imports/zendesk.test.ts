@@ -116,7 +116,7 @@ const log = ok({
 });
 
 const exportUrl = `${API}/incremental/tickets/cursor?start_time=0&per_page=100&include=users`;
-const auditsUrl = `${API}/tickets/35436/audits?page[size]=100`;
+const auditsUrl = `${API}/tickets/35436/audits?page[size]=100&include_boundary_indicators=true`;
 const noAudits = ok({ audits: [], meta: end });
 
 const routes = () =>
@@ -244,7 +244,6 @@ describe("the Zendesk source", () => {
         sourceId: "35436",
         contactSourceId: "501",
         participantSourceIds: [],
-        visitorVisible: false,
         subject: "Help, my printer is on fire!",
         labels: ["enterprise", "printer"],
         startedAt: new Date("2024-01-02T09:00:00Z"),
@@ -301,6 +300,31 @@ describe("the Zendesk source", () => {
               },
             ],
             meta: end,
+          }),
+        ],
+      ]),
+    );
+    const found = messagesOf((await readAll(["conversations"], tool)).items);
+    expect(found.map((one) => one.note)).toEqual([false, false, true, true]);
+  });
+
+  test("an archived ticket's audits come in one answer without paging, and its log still comes", async () => {
+    const tool = fakeTool(
+      new Map([
+        ...routes(),
+        [
+          auditsUrl,
+          ok({
+            audits: [
+              {
+                events: [
+                  { id: 1274, type: "CommentPrivacyChange", comment_id: 777, public: false },
+                ],
+              },
+            ],
+            next_page: null,
+            previous_page: null,
+            count: 1,
           }),
         ],
       ]),

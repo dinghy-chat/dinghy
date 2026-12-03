@@ -126,7 +126,6 @@ function conversationItems(
       sourceId: sessionId,
       contactSourceId: contact,
       participantSourceIds: [],
-      visitorVisible: false,
       subject: meta?.subject ?? null,
       labels,
       startedAt: new Date(conversation.created_at),

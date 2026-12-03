@@ -204,7 +204,6 @@ describe("the Crisp source", () => {
       sourceId: "session_aa",
       contactSourceId: "people:p-1",
       participantSourceIds: [],
-      visitorVisible: false,
       subject: "Refund",
       labels: ["vip", "billing"],
       startedAt: new Date(1_700_000_000_000),

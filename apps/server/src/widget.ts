@@ -654,7 +654,7 @@ const EarlierMessage = z.object({
   files: z.array(EarlierFile),
 });
 const EarlierNext = z.string().nullable().openapi({
-  description: "Read the rest with `earlier/{conversationId}?after=`. Null after the last message.",
+  description: "Read the rest with `?after=`. Null after the last message.",
 });
 
 const earlierRoute = createRoute({
@@ -663,11 +663,11 @@ const earlierRoute = createRoute({
   security: VISITOR_TOKEN,
   summary: "List a signed-in visitor's conversations from the team's earlier chat tool",
   description:
-    "Only for a host token whose user ID equals an imported contact's user ID that the team confirmed, and only threads the old tool listed with that person alone. Public messages only, never notes, and a thread with none is left out. Empty for any other token. It is history: no sound, no unread count and no stream.",
+    "Only for a host token whose user ID equals an imported contact's user ID that the team confirmed, and only threads the old tool showed with that person alone. A thread with no public message is left out. Empty for any other token. Read a thread's messages with `earlier/{conversationId}`. It is history: no sound, no unread count and no stream.",
   request: { params },
   responses: {
     200: jsonAnswer(
-      "Newest conversation first, each with up to 200 messages, oldest first",
+      "Newest conversation first, at most 50, without their messages",
       z
         .object({
           conversations: z.array(
@@ -677,8 +677,6 @@ const earlierRoute = createRoute({
               subject: z.string().nullable(),
               startedAt: z.string(),
               endedAt: z.string().nullable(),
-              messages: z.array(EarlierMessage),
-              next: EarlierNext,
             }),
           ),
         })
@@ -688,23 +686,26 @@ const earlierRoute = createRoute({
   },
 });
 
-const earlierMoreRoute = createRoute({
+const earlierThreadRoute = createRoute({
   method: "get",
   path: "/v1/widget/{key}/earlier/{conversationId}",
   security: VISITOR_TOKEN,
-  summary: "Read more of one conversation from the team's earlier chat tool",
+  summary: "Read one conversation from the team's earlier chat tool",
   description:
-    "The same rules as the list of earlier conversations. 404 for a thread it leaves out.",
+    "Its public messages, never notes. The same rules as the list of earlier conversations. 404 for a thread it leaves out.",
   request: {
     params: params.extend({ conversationId: z.uuid() }),
-    query: z.object({ after: ThreadCursor }),
+    query: z.object({
+      after: ThreadCursor.optional().openapi({ description: "The `next` of the page before." }),
+    }),
   },
   responses: {
     200: jsonAnswer(
-      "Up to 200 more public messages, oldest first",
+      "Up to 200 public messages, oldest first",
       z.object({ messages: z.array(EarlierMessage), next: EarlierNext }),
     ),
     ...WIDGET_TOKEN_ERRORS,
+    ...INVALID,
     404: errorAnswer("not_found: no such earlier conversation for this visitor"),
   },
 });
@@ -1609,12 +1610,12 @@ export function registerWidgetRoutes(
         .from(visitor)
         .where(and(eq(visitor.workspaceId, found.id), eq(visitor.id, identified.visitorId)));
       if (person?.userId == null) return [];
-      return widgetHistory(tx, found.id, person.userId, uploads?.importedUrl);
+      return widgetHistory(tx, found.id, person.userId);
     });
     return c.json({ conversations }, 200);
   });
 
-  app.openapi(earlierMoreRoute, async (c) => {
+  app.openapi(earlierThreadRoute, async (c) => {
     const found = c.get("workspace");
     const identified = await identify(c);
     if (identified === null) return c.json(UNAUTHORIZED, 401);

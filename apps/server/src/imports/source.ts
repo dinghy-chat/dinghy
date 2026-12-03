@@ -40,11 +40,6 @@ export type Imported =
       contactSourceId: string | null;
       /** The other people of a thread with several. */
       participantSourceIds: string[];
-      /**
-       * True only when the tool lists the thread's customers and the contact is the only one. Then
-       * a confirmed user ID may read its public messages in the widget. Never inferred.
-       */
-      visitorVisible: boolean;
       subject: string | null;
       labels: string[];
       startedAt: Date;
@@ -67,6 +62,13 @@ export type Imported =
       createdAt: Date;
       files: ImportedFileRef[];
     }
+  /**
+   * The end of a thread the adapter read in full. Only then may its contact read it in the widget,
+   * and only when the tool showed that contact and no other customer on the whole thread: in its
+   * people and as every customer's message. Null when the tool showed another, or none. Never
+   * inferred.
+   */
+  | { kind: "threadRead"; conversationSourceId: string; soleContactSourceId: string | null }
   | { kind: "label"; name: string }
   | { kind: "savedReply"; shortcut: string; text: string }
   | {

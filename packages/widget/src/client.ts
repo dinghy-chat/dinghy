@@ -69,16 +69,21 @@ interface EarlierFile {
   url: string;
 }
 
-/** A conversation from the team's earlier chat tool, read-only. Its body is Markdown. */
+/** A conversation from the team's earlier chat tool, read-only. Its messages load on open. */
 export interface EarlierConversation {
   id: string;
   subject: string | null;
   startedAt: string;
+}
+
+/** A page of an earlier conversation's messages. */
+export interface EarlierPage {
   messages: EarlierMessage[];
   /** The cursor of the rest of its messages, or null after the last. */
   next: string | null;
 }
 
+/** A message of an earlier conversation. Its body is Markdown. */
 export interface EarlierMessage {
   id: string;
   side: "visitor" | "teammate" | "bot";
@@ -267,10 +272,10 @@ export function createClient(
     /** A signed-in visitor's conversations from the team's earlier chat tool, newest first. */
     earlier: async (token: string) =>
       (await call<{ conversations: EarlierConversation[] }>("earlier", token)).conversations,
-    /** The next messages of one earlier conversation, after its `next` cursor. */
-    earlierMore: (token: string, conversationId: string, after: string) =>
-      call<Pick<EarlierConversation, "messages" | "next">>(
-        `earlier/${conversationId}?after=${encodeURIComponent(after)}`,
+    /** A page of one earlier conversation's messages, the first or the one after a cursor. */
+    earlierPage: (token: string, conversationId: string, after: string | null) =>
+      call<EarlierPage>(
+        `earlier/${conversationId}${after === null ? "" : `?after=${encodeURIComponent(after)}`}`,
         token,
       ),
     waiting: async (token: string) =>

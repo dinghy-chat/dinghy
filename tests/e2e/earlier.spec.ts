@@ -112,7 +112,11 @@ test("a signed-in visitor reads their earlier conversation, without its note", a
   const section = earlierSection(page);
   await expect(section.getByText("Where is my order?")).toBeHidden();
   await section.getByText("Earlier conversations").click();
-  await expect(section.getByText("Order 42")).toBeVisible();
+  const thread = page.waitForResponse((response) =>
+    new URL(response.url()).pathname.includes("/earlier/"),
+  );
+  await section.getByText("Order 42").click();
+  await thread;
   await expect(section.locator(".msg.mine", { hasText: "Where is my order?" })).toBeVisible();
   const reply = section.locator(".msg:not(.mine)", { hasText: "It ships today." });
   await expect(reply.locator("strong")).toHaveText("today");
@@ -120,6 +124,7 @@ test("a signed-in visitor reads their earlier conversation, without its note", a
   await expect(section.locator(".msg:not(.mine)", { hasText: "Anything else?" })).toBeVisible();
   await expect(section.locator(".who", { hasText: "Helper" })).toBeVisible();
   await expect(page.getByText("Refund if it is late")).toHaveCount(0);
+  expect(JSON.stringify(await (await answered).json())).not.toContain("Where is my order?");
 
   const unread = await page.evaluate(
     () => (window as unknown as { Dinghy: DinghyApi }).Dinghy.state.unread,
@@ -170,6 +175,7 @@ test("a long earlier conversation shows its first 200 messages, then the rest on
   const section = earlierSection(page);
   await section.getByText("Earlier conversations").click();
   const long = section.locator(".past", { hasText: "Long chat" });
+  await long.getByText("Long chat").click();
   await expect(long.getByText("Line 199", { exact: true })).toBeVisible();
   await expect(long.getByText("Line 200", { exact: true })).toHaveCount(0);
   await long.getByRole("button", { name: "Show more" }).click();

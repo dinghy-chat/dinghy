@@ -127,7 +127,6 @@ function conversationItem(chat: TawkChat): Imported {
     sourceId: chat.id,
     contactSourceId: contactId(chat),
     participantSourceIds: [],
-    visitorVisible: false,
     subject: null,
     labels: chat.tags ?? [],
     startedAt: chat.createdOn,

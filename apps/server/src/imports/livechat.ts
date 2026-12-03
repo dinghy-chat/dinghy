@@ -109,7 +109,6 @@ function threadItems(chat: LiveChatChat): Imported[] {
     sourceId: chat.thread.id,
     contactSourceId: customer?.id ?? null,
     participantSourceIds: [],
-    visitorVisible: false,
     subject: null,
     labels: chat.thread.tags ?? [],
     startedAt: new Date(chat.thread.created_at),

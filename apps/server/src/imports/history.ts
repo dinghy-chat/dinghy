@@ -9,7 +9,6 @@ import {
   inArray,
   isNotNull,
   isNull,
-  lte,
   not,
   or,
   type SQL,
@@ -30,6 +29,7 @@ import { type Database, type Transaction, withWorkspace } from "../db/tenant.ts"
 import {
   errorAnswer,
   FORBIDDEN,
+  INVALID,
   jsonAnswer,
   MEMBER_ERRORS,
   MEMBER_WRITE_ERRORS,
@@ -50,8 +50,20 @@ const PREVIEW_MAX = 200;
 const PAGE_SIZE_MAX = 100;
 /** A thread's messages come this many at a time, the oldest first, with a cursor for the rest. */
 const THREAD_PAGE_SIZE = 200;
-/** `{position}:{id}` of the last message of a page. */
-export const ThreadCursor = z.string().regex(/^-?\d{1,19}:[0-9a-f-]{36}$/);
+const POSITION_MIN = -(2n ** 63n);
+const POSITION_MAX = 2n ** 63n - 1n;
+const isPosition = (text: string) => {
+  const position = BigInt(text);
+  return position >= POSITION_MIN && position <= POSITION_MAX;
+};
+/** `{position}:{id}` of the last message of a page: a Postgres bigint and a UUID. */
+export const ThreadCursor = z
+  .string()
+  .regex(/^-?\d{1,19}:.{36}$/)
+  .refine((cursor) => {
+    const [position = "", id] = cursor.split(":");
+    return isPosition(position) && z.uuid().safeParse(id).success;
+  });
 
 const ImportedContactSchema = z
   .object({
@@ -192,6 +204,7 @@ const threadRoute = createRoute({
       }),
     ),
     ...MEMBER_ERRORS,
+    ...INVALID,
   },
 });
 
@@ -449,29 +462,28 @@ export const SearchImportedSchema = z.array(ImportedConversationSchema).openapi(
 type FileUrl = (workspaceId: string, fileId: string) => string;
 
 interface ThreadQuery {
-  conversationIds: string[];
+  conversationId: string;
   fileUrl: FileUrl | undefined;
   /** Leaves notes out. */
   publicOnly: boolean;
-  /** Only for one conversation: its messages after this cursor. */
+  /** Its messages after this cursor. */
   after?: string | undefined;
+  /** Passes only messages the reader may read, checked in the same statement that reads them. */
+  readable?: SQL | undefined;
 }
 
 const cursorOf = (one: { position: number; id: string }) => `${one.position}:${one.id}`;
 
 /**
- * Each conversation's first page of messages after the cursor, oldest first, with signed file URLs,
- * and its `next` cursor, or null after its last message.
+ * A conversation's page of messages after the cursor, oldest first, with signed file URLs, and its
+ * `next` cursor, or null after its last message.
  */
-async function threadPages(tx: Transaction, workspaceId: string, query: ThreadQuery) {
-  const { conversationIds, fileUrl, publicOnly, after } = query;
-  const pages = new Map<string, { messages: ThreadMessage[]; next: string | null }>();
-  if (conversationIds.length === 0) return pages;
+async function threadPage(tx: Transaction, workspaceId: string, query: ThreadQuery) {
+  const { conversationId, fileUrl, publicOnly, after, readable } = query;
   const [afterPosition, afterId] = after?.split(":") ?? [];
-  const ranked = tx
+  const rows = await tx
     .select({
       id: importedMessage.id,
-      conversationId: importedMessage.conversationId,
       position: importedMessage.position,
       side: importedMessage.side,
       authorName: importedMessage.authorName,
@@ -479,14 +491,13 @@ async function threadPages(tx: Transaction, workspaceId: string, query: ThreadQu
       body: importedMessage.body,
       note: importedMessage.note,
       createdAt: importedMessage.createdAt,
-      rank: sql<number>`(row_number() over (partition by ${importedMessage.conversationId}
-        order by ${importedMessage.position}, ${importedMessage.id}))::int`.as("rank"),
     })
     .from(importedMessage)
     .where(
       and(
         eq(importedMessage.workspaceId, workspaceId),
-        inArray(importedMessage.conversationId, conversationIds),
+        eq(importedMessage.conversationId, conversationId),
+        readable,
         ...(publicOnly ? [eq(importedMessage.note, false)] : []),
         ...(afterPosition === undefined || afterId === undefined
           ? []
@@ -495,68 +506,46 @@ async function threadPages(tx: Transaction, workspaceId: string, query: ThreadQu
             ]),
       ),
     )
-    .as("ranked");
-  const rows = await tx
-    .select()
-    .from(ranked)
-    .where(lte(ranked.rank, THREAD_PAGE_SIZE + 1))
-    .orderBy(asc(ranked.position), asc(ranked.id));
-  const shown = rows.filter((row) => row.rank <= THREAD_PAGE_SIZE);
-  const hasMore = new Set(
-    rows.filter((row) => row.rank > THREAD_PAGE_SIZE).map((row) => row.conversationId),
-  );
+    .orderBy(asc(importedMessage.position), asc(importedMessage.id))
+    .limit(THREAD_PAGE_SIZE + 1);
+  const shown = rows.slice(0, THREAD_PAGE_SIZE);
+  const last = shown.at(-1);
   const files =
-    shown.length === 0
+    shown.length === 0 || fileUrl === undefined
       ? []
-      : await tx
-          .select()
-          .from(importedFile)
-          .where(
-            and(
-              eq(importedFile.workspaceId, workspaceId),
-              inArray(
-                importedFile.messageId,
-                shown.map((one) => one.id),
+      : (
+          await tx
+            .select()
+            .from(importedFile)
+            .where(
+              and(
+                eq(importedFile.workspaceId, workspaceId),
+                inArray(
+                  importedFile.messageId,
+                  shown.map((one) => one.id),
+                ),
               ),
-            ),
-          );
-  for (const id of conversationIds) pages.set(id, { messages: [], next: null });
-  for (const { rank, position, ...one } of shown) {
-    const page = pages.get(one.conversationId);
-    if (page === undefined) continue;
-    if (rank === THREAD_PAGE_SIZE && hasMore.has(one.conversationId)) {
-      page.next = cursorOf({ position, id: one.id });
-    }
-    page.messages.push({
-      ...one,
-      createdAt: one.createdAt.toISOString(),
-      files:
-        fileUrl === undefined
-          ? []
-          : files
-              .filter((file) => file.messageId === one.id)
-              .map((file) => ({
-                id: file.id,
-                name: file.name,
-                contentType: file.contentType,
-                size: file.byteSize,
-                url: fileUrl(workspaceId, file.id),
-              })),
-    });
-  }
-  return pages;
+            )
+        ).map((file) => ({
+          messageId: file.messageId,
+          id: file.id,
+          name: file.name,
+          contentType: file.contentType,
+          size: file.byteSize,
+          url: fileUrl(workspaceId, file.id),
+        }));
+  const messages = shown.map(({ position: _position, ...one }) => ({
+    ...one,
+    createdAt: one.createdAt.toISOString(),
+    files: files
+      .filter((file) => file.messageId === one.id)
+      .map(({ messageId: _message, ...file }) => file),
+  }));
+  return {
+    messages,
+    next: rows.length > THREAD_PAGE_SIZE && last !== undefined ? cursorOf(last) : null,
+  };
 }
-
-type ThreadMessage = z.infer<typeof ImportedMessageSchema> & { conversationId: string };
-
-const widgetMessage = ({ id, side, authorName, body, createdAt, files }: ThreadMessage) => ({
-  id,
-  side,
-  authorName,
-  body,
-  createdAt,
-  files,
-});
 
 /**
  * The conversations a confirmed user ID may read in the widget: the tool said that person was its
@@ -591,13 +580,8 @@ function widgetVisible(tx: Transaction, workspaceId: string, userId: string) {
   );
 }
 
-/** The widget's earlier conversations, newest first, each with its first page of public messages. */
-export async function widgetHistory(
-  tx: Transaction,
-  workspaceId: string,
-  userId: string,
-  fileUrl: FileUrl | undefined,
-) {
+/** The widget's earlier conversations, newest first, without their messages. */
+export async function widgetHistory(tx: Transaction, workspaceId: string, userId: string) {
   const conversations = await tx
     .select({
       id: importedConversation.id,
@@ -610,49 +594,51 @@ export async function widgetHistory(
     .where(widgetVisible(tx, workspaceId, userId))
     .orderBy(desc(importedConversation.startedAt))
     .limit(CONVERSATIONS_SHOWN);
-  const pages = await threadPages(tx, workspaceId, {
-    conversationIds: conversations.map((one) => one.id),
-    fileUrl,
-    publicOnly: true,
-  });
-  return conversations.map((one) => {
-    const page = pages.get(one.id);
-    return {
-      id: one.id,
-      source: one.source,
-      subject: one.subject,
-      startedAt: one.startedAt.toISOString(),
-      endedAt: one.endedAt?.toISOString() ?? null,
-      messages: (page?.messages ?? []).map(widgetMessage),
-      next: page?.next ?? null,
-    };
-  });
+  return conversations.map((one) => ({
+    ...one,
+    startedAt: one.startedAt.toISOString(),
+    endedAt: one.endedAt?.toISOString() ?? null,
+  }));
 }
 
-/** The public messages after `after` of one earlier conversation the widget may show, or null. */
+/**
+ * A page of public messages of one earlier conversation the widget may show, or null. The access
+ * rule runs in the statement that reads the messages, so an import that hides the thread meanwhile
+ * cannot leak them.
+ */
 export async function widgetThread(
   tx: Transaction,
   workspaceId: string,
   userId: string,
   conversationId: string,
-  after: string,
+  after: string | undefined,
   fileUrl: FileUrl | undefined,
 ) {
-  const [found] = await tx
+  const readable = tx
     .select({ id: importedConversation.id })
     .from(importedConversation)
     .where(
       and(eq(importedConversation.id, conversationId), widgetVisible(tx, workspaceId, userId)),
     );
-  if (found === undefined) return null;
-  const pages = await threadPages(tx, workspaceId, {
-    conversationIds: [found.id],
+  const page = await threadPage(tx, workspaceId, {
+    conversationId,
     fileUrl,
     publicOnly: true,
     after,
+    readable: inArray(importedMessage.conversationId, readable),
   });
-  const page = pages.get(found.id);
-  return { messages: (page?.messages ?? []).map(widgetMessage), next: page?.next ?? null };
+  if (page.messages.length === 0 && (await readable).length === 0) return null;
+  return {
+    messages: page.messages.map(({ id, side, authorName, body, createdAt, files }) => ({
+      id,
+      side,
+      authorName,
+      body,
+      createdAt,
+      files,
+    })),
+    next: page.next,
+  };
 }
 
 interface HistoryOptions {
@@ -770,18 +756,13 @@ export function registerHistoryRoutes(app: App, { db, live, uploads }: HistoryOp
           ),
         );
       if (row === undefined) return null;
-      const pages = await threadPages(tx, id, {
-        conversationIds: [row.id],
+      const page = await threadPage(tx, id, {
+        conversationId: row.id,
         fileUrl,
         publicOnly: false,
         after,
       });
-      const page = pages.get(row.id);
-      return {
-        conversation: conversationView(row),
-        messages: (page?.messages ?? []).map(({ conversationId: _conversation, ...one }) => one),
-        next: page?.next ?? null,
-      };
+      return { conversation: conversationView(row), ...page };
     });
     if (found === null) return c.json(NOT_FOUND, 404);
     return c.json(found, 200);

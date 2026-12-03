@@ -117,7 +117,6 @@ function conversationItems(conversation: z.infer<typeof Conversation>): Imported
       sourceId: String(conversation.id),
       contactSourceId: contact === null ? null : String(contact.id),
       participantSourceIds: [],
-      visitorVisible: false,
       subject: null,
       labels: conversation.labels ?? [],
       startedAt: new Date(conversation.created_at * 1000),

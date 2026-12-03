@@ -187,7 +187,6 @@ async function conversationPage(
       sourceId: data.id,
       contactSourceId: data.customer_id ?? null,
       participantSourceIds: [],
-      visitorVisible: false,
       subject: data.subject ?? null,
       labels,
       startedAt: utc(data.created_at),

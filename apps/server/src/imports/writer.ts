@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, notExists, sql } from "drizzle-orm";
 import {
   LABEL_NAME_MAX,
   SAVED_REPLY_BODY_MAX,
@@ -79,6 +79,8 @@ const sourceIdsOf = (item: Imported): string[] => {
       return [item.sourceId, ...(item.contactSourceId ?? []), ...item.participantSourceIds];
     case "message":
       return [item.sourceId, item.conversationSourceId, ...item.files.map((file) => file.sourceId)];
+    case "threadRead":
+      return [item.conversationSourceId, ...(item.soleContactSourceId ?? [])];
     default:
       return [];
   }
@@ -166,7 +168,9 @@ async function writeContacts(tx: Transaction, scope: JobScope, items: Of<"contac
       set: {
         email: sql`coalesce(excluded.email, ${importedContact.email})`,
         name: sql`coalesce(excluded.name, ${importedContact.name})`,
-        appUserId: sql`coalesce(excluded.app_user_id, ${importedContact.appUserId})`,
+        appUserId: scope.options.appUserIdsConfirmed
+          ? sql`coalesce(excluded.app_user_id, ${importedContact.appUserId})`
+          : sql`null`,
         attributes: sql`${importedContact.attributes} || excluded.attributes`,
       },
     })
@@ -174,7 +178,10 @@ async function writeContacts(tx: Transaction, scope: JobScope, items: Of<"contac
   return written.filter((row) => row.isNew).length;
 }
 
-/** Conversations come in, or update their labels and end. Answers how many are new. */
+/**
+ * Conversations come in, or update their labels, end, contact and people. Each stays hidden from the
+ * widget until its thread is read in full again. Answers how many are new.
+ */
 async function writeConversations(tx: Transaction, scope: JobScope, items: Of<"conversation">[]) {
   if (items.length === 0) return 0;
   const unique = lastById(items);
@@ -201,8 +208,7 @@ async function writeConversations(tx: Transaction, scope: JobScope, items: Of<"c
           labels: [...new Set(item.labels.map((name) => name.slice(0, LABEL_NAME_MAX)))],
           startedAt: item.startedAt,
           endedAt: item.endedAt,
-          visitorVisible:
-            item.visitorVisible && contactId !== null && item.participantSourceIds.length === 0,
+          visitorVisible: false,
         };
       }),
     )
@@ -248,6 +254,39 @@ async function writeConversations(tx: Transaction, scope: JobScope, items: Of<"c
     await tx.insert(importedParticipant).values(participants).onConflictDoNothing();
   }
   return written.filter((row) => row.isNew).length;
+}
+
+/** A thread read in full opens to its contact's widget when the tool showed no one else on it. */
+async function openReadThreads(tx: Transaction, scope: JobScope, items: Of<"threadRead">[]) {
+  const contacts = await idsOf(
+    tx,
+    importedContact,
+    scope,
+    items.flatMap((item) => item.soleContactSourceId ?? []),
+  );
+  for (const item of items) {
+    const contactId = contacts.get(item.soleContactSourceId ?? "");
+    if (contactId === undefined) continue;
+    const people = tx
+      .select({ id: importedParticipant.conversationId })
+      .from(importedParticipant)
+      .where(
+        and(
+          eq(importedParticipant.workspaceId, scope.workspaceId),
+          eq(importedParticipant.conversationId, importedConversation.id),
+        ),
+      );
+    await tx
+      .update(importedConversation)
+      .set({ visitorVisible: true })
+      .where(
+        and(
+          inScope(importedConversation, scope, [item.conversationSourceId]),
+          eq(importedConversation.contactId, contactId),
+          notExists(people),
+        ),
+      );
+  }
 }
 
 const bodyText = (body: Of<"message">["body"]) =>
@@ -404,6 +443,7 @@ export async function writePage(
   if (contacts > 0) out.counts.contacts = contacts;
   if (conversations > 0) out.counts.conversations = conversations;
   if (messages.added > 0) out.counts.messages = messages.added;
+  await openReadThreads(tx, scope, ofKind(valid, "threadRead"));
   await writeFiles(tx, scope, staged, messages.ids, limits, out);
   await writeSettings(tx, scope, valid, out);
   for (const { name, reason } of ofKind(valid, "skipped"))

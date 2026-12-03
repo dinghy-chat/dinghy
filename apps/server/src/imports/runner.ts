@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import type { Logger } from "pino";
 import { importedFile, importJob, importStagedFile, storageDeletion } from "../db/schema.ts";
 import {
@@ -121,16 +121,33 @@ async function withoutRows(tx: Transaction, workspaceId: string, keys: string[])
 }
 
 /**
- * Queues the objects a job stored for a page that never committed, such as one a stopped worker
+ * Queues the objects a job staged for a page that never committed, such as one a stopped worker
  * left. A worker still writing that page then finds its rows gone and drops the page.
  */
-export async function sweepStaged(tx: Transaction, workspaceId: string, jobId: string) {
+async function sweepStaged(tx: Transaction, workspaceId: string, which: SQL | undefined) {
   const left = await tx
     .delete(importStagedFile)
-    .where(and(eq(importStagedFile.workspaceId, workspaceId), eq(importStagedFile.jobId, jobId)))
+    .where(and(eq(importStagedFile.workspaceId, workspaceId), which))
     .returning({ storageKey: importStagedFile.storageKey });
   const keys = left.map((row) => row.storageKey);
   await queueDeletions(tx, workspaceId, await withoutRows(tx, workspaceId, keys));
+}
+
+const aClaimAgo = sql`now() - ${CLAIM_MS}::float8 * interval '1 millisecond'`;
+/** Staged keys older than a claim, whose upload ended even if its worker never came back. */
+const settled = sql`${importStagedFile.createdAt} < ${aClaimAgo}`;
+
+/** The staged objects of ended jobs, which no next page will sweep. True when it found some. */
+async function sweepEndedJobs(runner: ImportRunner, limit: number): Promise<boolean> {
+  const found = await runner.finder.execute<{ workspace_id: string; job_id: string }>(
+    sql`select workspace_id, job_id from import_staged_ended(${aClaimAgo}, ${limit})`,
+  );
+  for (const row of found.rows) {
+    await withWorkspace(runner.db, row.workspace_id, (tx) =>
+      sweepStaged(tx, row.workspace_id, and(eq(importStagedFile.jobId, row.job_id), settled)),
+    );
+  }
+  return found.rows.length > 0;
 }
 
 /** Takes the staged rows of these keys. False when one is gone, because a sweep queued it. */
@@ -203,8 +220,8 @@ type Download = (url: string, maxBytes: number) => Promise<Uint8Array>;
 /**
  * Downloads, checks and stores the page's files that are not in yet, before the write. A file that
  * cannot come is skipped and listed, and the next Import again tries it again. Each key is recorded
- * under the workspace before its upload, and goes into `stored` once uploaded, so a failure or a
- * stopped worker can queue what was stored.
+ * under the workspace and goes into `stored` before its upload, so a failed upload that stored the
+ * object anyway is queued too, and a stopped worker's keys are swept later.
  */
 async function stageFiles(
   runner: ImportRunner,
@@ -244,7 +261,6 @@ async function stageFiles(
           .insert(importStagedFile)
           .values({ workspaceId: job.workspaceId, storageKey, jobId: job.id }),
       );
-      await store.put(storageKey, checked.data, checked.contentType);
       stored.push({
         ref,
         messageSourceId: message.sourceId,
@@ -253,6 +269,7 @@ async function stageFiles(
         byteSize: checked.data.byteLength,
         name: checked.name,
       });
+      await store.put(storageKey, checked.data, checked.contentType);
     }
   }
   return skipped;
@@ -321,9 +338,8 @@ async function commitPage(
 }
 
 /**
- * After a write that failed, its reply may have been lost after a commit that worked. Only the
- * objects with no row are queued, so a committed file is never deleted. The job's next page sweeps
- * a key whose upload failed after its row was recorded.
+ * After a write or an upload that failed, its reply may have been lost after a commit that worked.
+ * Only the objects with no row are queued, so a committed file is never deleted.
  */
 async function releaseStaged(runner: ImportRunner, workspaceId: string, staged: StagedFile[]) {
   if (staged.length === 0) return;
@@ -342,7 +358,9 @@ async function runImportPage(
 ): Promise<boolean> {
   const job = await claim(runner.db, workspaceId, jobId);
   if (job === null) return false;
-  await withWorkspace(runner.db, workspaceId, (tx) => sweepStaged(tx, workspaceId, jobId));
+  await withWorkspace(runner.db, workspaceId, (tx) =>
+    sweepStaged(tx, workspaceId, eq(importStagedFile.jobId, jobId)),
+  );
   const source = sourceOf(job.source);
   const opened = job.secret === null ? null : openCredential(runner.authSecret, job.id, job.secret);
   const credential = source?.credential.safeParse(opened);
@@ -373,7 +391,10 @@ async function runImportPage(
   return true;
 }
 
-/** One page of each due job, at most `limit` jobs. True when it found work. */
+/**
+ * One page of each due job, at most `limit` jobs, then the staged objects of ended jobs. True when it
+ * found work.
+ */
 export async function runImports(runner: ImportRunner, limit: number): Promise<boolean> {
   const found = await runner.finder.execute<{ workspace_id: string; id: string }>(
     sql`select workspace_id, id from import_jobs_due(${limit})`,
@@ -382,5 +403,5 @@ export async function runImports(runner: ImportRunner, limit: number): Promise<b
   for (const row of found.rows) {
     busy = (await runImportPage(runner, row.workspace_id, row.id)) || busy;
   }
-  return busy;
+  return (await sweepEndedJobs(runner, limit)) || busy;
 }

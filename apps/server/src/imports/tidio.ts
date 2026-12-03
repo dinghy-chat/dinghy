@@ -132,7 +132,6 @@ async function messagesPage(http: ImportHttp, at: MessagesAt) {
             sourceId: contactId,
             contactSourceId: contactId,
             participantSourceIds: [],
-            visitorVisible: false,
             subject: null,
             labels: [],
             startedAt: new Date(first.created_at),

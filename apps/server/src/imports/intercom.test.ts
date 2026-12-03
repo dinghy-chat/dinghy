@@ -296,7 +296,6 @@ describe("the Intercom source", () => {
       sourceId: "503",
       contactSourceId: "6762f1261bb69f9f2193bba7",
       participantSourceIds: ["6762f1261bb69f9f2193bba8"],
-      visitorVisible: false,
       subject: "Refund",
       labels: ["billing"],
       startedAt: new Date(1_700_000_000_000),
@@ -347,25 +346,54 @@ describe("the Intercom source", () => {
     ]);
   });
 
-  test("a thread with one contact is the only one the widget may show", async () => {
+  test("a thread opens to the widget only at its end, and only when no other customer ever showed", async () => {
+    const jo = "6762f1261bb69f9f2193bba7";
     const alone = {
       ...conversation,
       contacts: { type: "contact.list", contacts: conversation.contacts.contacts.slice(0, 1) },
     };
-    const list = (conversations: unknown[]) => ({
-      json: { type: "conversation.list", conversations, pages: { type: "pages", page: 1 } },
+    const list = (one: unknown) => ({
+      json: { type: "conversation.list", conversations: [one], pages: { type: "pages", page: 1 } },
     });
-    const visibleOf = async (one: unknown) => {
+    const byOther = part("8", {
+      author: { type: "lead", id: "removed-later", name: "Sam", email: null },
+      body: "<p>Me too</p>",
+      created_at: 1_700_000_800,
+    });
+    const readOf = async (one: unknown, pageOne: unknown[], pageTwo: unknown[] = []) => {
+      const second = `${API}/conversations/503?page=2&per_page=100`;
       const tool = fakeTool(
-        new Map([...routes(), [`${API}/conversations?per_page=20`, list([one])]]),
+        new Map([
+          ...routes(),
+          [`${API}/conversations?per_page=20`, list(one)],
+          [
+            `${API}/conversations/503?page=1&per_page=100`,
+            thread(pageOne, pageTwo.length > 0 ? second : null),
+          ],
+          [second, thread(pageTwo, null)],
+        ]),
       );
-      const { items } = await readAll(["conversations"], tool);
-      const found = items.find((item) => item.kind === "conversation");
-      return found?.kind === "conversation" && found.visitorVisible;
+      const { pages } = await readAll(["conversations"], tool);
+      const ends = pages.map((page) => page.filter((item) => item.kind === "threadRead"));
+      expect(ends.slice(0, -1).flat()).toEqual([]);
+      return ends.at(-1);
     };
-    expect(await visibleOf(alone)).toBe(true);
-    expect(await visibleOf(conversation)).toBe(false);
-    expect(await visibleOf({ ...conversation, contacts: null })).toBe(false);
+    const sole = (soleContactSourceId: string | null) => [
+      { kind: "threadRead", conversationSourceId: "503", soleContactSourceId },
+    ];
+    expect(await readOf(alone, parts)).toEqual(sole(jo));
+    expect(await readOf(alone, parts, [part("9", { body: "<p>Later</p>" })])).toEqual(sole(jo));
+    expect(await readOf(conversation, parts)).toEqual(sole(null));
+    expect(await readOf({ ...conversation, contacts: null }, parts)).toEqual(sole(null));
+    expect(await readOf(alone, [byOther], parts)).toEqual(sole(null));
+    expect(await readOf(alone, [part("10", { part_type: "participant_removed" })])).toEqual(
+      sole(null),
+    );
+    const startedByOther = {
+      ...alone,
+      source: { ...alone.source, author: { type: "user", id: "someone-else", name: null } },
+    };
+    expect(await readOf(startedByOther, parts)).toEqual(sole(null));
   });
 
   test("a long thread comes in pages of at most 100 messages, following the parts' pages", async () => {

@@ -7989,22 +7989,6 @@ export interface components {
         subject: string | null;
         startedAt: string;
         endedAt: string | null;
-        messages: {
-          id: string;
-          /** @enum {string} */
-          side: "visitor" | "teammate" | "bot";
-          authorName: string | null;
-          body: string;
-          createdAt: string;
-          files: {
-            name: string | null;
-            contentType: string;
-            size: number;
-            url: string;
-          }[];
-        }[];
-        /** @description Read the rest with `earlier/{conversationId}?after=`. Null after the last message. */
-        next: string | null;
       }[];
     };
     MessagePage: {
