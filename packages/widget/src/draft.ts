@@ -44,6 +44,9 @@ export function useDraft(publicKey: string, anonymous: boolean, prefill: { text:
     });
   }, [prefill]);
 
+  // A file batch keeps this draft until its uploads finish. Replay can confirm it meanwhile.
+  const suggested = pageMessage.current !== null;
+  const resendId = suggested || !draft ? null : pending.current;
   return {
     draft,
     preview: edited.current === draft ? draft : "",
@@ -76,8 +79,8 @@ export function useDraft(publicKey: string, anonymous: boolean, prefill: { text:
       }
     },
     submit() {
-      const suggested = pageMessage.current !== null;
-      const id = (!suggested && pending.current) || newClientId();
+      if (resendId !== null && pending.current !== resendId) return null;
+      const id = resendId ?? newClientId();
       setDraft("");
       pageMessage.current = null;
       if (!suggested) {

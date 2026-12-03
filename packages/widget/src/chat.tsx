@@ -812,8 +812,9 @@ function Chat({
         if (!alive.current) return;
         setFiles((current) => current.filter((one) => one.id !== item.id));
       }
-      if (body) {
-        const line = outgoing(body, { quote: quoting }, composerDraft.submit());
+      const id = body ? composerDraft.submit() : null;
+      if (id !== null) {
+        const line = outgoing(body, { quote: quoting }, id);
         clearPrefill(null);
         sendLine(line);
       }

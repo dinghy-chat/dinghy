@@ -342,22 +342,52 @@ test("restoring a draft waits for fresh typing before sending a preview", async 
   expect(previews).not.toContain("Words left in this tab");
 });
 
-test("history clears a submitted draft after the send response was lost", async ({ page }) => {
+test("replay during an upload resend cannot duplicate text", async ({ page }) => {
   await page.route("**/stream*", (route) => route.abort());
   await page.goto(`${server.hostOrigin}/watched`);
   await launcher(page).click();
   await sendMessage(page, "Establish a conversation");
+  let posts = 0;
   await page.route("**/messages", async (route) => {
+    if (++posts > 1) return route.continue();
     await route.fetch();
     await route.abort();
   });
   await input(page).fill("Sent before reload");
   await input(page).press("Enter");
   await expect(page.getByRole("button", { name: "Not sent" })).toBeVisible();
+
   await page.unroute("**/stream*");
+  const releaseReplay = Promise.withResolvers<void>();
+  await page.route("**/stream*", async (route) => {
+    await releaseReplay.promise;
+    await route.continue();
+  });
   await page.reload();
-  await expect(page.getByText("Sent before reload", { exact: true })).toBeVisible();
-  await expect(input(page)).toHaveValue("");
+  await expect(input(page)).toHaveValue("Sent before reload");
+  const releaseUpload = Promise.withResolvers<void>();
+  const uploading = Promise.withResolvers<void>();
+  await page.route("**/uploads?*", async (route) => {
+    uploading.resolve();
+    await releaseUpload.promise;
+    await route.continue();
+  });
+  await page.locator("input[type=file]").setInputFiles({
+    name: "review.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.7\nOrder 1042\n%%EOF\n"),
+  });
+  await input(page).press("Enter");
+  await uploading.promise;
+  releaseReplay.resolve();
+  try {
+    await expect(input(page)).toHaveValue("");
+  } finally {
+    releaseUpload.resolve();
+  }
+  await expect(page.locator(".doc.mine")).toBeVisible();
+  await expect(input(page)).toBeEditable();
+  expect(posts).toBe(1);
 });
 
 test("resending an unchanged draft after a reload reuses its client ID", async ({ page }) => {
