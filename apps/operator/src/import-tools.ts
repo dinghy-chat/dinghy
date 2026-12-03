@@ -106,6 +106,8 @@ export const IMPORT_TOOLS: ImportTool[] = [
     kinds: ["conversations", "labels"],
     steps: ["importDriftStep1", "importDriftStep2", "importDriftStep3"],
     fields: [{ kind: "text", key: "token", label: "importDriftToken", isSecret: true }],
+  },
+  {
     id: "zendesk",
     name: "importZendesk",
     inSentence: "importZendeskInSentence",

@@ -53,4 +53,4 @@ Dinghy has no AI of its own. If you want a bot, connect your own agent through M
 
 ## Moving over
 
-Dinghy can't import Gorgias tickets. [Switch your site to Dinghy](/switch/gorgias).
+Import your Gorgias tickets in **Settings > Import**. [Switch from Gorgias to Dinghy](/switch/gorgias).

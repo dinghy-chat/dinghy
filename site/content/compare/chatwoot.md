@@ -57,7 +57,7 @@ You get a shared inbox with saved replies, labels and [campaigns](/blog/proactiv
 
 ## Moving over
 
-Keep access to your Chatwoot history. Dinghy starts with an empty inbox.
+Import your Chatwoot history in **Settings > Import**. [Switch from Chatwoot to Dinghy](/switch/chatwoot).
 
 1. Set up Dinghy on a test page. Add that page's origin in **Settings > Install**.
 2. Send a test message from the widget. Reply from the shared inbox and check the visitor receives it.

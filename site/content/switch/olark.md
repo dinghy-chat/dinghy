@@ -1,7 +1,7 @@
 ---
 title: How to switch from Olark to Dinghy | Dinghy
 nav: Olark
-description: Replace the Olark chatbox with Dinghy. Save the transcripts you need and test the new inbox before you switch.
+description: Import contacts from an Olark transcript report, then replace the chatbox with Dinghy.
 date: 2026-12-03
 updated: 2026-12-03
 order: 12
@@ -17,13 +17,14 @@ Find the Olark installation code on your site. Keep your old account open while 
 | What you use | What happens when you switch |
 | --- | --- |
 | Chat on your site | Replace the widget. New chats go to your Dinghy inbox. |
-| Contacts | Dinghy has no contact-list importer. It adds contacts as people chat or your site identifies them. |
-| Old conversations | Dinghy can't import them. Save a copy for reference. |
-| Saved replies or canned responses | Copy the text of the replies you want to keep. |
-| Operators | Invite each person to your Dinghy workspace. |
-| Business hours | Set your hours and time zone again. |
+| Contacts | Import contacts with email addresses from the transcript report. Organization, phone, location and custom fields come in as contact attributes. |
+| Old conversations | Save the transcripts you need separately. The report has links to transcripts and leaves out message text. |
+| Saved replies or canned responses | Add the replies you need by hand in **Settings > Saved replies**. |
+| Labels | Create the labels you need by hand. |
+| Operators | Invite your agents by hand. The report has no teammate emails. |
+| Business hours | Set your hours and time zone in **Settings > Business hours**. |
 | Signed-in users | Set up identity with a token your server signs for Dinghy. |
-| Bots or AI | Set up your own bot through the API or MCP if you need one. |
+| Bots or AI | Set up your bot or AI again if you need it. |
 
 ## Before you start
 
@@ -33,11 +34,13 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 
 ## Step by step
 
-1. **Find the Olark widget code.** In Olark, go to **Chat Widget > Installation** to find the installation code and site ID. [Olark installation guide](https://www.olark.com/help/html)
-2. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
-3. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
-4. **Replace the widget.** Remove the Olark script from your site. For a manual install, look for `olark.identify` with your site ID. Paste the Dinghy tag where the old snippet was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
-5. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget.
+1. [Import your contacts](#import-your-history) about a week before you switch.
+2. **Find the Olark widget code.** In Olark, go to **Chat Widget > Installation** to find the installation code and site ID. [Olark installation guide](https://www.olark.com/help/html)
+3. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
+4. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
+5. **Replace the widget.** Remove the Olark script from your site. For a manual install, look for `olark.identify` with your site ID. Paste the Dinghy tag where the old snippet was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
+6. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget.
+7. Export a new Olark report. Then upload it with **Import again**.
 
 ## Recreate your setup
 
@@ -48,23 +51,32 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 - If your site has logins, [set up signed-in users](/docs/add-to-your-site#show-who-is-chatting). Use the user ID from your own app when your server signs the token.
 - If you used an Olark AI Assistant, you can [connect your own bot through the API or MCP](/docs/agents). Replies start as drafts for your team to review.
 
-## Your old conversations
+## Import your history
 
-Dinghy can't import Olark conversations today.
+If you are a workspace owner or admin, open **Settings > Import**.
 
-On a paid Olark plan, you can read past chats on the **Transcripts** page. An admin can export a CSV of chat details from **Reporting > Export Transcripts**. The report has fields such as timestamps and message counts. Use the Transcripts page to save the text of past chats you need. [Olark transcript guide](https://www.olark.com/help/view-transcripts) · [CSV report fields](https://www.olark.com/help/email-report)
+1. In Olark, go to **Reporting > Export Transcripts** and download the CSV. [Olark transcript guide](https://www.olark.com/help/view-transcripts)
+2. In **Settings > Import**, choose **Olark**. Upload the transcript report CSV.
 
-If you still have access, keep it for a few weeks after the switch. Use your old inbox to finish open chats.
+Click **Check** to see what Dinghy finds. Choose contacts. Dinghy skips visitors without an email. The report leaves out message text and user IDs from your app. Save any chat text you need from Olark’s **Transcripts** page.
+
+Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
+
+Find the contacts in **Contacts** under the **From Olark** filter.
+
+Import about a week before you switch. On switch day, export another report and upload it with **Import again**. Dinghy adds only what is new.
+
+If you can, keep your old inbox open for a few weeks to finish open chats.
 
 ## Questions
 
 ### Can I import my Olark history into Dinghy?
 
-No. Keep the export for reference. Your Dinghy inbox starts empty.
+You can bring contacts with email addresses. Upload the transcript report under **Olark** in **Settings > Import**. The report leaves out message text.
 
 ### Will my visitors notice the switch?
 
-Visitors will see the Dinghy chat button and a new chat window. They won't see their old messages there.
+Visitors will see the Dinghy chat button and a new chat window. Their earlier chats stay out of the new widget.
 
 ### Can I run both chats at once?
 

@@ -290,6 +290,8 @@ The hours repeat every week. For a holiday, change that week's ranges and the aw
 - **Chatwoot** brings contacts with their identifiers, conversations with their private notes and files, labels and canned responses, from Chatwoot Cloud or your own instance. Use an administrator's access token, so it sees every inbox.
 - **Papercups** brings customers with their external IDs, conversations with their notes, bot messages and files, and tags as labels, from your instance with an API key. Archived conversations stay out.
 - **Tidio** brings contacts with their distinct IDs, and each contact's messages as one conversation, on the Plus and Premium plans. Its API has no notes, files, tags or saved replies.
+- **tawk.to** brings visitors, chats with their whispers as notes and files, and tags as labels, from the ZIP files of its Inbox export. Shortcuts and tickets stay in tawk.to, and replies keep their tawk.to names, because the export has no teammate emails.
+- **Olark** brings the contacts with an email from its transcript report. The report holds no message text, so conversations stay in Olark.
 - **A CSV file** works for any tool: a contacts file with `email`, `name` and `user_id` columns, where every other column becomes an attribute, and a saved replies file with `shortcut` and `text` columns.
 
 A teammate from the old tool shows as the member with the same email. Invite the others first, so their replies keep their names. Dinghy deletes the key when the import ends, so **Import again** asks for it again, and brings only what is new.

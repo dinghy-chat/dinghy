@@ -49,4 +49,4 @@ Dinghy has no AI of its own. If you want a bot, connect your own agent through M
 
 ## Moving over
 
-Dinghy can't import Front conversations. [Switch your site to Dinghy](/switch/front).
+Import your Front history in **Settings > Import**. [Switch from Front to Dinghy](/switch/front).

@@ -1,11 +1,11 @@
 ---
 title: How to switch from Tidio to Dinghy | Dinghy
 nav: Tidio
-description: Replace Tidio with Dinghy on your site. Save transcripts, copy your replies and test the new widget before you switch.
+description: Import contacts and message history from Tidio, then replace the widget with Dinghy.
 date: 2026-12-03
 updated: 2026-12-03
 order: 4
-card: Replace the Tidio widget and save transcripts
+card: Import Tidio history and replace the widget
 ---
 
 # Switch from Tidio to Dinghy
@@ -17,13 +17,14 @@ You can switch whether you installed Tidio with a script, an app or a plugin.
 | What you use | What happens when you switch |
 | --- | --- |
 | Chat on your site | Replace the widget. New chats go to your Dinghy inbox. |
-| Contacts | Dinghy has no contact-list importer. It adds contacts as people chat or your site identifies them. |
-| Old conversations | Dinghy can't import them. Save a copy for reference. |
-| Saved replies or canned responses | Copy the text of the replies you want to keep. |
-| Operators | Invite each person to your Dinghy workspace. |
-| Business hours | Set your hours and time zone again. |
+| Contacts | Import contacts, their properties and any app user IDs stored as distinct IDs. You can also import contacts from a CSV. |
+| Old conversations | Import one conversation per contact with Tidio Plus or Premium. Separate threads, notes and files stay in Tidio. |
+| Saved replies or canned responses | Add the replies you need by hand in **Settings > Saved replies**. |
+| Labels | Create the labels you need by hand. |
+| Operators | Dinghy matches teammates by email. Invite teammates who do not have a Dinghy account. |
+| Business hours | Set your hours and time zone in **Settings > Business hours**. |
 | Signed-in users | Set up identity with a token your server signs for Dinghy. |
-| Bots or AI | Set up your own bot through the API or MCP if you need one. |
+| Bots or AI | Set up your bot or AI again if you need it. |
 
 ## Before you start
 
@@ -33,38 +34,49 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 
 ## Step by step
 
-1. **Find the Tidio widget code.** Find the Tidio installation code under **Settings > Live Chat > Installation > Manual install**. [Tidio installation guide](https://help.tidio.com/articles/install-website/)
-2. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
-3. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
-4. **Replace the widget.** Remove the Tidio JavaScript code. If an app or plugin added it, turn off its widget on your site. Paste the Dinghy tag where the old snippet was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
-5. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget.
+1. [Import your history](#import-your-history) about a week before you switch.
+2. **Find the Tidio widget code.** Find the Tidio installation code under **Settings > Live Chat > Installation > Manual install**. [Tidio installation guide](https://help.tidio.com/articles/install-website/)
+3. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
+4. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
+5. **Replace the widget.** Remove the Tidio JavaScript code. If an app or plugin added it, turn off its widget on your site. Paste the Dinghy tag where the old snippet was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
+6. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget.
+7. On switch day, use **Import again** to bring what is new.
 
 ## Recreate your setup
 
 - Copy macro reply text into **Settings > Saved replies**. Use **/** in the reply box to insert a reply.
 - Enter your operating hours in **Settings > Business hours**. Check the time zone.
 - Create labels for the topics you use to sort chats in **Settings > Labels**.
-- Invite your agents as operators in **Settings > Team**.
 - If your site has logins, [set up signed-in users](/docs/add-to-your-site#show-who-is-chatting). Use the user ID from your own app when your server signs the token.
 - If you used Lyro, you can [connect your own bot through the API or MCP](/docs/agents). Replies start as drafts for your team to review.
 
-## Your old conversations
+## Import your history
 
-Dinghy can't import Tidio conversations today.
+If you are a workspace owner or admin, open **Settings > Import**.
 
-Open a chat in the Tidio Inbox. Open **More options** and choose **Transcript preview**, then **Export to .CSV**. You can also choose **Send transcript** to email a copy. The Inbox exports one transcript at a time. [Tidio transcript guide](https://help.tidio.com/articles/chat-transcripts/)
+1. In Tidio, open **Settings > Developer > OpenAPI** as an owner or admin. You need Tidio Plus or Premium.
+2. Click **Generate API Key**.
+3. In **Settings > Import**, choose **Tidio**. Enter the client ID and client secret.
 
-If you still have access, keep it for a few weeks after the switch. Use your old inbox to finish open chats.
+Click **Check** to see what Dinghy finds. Choose contacts and conversations. Each contact gets one conversation with their messages and replies from operators and bots. To bring contacts from an export, choose **A CSV file**. That option brings contacts only from the contact file. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app. Dinghy matches teammates by email. Use **Invite** for the others before you start.
+
+Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
+
+Open **Earlier conversations from Tidio** beside a chat or on the contact page. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Tidio** tag. Signed-in visitors can see public messages from their own one-person chats if you confirmed their app user IDs. Their Dinghy sign-in token must use the same ID.
+
+Import about a week before you switch. On switch day, use **Import again** and enter the key again. Dinghy adds only what is new. If you used a contact CSV, upload a fresh contacts file on switch day.
+
+If you can, keep your old inbox open for a few weeks to finish open chats.
 
 ## Questions
 
 ### Can I import my Tidio history into Dinghy?
 
-No. Keep the export for reference. Your Dinghy inbox starts empty.
+Yes, if you have Tidio Plus or Premium. Choose **Tidio** in **Settings > Import** and enter the client ID and client secret.
 
 ### Will my visitors notice the switch?
 
-Visitors will see the Dinghy chat button and a new chat window. They won't see their old messages there.
+Visitors will see the Dinghy chat button and a new chat window. Signed-in visitors can see their own earlier conversations if you confirmed their app user IDs.
 
 ### Can I run both chats at once?
 

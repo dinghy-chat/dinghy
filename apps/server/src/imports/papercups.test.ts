@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { fakeTool, type ToolAnswer } from "../../test/import-tool.ts";
-import { createImportHttp } from "./http.ts";
+import { fakeTool, messagesOf, readAllPages, type ToolAnswer } from "../../test/import-tool.ts";
+import { sourceHttp } from "./http.ts";
 import { papercupsSource } from "./papercups.ts";
-import { type Imported, RetryLater } from "./source.ts";
+import { RetryLater } from "./source.ts";
 import type { ImportKind, SourceCursor } from "./types.ts";
 
 const BASE = "https://help.acme.test/api/v1";
@@ -156,24 +156,8 @@ const routes = () =>
     [`${BASE}/conversations/conv-2`, ok({ data: conversation("conv-2", []) })],
   ]);
 
-async function readAll(bring: ImportKind[], tool = fakeTool(routes())) {
-  const http = createImportHttp({
-    api: papercupsSource.api(credential),
-    transport: tool.transport,
-  });
-  const items: Imported[] = [];
-  let cursor: SourceCursor | null = null;
-  for (let pages = 0; pages < 50; pages += 1) {
-    const page = await papercupsSource.page({ cursor, credential, bring: new Set(bring), http });
-    items.push(...page.items);
-    if (page.next === null) return { items, seen: tool.seen.map((one) => one.url) };
-    cursor = page.next;
-  }
-  throw new Error("The import did not end");
-}
-
-const messagesOf = (items: Imported[]) =>
-  items.flatMap((item) => (item.kind === "message" ? [item] : []));
+const readAll = (bring: ImportKind[], tool = fakeTool(routes())) =>
+  readAllPages(papercupsSource, credential, bring, tool);
 
 describe("the Papercups source", () => {
   test("the instance URL must be https", () => {
@@ -186,10 +170,7 @@ describe("the Papercups source", () => {
 
   test("Check reads users and customers, with the bearer key", async () => {
     const tool = fakeTool(routes());
-    const http = createImportHttp({
-      api: papercupsSource.api(credential),
-      transport: tool.transport,
-    });
+    const http = await sourceHttp(papercupsSource, credential, tool.transport);
     expect(await papercupsSource.check(credential, http)).toEqual({
       counts: { contacts: 1, conversations: null },
       sampleAppUserIds: ["user-42"],
@@ -277,10 +258,7 @@ describe("the Papercups source", () => {
         [`${BASE}/conversations/conv-1`, ok({ data: conversation("conv-1", long) })],
       ]),
     );
-    const http = createImportHttp({
-      api: papercupsSource.api(credential),
-      transport: tool.transport,
-    });
+    const http = await sourceHttp(papercupsSource, credential, tool.transport);
     let cursor: SourceCursor | null = null;
     const ids: string[] = [];
     do {

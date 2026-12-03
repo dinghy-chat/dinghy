@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { fakeTool, type ToolAnswer } from "../../test/import-tool.ts";
-import { createImportHttp } from "./http.ts";
-import { type Imported, RetryLater, SourceError } from "./source.ts";
+import { fakeTool, messagesOf, readAllPages, type ToolAnswer } from "../../test/import-tool.ts";
+import { sourceHttp } from "./http.ts";
+import { RetryLater, SourceError } from "./source.ts";
 import { tidioSource } from "./tidio.ts";
 import type { ImportKind, SourceCursor } from "./types.ts";
 
@@ -119,26 +119,13 @@ const routes = () =>
     ],
   ]);
 
-async function readAll(bring: ImportKind[], tool = fakeTool(routes())) {
-  const http = createImportHttp({ api: tidioSource.api(credential), transport: tool.transport });
-  const items: Imported[] = [];
-  let cursor: SourceCursor | null = null;
-  for (let pages = 0; pages < 50; pages += 1) {
-    const page = await tidioSource.page({ cursor, credential, bring: new Set(bring), http });
-    items.push(...page.items);
-    if (page.next === null) return { items, seen: tool.seen.map((one) => one.url) };
-    cursor = page.next;
-  }
-  throw new Error("The import did not end");
-}
-
-const messagesOf = (items: Imported[]) =>
-  items.flatMap((item) => (item.kind === "message" ? [item] : []));
+const readAll = (bring: ImportKind[], tool = fakeTool(routes())) =>
+  readAllPages(tidioSource, credential, bring, tool);
 
 describe("the Tidio source", () => {
   test("Check reads operators and a contact sample, with the OpenAPI headers", async () => {
     const tool = fakeTool(routes());
-    const http = createImportHttp({ api: tidioSource.api(credential), transport: tool.transport });
+    const http = await sourceHttp(tidioSource, credential, tool.transport);
     expect(await tidioSource.check(tidioSource.credential.parse(credential), http)).toEqual({
       counts: { contacts: null, conversations: null },
       sampleAppUserIds: ["user-42"],
@@ -162,7 +149,7 @@ describe("the Tidio source", () => {
         ],
       ]),
     );
-    const http = createImportHttp({ api: tidioSource.api(credential), transport: tool.transport });
+    const http = await sourceHttp(tidioSource, credential, tool.transport);
     await expect(tidioSource.check(credential, http)).rejects.toBeInstanceOf(SourceError);
   });
 
@@ -240,7 +227,7 @@ describe("the Tidio source", () => {
         ],
       ]),
     );
-    const http = createImportHttp({ api: tidioSource.api(credential), transport: tool.transport });
+    const http = await sourceHttp(tidioSource, credential, tool.transport);
     let cursor: SourceCursor | null = null;
     const ids: string[] = [];
     do {

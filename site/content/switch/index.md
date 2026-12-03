@@ -1,7 +1,7 @@
 ---
 title: Switch from your live chat tool to Dinghy | Dinghy
 nav: All switching guides
-description: Replace your live chat widget with Dinghy. Find your old snippet, save your chat history and test the new chat before you switch.
+description: Find out what you can import from your live chat tool. Then replace your widget and test Dinghy on your site.
 date: 2026-12-03
 updated: 2026-12-03
 order: 0
@@ -9,15 +9,31 @@ order: 0
 
 # Switch to Dinghy
 
-You can replace your website chat with one tag. Your new chats go to the Dinghy inbox. Dinghy can't import conversations from other tools, so save the history you need before you close your old account.
+Use **Settings > Import** to bring data from your old chat tool before you replace its widget. Your tool’s guide lists what you can bring and what you need to set up by hand.
 
 ## How to switch
 
-1. Set up Dinghy and copy your tag from **Settings > Install**.
-2. In **Allowed sites**, add your site's address with no path, like `https://www.example.com`. Add both `https://example.com` and `https://www.example.com` if visitors use both.
-3. Remove your old chat snippet and paste the Dinghy tag in its place. If an app or plugin added your old widget, turn off that widget and follow the [install guide for your platform](/guides/).
-4. Open your site in a private window and send a test message. Reply from the Dinghy inbox and check that the reply reaches the widget.
-5. Keep access to your old account for a few weeks, if you can. Use it to finish open chats and save the records you need.
+1. Set up your Dinghy workspace.
+2. About a week before you switch, ask a workspace owner or admin to open **Settings > Import**. Pick your tool and enter the key or upload the export file the page asks for.
+3. Click **Check** to see what Dinghy finds. Choose what to bring and click **Start import**. You can follow the progress or click **Cancel import**. Read the summary when the import ends.
+4. Open **Settings > Install** and copy your tag. In **Allowed sites**, add your site's address with no path, like `https://www.example.com`. Add both `https://example.com` and `https://www.example.com` if visitors use both.
+5. Remove your old chat snippet and paste the Dinghy tag in its place. If an app or plugin added your old widget, turn it off. Follow the [install guide for your platform](/guides/).
+6. Open your site in a private window and send a test message. Reply from the Dinghy inbox. Check that the reply reaches the widget.
+7. On switch day, use **Import again**. Enter the key again or upload a fresh export. Dinghy adds only what is new.
+
+If you can, keep your old inbox open for a few weeks to finish open chats.
+
+## What you can bring
+
+The options depend on your tool. You can also choose **A CSV file** for any tool. Use `email`, `name` and `user_id` for contacts, and `shortcut` and `text` for saved replies. The CSV option brings contacts and saved replies only.
+
+Dinghy matches teammates by email when your tool provides it. Use **Invite** for the others before you start. Dinghy sends nothing to customers during an import.
+
+## Where your history appears
+
+Open **Earlier conversations from** your tool beside a chat or on the contact page. Imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with a tag such as **From Crisp**.
+
+Signed-in visitors can see public messages from their own one-person chats if you confirmed their app user IDs during the import. Their Dinghy sign-in token must use the same ID.
 
 ## Find your old chat tool
 

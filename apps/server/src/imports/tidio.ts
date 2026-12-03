@@ -1,11 +1,6 @@
 import { z } from "@hono/zod-openapi";
-import {
-  type Imported,
-  type ImportHttp,
-  type ImportSource,
-  PAGE_MESSAGES_MAX,
-  SourceError,
-} from "./source.ts";
+import { readAs } from "./read.ts";
+import { type Imported, type ImportHttp, type ImportSource, PAGE_MESSAGES_MAX } from "./source.ts";
 
 const API = "https://api.tidio.com";
 
@@ -46,15 +41,8 @@ const Operators = z.object({
   operators: z.array(z.object({ id: z.string(), name: z.string().nullish(), email: z.string() })),
 });
 
-async function read<T extends z.ZodType>(
-  http: ImportHttp,
-  path: string,
-  schema: T,
-): Promise<z.infer<T>> {
-  const parsed = schema.safeParse(await http.json(`${API}${path}`));
-  if (!parsed.success) throw new SourceError("Tidio's answer was not in the shape Dinghy reads.");
-  return parsed.data;
-}
+const read = <T extends z.ZodType>(http: ImportHttp, path: string, schema: T) =>
+  readAs(http, `${API}${path}`, schema, "Tidio");
 
 const withCursor = (path: string, cursor: string | null) =>
   cursor === null ? path : `${path}?cursor=${encodeURIComponent(cursor)}`;

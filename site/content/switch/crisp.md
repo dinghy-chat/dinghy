@@ -1,7 +1,7 @@
 ---
 title: How to switch from Crisp to Dinghy | Dinghy
 nav: Crisp
-description: Replace the Crisp chatbox with Dinghy. Save the conversations you need before you close your Crisp workspace.
+description: Import your Crisp contacts and conversations, then replace the Crisp chatbox with Dinghy.
 date: 2026-12-03
 updated: 2026-12-03
 order: 1
@@ -17,13 +17,14 @@ Switch the chatbox on your site and keep Crisp open while your team finishes its
 | What you use | What happens when you switch |
 | --- | --- |
 | Chat on your site | Replace the widget. New chats go to your Dinghy inbox. |
-| Contacts | Dinghy has no contact-list importer. It adds contacts as people chat or your site identifies them. |
-| Old conversations | Dinghy can't import them. Save a copy for reference. |
-| Saved replies or canned responses | Copy the text of the replies you want to keep. |
-| Operators | Invite each person to your Dinghy workspace. |
-| Business hours | Set your hours and time zone again. |
+| Contacts | Import contacts from your Crisp workspace. |
+| Old conversations | Import conversations, messages, notes and files. |
+| Saved replies or canned responses | Import your shortcut export through **A CSV file**, or copy shortcuts by hand. |
+| Labels | Import Crisp segments as labels. |
+| Operators | Dinghy matches teammates by email. Invite teammates who do not have a Dinghy account. |
+| Business hours | Set your hours and time zone in **Settings > Business hours**. |
 | Signed-in users | Set up identity with a token your server signs for Dinghy. |
-| Bots or AI | Set up your own bot through the API or MCP if you need one. |
+| Bots or AI | Set up your bot or AI again if you need it. |
 
 ## Before you start
 
@@ -33,40 +34,48 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 
 ## Step by step
 
-1. **Find the Crisp widget code.** In Crisp, go to **Settings > Workspace Settings > Setup & Integrations**. Open **Chatbox setup instructions** and find the script with your Website ID. [Crisp installation guide](https://help.crisp.chat/en/article/how-to-install-crisp-live-chat-software-on-a-custom-website-10wcj3l/)
-2. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
-3. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
-4. **Replace the widget.** Search your site for `CRISP_WEBSITE_ID` and remove the whole chatbox script. Paste the Dinghy tag where the old snippet was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
-5. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget.
+1. [Import your history](#import-your-history) about a week before you switch.
+2. **Find the Crisp widget code.** In Crisp, go to **Settings > Workspace Settings > Setup & Integrations**. Open **Chatbox setup instructions** and find the script with your Website ID. [Crisp installation guide](https://help.crisp.chat/en/article/how-to-install-crisp-live-chat-software-on-a-custom-website-10wcj3l/)
+3. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
+4. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
+5. **Replace the widget.** Search your site for `CRISP_WEBSITE_ID` and remove the whole chatbox script. Paste the Dinghy tag where the old snippet was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
+6. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget.
+7. On switch day, use **Import again** to bring what is new.
 
 ## Recreate your setup
 
-- Copy message shortcuts into **Settings > Saved replies**. Use **/** in the reply box to insert a reply.
+- Export your Crisp shortcuts and choose **A CSV file** in **Settings > Import**. Use the columns `shortcut` and `text`. You can also add replies in **Settings > Saved replies**.
 - Enter your Crisp schedule in **Settings > Business hours**. Check the time zone.
-- Turn conversation segments into labels in **Settings > Labels**.
-- Invite your operators as operators in **Settings > Team**.
 - If your site has logins, [set up signed-in users](/docs/add-to-your-site#show-who-is-chatting). Use the user ID from your own app when your server signs the token.
 - If you used Hugo, Crisp's AI agent, you can [connect your own bot through the API or MCP](/docs/agents). Replies start as drafts for your team to review.
 
-## Your old conversations
+## Import your history
 
-Dinghy can't import Crisp conversations today.
+If you are a workspace owner or admin, open **Settings > Import**.
 
-Open a Crisp conversation and choose **Transcript**. Download it as a text file or email a copy. [Crisp transcript guide](https://help.crisp.chat/en/article/how-to-send-and-manage-chat-transcripts-bz8lwr/)
+1. In Crisp, open **Settings > Workspace Settings > Advanced configuration**.
+2. Under **API Token**, click **Generate Token**.
+3. In **Settings > Import**, choose **Crisp**. Enter the Website ID, token identifier and token key.
 
-For a larger archive, use the Crisp REST API to list conversations and get the messages for each one. The contact CSV is a separate export. [Crisp REST API](https://docs.crisp.chat/references/rest-api/v1/) · [Crisp contact export](https://help.crisp.chat/en/article/how-to-export-contact-profiles-g1h8jm/)
+Click **Check** to see what Dinghy finds. Choose contacts, conversations and labels. Crisp stores no user IDs from your app, so the old chats are available to operators only. Dinghy matches teammates by email. Use **Invite** for the others before you start.
 
-If you still have access, keep it for a few weeks after the switch. Use your old inbox to finish open chats.
+Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
+
+Open **Earlier conversations from Crisp** beside a chat or on the contact page. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Crisp** tag.
+
+Import about a week before you switch. On switch day, use **Import again** and enter the key again. Dinghy adds only what is new.
+
+If you can, keep your old inbox open for a few weeks to finish open chats.
 
 ## Questions
 
 ### Can I import my Crisp history into Dinghy?
 
-No. Keep the export for reference. Your Dinghy inbox starts empty.
+Yes. Choose **Crisp** in **Settings > Import** and enter your Website ID, token identifier and token key.
 
 ### Will my visitors notice the switch?
 
-Visitors will see the Dinghy chat button and a new chat window. They won't see their old messages there.
+Visitors will see the Dinghy chat button and a new chat window. Their earlier chats stay out of the new widget.
 
 ### Can I run both chats at once?
 
@@ -74,4 +83,4 @@ If you still have access to the old chat, you can test Dinghy on a separate page
 
 ### Can I use the Crisp Website ID in Dinghy?
 
-Copy the Dinghy tag for your workspace. It already contains your Dinghy key.
+Use your Crisp Website ID in **Settings > Import**. For your site, copy the Dinghy tag from **Settings > Install**.

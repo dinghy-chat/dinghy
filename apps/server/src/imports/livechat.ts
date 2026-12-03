@@ -1,4 +1,5 @@
 import { z } from "@hono/zod-openapi";
+import { basicAuth } from "./read.ts";
 import {
   type Imported,
   type ImportHttp,
@@ -250,7 +251,7 @@ export const livechatSource: ImportSource<LiveChatCredential> = {
     return {
       origin: ORIGIN,
       headers: {
-        authorization: `Basic ${Buffer.from(`${credential.accountId}:${credential.token}`).toString("base64")}`,
+        authorization: basicAuth(credential.accountId, credential.token),
         ...(region === undefined ? {} : { "x-region": region }),
       },
     };

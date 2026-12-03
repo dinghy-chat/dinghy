@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { fakeTool, type ToolAnswer } from "../../test/import-tool.ts";
+import { fakeTool, messagesOf, readAllPages, type ToolAnswer } from "../../test/import-tool.ts";
 import { gorgiasSource } from "./gorgias.ts";
-import { createImportHttp } from "./http.ts";
-import { type Imported, RetryLater, SourceError } from "./source.ts";
-import type { ImportKind, SourceCursor } from "./types.ts";
+import { sourceHttp } from "./http.ts";
+import { RetryLater, SourceError } from "./source.ts";
+import type { ImportKind } from "./types.ts";
 
 const API = "https://acme.gorgias.com/api";
 const credential = gorgiasSource.credential.parse({
@@ -188,30 +188,14 @@ const routes = () =>
     [`${API}/messages?ticket_id=12&limit=100&order_by=created_datetime:asc`, messages],
   ]);
 
-async function readAll(bring: ImportKind[], tool = fakeTool(routes())) {
-  const http = createImportHttp({ api: gorgiasSource.api(credential), transport: tool.transport });
-  const items: Imported[] = [];
-  let cursor: SourceCursor | null = null;
-  for (let pages = 0; pages < 20; pages += 1) {
-    const next = await gorgiasSource.page({ cursor, credential, bring: new Set(bring), http });
-    items.push(...next.items);
-    if (next.next === null) return { items, seen: tool.seen.map((one) => one.url) };
-    cursor = JSON.parse(JSON.stringify(next.next)) as SourceCursor;
-  }
-  throw new Error("The import did not end");
-}
-
-const messagesOf = (items: Imported[]) =>
-  items.flatMap((item) => (item.kind === "message" ? [item] : []));
+const readAll = (bring: ImportKind[], tool = fakeTool(routes())) =>
+  readAllPages(gorgiasSource, credential, bring, tool);
 
 describe("the Gorgias source", () => {
   test("Check reads the users without bots and a customer sample, with the email and key", async () => {
     expect(gorgiasSource.credential.parse(credential)).toEqual({ ...credential, domain: "acme" });
     const tool = fakeTool(routes());
-    const http = createImportHttp({
-      api: gorgiasSource.api(credential),
-      transport: tool.transport,
-    });
+    const http = await sourceHttp(gorgiasSource, credential, tool.transport);
     expect(await gorgiasSource.check(credential, http)).toEqual({
       counts: { contacts: 1, conversations: null },
       sampleAppUserIds: ["app-user-3"],
@@ -230,10 +214,7 @@ describe("the Gorgias source", () => {
         ],
       ]),
     );
-    const http = createImportHttp({
-      api: gorgiasSource.api(credential),
-      transport: tool.transport,
-    });
+    const http = await sourceHttp(gorgiasSource, credential, tool.transport);
     const refused = gorgiasSource.check(credential, http);
     await expect(refused).rejects.toBeInstanceOf(SourceError);
     await expect(refused).rejects.toThrow("acme.gorgias.com answered 401: Invalid credentials");

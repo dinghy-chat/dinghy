@@ -35,7 +35,7 @@ export interface WireAnswer {
 }
 
 /** A POST's body and its content type. */
-export interface Payload {
+interface Payload {
   type: "application/json" | "application/x-www-form-urlencoded";
   data: string;
 }

@@ -52,6 +52,6 @@ Every plan, the add-ons and what 1, 3 or 5 people pay.
 
 ## Moving over from another chat
 
-Dinghy can't import old conversations. [Find the switching guide for your chat tool](/switch/) to save your history and replace your widget.
+Start in **Settings > Import**. [Find your switching guide](/switch/) to see what you can bring and how to replace your widget.
 
 To leave Dinghy, an owner can download a workspace export from Settings > Workspace.

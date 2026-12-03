@@ -1,7 +1,7 @@
 ---
 title: How to switch from Gorgias to Dinghy | Dinghy
 nav: Gorgias
-description: Replace Gorgias Chat with Dinghy. Export ticket messages, copy the replies you use and test chat on your store.
+description: Import Gorgias tickets and macros, then replace the chat widget on your store.
 date: 2026-12-03
 updated: 2026-12-03
 order: 11
@@ -17,13 +17,14 @@ Switch the chat widget on your store. Your team can finish old chat tickets in G
 | What you use | What happens when you switch |
 | --- | --- |
 | Chat on your site | Replace the widget. New chats go to your Dinghy inbox. |
-| Contacts | Dinghy has no contact-list importer. It adds contacts as people chat or your site identifies them. |
-| Old conversations | Dinghy can't import them. Save a copy for reference. |
-| Saved replies or canned responses | Copy the text of the replies you want to keep. |
-| Operators | Invite each person to your Dinghy workspace. |
-| Business hours | Set your hours and time zone again. |
+| Contacts | Import customers and any app user IDs stored as external IDs. |
+| Old conversations | Import tickets with messages, internal notes, files and bot messages. |
+| Saved replies or canned responses | Import macros as saved replies. |
+| Labels | Import Gorgias tags as labels. |
+| Operators | Dinghy matches teammates by email. Invite teammates who do not have a Dinghy account. |
+| Business hours | Set your hours and time zone in **Settings > Business hours**. |
 | Signed-in users | Set up identity with a token your server signs for Dinghy. |
-| Bots or AI | Set up your own bot through the API or MCP if you need one. |
+| Bots or AI | Set up your bot or AI again if you need it. |
 
 ## Before you start
 
@@ -33,38 +34,47 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 
 ## Step by step
 
-1. **Find the Gorgias widget code.** In Gorgias, open **Settings > Channels > Chat** and select your chat integration. Open **Installation** to check how you installed it. [Gorgias installation guide](https://docs.gorgias.com/en-US/configure-chat-for-your-gorgias-helpdesk-81789)
-2. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
-3. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
-4. **Replace the widget.** If you used manual installation, remove the widget code. If you used Quick install for Shopify, turn off the Gorgias chat widget in your theme. Paste the Dinghy tag where the old snippet was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
-5. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget.
+1. [Import your history](#import-your-history) about a week before you switch.
+2. **Find the Gorgias widget code.** In Gorgias, open **Settings > Channels > Chat** and select your chat integration. Open **Installation** to check how you installed it. [Gorgias installation guide](https://docs.gorgias.com/en-US/configure-chat-for-your-gorgias-helpdesk-81789)
+3. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
+4. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
+5. **Replace the widget.** If you used manual installation, remove the widget code. If you used Quick install for Shopify, turn off the Gorgias chat widget in your theme. Paste the Dinghy tag where the old snippet was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
+6. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget.
+7. On switch day, use **Import again** to bring what is new.
 
 ## Recreate your setup
 
-- Copy macro reply text into **Settings > Saved replies**. Use **/** in the reply box to insert a reply.
 - Enter your business hours in **Settings > Business hours**. Check the time zone.
-- Turn ticket tags you use for chats into labels in **Settings > Labels**.
-- Invite your agents as operators in **Settings > Team**.
 - If your site has logins, [set up signed-in users](/docs/add-to-your-site#show-who-is-chatting). Use the user ID from your own app when your server signs the token.
 - If you used Gorgias AI Agent, you can [connect your own bot through the API or MCP](/docs/agents). Replies start as drafts for your team to review.
 
-## Your old conversations
+## Import your history
 
-Dinghy can't import Gorgias conversations today.
+If you are a workspace owner or admin, open **Settings > Import**.
 
-Use an **Analytics** drill-down and choose **Export with message content** for a CSV with public messages. It covers up to 30 days and 100,000 tickets. A ticket view exports metadata and links only. Exports are available on all Helpdesk plans to owners, admins and leads. [Gorgias ticket export guide](https://docs.gorgias.com/en-US/export-tickets-from-gorgias-404844)
+1. In Gorgias, click the settings icon at the bottom left and open **Account > REST API**.
+2. Under **API Access & Credentials**, click **Create API Key** if you have no key.
+3. In **Settings > Import**, choose **Gorgias**. Enter the base API URL, username and API key.
 
-If you still have access, keep it for a few weeks after the switch. Use your old inbox to finish open chats.
+Click **Check** to see what Dinghy finds. Choose contacts, conversations, labels and saved replies. Rule replies and messages from bot users appear as bot messages. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app. Dinghy matches teammates by email. Use **Invite** for the others before you start.
+
+Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
+
+Open **Earlier conversations from Gorgias** beside a chat or on the contact page. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Gorgias** tag. Signed-in visitors can see public messages from their own one-person chats if you confirmed their app user IDs. Their Dinghy sign-in token must use the same ID.
+
+Import about a week before you switch. On switch day, use **Import again** and enter the key again. Dinghy adds only what is new.
+
+If you can, keep your old inbox open for a few weeks to finish open chats.
 
 ## Questions
 
 ### Can I import my Gorgias history into Dinghy?
 
-No. Keep the export for reference. Your Dinghy inbox starts empty.
+Yes. Choose **Gorgias** in **Settings > Import** and enter your base API URL, username and API key.
 
 ### Will my visitors notice the switch?
 
-Visitors will see the Dinghy chat button and a new chat window. They won't see their old messages there.
+Visitors will see the Dinghy chat button and a new chat window. Signed-in visitors can see their own earlier conversations if you confirmed their app user IDs.
 
 ### Can I run both chats at once?
 

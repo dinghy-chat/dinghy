@@ -1,7 +1,7 @@
 ---
 title: How to switch from Chatwoot to Dinghy | Dinghy
 nav: Chatwoot
-description: Replace the widget for a Chatwoot website inbox. Keep your old messages and test Dinghy before you switch.
+description: Import Chatwoot history and replace the widget for a Chatwoot website inbox.
 date: 2026-12-03
 updated: 2026-12-03
 order: 5
@@ -17,13 +17,14 @@ Switch website chat one inbox at a time. Your team can keep using Chatwoot for i
 | What you use | What happens when you switch |
 | --- | --- |
 | Chat on your site | Replace the widget. New chats go to your Dinghy inbox. |
-| Contacts | Dinghy has no contact-list importer. It adds contacts as people chat or your site identifies them. |
-| Old conversations | Dinghy can't import them. Save a copy for reference. |
-| Saved replies or canned responses | Copy the text of the replies you want to keep. |
-| Operators | Invite each person to your Dinghy workspace. |
-| Business hours | Set your hours and time zone again. |
+| Contacts | Import contacts and any app user IDs stored as contact identifiers. |
+| Old conversations | Import conversations in any status, with private notes, email messages, files and bot messages. |
+| Saved replies or canned responses | Import canned responses as saved replies. |
+| Labels | Import Chatwoot labels. |
+| Operators | Dinghy matches teammates by email. Invite teammates who do not have a Dinghy account. |
+| Business hours | Set your hours and time zone in **Settings > Business hours**. |
 | Signed-in users | Set up identity with a token your server signs for Dinghy. |
-| Bots or AI | Set up your own bot through the API or MCP if you need one. |
+| Bots or AI | Set up your bot or AI again if you need it. |
 
 ## Before you start
 
@@ -33,38 +34,48 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 
 ## Step by step
 
-1. **Find the Chatwoot widget code.** In Chatwoot, go to **Settings > Inboxes**. Open the settings for your website inbox and find its snippet on the **Configuration** tab. [Chatwoot installation guide](https://www.chatwoot.com/hc/user-guide/articles/1677229173-lesson-1-your-first-chatwoot-conversation)
-2. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
-3. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
-4. **Replace the widget.** Remove the JavaScript snippet for that inbox from your website. Paste the Dinghy tag where the old snippet was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
-5. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget.
+1. [Import your history](#import-your-history) about a week before you switch.
+2. **Find the Chatwoot widget code.** In Chatwoot, go to **Settings > Inboxes**. Open the settings for your website inbox and find its snippet on the **Configuration** tab. [Chatwoot installation guide](https://www.chatwoot.com/hc/user-guide/articles/1677229173-lesson-1-your-first-chatwoot-conversation)
+3. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
+4. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
+5. **Replace the widget.** Remove the JavaScript snippet for that inbox from your website. Paste the Dinghy tag where the old snippet was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
+6. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget.
+7. On switch day, use **Import again** to bring what is new.
 
 ## Recreate your setup
 
-- Copy canned responses into **Settings > Saved replies**. Use **/** in the reply box to insert a reply.
 - Enter your website inbox's business hours in **Settings > Business hours**. Check the time zone.
-- Turn conversation labels into labels in **Settings > Labels**.
-- Invite your agents as operators in **Settings > Team**.
 - If your site has logins, [set up signed-in users](/docs/add-to-your-site#show-who-is-chatting). Use the user ID from your own app when your server signs the token.
 - If you used Captain, you can [connect your own bot through the API or MCP](/docs/agents). Replies start as drafts for your team to review.
 
-## Your old conversations
+## Import your history
 
-Dinghy can't import Chatwoot conversations today.
+If you are a workspace owner or admin, open **Settings > Import**.
 
-Use Chatwoot's application API to list conversations and fetch each conversation's messages as JSON. Use a user API token that can access those conversations. On Chatwoot Cloud's Hacker plan, data retention is 30 days. [Chatwoot plan details](https://www.chatwoot.com/pricing/) [Chatwoot message API](https://developers.chatwoot.com/api-reference/messages/get-messages)
+1. Sign in to Chatwoot as an administrator. The import can read only what your account can see.
+2. Click your avatar at the bottom left and open **Profile Settings**. Copy the token under **Access Token**.
+3. In **Settings > Import**, choose **Chatwoot**. Enter the access token and your instance address, starting with `https://`.
+4. Enter the account ID. It is the number after `/accounts/` in the Chatwoot address.
 
-If you still have access, keep it for a few weeks after the switch. Use your old inbox to finish open chats.
+Click **Check** to see what Dinghy finds. Choose contacts, conversations, labels and saved replies. Business hours and reports stay in Chatwoot. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app. Dinghy matches teammates by email. Use **Invite** for the others before you start.
+
+Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
+
+Open **Earlier conversations from Chatwoot** beside a chat or on the contact page. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Chatwoot** tag. Signed-in visitors can see public messages from their own one-person chats if you confirmed their app user IDs. Their Dinghy sign-in token must use the same ID.
+
+Import about a week before you switch. On switch day, use **Import again** and enter the key again. Dinghy adds only what is new.
+
+If you can, keep your old inbox open for a few weeks to finish open chats.
 
 ## Questions
 
 ### Can I import my Chatwoot history into Dinghy?
 
-No. Keep the export for reference. Your Dinghy inbox starts empty.
+Yes. Choose **Chatwoot** in **Settings > Import**. Enter your instance address, account ID and an administrator’s access token.
 
 ### Will my visitors notice the switch?
 
-Visitors will see the Dinghy chat button and a new chat window. They won't see their old messages there.
+Visitors will see the Dinghy chat button and a new chat window. Signed-in visitors can see their own earlier conversations if you confirmed their app user IDs.
 
 ### Can I run both chats at once?
 

@@ -1,7 +1,7 @@
 ---
 title: How to switch from LiveChat to Dinghy | Dinghy
 nav: LiveChat
-description: Replace your LiveChat widget with Dinghy. Save the transcripts you need and check that your team can answer in the new inbox.
+description: Import your LiveChat archives and replace the widget with Dinghy.
 date: 2026-12-03
 updated: 2026-12-03
 order: 6
@@ -17,13 +17,14 @@ Start with the widget on your site. Have your team finish old chats in LiveChat 
 | What you use | What happens when you switch |
 | --- | --- |
 | Chat on your site | Replace the widget. New chats go to your Dinghy inbox. |
-| Contacts | Dinghy has no contact-list importer. It adds contacts as people chat or your site identifies them. |
-| Old conversations | Dinghy can't import them. Save a copy for reference. |
-| Saved replies or canned responses | Copy the text of the replies you want to keep. |
-| Operators | Invite each person to your Dinghy workspace. |
-| Business hours | Set your hours and time zone again. |
+| Contacts | Import customers in archived chats. Customers who never chatted stay in LiveChat. |
+| Old conversations | Import archived chat threads, internal messages as notes, files and bot messages. |
+| Saved replies or canned responses | Import canned responses with tags as saved replies. The first tag becomes the shortcut. |
+| Labels | Import LiveChat tags as labels. |
+| Operators | Dinghy matches teammates by email. Invite teammates who do not have a Dinghy account. |
+| Business hours | Set your hours and time zone in **Settings > Business hours**. |
 | Signed-in users | Set up identity with a token your server signs for Dinghy. |
-| Bots or AI | Set up your own bot through the API or MCP if you need one. |
+| Bots or AI | Set up your bot or AI again if you need it. |
 
 ## Before you start
 
@@ -33,38 +34,48 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 
 ## Step by step
 
-1. **Find the LiveChat widget code.** In LiveChat, find the snippet under **Settings > Channels > Website**. If you use the Text widget, go to **Settings > Website widgets** in Text. [LiveChat installation guide](https://www.livechat.com/help/setting-up-livechat-on-your-website/)
-2. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
-3. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
-4. **Replace the widget.** Remove the JavaScript snippet. If an integration adds the widget, turn the widget off there. Paste the Dinghy tag where the old snippet was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
-5. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget.
+1. [Import your history](#import-your-history) about a week before you switch.
+2. **Find the LiveChat widget code.** In LiveChat, find the snippet under **Settings > Channels > Website**. If you use the Text widget, go to **Settings > Website widgets** in Text. [LiveChat installation guide](https://www.livechat.com/help/setting-up-livechat-on-your-website/)
+3. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
+4. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
+5. **Replace the widget.** Remove the JavaScript snippet. If an integration adds the widget, turn the widget off there. Paste the Dinghy tag where the old snippet was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
+6. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget.
+7. On switch day, use **Import again** to bring what is new.
 
 ## Recreate your setup
 
-- Copy canned responses into **Settings > Saved replies**. Use **/** in the reply box to insert a reply.
+- For canned responses without a tag, add the replies you need in **Settings > Saved replies**.
 - Enter your work scheduler hours in **Settings > Business hours**. Check the time zone.
-- Turn chat tags into labels in **Settings > Labels**.
-- Invite your agents as operators in **Settings > Team**.
 - If your site has logins, [set up signed-in users](/docs/add-to-your-site#show-who-is-chatting). Use the user ID from your own app when your server signs the token.
 - If you used ChatBot, you can [connect your own bot through the API or MCP](/docs/agents). Replies start as drafts for your team to review.
 
-## Your old conversations
+## Import your history
 
-Dinghy can't import LiveChat conversations today.
+If you are a workspace owner or admin, open **Settings > Import**.
 
-In **Archives**, open a chat and choose **Send transcript** to email a copy. For a bulk archive of past chats, use the API. Transcript forwarding only sends new transcripts after you turn it on. [LiveChat transcript guide](https://www.livechat.com/help/how-to-get-chat-transcripts/)
+1. In the Text Developer Console, open **Settings > Authorization > Personal Access Tokens**.
+2. Click **Create token**. Select the read scopes for chats, agents, bots, tags and canned responses.
+3. In **Settings > Import**, choose **LiveChat**. Enter your account ID and personal access token.
 
-If you still have access, keep it for a few weeks after the switch. Use your old inbox to finish open chats.
+Click **Check** to see what Dinghy finds. Choose contacts, conversations, labels and saved replies. LiveChat stores no app user IDs, so old chats are available to operators only. Dinghy matches teammates by email. Use **Invite** for the others before you start.
+
+Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
+
+Open **Earlier conversations from LiveChat** beside a chat or on the contact page. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From LiveChat** tag.
+
+Import about a week before you switch. On switch day, use **Import again** and enter the key again. Dinghy adds only what is new.
+
+If you can, keep your old inbox open for a few weeks to finish open chats.
 
 ## Questions
 
 ### Can I import my LiveChat history into Dinghy?
 
-No. Keep the export for reference. Your Dinghy inbox starts empty.
+Yes. Choose **LiveChat** in **Settings > Import**. Enter your account ID and a personal access token with the read scopes above.
 
 ### Will my visitors notice the switch?
 
-Visitors will see the Dinghy chat button and a new chat window. They won't see their old messages there.
+Visitors will see the Dinghy chat button and a new chat window. Their earlier chats stay out of the new widget.
 
 ### Can I run both chats at once?
 
@@ -72,4 +83,4 @@ If you still have access to the old chat, you can test Dinghy on a separate page
 
 ### Can I keep my LiveChat canned responses?
 
-Copy the text of the replies your team uses into **Settings > Saved replies**.
+Yes. Import canned responses with tags. For replies without tags, add them to **Settings > Saved replies** by hand.

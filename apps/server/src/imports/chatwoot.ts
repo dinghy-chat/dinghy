@@ -1,11 +1,6 @@
 import { z } from "@hono/zod-openapi";
-import {
-  type Imported,
-  type ImportHttp,
-  type ImportSource,
-  PAGE_MESSAGES_MAX,
-  SourceError,
-} from "./source.ts";
+import { readAs } from "./read.ts";
+import { type Imported, type ImportHttp, type ImportSource, PAGE_MESSAGES_MAX } from "./source.ts";
 import type { SourceCursor } from "./types.ts";
 
 const ChatwootCredential = z.object({
@@ -88,16 +83,8 @@ const FILE_TYPES = new Set(["image", "audio", "video", "file"]);
 const base = (credential: ChatwootCredential) =>
   `${credential.instanceUrl}/api/v1/accounts/${credential.accountId}`;
 
-async function read<T extends z.ZodType>(
-  http: ImportHttp,
-  url: string,
-  schema: T,
-): Promise<z.infer<T>> {
-  const parsed = schema.safeParse(await http.json(url));
-  if (!parsed.success)
-    throw new SourceError("Chatwoot's answer was not in the shape Dinghy reads.");
-  return parsed.data;
-}
+const read = <T extends z.ZodType>(http: ImportHttp, url: string, schema: T) =>
+  readAs(http, url, schema, "Chatwoot");
 
 const conversationsUrl = (credential: ChatwootCredential, page: number) =>
   `${base(credential)}/conversations?status=all&assignee_type=all&page=${page}`;

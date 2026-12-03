@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { fakeTool, type ToolAnswer } from "../../test/import-tool.ts";
+import { fakeTool, messagesOf, readAllPages, type ToolAnswer } from "../../test/import-tool.ts";
 import { freshdeskSource } from "./freshdesk.ts";
-import { createImportHttp } from "./http.ts";
-import { type Imported, RetryLater, SourceError } from "./source.ts";
-import type { ImportKind, SourceCursor } from "./types.ts";
+import { sourceHttp } from "./http.ts";
+import { RetryLater, SourceError } from "./source.ts";
+import type { ImportKind } from "./types.ts";
 
 const API = "https://acme.freshdesk.com/api/v2";
 const credential = freshdeskSource.credential.parse({
@@ -145,33 +145,14 @@ const routes = () =>
     ],
   ]);
 
-async function readAll(bring: ImportKind[], tool = fakeTool(routes())) {
-  const http = createImportHttp({
-    api: freshdeskSource.api(credential),
-    transport: tool.transport,
-  });
-  const items: Imported[] = [];
-  let cursor: SourceCursor | null = null;
-  for (let pages = 0; pages < 400; pages += 1) {
-    const page = await freshdeskSource.page({ cursor, credential, bring: new Set(bring), http });
-    items.push(...page.items);
-    if (page.next === null) return { items, seen: tool.seen.map((one) => one.url) };
-    cursor = JSON.parse(JSON.stringify(page.next)) as SourceCursor;
-  }
-  throw new Error("The import did not end");
-}
-
-const messagesOf = (items: Imported[]) =>
-  items.flatMap((item) => (item.kind === "message" ? [item] : []));
+const readAll = (bring: ImportKind[], tool = fakeTool(routes())) =>
+  readAllPages(freshdeskSource, credential, bring, tool);
 
 describe("the Freshdesk source", () => {
   test("Check reads agents, a contact sample and the canned response count, with the key", async () => {
     expect(freshdeskSource.credential.parse(credential)).toEqual({ ...credential, domain: "acme" });
     const tool = fakeTool(routes());
-    const http = createImportHttp({
-      api: freshdeskSource.api(credential),
-      transport: tool.transport,
-    });
+    const http = await sourceHttp(freshdeskSource, credential, tool.transport);
     expect(await freshdeskSource.check(credential, http)).toEqual({
       counts: { contacts: 1, conversations: null, savedReplies: 1 },
       sampleAppUserIds: ["app-user-7"],
@@ -196,10 +177,7 @@ describe("the Freshdesk source", () => {
         ],
       ]),
     );
-    const http = createImportHttp({
-      api: freshdeskSource.api(credential),
-      transport: tool.transport,
-    });
+    const http = await sourceHttp(freshdeskSource, credential, tool.transport);
     const refused = freshdeskSource.check(credential, http);
     await expect(refused).rejects.toBeInstanceOf(SourceError);
     await expect(refused).rejects.toThrow("answered 401: You have to be logged in");

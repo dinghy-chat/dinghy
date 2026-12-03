@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { fakeTool, type ToolAnswer } from "../../test/import-tool.ts";
-import { createImportHttp } from "./http.ts";
-import { type Imported, RetryLater, SourceError } from "./source.ts";
-import type { ImportKind, SourceCursor } from "./types.ts";
+import { fakeTool, messagesOf, readAllPages, type ToolAnswer } from "../../test/import-tool.ts";
+import { sourceHttp } from "./http.ts";
+import { RetryLater, SourceError } from "./source.ts";
+import type { ImportKind } from "./types.ts";
 import { zendeskSource } from "./zendesk.ts";
 
 const API = "https://acme.zendesk.com/api/v2";
@@ -169,31 +169,15 @@ const routes = () =>
     [`${API}/tickets/35436/conversation_log?page[size]=100`, log],
   ]);
 
-async function readAll(bring: ImportKind[], tool = fakeTool(routes())) {
-  const http = createImportHttp({ api: zendeskSource.api(credential), transport: tool.transport });
-  const items: Imported[] = [];
-  let cursor: SourceCursor | null = null;
-  for (let pages = 0; pages < 20; pages += 1) {
-    const page = await zendeskSource.page({ cursor, credential, bring: new Set(bring), http });
-    items.push(...page.items);
-    if (page.next === null) return { items, seen: tool.seen.map((one) => one.url) };
-    cursor = JSON.parse(JSON.stringify(page.next)) as SourceCursor;
-  }
-  throw new Error("The import did not end");
-}
-
-const messagesOf = (items: Imported[]) =>
-  items.flatMap((item) => (item.kind === "message" ? [item] : []));
+const readAll = (bring: ImportKind[], tool = fakeTool(routes())) =>
+  readAllPages(zendeskSource, credential, bring, tool);
 
 describe("the Zendesk source", () => {
   test("Check reads agents, a sample of app user IDs and counts, with the API token", async () => {
     expect(credential.subdomain).toBe("acme");
     expect(zendeskSource.credential.parse(credential)).toEqual(credential);
     const tool = fakeTool(routes());
-    const http = createImportHttp({
-      api: zendeskSource.api(credential),
-      transport: tool.transport,
-    });
+    const http = await sourceHttp(zendeskSource, credential, tool.transport);
     expect(await zendeskSource.check(credential, http)).toEqual({
       counts: { contacts: 1, conversations: 1 },
       sampleAppUserIds: ["app-user-42"],
@@ -212,10 +196,7 @@ describe("the Zendesk source", () => {
         ],
       ]),
     );
-    const http = createImportHttp({
-      api: zendeskSource.api(credential),
-      transport: tool.transport,
-    });
+    const http = await sourceHttp(zendeskSource, credential, tool.transport);
     const refused = zendeskSource.check(credential, http);
     await expect(refused).rejects.toBeInstanceOf(SourceError);
     await expect(refused).rejects.toThrow(

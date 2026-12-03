@@ -11,10 +11,10 @@ import { intercomSource } from "./intercom.ts";
 import { livechatSource } from "./livechat.ts";
 import { olarkSource } from "./olark.ts";
 import { papercupsSource } from "./papercups.ts";
+import type { ImportSource } from "./source.ts";
 import { tawktoSource } from "./tawkto.ts";
 import { tidioSource } from "./tidio.ts";
 import { zendeskSource } from "./zendesk.ts";
-import type { ImportSource } from "./source.ts";
 
 /** The tools Dinghy imports from, by the ID that jobs and routes use. */
 const SOURCES = {

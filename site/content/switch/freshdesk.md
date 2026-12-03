@@ -1,7 +1,7 @@
 ---
 title: How to switch from Freshdesk to Dinghy | Dinghy
 nav: Freshdesk
-description: Switch from Freshchat or Freshdesk Omni live chat to Dinghy. Keep your Freshdesk help articles and ticket forms if you use them.
+description: Import Freshdesk tickets or Freshchat contacts, then switch your website chat to Dinghy.
 date: 2026-12-03
 updated: 2026-12-03
 order: 9
@@ -17,13 +17,14 @@ If you use Freshchat or Freshdesk Omni, you can switch your website chat and kee
 | What you use | What happens when you switch |
 | --- | --- |
 | Chat on your site | New chats go to your Dinghy inbox. You can keep the Freshdesk widget for help articles and ticket forms. |
-| Contacts | Dinghy has no contact-list importer. It adds contacts as people chat or your site identifies them. |
-| Old conversations | Dinghy can't import them. Save a copy for reference. |
-| Saved replies or canned responses | Copy the text of the replies you want to keep. |
-| Operators | Invite each person to your Dinghy workspace. |
-| Business hours | Set your hours and time zone again. |
+| Contacts | Import Freshdesk contacts or Freshchat contacts and their text properties. Both can bring user IDs from your app. |
+| Old conversations | Import Freshdesk tickets with their descriptions, replies, private notes and files. Freshchat conversations stay in Freshchat. |
+| Saved replies or canned responses | Import Freshdesk canned responses as saved replies. Copy any Freshchat replies you need by hand. |
+| Labels | Import Freshdesk ticket tags as labels. Create any Freshchat labels you need by hand. |
+| Operators | Dinghy matches teammates by email. Invite teammates who do not have a Dinghy account. |
+| Business hours | Set your hours and time zone in **Settings > Business hours**. |
 | Signed-in users | Set up identity with a token your server signs for Dinghy. |
-| Bots or AI | Set up your own bot through the API or MCP if you need one. |
+| Bots or AI | Set up your bot or AI again if you need it. |
 
 ## Before you start
 
@@ -33,38 +34,66 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 
 ## Step by step
 
-1. **Find your widget code.** In Freshchat, go to **Admin settings > Channels > Web chat**. Find the **Embed code** for your widget. [Freshchat installation guide](https://crmsupport.freshworks.com/support/solutions/articles/50000004353-embed-the-freshchat-widget-on-your-website) In Freshdesk Omni, go to **Admin > Channels > Web Chat > Widgets**. Click **Configure** next to your widget and open **Deploy code**. [Freshdesk widget guide](https://support.freshdesk.com/support/solutions/articles/50000011578-create-widgets)
-2. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
-3. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
-4. **Switch your website chat.** If you want to keep the Freshdesk Omni widget for articles or forms, open its **Content** tab. Turn off **Live Chat** and click **Save**. Leave **Knowledge Base** and **Web Forms** enabled if you use them. Keep the widget code on your site. If you want to remove the old widget entirely, remove its code or turn off the integration that loads it. Follow the [install guide for your platform](/guides/) to add the Dinghy tag. Publish your changes.
-5. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget. If you kept the Freshdesk widget, check that its articles or forms still work.
+1. [Import your tickets or contacts](#import-your-history) about a week before you switch.
+2. **Find your widget code.** In Freshchat, go to **Admin settings > Channels > Web chat**. Find the **Embed code** for your widget. [Freshchat installation guide](https://crmsupport.freshworks.com/support/solutions/articles/50000004353-embed-the-freshchat-widget-on-your-website) In Freshdesk Omni, go to **Admin > Channels > Web Chat > Widgets**. Click **Configure** next to your widget and open **Deploy code**. [Freshdesk widget guide](https://support.freshdesk.com/support/solutions/articles/50000011578-create-widgets)
+3. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
+4. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
+5. **Switch your website chat.** If you keep the Omni widget and other sites still use its live chat, clone the widget first. Use the clone only on pages you are switching. In the retained widget’s **Content** tab, turn off **Live Chat** and click **Save**. Leave **Knowledge Base** and **Web Forms** enabled if you use them. Put the Omni and Dinghy buttons in opposite corners. Test both launchers before you publish. [Freshdesk widget settings](https://support.freshdesk.com/support/solutions/articles/50000011578-create-widgets#Manage-widget) If you want to remove the old widget entirely, remove its code or turn off the integration that loads it. Follow the [install guide for your platform](/guides/) to add the Dinghy tag. Publish your changes.
+6. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget. If you kept the Freshdesk widget, check that its articles or forms still work.
+7. On switch day, use **Import again** to bring what is new.
 
 ## Recreate your setup
 
-- Copy canned responses into **Settings > Saved replies**. Use **/** in the reply box to insert a reply.
-- Enter your Freshchat business hours in **Settings > Business hours**. Check the time zone.
-- Create labels for the topics you use to sort chats in **Settings > Labels**.
-- Invite your agents as operators in **Settings > Team**.
+- If you use Freshchat, copy canned responses into **Settings > Saved replies**.
+- Create any labels you need from Freshchat in **Settings > Labels**.
+- Enter your business hours in **Settings > Business hours**. Check the time zone.
 - If your site has logins, [set up signed-in users](/docs/add-to-your-site#show-who-is-chatting). Use the user ID from your own app when your server signs the token.
 - If you used a Freddy AI Agent, you can [connect your own bot through the API or MCP](/docs/agents). Replies start as drafts for your team to review.
 
-## Your old conversations
+## Import your history
 
-Dinghy can't import Freshchat conversations today.
+If you are a workspace owner or admin, open **Settings > Import**.
 
-The Freshchat **Download Transcript** marketplace app saves a conversation as a text file from the Inbox reply editor. The Freshchat API can also retrieve a conversation's messages as JSON. [Freshchat transcript guide](https://crmsupport.freshworks.com/support/solutions/articles/50000004370-how-to-download-transcripts-of-your-conversations-on-freshchat) · [Freshchat API](https://developers.freshchat.com/api/)
+### Freshdesk tickets
 
-If you still have access, keep it for a few weeks after the switch. Use your old inbox to finish open chats.
+1. In Freshdesk, click your profile picture and open **Profile settings** as an admin.
+2. Click **View API key** and complete the check.
+3. In **Settings > Import**, choose **Freshdesk**. Enter your Freshdesk domain and API key.
+
+### Freshchat contacts
+
+1. In Freshchat, open **Admin settings > APIs for chat**. In older accounts, open **Admin > Configure > API Tokens**.
+2. If you use Freshsales Suite, open **Admin Settings > Website Tracking and APIs > API Settings**.
+3. Click **Generate Token** if you have no token. Copy the API URL and token.
+4. In **Settings > Import**, choose **Freshchat**. Enter the API URL and token.
+
+### Run the import
+
+Click **Check** to see what Dinghy finds. For Freshdesk, choose contacts, conversations, labels and saved replies. Freshdesk bot replies appear as teammate replies. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app. Dinghy matches teammates by email. Use **Invite** for the others before you start.
+
+Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
+
+Open **Earlier conversations from Freshdesk** beside a chat or on the contact page. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Freshdesk** or **From Freshchat** tag. Signed-in visitors can see public messages from their own one-person chats if you confirmed their app user IDs. Their Dinghy sign-in token must use the same ID.
+
+Import about a week before you switch. On switch day, use **Import again** and enter the key again. Dinghy adds only what is new.
+
+Freshchat brings contacts with their text properties, including app user IDs stored as reference IDs. Freshchat’s API has no list of all conversations. If you need a copy, save transcripts in Freshchat. [Freshchat transcript guide](https://crmsupport.freshworks.com/support/solutions/articles/50000004370-how-to-download-transcripts-of-your-conversations-on-freshchat)
+
+If you can, keep your old inbox open for a few weeks to finish open chats.
 
 ## Questions
 
+### Can I import my Freshdesk tickets into Dinghy?
+
+Yes. Choose **Freshdesk** in **Settings > Import** and enter your Freshdesk domain and an admin’s API key.
+
 ### Can I import my Freshchat history into Dinghy?
 
-No. Keep the export for reference. Your Dinghy inbox starts empty.
+You can import Freshchat contacts. Choose **Freshchat** in **Settings > Import** and enter the API URL and token. Your chat transcripts stay in Freshchat.
 
 ### Will my visitors notice the switch?
 
-Visitors will see the Dinghy chat button and a new chat window. They won't see their old messages there.
+Visitors will see the Dinghy chat button and a new chat window. Only imported Freshdesk ticket history can appear there for signed-in visitors with confirmed app user IDs.
 
 ### Can I run both chats at once?
 

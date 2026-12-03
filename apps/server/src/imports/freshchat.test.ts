@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { fakeTool, type ToolAnswer } from "../../test/import-tool.ts";
 import { freshchatSource } from "./freshchat.ts";
-import { createImportHttp } from "./http.ts";
+import { sourceHttp } from "./http.ts";
 import { type Imported, RetryLater, SourceError } from "./source.ts";
 import type { SourceCursor } from "./types.ts";
 
@@ -73,10 +73,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 async function readAll(tool = fakeTool(routes())) {
-  const http = createImportHttp({
-    api: freshchatSource.api(credential),
-    transport: tool.transport,
-  });
+  const http = await sourceHttp(freshchatSource, credential, tool.transport);
   const items: Imported[] = [];
   let cursor: SourceCursor | null = null;
   for (let pages = 0; pages < 20; pages += 1) {
@@ -98,10 +95,7 @@ async function readAll(tool = fakeTool(routes())) {
 describe("the Freshchat source", () => {
   test("Check reads agents, the contact count and a sample of reference IDs, with the bearer token", async () => {
     const tool = fakeTool(routes());
-    const http = createImportHttp({
-      api: freshchatSource.api(credential),
-      transport: tool.transport,
-    });
+    const http = await sourceHttp(freshchatSource, credential, tool.transport);
     expect(await freshchatSource.check(credential, http)).toEqual({
       counts: { contacts: 2 },
       sampleAppUserIds: ["app-user-9"],
@@ -121,10 +115,7 @@ describe("the Freshchat source", () => {
         ],
       ]),
     );
-    const http = createImportHttp({
-      api: freshchatSource.api(credential),
-      transport: tool.transport,
-    });
+    const http = await sourceHttp(freshchatSource, credential, tool.transport);
     const refused = freshchatSource.check(credential, http);
     await expect(refused).rejects.toBeInstanceOf(SourceError);
     await expect(refused).rejects.toThrow("acme.freshchat.com answered 401: Token is invalid");
@@ -149,10 +140,7 @@ describe("the Freshchat source", () => {
 
   test("only contacts come, since Freshchat has no list of all conversations", async () => {
     const tool = fakeTool(routes());
-    const http = createImportHttp({
-      api: freshchatSource.api(credential),
-      transport: tool.transport,
-    });
+    const http = await sourceHttp(freshchatSource, credential, tool.transport);
     const page = await freshchatSource.page({
       cursor: null,
       credential,

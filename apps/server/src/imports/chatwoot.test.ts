@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { fakeTool, type ToolAnswer } from "../../test/import-tool.ts";
+import { fakeTool, messagesOf, readAllPages, type ToolAnswer } from "../../test/import-tool.ts";
 import { chatwootSource } from "./chatwoot.ts";
-import { createImportHttp } from "./http.ts";
-import { type Imported, RetryLater } from "./source.ts";
+import { sourceHttp } from "./http.ts";
+import { RetryLater } from "./source.ts";
 import type { ImportKind, SourceCursor } from "./types.ts";
 
 const BASE = "https://chat.acme.test/api/v1/accounts/7";
@@ -151,21 +151,8 @@ const routes = () =>
     ],
   ]);
 
-async function readAll(bring: ImportKind[], tool = fakeTool(routes())) {
-  const http = createImportHttp({ api: chatwootSource.api(credential), transport: tool.transport });
-  const items: Imported[] = [];
-  let cursor: SourceCursor | null = null;
-  for (let pages = 0; pages < 50; pages += 1) {
-    const page = await chatwootSource.page({ cursor, credential, bring: new Set(bring), http });
-    items.push(...page.items);
-    if (page.next === null) return { items, seen: tool.seen.map((one) => one.url) };
-    cursor = page.next;
-  }
-  throw new Error("The import did not end");
-}
-
-const messagesOf = (items: Imported[]) =>
-  items.flatMap((item) => (item.kind === "message" ? [item] : []));
+const readAll = (bring: ImportKind[], tool = fakeTool(routes())) =>
+  readAllPages(chatwootSource, credential, bring, tool);
 
 describe("the Chatwoot source", () => {
   test("the instance URL must be https, and keeps only its origin", () => {
@@ -180,10 +167,7 @@ describe("the Chatwoot source", () => {
 
   test("Check reads agents, counts and sample identifiers, with the access token header", async () => {
     const tool = fakeTool(routes());
-    const http = createImportHttp({
-      api: chatwootSource.api(credential),
-      transport: tool.transport,
-    });
+    const http = await sourceHttp(chatwootSource, credential, tool.transport);
     expect(await chatwootSource.check(credential, http)).toEqual({
       counts: { contacts: 1, conversations: 1 },
       sampleAppUserIds: ["user-42"],
@@ -278,10 +262,7 @@ describe("the Chatwoot source", () => {
         }),
       ]),
     );
-    const http = createImportHttp({
-      api: chatwootSource.api(credential),
-      transport: tool.transport,
-    });
+    const http = await sourceHttp(chatwootSource, credential, tool.transport);
     let cursor: SourceCursor | null = null;
     const positions: number[] = [];
     do {

@@ -47,4 +47,4 @@ If you want AI answers, connect your own agent through MCP or the API. Its repli
 
 ## Moving over
 
-Dinghy can't import Drift conversations. To get your data out, ask your Salesloft account manager or support for an export. If your contract runs past January 31, 2027, Salesloft keeps the data offline and takes export requests until April 30, 2027. It deletes everything on May 1, per the [sunset FAQ](https://help.salesloft.com/s/article/Drift-Sunset-FAQ). [Put Dinghy on your site](/switch/drift) before the Drift widget stops working.
+Import your Drift history in **Settings > Import** before your Drift access ends. [Switch from Drift to Dinghy](/switch/drift).

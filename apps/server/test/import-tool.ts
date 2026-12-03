@@ -55,6 +55,9 @@ export function fakeTool(routes: ToolRoutes) {
   return { transport, seen };
 }
 
+/** Freshdesk's window test reads past 300 pages. */
+const MAX_PAGES = 400;
+
 /** Every page of `source` from the start, as the worker reads them, with the URLs each one read. */
 export async function readAllPages<Credential>(
   source: ImportSource<Credential>,
@@ -66,7 +69,7 @@ export async function readAllPages<Credential>(
   const items: Imported[] = [];
   const pages: Imported[][] = [];
   let cursor: SourceCursor | null = null;
-  for (let count = 0; count < 50; count += 1) {
+  for (let count = 0; count < MAX_PAGES; count += 1) {
     const page = await source.page({ cursor, credential, bring: new Set(bring), http });
     items.push(...page.items);
     pages.push(page.items);

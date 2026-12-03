@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { fakeTool, type ToolAnswer } from "../../test/import-tool.ts";
-import { createImportHttp } from "./http.ts";
+import { sourceHttp } from "./http.ts";
 import { livechatSource } from "./livechat.ts";
 import { type Imported, RetryLater } from "./source.ts";
 import type { ImportKind, SourceCursor } from "./types.ts";
@@ -173,7 +173,7 @@ const routes = () =>
   ]);
 
 async function readAll(bring: ImportKind[], tool = fakeTool(routes())) {
-  const http = createImportHttp({ api: livechatSource.api(credential), transport: tool.transport });
+  const http = await sourceHttp(livechatSource, credential, tool.transport);
   const items: Imported[] = [];
   let cursor: SourceCursor | null = null;
   for (let pages = 0; pages < 50; pages += 1) {
@@ -193,10 +193,7 @@ const messagesOf = (items: Imported[]) =>
 describe("the LiveChat source", () => {
   test("Check reads agents and the archive count, with Basic auth and the token's region", async () => {
     const tool = fakeTool(routes());
-    const http = createImportHttp({
-      api: livechatSource.api(credential),
-      transport: tool.transport,
-    });
+    const http = await sourceHttp(livechatSource, credential, tool.transport);
     expect(await livechatSource.check(livechatSource.credential.parse(credential), http)).toEqual({
       counts: { contacts: null, conversations: 42 },
       sampleAppUserIds: [],
@@ -303,10 +300,7 @@ describe("the LiveChat source", () => {
         ],
       ]),
     );
-    const http = createImportHttp({
-      api: livechatSource.api(credential),
-      transport: tool.transport,
-    });
+    const http = await sourceHttp(livechatSource, credential, tool.transport);
     let cursor: SourceCursor | null = null;
     const ids: string[] = [];
     do {
