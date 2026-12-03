@@ -10,7 +10,6 @@ export const es: Texts = {
   waiting: "Te responderemos aquí",
   backAt: "Volvemos el {day} ({time})",
   backToday: "Volvemos hoy ({time})",
-  sceneSending: "Enviando...",
   newReply: "Nueva respuesta",
   close: "Cerrar el chat",
   blocked: "No puedes enviar mensajes en este chat.",
@@ -24,9 +23,10 @@ export const es: Texts = {
   reconnecting: "Reconectando...",
   attachImage: "Adjuntar una imagen",
   attachFile: "Adjuntar una imagen o un archivo",
+  fileRetry: "No se ha enviado. Pulsa Enviar para reintentar.",
+  removeFile: "Quitar {name}",
   emoji: "Añadir un emoji",
   imageAlt: "Una imagen de esta conversación",
-  imageSending: "Enviando una imagen...",
   imageTooLarge: "Esta imagen pesa más de 5 MB.",
   imageWrongType: "Envía una imagen PNG, JPEG o WebP.",
   imageFailed:
@@ -34,7 +34,6 @@ export const es: Texts = {
   imageView: "Ver la imagen a tamaño completo",
   imageRemoved: "Imagen eliminada a los 12 meses",
   noRoom: "Este chat no admite más archivos por ahora.",
-  fileSending: "Enviando un archivo...",
   fileTooLarge: "Este archivo pesa más de 10 MB.",
   fileWrongType:
     "Envía una imagen o un archivo PDF, TXT, CSV, LOG, JSON, ZIP, DOC, DOCX, XLS, XLSX, PPT, PPTX, ODT, ODS, MP4 o MOV.",

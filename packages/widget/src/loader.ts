@@ -7,6 +7,7 @@ import {
   type DinghyApi,
   type DinghyEvents,
   type DinghyState,
+  DRAFT_PREFIX,
   forgetVisitor,
   type Listeners,
   loadAppearance,
@@ -50,8 +51,8 @@ const script = document.currentScript as HTMLScriptElement | null;
 const publicKey = script?.dataset.key;
 if (script && publicKey) {
   // By its dataset name: data-offset-x is offsetX.
-  const attribute = (name: string) => script.dataset[name];
-  const number = (name: string) => +(attribute(name) || NaN);
+  const data = script.dataset;
+  const number = (name: string) => +(data[name] || NaN);
   const base = new URL(".", script.src).href;
   const host = document.createElement("dinghy-chat");
   // Inline and important, because a rule on the host page beats :host. This uses the CSSOM,
@@ -93,11 +94,11 @@ if (script && publicKey) {
   // The page's own values, from the tag's attributes and configure(), which win over the saved ones.
   // paint() checks every value, so a missing attribute or another data attribute changes nothing.
   const own = {
-    ...script.dataset,
+    ...data,
     offsetX: number("offsetX"),
     offsetY: number("offsetY"),
   } as Appearance;
-  const configure = (options: Appearance) => paint(Object.assign(own, options));
+
   const shadow = host.attachShadow({ mode: "open" });
   const sheet = new CSSStyleSheet();
   sheet.replaceSync(LAUNCHER_CSS);
@@ -123,8 +124,7 @@ if (script && publicKey) {
     // The chat bundle draws the card, which a plain nudge() keeps. One with no text is none. A
     // copy, as the page may change its object later.
     if (on !== true) {
-      const card = on || undefined;
-      context.nudgeCard = card?.text ? { ...card } : undefined;
+      context.nudgeCard = on && on.text ? { ...on } : undefined;
       context.chat ? context.chat.card() : context.nudgeCard && load();
     }
     const pulse = !!on;
@@ -150,18 +150,17 @@ if (script && publicKey) {
   };
   globalThis.__dinghy = context;
 
-  let loading = false;
+  let bundle: HTMLScriptElement | undefined;
   const load = () => {
-    if (loading) return;
-    loading = true;
-    const bundle = document.createElement("script");
+    if (bundle) return;
+    bundle = document.createElement("script");
     // A script added this way is async already.
     // With the version, so a bundle cached from before a release cannot answer this loader.
     bundle.src = `${base}widget.js?v=${CONTEXT_VERSION}`;
     // A brief network failure must not disable the launcher until a reload.
     bundle.onerror = () => {
-      loading = false;
-      bundle.remove();
+      bundle?.remove();
+      bundle = undefined;
     };
     document.head.append(bundle);
   };
@@ -171,6 +170,11 @@ if (script && publicKey) {
    * loaded yet, and the next visitor in this browser must not inherit this one's data.
    */
   const endSession = () => {
+    try {
+      sessionStorage.removeItem(DRAFT_PREFIX + publicKey);
+    } catch {
+      // A host can disable session storage.
+    }
     nudge(false);
     context.identity = context.pageContext = context.hostToken = null;
     context.wanted = undefined;
@@ -221,7 +225,7 @@ if (script && publicKey) {
       context.pageContext = data;
       context.chat?.context();
     },
-    configure,
+    configure: (options) => paint(Object.assign(own, options)),
     nudge,
     on(event, callback) {
       // biome-ignore lint/suspicious/noAssignInExpressions: the shortest form, and this file has no bytes to spare.
@@ -255,7 +259,7 @@ if (script && publicKey) {
       style("--d-radius", `${saved.radius}px`, "");
     }
     paint(own);
-    const kind = attribute("launcher") ?? saved?.launcher;
+    const kind = data.launcher ?? saved?.launcher;
     // A hidden launcher still has a drawing, for show(). hasOwn, so "toString" is no kind.
     const drawn = (Object.hasOwn(LAUNCHER_ICONS, kind as string) ? kind : "bubble") as LauncherKind;
     // Added, so the pulse and the open state that came before the saved look stay.
@@ -293,11 +297,7 @@ if (script && publicKey) {
       // A signed-in visitor's own token, once the chat has one, so the contact gets its country.
       const { identity } = context;
       const token =
-        identity === null
-          ? readToken(publicKey)
-          : typeof identity === "string"
-            ? identity
-            : context.hostToken;
+        typeof identity === "function" ? context.hostToken : (identity ?? readToken(publicKey));
       fetch(`${url}beat`, {
         method: "POST",
         keepalive: true,

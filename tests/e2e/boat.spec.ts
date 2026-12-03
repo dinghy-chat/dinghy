@@ -69,29 +69,27 @@ test.describe("each state shows its boat and its text", () => {
       await route.continue().catch(() => {});
     });
     await sendMessage(page, "Held on its way");
-    const scene = page.locator(".scene.sending");
-    await expect(scene).toContainText("Sending...");
-    await expect(scene.locator(".parcel")).toBeVisible();
+    await expect(page.locator(".state")).toHaveText("Sending...");
+    await expect(page.locator(".scene")).toContainText("Away");
     release();
-    await expect(scene).toHaveCount(0);
+    await expect(page.locator(".state")).toHaveCount(0);
     await page.context().close();
   });
 
   test("connection lost", async ({ browser }) => {
     const page = await openWidget(browser);
     await sendMessage(page, "Before the outage");
-    await expect(page.locator(".scene.sending")).toHaveCount(0);
+    await expect(page.locator(".state")).toHaveCount(0);
     // Every new stream fails, so the reloaded page cannot connect.
     await page.route("**/stream*", (route) => route.abort());
     await page.reload();
     // The chat was open, so it opens again after the reload.
-    const scene = page.locator(".scene.lost");
-    await expect(scene).toContainText("Reconnecting...");
-    await expect(scene.locator(".ship svg")).toBeVisible();
+    await expect(page.locator(".notice")).toContainText("Reconnecting...");
+    await expect(page.locator(".scene")).toContainText("Away");
     await page.context().close();
   });
 
-  test("the team online, then a new reply with a flag", async ({ browser }) => {
+  test("the team stays online when a reply arrives", async ({ browser }) => {
     const operatorContext = await browser.newContext();
     const operator = await operatorContext.newPage();
     await openLink(operator, await server.signInLink("anna@example.com"));
@@ -103,11 +101,8 @@ test.describe("each state shows its boat and its text", () => {
     await operator.locator(".row", { hasText: "Is anyone there?" }).click();
     await operator.getByRole("textbox", { name: "Your reply" }).fill("Yes, I am here.");
     await operator.getByRole("textbox", { name: "Your reply" }).press("Enter");
-    const scene = page.locator(".scene.reply");
-    await expect(scene).toContainText("New reply");
-    await expect(scene.locator("path.b-f")).toHaveCount(1);
-    // It is news only for a moment.
-    await expect(scene).toHaveCount(0, { timeout: 8000 });
+    await expect(page.locator(".msg", { hasText: "Yes, I am here." })).toBeVisible();
+    await expect(page.locator(".scene.waiting")).toContainText("Online");
     await page.context().close();
     await operatorContext.close();
     await server.closeConversations();

@@ -79,9 +79,10 @@ export function useUnread(
   }, [client, delivered, lastRead, seeing, token]);
 
   /** The server's count, and the read position it was computed from. */
-  return (count: number, position: bigint) => {
+  function serverSaid(count: number, position: bigint) {
     // The larger one, because this response can be older than a read in this tab.
     setLastRead((current) => larger(current, position));
     setServerRead({ unread: count, position });
-  };
+  }
+  return { serverSaid, unread, lastRead };
 }

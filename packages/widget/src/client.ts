@@ -208,11 +208,11 @@ export function createClient(
         body: JSON.stringify({ seq }),
         keepalive: true,
       }),
-    sendUpload: async (token: string, clientId: string, file: File) => {
+    sendUpload: async (token: string, clientId: string, file: File, replyTo?: string) => {
       const at = page();
       const response = await fetch(
         url(
-          `uploads?clientId=${clientId}&filename=${encodeURIComponent(file.name)}${at === undefined ? "" : `&page=${encodeURIComponent(at)}`}`,
+          `uploads?clientId=${clientId}&filename=${encodeURIComponent(file.name)}${replyTo ? `&replyToMessageId=${encodeURIComponent(replyTo)}` : ""}${at === undefined ? "" : `&page=${encodeURIComponent(at)}`}`,
         ),
         {
           method: "POST",

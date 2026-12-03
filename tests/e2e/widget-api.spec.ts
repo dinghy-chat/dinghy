@@ -293,3 +293,51 @@ test("show, hide and configure move the launcher and the chat follows its side",
     await page.locator("dinghy-chat").evaluate((host) => host.style.getPropertyValue("--d-accent")),
   ).toBe("#112233");
 });
+
+test("drafts survive navigation and same-visitor identification, and clear on reset", async ({
+  page,
+}) => {
+  await page.goto(`${server.hostOrigin}/watched`);
+  await launcher(page).click();
+  await input(page).fill("An unfinished first message");
+  await page.goto(`${server.hostOrigin}/queued`);
+  await expect(input(page)).toHaveValue("An unfinished first message");
+  await dinghy(page, (api) => api.reset());
+  await expect(input(page)).toHaveValue("");
+  const first = await server.hostToken("draft-owner");
+  await page.evaluate((token) => (window as unknown as Win).Dinghy.identify(token), first);
+  await expect.poll(() => dinghy(page, (api) => api.state.visitorId)).toBeTruthy();
+  await input(page).fill("My private draft");
+  await page.evaluate(
+    (token) => (window as unknown as Win).Dinghy.identify(token),
+    await server.hostToken("draft-owner", 7200),
+  );
+  await expect(input(page)).toHaveValue("My private draft");
+  await dinghy(page, (api) => api.open({ message: "A page suggestion" }));
+  await expect(input(page)).toHaveValue("My private draft");
+  await page.evaluate(
+    (token) => (window as unknown as Win).Dinghy.identify(token),
+    await server.hostToken("another-visitor"),
+  );
+  await expect.poll(() => dinghy(page, (api) => api.state.visitorId)).toBeTruthy();
+  await expect(input(page)).not.toHaveValue("My private draft");
+});
+
+test("restoring a draft waits for fresh typing before sending a preview", async ({ page }) => {
+  await page.goto(`${server.hostOrigin}/watched`);
+  await launcher(page).click();
+  await sendMessage(page, "Start typing previews");
+  const previews: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/typing")) previews.push(request.postDataJSON().draft);
+  });
+  await input(page).fill("Words left in this tab");
+  await expect.poll(() => previews).toContain("Words left in this tab");
+  previews.length = 0;
+  await page.reload();
+  await expect(input(page)).toHaveValue("Words left in this tab");
+  await input(page).press("End");
+  await input(page).press("!");
+  await expect.poll(() => previews).toContain("Words left in this tab!");
+  expect(previews).not.toContain("Words left in this tab");
+});

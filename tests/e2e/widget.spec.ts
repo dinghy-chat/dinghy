@@ -37,6 +37,12 @@ test.beforeAll(async () => {
   server = await startE2EServer(
     {
       "/plain": { html: PLAIN },
+      "/phone": {
+        html: PLAIN.replace(
+          "<title>",
+          '<meta name="viewport" content="width=device-width, initial-scale=1"><title>',
+        ),
+      },
       "/hostile": { html: HOSTILE, csp: STRICT_CSP },
       "/strictest": { html: PLAIN, csp: STRICTEST_CSP },
       "/queued": {
@@ -1032,3 +1038,76 @@ for (const [name, init] of [
     await expect(input(page)).toHaveValue("unfinished");
   });
 }
+
+test("reading earlier replies keeps the scroll position and unread receipt", async ({ page }) => {
+  await page.goto(`${server.hostOrigin}/plain`);
+  await sendMessage(page, Array.from({ length: 60 }, (_, i) => `Step ${i + 1}`).join("\n"));
+  const log = page.getByRole("log");
+  await log.evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  const reads: bigint[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/read")) reads.push(BigInt(request.postDataJSON().seq));
+  });
+  const sequence = await server.reply("The next step");
+  const jump = page.getByRole("button", { name: "New reply" });
+  await expect(jump).toBeVisible();
+  expect(await log.evaluate((element) => element.scrollTop)).toBe(0);
+  expect(reads.some((seq) => seq >= sequence)).toBe(false);
+  await jump.click();
+  await expect(page.getByText("The next step", { exact: true })).toBeInViewport();
+  await expect.poll(() => reads.some((seq) => seq >= sequence)).toBe(true);
+  await expect(jump).toHaveCount(0);
+});
+
+test("reconnecting retries a network failure once and leaves a refusal alone", async ({ page }) => {
+  await page.goto(`${server.hostOrigin}/plain`);
+  await sendMessage(page, "Start a chat");
+  const ids: string[] = [];
+  let refused = false;
+  await page.route("**/messages", (route) => {
+    ids.push(route.request().postDataJSON().clientId);
+    if (refused) return route.fulfill({ status: 403, json: { error: { code: "blocked" } } });
+    return ids.length === 1 ? route.abort() : route.continue();
+  });
+  await input(page).fill("Try after reconnect");
+  await input(page).press("Enter");
+  await expect(page.getByRole("button", { name: "Not sent" })).toBeVisible();
+  await page.evaluate(() => dispatchEvent(new Event("online")));
+  await expect(page.getByRole("button", { name: "Not sent" })).toHaveCount(0);
+  await expect.poll(() => ids.length).toBe(2);
+  expect(ids[0]).toBe(ids[1]);
+  refused = true;
+  await input(page).fill("Refused");
+  await input(page).press("Enter");
+  await expect(page.getByText("You cannot send messages in this chat.")).toBeVisible();
+  await page.evaluate(() => dispatchEvent(new Event("online")));
+  await expect(page.getByRole("button", { name: "Not sent" })).toBeVisible();
+  expect(ids).toHaveLength(3);
+});
+
+test("phone controls stay inside a narrow viewport and leave room for typing", async ({
+  browser,
+  browserName,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 360, height: 640 },
+    isMobile: browserName !== "firefox",
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+  await page.goto(`${server.hostOrigin}/phone`);
+  await launcher(page).click();
+  await input(page).tap();
+  for (const selector of [".box .tool:first-child", ".send", ".head .x"]) {
+    const rect = await page.locator(selector).boundingBox();
+    expect(rect?.height).toBeGreaterThanOrEqual(44);
+    expect(rect?.width).toBeGreaterThanOrEqual(44);
+  }
+  await expect(page.getByRole("button", { name: "Add an emoji" })).toHaveCount(0);
+  await input(page).fill("On a phone");
+  await page.getByRole("button", { name: "Send", exact: true }).tap();
+  await expect(page.getByText("On a phone", { exact: true })).toBeVisible();
+  await context.close();
+});

@@ -75,7 +75,7 @@ Hide the chat's button with `data-launcher="hidden"`, then open the chat from yo
 <button onclick="Dinghy.open()">Chat with us</button>
 ```
 
-To start the visitor's message for them, pass it. It waits in the message box, and nothing is sent until the visitor sends it. The visitor can change it first. If the box already holds words the visitor typed, they stay, and `message` is dropped. Dinghy stores the message nowhere, so a reload empties the box:
+To start the visitor's message for them, pass it. It waits in the message box, and nothing is sent until the visitor sends it. The visitor can change it first. If the box already holds words the visitor typed, they stay, and `message` is dropped. A reload clears the page’s suggestion. Once the visitor edits it, the chat saves it as their draft in this tab.
 
 ```html
 <button onclick="Dinghy.open({ message: 'I have a question about my invoice' })">
@@ -357,9 +357,10 @@ If your Dinghy serves images and files from a separate origin (`UPLOADS_ORIGIN`)
 
 ## What visitors can do
 
-- Send text and images. They can paste, drag or pick an image. An image must be PNG, JPEG or WebP, under 5 MB and under 16 megapixels.
+- Send text and images. They can paste, drag or pick an image, check its preview, and remove it before sending. Send posts the attachments in order, followed by any text. An image must be PNG, JPEG or WebP, under 5 MB and under 16 megapixels.
 - Send files, while **Visitors can send files** is on in **Settings > Appearance**. It is on for a new workspace, and off for one from before the release that added files. A file can be a PDF, TXT, CSV, LOG, JSON, ZIP, DOC, DOCX, XLS, XLSX, PPT, PPTX, ODT, ODS, MP4 or MOV, up to 10 MB. The chat shows its name and size, and it only downloads, never opens in the page. Dinghy does not scan files for viruses.
-- Read the chat again after a refresh.
+- Read the chat again after a refresh and resume an unfinished message in the same tab. Signing out through `reset()` clears the draft.
+- Scroll up to read earlier messages. A **New reply** button takes them to the first unread reply.
 - See an unread count on the button.
 - Leave an email, if they are not signed in and your Dinghy install has a mail server. They then get your reply by email if they left the page. With no mail server, the widget does not ask.
 - Write outside your [business hours](operator-guide.md#business-hours). The chat then says when your team is back, on the visitor's own clock, and asks for their email before the first message.
@@ -376,7 +377,7 @@ For the live view in **Visitors**, each tab also sends a small beat when the pag
 
 The server also saves hourly site totals for visits, page views, peak traffic, top pages and referring sites. These totals have no stored visitor IDs and expire after 182 days. **Analytics > Your site** combines them with counts from conversations that visitors started.
 
-The widget stores its own token in `localStorage` only once the visitor sends a message, and a signed-in user's token is never stored. For a visitor who has a token or is signed in, it also notes in `sessionStorage` that the chat is open, so the chat opens again after a reload in the same tab. That note goes when the chat closes or the tab closes.
+The widget stores its own token in `localStorage` only once the visitor sends a message, and a signed-in user's token is never stored. For a visitor who has a token or is signed in, it also notes in `sessionStorage` that the chat is open, so the chat opens again after a reload in the same tab. That note goes when the chat closes or the tab closes. The tab also keeps the visitor’s draft text for that workspace. Dinghy restores it for the same visitor and clears it after a successful send or `reset()`.
 
 ## Change the chat's words
 

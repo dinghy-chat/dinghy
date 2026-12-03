@@ -355,6 +355,7 @@ export interface WidgetContext {
 
 const TOKEN_PREFIX = "dinghy:token:";
 export const RESET_PREFIX = "dinghy:reset:";
+export const DRAFT_PREFIX = "dinghy:draft:";
 const OPEN_PREFIX = "dinghy:open:";
 
 /** Storage can throw in a private window or with blocked site data. */
