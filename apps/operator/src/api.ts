@@ -933,6 +933,10 @@ export const getTelegram = () => call<TelegramStatus>("/v1/operator/telegram");
 export const connectTelegram = () => post<TelegramPairing>("/v1/operator/telegram", {});
 export const disconnectTelegram = () =>
   call<{ ok: true }>("/v1/operator/telegram", { method: "DELETE" });
+export const cancelTelegramPairing = () =>
+  call<{ ok: true }>("/v1/operator/telegram/pairing", { method: "DELETE" });
+export const testTelegram = () =>
+  post<{ sent: number; failed: number }>("/v1/operator/telegram/test", {});
 
 export function workspaceApi(workspaceId: string) {
   const base = `/v1/operator/workspaces/${workspaceId}`;

@@ -3,6 +3,7 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { and, eq, gt } from "drizzle-orm";
 import { bodyLimit } from "hono/body-limit";
 import type { Logger } from "pino";
+import { sendToOperator, testPayload } from "./alerts.ts";
 import { SESSION } from "./api-security.ts";
 import type { App } from "./app.ts";
 import { telegramChat } from "./db/schema.ts";
@@ -33,6 +34,7 @@ const text = {
   connected:
     "Dinghy alerts now come to this chat. To stop them, disconnect Telegram in Dinghy, under Settings, Notifications.",
   tryAgain: "This link expired or was already used. Connect Telegram again from Dinghy.",
+  alreadyConnected: "This chat already gets Dinghy alerts.",
 };
 
 const NO_TELEGRAM = failure("telegram_unavailable", "This server has no Telegram bot.");
@@ -79,6 +81,29 @@ const disconnect = createRoute({
   responses: { 200: { description: "Done", content: okContent }, ...OPERATOR_POST_ERRORS },
 });
 
+const cancelPairing = createRoute({
+  method: "delete",
+  path: "/v1/operator/telegram/pairing",
+  security: SESSION,
+  summary: "Revoke the unused connect link. A connected chat stays connected",
+  responses: { 200: { description: "Done", content: okContent }, ...OPERATOR_POST_ERRORS },
+});
+
+const testTelegram = createRoute({
+  method: "post",
+  path: "/v1/operator/telegram/test",
+  security: SESSION,
+  summary: "Send a test alert to this operator's Telegram chat only",
+  responses: {
+    200: jsonAnswer(
+      "How many chats got it. A chat that blocked the bot is disconnected and counts in neither",
+      z.object({ sent: z.number().int(), failed: z.number().int() }),
+    ),
+    ...OPERATOR_POST_ERRORS,
+    409: errorAnswer("telegram_unavailable: this server has no Telegram bot"),
+  },
+});
+
 // Only what pairing reads. Telegram adds fields to updates, and they pass.
 const Update = z.object({
   message: z
@@ -118,6 +143,21 @@ async function pairChat(db: Database, code: string, chat: Chat): Promise<boolean
     .returning({ operatorId: telegramChat.operatorId });
   return paired.length > 0;
 }
+
+/** Whether `chat` already gets some operator's alerts, as after a second tap on a used link. */
+async function isConnected(db: Database, chat: Chat): Promise<boolean> {
+  const [row] = await db
+    .select({ operatorId: telegramChat.operatorId })
+    .from(telegramChat)
+    .where(eq(telegramChat.chatId, String(chat.id)))
+    .limit(1);
+  return row !== undefined;
+}
+
+const replyText = async (db: Database, code: string, chat: Chat) => {
+  if (await pairChat(db, code, chat)) return text.connected;
+  return (await isConnected(db, chat)) ? text.alreadyConnected : text.tryAgain;
+};
 
 interface TelegramRouteOptions {
   db: Database;
@@ -176,6 +216,25 @@ export function registerTelegramRoutes(
     return c.json({ ok: true as const }, 200);
   });
 
+  app.openapi(cancelPairing, async (c) => {
+    await db
+      .update(telegramChat)
+      .set({ pairingCodeHash: null, pairingExpiresAt: null })
+      .where(eq(telegramChat.operatorId, c.get("operatorId")));
+    return c.json({ ok: true as const }, 200);
+  });
+
+  app.openapi(testTelegram, async (c) => {
+    if (bot === undefined) return c.json(NO_TELEGRAM, 409);
+    const result = await sendToOperator(
+      db,
+      { telegram: bot },
+      c.get("operatorId"),
+      testPayload(crypto.randomUUID()),
+    );
+    return c.json(result, 200);
+  });
+
   if (bot === undefined) return;
   // Telegram retries an update until it gets a 2xx, so every update with the secret gets one. A
   // reply goes back in the answer, as a Bot API call, which costs no request of our own.
@@ -188,12 +247,11 @@ export function registerTelegramRoutes(
     const code =
       message?.chat.type === "private" ? START_COMMAND.exec(message.text ?? "")?.[1] : undefined;
     if (message === undefined || code === undefined) return c.body(null, 200);
-    const isPaired = await pairChat(db, code, message.chat);
     return c.json(
       {
         method: "sendMessage",
         chat_id: message.chat.id,
-        text: isPaired ? text.connected : text.tryAgain,
+        text: await replyText(db, code, message.chat),
       },
       200,
     );

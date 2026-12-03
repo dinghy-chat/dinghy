@@ -347,12 +347,11 @@ export function registerAlertRoutes(
   });
 
   app.openapi(testPush, async (c) => {
-    if (push === undefined && nativePush === undefined && telegram === undefined) {
-      return c.json(NO_PUSH, 409);
-    }
+    if (push === undefined && nativePush === undefined) return c.json(NO_PUSH, 409);
+    // Devices only. Telegram has its own test, so each row reports what it reached.
     const result = await sendToOperator(
       db,
-      senders,
+      { push, nativePush },
       c.get("operatorId"),
       testPayload(crypto.randomUUID()),
     );

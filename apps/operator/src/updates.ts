@@ -26,7 +26,7 @@ export const UPDATES: Update[] = [
     date: "2026-12-03",
     kind: "feature",
     title: "Alerts in Telegram",
-    text: "Get visitors' messages and mentions in your own Telegram chat. Open Settings, then Notifications, and select Connect Telegram. Each message has a button that opens the conversation.",
+    text: "Get visitors' messages and mentions in your own Telegram chat. Open Settings, then Notifications, and select Connect Telegram. The button shows when your server has a Telegram bot. Each message has a button that opens the conversation.",
     docs: "operator-guide#get-alerts",
   },
   {

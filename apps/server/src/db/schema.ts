@@ -974,16 +974,21 @@ export const nativePushDevice = pgTable(
  * The operator's Telegram chat for alerts. It is global, like a browser's push subscription. The
  * chat is null until the operator sends the pairing code to the bot, and the code is single use.
  */
-export const telegramChat = pgTable("telegram_chat", {
-  operatorId: uuid("operator_id")
-    .primaryKey()
-    .references(() => operator.id, { onDelete: "cascade" }),
-  chatId: text("chat_id"),
-  chatName: text("chat_name"),
-  pairingCodeHash: text("pairing_code_hash").unique(),
-  pairingExpiresAt: timestamp("pairing_expires_at", { withTimezone: true }),
-  createdAt: createdAt(),
-});
+export const telegramChat = pgTable(
+  "telegram_chat",
+  {
+    operatorId: uuid("operator_id")
+      .primaryKey()
+      .references(() => operator.id, { onDelete: "cascade" }),
+    chatId: text("chat_id"),
+    chatName: text("chat_name"),
+    pairingCodeHash: text("pairing_code_hash").unique(),
+    pairingExpiresAt: timestamp("pairing_expires_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  // A second /start from a connected chat looks it up by its chat.
+  (table) => [index("telegram_chat_chat_idx").on(table.chatId)],
+);
 
 /** One recipient and channel for one event. Delivery is at-least-once: a crash can repeat a send. */
 export const alertDelivery = pgTable(

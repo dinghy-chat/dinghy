@@ -223,10 +223,12 @@ export async function sendToOperator(
     }),
     ...chatIds.map(async (chatId) => {
       const result = await telegram?.send(chatId, payload, signal);
-      // Only this chat: the operator may have connected another one meanwhile.
+      // Only this chat's binding: the operator may have connected another one, or asked for a new
+      // link, meanwhile.
       if (result === "gone") {
         await db
-          .delete(telegramChat)
+          .update(telegramChat)
+          .set({ chatId: null, chatName: null })
           .where(and(eq(telegramChat.operatorId, operatorId), eq(telegramChat.chatId, chatId)));
       }
       return result ?? "failed";

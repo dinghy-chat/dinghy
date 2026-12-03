@@ -609,7 +609,7 @@ export function createApp({
     registerCampaignRoutes(app, { campaigns, rateLimit });
     registerTrackRoute(app, { tracking, rateLimit });
     registerLiveVisitorRoutes(app, db, liveVisitors);
-    registerGetStartedRoutes(app, db);
+    registerGetStartedRoutes(app, db, alerts?.telegram !== undefined);
     registerSavedReplyRoutes(app, db, live);
     registerLabelRoutes(app, db, live);
     registerBulkRoute(app, db, live);

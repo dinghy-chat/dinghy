@@ -210,8 +210,26 @@ describe("pairing", () => {
     expect(await status.json()).toEqual({ chat: { name: "Anna Lee" } });
 
     const again = await postUpdate(update(`/start ${code}`, { id: 777, username: "mallory" }));
-    expect(await again.json()).toMatchObject({ method: "sendMessage", chat_id: 777 });
+    expect(await again.json()).toMatchObject({
+      method: "sendMessage",
+      chat_id: 777,
+      text: expect.stringContaining("expired"),
+    });
     expect((await chatOf())?.chatId).toBe("4242");
+
+    const secondTap = await postUpdate(update(`/start ${code}`));
+    expect(await secondTap.json()).toMatchObject({
+      chat_id: 4242,
+      text: "This chat already gets Dinghy alerts.",
+    });
+  });
+
+  test("cancel revokes the link and keeps a connected chat", async () => {
+    await pair();
+    const code = await startPairing();
+    expect((await request("DELETE", "/v1/operator/telegram/pairing")).status).toBe(200);
+    await postUpdate(update(`/start ${code}`, { id: 777 }));
+    expect(await chatOf()).toMatchObject({ chatId: "4242", pairingCodeHash: null });
   });
 
   test("an expired code is refused", async () => {
@@ -242,11 +260,24 @@ describe("pairing", () => {
     expect(await (await request("GET", "/v1/operator/telegram")).json()).toEqual({ chat: null });
   });
 
-  test("the test alert reaches the chat", async () => {
+  test("the Telegram test reaches only the chat, and the device test skips it", async () => {
     await pair();
-    const response = await request("POST", "/v1/operator/push-test", {});
+    const response = await request("POST", "/v1/operator/telegram/test", {});
     expect(await response.json()).toEqual({ sent: 1, failed: 0 });
     expect(calls.filter((call) => call.method === "sendMessage")).toHaveLength(1);
+    await request("POST", "/v1/operator/push-test", {});
+    expect(calls.filter((call) => call.method === "sendMessage")).toHaveLength(1);
+  });
+
+  test("a blocked bot clears the chat and keeps a new link", async () => {
+    await pair();
+    await startPairing();
+    sendStatuses = [403];
+    const response = await request("POST", "/v1/operator/telegram/test", {});
+    expect(await response.json()).toEqual({ sent: 0, failed: 0 });
+    const row = await chatOf();
+    expect(row).toMatchObject({ chatId: null, chatName: null });
+    expect(row?.pairingCodeHash).not.toBeNull();
   });
 });
 
@@ -280,12 +311,12 @@ describe("delivery", () => {
     });
   });
 
-  test("a blocked bot deletes the chat", async () => {
+  test("a blocked bot clears the chat", async () => {
     await pair();
     sendStatuses = [403];
     await visitorWrites("Hello?");
     runWorker();
-    await until(async () => (await chatOf()) === undefined, "the chat to go");
+    await until(async () => (await chatOf())?.chatId === null, "the chat to go");
     await until(
       async () => (await deliveries()).every((row) => row.finishedAt !== null),
       "the alert to finish",

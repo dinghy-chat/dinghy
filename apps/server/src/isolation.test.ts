@@ -1817,6 +1817,32 @@ const ATTACKS: Record<string, Attack> = {
       await owner.select().from(telegramChat).where(eq(telegramChat.operatorId, bea.id)),
     ).toHaveLength(1);
   },
+  "DELETE /v1/operator/telegram/pairing": async ({ operator: as, anna, bea }) => {
+    const code = `bea-${crypto.randomUUID()}`;
+    const pending = {
+      pairingCodeHash: code,
+      pairingExpiresAt: new Date(Date.now() + 60_000),
+    };
+    await owner
+      .insert(telegramChat)
+      .values({ operatorId: bea.id, ...pending })
+      .onConflictDoUpdate({ target: telegramChat.operatorId, set: pending });
+    expect((await as(anna, "DELETE", "/v1/operator/telegram/pairing")).status).toBe(200);
+    const [row] = await owner
+      .select()
+      .from(telegramChat)
+      .where(eq(telegramChat.operatorId, bea.id));
+    expect(row?.pairingCodeHash).toBe(code);
+  },
+  "POST /v1/operator/telegram/test": async ({ operator: as, anna, bea }) => {
+    await owner
+      .insert(telegramChat)
+      .values({ operatorId: bea.id, chatId: "1", chatName: "Bea's chat" })
+      .onConflictDoNothing();
+    // Anna has no chat, so her test reaches nobody, and Bea's chat least of all.
+    const response = await as(anna, "POST", "/v1/operator/telegram/test", {});
+    expect(await response.json()).toEqual({ sent: 0, failed: 0 });
+  },
   "POST /v1/telegram/webhook": async ({ server, bea }) => {
     const before = await owner
       .select()

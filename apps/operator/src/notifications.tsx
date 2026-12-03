@@ -1,6 +1,7 @@
 /** @jsxImportSource react */
 import { useEffect, useState } from "react";
 import {
+  cancelTelegramPairing,
   connectTelegram,
   deleteDevice,
   disconnectTelegram,
@@ -8,6 +9,7 @@ import {
   saveDevice,
   type TelegramPairing,
   testPush,
+  testTelegram,
   type WorkspaceApi,
 } from "./api.ts";
 import { useLoad } from "./load.ts";
@@ -145,6 +147,8 @@ function TelegramRow() {
   // The bot learns the code, not the app, so the app asks until the chat shows up or the code expires.
   useEffect(() => {
     if (pairing === null) return;
+    // A poll that answers after the wait ended, such as after Disconnect, changes nothing.
+    let isWaiting = true;
     const check = async () => {
       if (Date.now() >= Date.parse(pairing.expiresAt)) {
         setPairing(null);
@@ -152,12 +156,15 @@ function TelegramRow() {
         return;
       }
       const next = await getTelegram().catch(() => null);
-      if (next === null || next.chat === null) return;
+      if (!isWaiting || next === null || next.chat === null) return;
       setData(next);
       setPairing(null);
     };
     const timer = setInterval(() => void check(), TELEGRAM_POLL_MS);
-    return () => clearInterval(timer);
+    return () => {
+      isWaiting = false;
+      clearInterval(timer);
+    };
   }, [pairing, setData]);
 
   const connect = async () => {
@@ -171,9 +178,21 @@ function TelegramRow() {
 
   const sendTest = async () => {
     setNote(null);
-    const result = await testPush().catch(() => null);
-    if (result !== null && result.sent > 0) toast("telegramTestSent");
-    else setNote("pushTestFailed");
+    const result = await testTelegram().catch(() => null);
+    if (result !== null && result.sent > 0) {
+      toast("telegramTestSent");
+      return;
+    }
+    setNote("pushTestFailed");
+    // A chat that blocked the bot was just disconnected, so show what the server holds now.
+    const next = await getTelegram().catch(() => null);
+    if (next !== null) setData(next);
+  };
+
+  // The link would still connect a chat that presses Start later, so the server forgets it.
+  const cancel = async () => {
+    setPairing(null);
+    await cancelTelegramPairing().catch(() => {});
   };
 
   const disconnect = async () => {
@@ -211,7 +230,7 @@ function TelegramRow() {
             <a className="pill dark" href={pairing.url} target="_blank" rel="noopener noreferrer">
               {t("telegramOpen")}
             </a>
-            <button type="button" className="pill" onClick={() => setPairing(null)}>
+            <button type="button" className="pill" onClick={() => void cancel()}>
               {t("cancel")}
             </button>
           </div>
