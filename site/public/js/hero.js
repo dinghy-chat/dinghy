@@ -219,9 +219,10 @@ class Voyage {
     this.rotation = { side, index, fromTeam, nextAt: this.clock + CHAT_SECONDS };
   }
 
+  /** `to` is a function, so the trip ends at the right place after the width changes. */
   sail(to) {
     const speed = this.small ? 45 : 80;
-    const seconds = Math.abs(to - this.boat.x) / speed;
+    const seconds = Math.abs(to() - this.boat.x) / speed;
     return new Promise((arrive) => {
       this.move = { from: this.boat.x, to, startedAt: this.clock, seconds, arrive };
     });
@@ -239,7 +240,7 @@ class Voyage {
       const start = Math.max(this.water.width * 0.12, this.bubble.element.offsetWidth / 2 + 16);
       this.boat.x = inView ? start : -offscreen;
       inView = false;
-      await this.sail(this.water.width + offscreen);
+      await this.sail(() => this.water.width + offscreen);
       const last = this.rotation.index;
       this.rotation = null;
       await this.sleep(350);
@@ -247,10 +248,10 @@ class Voyage {
       this.boat.turn(-1, true);
       const { operator } = chatAt(first);
       this.bubble.show([`${operator} is replying`, typingDots()], true);
-      await this.sail(this.water.width - this.boat.size * 0.7);
+      await this.sail(() => this.water.width - this.boat.size * 0.7);
       await this.sleep(1400);
       this.speak("answer", first);
-      await this.sail(-offscreen);
+      await this.sail(() => -offscreen);
       this.rotation = null;
       first = last + 1;
       await this.sleep(350);
@@ -268,7 +269,7 @@ class Voyage {
     if (!move) return;
     const progress = Math.min(1, (this.clock - move.startedAt) / move.seconds);
     const eased = 0.85 * progress + 0.15 * progress * progress * (3 - 2 * progress);
-    boat.x = move.from + (move.to - move.from) * eased;
+    boat.x = move.from + (move.to() - move.from) * eased;
     const strength = progress * (1 - progress) * 4;
     if (strength > 0.15) this.churn(strength, t, step);
     if (progress === 1) {
@@ -278,6 +279,7 @@ class Voyage {
   }
 
   churn(strength, t, step) {
+    if (this.quiet) return;
     const { boat, water } = this;
     drawWake(water, boat, strength, t);
     if (Math.random() < 0.22 * strength) {
@@ -303,6 +305,9 @@ export function startHero() {
   const farSize = () => (small() ? 44 : 62);
   const farBoat = new Boat(boats, farSize(), { main: CREAM, jib: CREAM });
   const chatBoat = new Boat(boats, small() ? 104 : 138);
+  // Phones show only the far boat: the chat boat and its bubble crowd the text.
+  // The voyage keeps sailing out of sight, without wake or spray.
+  const phone = matchMedia("(max-width: 640px)");
   let sunX = 0;
   let farX = water.width * 0.3;
 
@@ -324,8 +329,13 @@ export function startHero() {
     farX += (small() ? 0.1 : 0.16) * step * 60;
     if (farX > water.width + 60) farX = -60;
     water.float(farBoat, farX, 0, t);
+    // Visibility keeps the bubble's size, so it stays centred when the boat shows again.
+    chatBoat.element.style.visibility = phone.matches ? "hidden" : "";
     water.float(chatBoat, chatBoat.x, CHAT_LAYER, t);
-    voyage?.advance(step, t);
+    if (voyage) {
+      voyage.quiet = phone.matches;
+      voyage.advance(step, t);
+    }
     spray.draw(water.back, step);
     water.drawLayer(water.front, 2, t);
     drawShoreline(water, t);
