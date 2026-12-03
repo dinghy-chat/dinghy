@@ -43,4 +43,4 @@ Dinghy has no AI of its own. Your team answers from a shared inbox, with push al
 
 ## Moving over
 
-Dinghy can’t import Olark conversations. [Switch your site to Dinghy](/compare/#moving-over-from-another-chat).
+Import your Olark contacts in **Settings > Import**. [Switch from Olark to Dinghy](/switch/olark).

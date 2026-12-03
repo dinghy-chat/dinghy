@@ -1,0 +1,326 @@
+import { z } from "@hono/zod-openapi";
+import {
+  type Imported,
+  type ImportHttp,
+  type ImportSource,
+  PAGE_MESSAGES_MAX,
+  SourceError,
+} from "./source.ts";
+
+const API = "https://api.crisp.chat";
+const PEOPLE_PER_PAGE = 50;
+const CONVERSATIONS_PER_PAGE = 20;
+
+const CrispCredential = z.object({
+  websiteId: z
+    .string()
+    .trim()
+    .regex(/^[0-9a-f-]{36}$/i),
+  identifier: z.string().trim().min(1).max(200),
+  key: z.string().trim().min(1).max(200),
+});
+type CrispCredential = z.infer<typeof CrispCredential>;
+
+const Operator = z.object({
+  type: z.string().optional(),
+  details: z.object({
+    user_id: z.string(),
+    email: z.string().nullish(),
+    first_name: z.string().nullish(),
+    last_name: z.string().nullish(),
+  }),
+});
+
+const Profile = z.object({
+  people_id: z.string(),
+  email: z.string().nullish(),
+  person: z.object({ nickname: z.string().nullish() }).nullish(),
+  company: z.object({ name: z.string().nullish() }).nullish(),
+  segments: z.array(z.string()).nullish(),
+  created_at: z.number().nullish(),
+});
+
+const Conversation = z.object({
+  session_id: z.string(),
+  people_id: z.string().nullish(),
+  state: z.string().nullish(),
+  created_at: z.number(),
+  updated_at: z.number().nullish(),
+  meta: z
+    .object({
+      nickname: z.string().nullish(),
+      email: z.string().nullish(),
+      subject: z.string().nullish(),
+      segments: z.array(z.string()).nullish(),
+    })
+    .nullish(),
+});
+
+const FileContent = z.object({
+  url: z.string(),
+  name: z.string().nullish(),
+  type: z.string().nullish(),
+});
+const Message = z.object({
+  type: z.string(),
+  from: z.enum(["user", "operator"]),
+  origin: z.string().nullish(),
+  content: z.unknown(),
+  timestamp: z.number(),
+  fingerprint: z.number(),
+  user: z.object({ user_id: z.string().nullish(), nickname: z.string().nullish() }).nullish(),
+});
+type CrispMessage = z.infer<typeof Message>;
+
+async function read<T extends z.ZodType>(
+  http: ImportHttp,
+  path: string,
+  schema: T,
+): Promise<z.infer<T>> {
+  // Every Crisp answer wraps its data.
+  const raw = await http.json(`${API}/v1${path}`);
+  const parsed = schema.safeParse(
+    typeof raw === "object" && raw !== null ? (raw as { data?: unknown }).data : undefined,
+  );
+  if (!parsed.success) throw new SourceError("Crisp's answer was not in the shape Dinghy reads.");
+  return parsed.data;
+}
+
+const site = (credential: CrispCredential) => `/website/${credential.websiteId}`;
+const time = (ms: number | null | undefined) => (ms == null ? null : new Date(ms));
+const contactId = (peopleId: string | null | undefined, sessionId: string) =>
+  peopleId ? `people:${peopleId}` : `session:${sessionId}`;
+
+function profileItem(profile: z.infer<typeof Profile>): Imported {
+  const company = profile.company?.name;
+  return {
+    kind: "contact",
+    sourceId: contactId(profile.people_id, ""),
+    email: profile.email ?? null,
+    name: profile.person?.nickname ?? null,
+    appUserId: null,
+    attributes: company ? { company } : {},
+    createdAt: time(profile.created_at),
+  };
+}
+
+function conversationItems(
+  conversation: z.infer<typeof Conversation>,
+  withLabels: boolean,
+): Imported[] {
+  const { session_id: sessionId, meta } = conversation;
+  const contact = contactId(conversation.people_id, sessionId);
+  const labels = meta?.segments ?? [];
+  return [
+    {
+      kind: "contact",
+      sourceId: contact,
+      email: meta?.email ?? null,
+      name: meta?.nickname ?? null,
+      appUserId: null,
+      attributes: {},
+      createdAt: null,
+    },
+    {
+      kind: "conversation",
+      sourceId: sessionId,
+      contactSourceId: contact,
+      participantSourceIds: [],
+      subject: meta?.subject ?? null,
+      labels,
+      startedAt: new Date(conversation.created_at),
+      endedAt: conversation.state === "resolved" ? time(conversation.updated_at) : null,
+    },
+    ...(withLabels ? labels.map((name): Imported => ({ kind: "label", name })) : []),
+  ];
+}
+
+/** The words of a message that is not a file, or null for one Dinghy leaves out, such as an event. */
+function messageText(message: CrispMessage): string | null {
+  const { content } = message;
+  if (typeof content === "string") return content;
+  if (typeof content !== "object" || content === null) return null;
+  const { text, value } = content as { text?: unknown; value?: unknown };
+  const parts = [text, value].filter((part): part is string => typeof part === "string");
+  return parts.length === 0 ? null : parts.join("\n");
+}
+
+const FILE_TYPES = new Set(["file", "animation", "audio"]);
+/** The message types the visitor saw. Any other, such as `note`, stays a note. */
+const PUBLIC_TYPES = new Set(["text", "file", "animation", "audio", "picker", "field", "carousel"]);
+
+function messageItem(sessionId: string, message: CrispMessage): Imported | null {
+  const sourceId = `${sessionId}/${message.fingerprint}`;
+  const file = FILE_TYPES.has(message.type) ? FileContent.safeParse(message.content) : null;
+  const text = file === null ? messageText(message) : "";
+  if (message.type === "event" || text === null || file?.success === false) return null;
+  const isBot = message.from === "operator" && (message.origin ?? "").startsWith("urn:");
+  return {
+    kind: "message",
+    sourceId,
+    conversationSourceId: sessionId,
+    position: message.timestamp,
+    side: message.from === "user" ? "visitor" : isBot ? "bot" : "teammate",
+    authorName: message.user?.nickname ?? null,
+    teammateSourceId:
+      message.from === "operator" && !isBot ? (message.user?.user_id ?? null) : null,
+    body: { text },
+    note: !PUBLIC_TYPES.has(message.type),
+    createdAt: new Date(message.timestamp),
+    files:
+      file?.success === true
+        ? [
+            {
+              sourceId: `${sourceId}/file`,
+              name: file.data.name ?? new URL(file.data.url).pathname.split("/").pop() ?? "file",
+              url: file.data.url,
+            },
+          ]
+        : [],
+  };
+}
+
+const ConversationsAt = z.object({
+  stage: z.literal("conversations"),
+  page: z.number().int().min(1),
+  sessions: z.array(z.string()),
+  index: z.number().int().min(0),
+  before: z.number().nullable(),
+});
+type ConversationsAt = z.infer<typeof ConversationsAt>;
+
+/** A page of conversations: their contacts and headers, then each one's messages, newest first. */
+async function conversationsPage(
+  http: ImportHttp,
+  credential: CrispCredential,
+  at: ConversationsAt,
+  withLabels: boolean,
+) {
+  if (at.sessions.length === 0) {
+    const list = await read(
+      http,
+      `${site(credential)}/conversations/${at.page}?per_page=${CONVERSATIONS_PER_PAGE}`,
+      z.array(Conversation),
+    );
+    const next = list.length === 0 ? null : { ...at, sessions: list.map((one) => one.session_id) };
+    return { items: list.flatMap((one) => conversationItems(one, withLabels)), next };
+  }
+  const sessionId = at.sessions[at.index] ?? "";
+  const query = at.before === null ? "" : `?timestamp_before=${at.before}`;
+  const batch = await read(
+    http,
+    `${site(credential)}/conversation/${sessionId}/messages${query}`,
+    z.array(Message),
+  );
+  const newest = batch
+    .filter((message) => at.before === null || message.timestamp < at.before)
+    .sort((a, b) => b.timestamp - a.timestamp)
+    .slice(0, PAGE_MESSAGES_MAX);
+  const oldest = newest.at(-1)?.timestamp;
+  const items = newest.flatMap((message) => messageItem(sessionId, message) ?? []);
+  if (oldest !== undefined) return { items, next: { ...at, before: oldest } };
+  if (at.index + 1 < at.sessions.length)
+    return { items, next: { ...at, index: at.index + 1, before: null } };
+  const full = at.sessions.length >= CONVERSATIONS_PER_PAGE;
+  return {
+    items,
+    next: full ? { ...at, page: at.page + 1, sessions: [], index: 0, before: null } : null,
+  };
+}
+
+const firstConversations = (): ConversationsAt => ({
+  stage: "conversations",
+  page: 1,
+  sessions: [],
+  index: 0,
+  before: null,
+});
+
+/**
+ * Crisp's REST API, with a website token: people, conversations and their messages, notes and
+ * files, segments as labels, and operators for the teammate match. Saved replies come from Crisp's
+ * shortcut export through the CSV source, since the API has no read for them.
+ */
+export const crispSource: ImportSource<CrispCredential> = {
+  credential: CrispCredential,
+  account: (credential) => credential.websiteId.toLowerCase(),
+  api: (credential) => ({
+    origin: API,
+    headers: {
+      authorization: `Basic ${Buffer.from(`${credential.identifier}:${credential.key}`).toString("base64")}`,
+      "x-crisp-tier": "website",
+    },
+  }),
+  async check(credential, http) {
+    const operators = await read(http, `${site(credential)}/operators/list`, z.array(Operator));
+    const people = await read(
+      http,
+      `${site(credential)}/people/stats`,
+      z.object({ total: z.number() }),
+    );
+    const first = await read(
+      http,
+      `${site(credential)}/conversations/1?per_page=${CONVERSATIONS_PER_PAGE}`,
+      z.array(Conversation),
+    );
+    return {
+      counts: {
+        contacts: people.total,
+        conversations: first.length < CONVERSATIONS_PER_PAGE ? first.length : null,
+        labels: new Set(first.flatMap((one) => one.meta?.segments ?? [])).size,
+      },
+      sampleAppUserIds: [],
+      teammates: operators.map(({ details }) => ({
+        sourceId: details.user_id,
+        name:
+          [details.first_name, details.last_name].filter(Boolean).join(" ") ||
+          (details.email ?? ""),
+        email: details.email ?? null,
+      })),
+    };
+  },
+  async page({ cursor, credential, bring, http }) {
+    const wantsConversations = bring.has("conversations") || bring.has("labels");
+    if (cursor === null && bring.has("contacts")) {
+      return peoplePage(http, credential, 1, wantsConversations);
+    }
+    if (cursor?.stage === "people") {
+      return peoplePage(http, credential, Number(cursor.page), wantsConversations);
+    }
+    if (!wantsConversations) return { items: [], next: null };
+    const at = cursor === null ? firstConversations() : ConversationsAt.parse(cursor);
+    if (!bring.has("conversations")) {
+      return labelsOnly(
+        await conversationsPage(http, credential, { ...at, sessions: [] }, true),
+        at,
+      );
+    }
+    return conversationsPage(http, credential, at, bring.has("labels"));
+  },
+};
+
+/** With labels but no conversations, only the lists are read, for their segments. */
+function labelsOnly(
+  page: { items: Imported[]; next: ConversationsAt | null },
+  at: ConversationsAt,
+) {
+  const full = (page.next?.sessions.length ?? 0) >= CONVERSATIONS_PER_PAGE;
+  const next = full ? { ...at, page: at.page + 1, sessions: [] } : null;
+  return { items: page.items.filter((item) => item.kind === "label"), next };
+}
+
+async function peoplePage(
+  http: ImportHttp,
+  credential: CrispCredential,
+  page: number,
+  more: boolean,
+) {
+  const profiles = await read(
+    http,
+    `${site(credential)}/people/profiles/${page}?per_page=${PEOPLE_PER_PAGE}`,
+    z.array(Profile),
+  );
+  const next =
+    profiles.length > 0 ? { stage: "people", page: page + 1 } : more ? firstConversations() : null;
+  return { items: profiles.map(profileItem), next };
+}

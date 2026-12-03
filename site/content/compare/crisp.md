@@ -50,4 +50,4 @@ Dinghy has no AI of its own, so no AI fee either. If you want a bot, connect you
 
 ## Moving over
 
-Dinghy can’t import Crisp conversations. [Switch your site to Dinghy](/compare/#moving-over-from-another-chat).
+Import your Crisp history in **Settings > Import**. [Switch from Crisp to Dinghy](/switch/crisp).

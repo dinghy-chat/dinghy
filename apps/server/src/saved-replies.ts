@@ -179,6 +179,22 @@ async function refusal(
   return (counts?.taken ?? 0) > 0 ? SHORTCUT_TAKEN : null;
 }
 
+/** Adds a saved reply unless its shortcut is taken or the limit is reached. The import adds them too. */
+export async function addSavedReply(
+  tx: Transaction,
+  workspaceId: string,
+  input: { shortcut: string; body: string },
+) {
+  const refused = await refusal(tx, workspaceId, input.shortcut, null);
+  if (refused !== null) return refused;
+  const [row] = await tx
+    .insert(savedReply)
+    .values({ workspaceId, ...input })
+    .returning(columns);
+  if (row === undefined) throw new Error("The saved reply insert returned no row");
+  return view(row);
+}
+
 /**
  * The saved replies routes. Each write records `workspace.changed` and wakes the open operator apps,
  * which then load the saved replies again. A lost wake only delays it until the next one.
@@ -196,16 +212,7 @@ export function registerSavedReplyRoutes(app: App, db: Database, live: Live): vo
   app.openapi(addRoute, async (c) => {
     const id = c.get("memberWorkspaceId");
     const input = c.req.valid("json");
-    const outcome = await changeWorkspace(db, live, id, async (tx) => {
-      const refused = await refusal(tx, id, input.shortcut, null);
-      if (refused !== null) return refused;
-      const [row] = await tx
-        .insert(savedReply)
-        .values({ workspaceId: id, ...input })
-        .returning(columns);
-      if (row === undefined) throw new Error("The saved reply insert returned no row");
-      return view(row);
-    });
+    const outcome = await changeWorkspace(db, live, id, (tx) => addSavedReply(tx, id, input));
     if ("error" in outcome) return c.json(outcome, 409);
     return c.json(outcome, 201);
   });

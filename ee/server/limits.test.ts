@@ -11,6 +11,10 @@ import { type App, createApp } from "../../apps/server/src/app.ts";
 import { createAuth } from "../../apps/server/src/auth.ts";
 import {
   attachment,
+  importedContact,
+  importedConversation,
+  importedFile,
+  importedMessage,
   invite as inviteTable,
   message,
   operator,
@@ -164,6 +168,43 @@ const storedBytes = async (space: NewWorkspace) => {
   return Number(result.rows[0]?.bytes ?? 0);
 };
 
+/** A file of `byteSize` bytes in a thread imported from another tool, added `createdAt`. */
+async function importedFileIn(space: NewWorkspace, byteSize: number, createdAt = new Date()) {
+  const scope = { workspaceId: space.id, source: "crisp", sourceAccount: randomUUID() };
+  const [contact] = await owner
+    .insert(importedContact)
+    .values({ ...scope, sourceId: "c" })
+    .returning();
+  const [thread] = await owner
+    .insert(importedConversation)
+    .values({ ...scope, sourceId: "s", contactId: contact?.id ?? "", startedAt: createdAt })
+    .returning();
+  const [said] = await owner
+    .insert(importedMessage)
+    .values({
+      ...scope,
+      sourceId: "m",
+      conversationId: thread?.id ?? "",
+      position: 1,
+      side: "visitor",
+      body: "",
+      note: false,
+      createdAt,
+    })
+    .returning();
+  const storageKey = `${space.id}/import-${randomUUID()}`;
+  await owner.insert(importedFile).values({
+    ...scope,
+    sourceId: "f",
+    messageId: said?.id ?? "",
+    contentType: "image/webp",
+    byteSize,
+    storageKey,
+    createdAt,
+  });
+  return storageKey;
+}
+
 const files = async (space: NewWorkspace) =>
   (await readdir(join(directory, space.id)).catch(() => [] as string[])).filter(
     (name) => !name.endsWith(".tmp"),
@@ -273,6 +314,19 @@ describe("operators: 5 per workspace on the cloud", () => {
 });
 
 describe("uploads: a byte limit per workspace on the cloud", () => {
+  test("files imported from another tool count toward the limit", async () => {
+    const space = await createWorkspace(db, "Imported usage", [SITE]);
+    const boss = await person(cloud, space);
+    await importedFileIn(space, 100);
+    const body = (await (await call(cloud, "GET", inSpace(space, "/settings"), boss)).json()) as {
+      usage: { uploadBytes: { used: number } };
+    };
+    expect(body.usage.uploadBytes.used).toBe(100);
+    await importedFileIn(space, Math.floor(imageSize * 2.5));
+    const bearer = await visitorToken(cloud, space);
+    expect((await upload(cloud, space, bearer, "192.0.2.40")).status).toBe(507);
+  });
+
   test("the sum runs under the workspace lock, so it reads only an index", async () => {
     await owner.transaction(async (tx) => {
       // The test table is tiny, so make reading the table look as costly as it would be.
@@ -445,6 +499,24 @@ describe("open streams: counted in Valkey per workspace", () => {
 });
 
 describe("uploads older than 12 months", () => {
+  test("a file imported from another tool goes after 12 months from its import", async () => {
+    const space = await createWorkspace(db, "Old import", [SITE]);
+    const past = new Date(uploadCutoff(new Date()).getTime() - 86_400_000);
+    const old = await importedFileIn(space, 10, past);
+    const kept = await importedFileIn(space, 10);
+    expect(await removeOldUploads(workerDb)).toBeGreaterThanOrEqual(1);
+    const left = await owner
+      .select({ key: importedFile.storageKey })
+      .from(importedFile)
+      .where(eq(importedFile.workspaceId, space.id));
+    expect(left.map((row) => row.key)).toEqual([kept]);
+    const queued = await owner
+      .select({ key: storageDeletion.storageKey })
+      .from(storageDeletion)
+      .where(eq(storageDeletion.workspaceId, space.id));
+    expect(queued.map((row) => row.key)).toEqual([old]);
+  });
+
   test("the cloud's worker removes them, and the message says so", async () => {
     const space = await createWorkspace(db, "Old", [SITE]);
     const bearer = await visitorToken(cloud, space);

@@ -38,6 +38,7 @@ import {
 } from "../../../../packages/widget/src/shared.ts";
 import type { CampaignDefinition } from "../campaign-schemas.ts";
 import type { Condition } from "../conditions.ts";
+import type { ImportCounts, ImportCursor, ImportOptions, Skipped } from "../imports/types.ts";
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
 const id = () => uuid("id").notNull().default(sql`gen_random_uuid()`);
@@ -2379,5 +2380,261 @@ export const contactEvent = pgTable(
       columns: [table.workspaceId, table.visitorId],
       foreignColumns: [visitor.workspaceId, visitor.id],
     }).onDelete("cascade"),
+  ],
+);
+
+export const IMPORT_STATUSES = ["running", "done", "failed", "cancelled"] as const;
+export type ImportStatus = (typeof IMPORT_STATUSES)[number];
+/** Who wrote an imported message. A bot is the old tool's automation. */
+export const IMPORTED_SIDES = ["visitor", "teammate", "bot"] as const;
+export type ImportedSide = (typeof IMPORTED_SIDES)[number];
+
+/**
+ * One import from another tool. Its credential is sealed with AES-256-GCM and cleared when the job
+ * ends. The worker finds running jobs through `import_jobs_due()`, which returns IDs only.
+ */
+export const importJob = pgTable(
+  "import_job",
+  {
+    workspaceId: ownedByWorkspace(),
+    id: id(),
+    // The tool, such as `crisp` or `csv`.
+    source: text("source").notNull(),
+    // The account in that tool, such as Crisp's website ID, which scopes every source ID.
+    sourceAccount: text("source_account").notNull(),
+    status: text("status").$type<ImportStatus>().notNull().default("running"),
+    options: jsonb("options").$type<ImportOptions>().notNull(),
+    secret: bytea("secret"),
+    cursor: jsonb("cursor").$type<ImportCursor>().notNull().default(sql`'{}'::jsonb`),
+    counts: jsonb("counts").$type<ImportCounts>().notNull().default(sql`'{}'::jsonb`),
+    skipped: jsonb("skipped").$type<Skipped[]>().notNull().default(sql`'[]'::jsonb`),
+    error: text("error"),
+    claimedUntil: timestamp("claimed_until", { withTimezone: true }),
+    createdBy: uuid("created_by").notNull(),
+    createdAt: createdAt(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.id] }),
+    foreignKey({
+      name: "import_job_created_by_fk",
+      columns: [table.workspaceId, table.createdBy],
+      foreignColumns: [workspaceMember.workspaceId, workspaceMember.operatorId],
+    }),
+    enumCheck("import_job_status", table.status, IMPORT_STATUSES),
+    check(
+      "import_job_secret_while_running",
+      sql`${table.status} = 'running' or ${table.secret} is null`,
+    ),
+    uniqueIndex("import_job_running_key")
+      .on(table.workspaceId)
+      .where(sql`${table.status} = 'running'`),
+    index("import_job_list_idx").on(table.workspaceId, table.createdAt),
+  ],
+);
+
+/** A person from the old tool. Operators find their history by email, or by a confirmed user ID. */
+export const importedContact = pgTable(
+  "imported_contact",
+  {
+    workspaceId: ownedByWorkspace(),
+    id: id(),
+    source: text("source").notNull(),
+    sourceAccount: text("source_account").notNull(),
+    sourceId: text("source_id").notNull(),
+    email: text("email"),
+    name: text("name"),
+    // The team's own user ID, set only when the team confirmed that the tool holds its app's IDs.
+    appUserId: text("app_user_id"),
+    attributes: jsonb("attributes")
+      .$type<Record<string, string>>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.id] }),
+    unique("imported_contact_source_key").on(
+      table.workspaceId,
+      table.source,
+      table.sourceAccount,
+      table.sourceId,
+    ),
+    index("imported_contact_created_idx").on(table.workspaceId, table.createdAt, table.id),
+    index("imported_contact_email_idx").on(table.workspaceId, sql`lower(${table.email})`),
+    index("imported_contact_app_user_idx")
+      .on(table.workspaceId, table.appUserId)
+      .where(sql`${table.appUserId} is not null`),
+  ],
+);
+
+export const importedConversation = pgTable(
+  "imported_conversation",
+  {
+    workspaceId: ownedByWorkspace(),
+    id: id(),
+    source: text("source").notNull(),
+    sourceAccount: text("source_account").notNull(),
+    sourceId: text("source_id").notNull(),
+    // The person who started it. Null when the tool named nobody.
+    contactId: uuid("contact_id"),
+    subject: text("subject"),
+    labels: text("labels").array().notNull().default(sql`'{}'::text[]`),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.id] }),
+    foreignKey({
+      name: "imported_conversation_contact_fk",
+      columns: [table.workspaceId, table.contactId],
+      foreignColumns: [importedContact.workspaceId, importedContact.id],
+    }).onDelete("cascade"),
+    unique("imported_conversation_source_key").on(
+      table.workspaceId,
+      table.source,
+      table.sourceAccount,
+      table.sourceId,
+    ),
+    index("imported_conversation_contact_idx").on(table.workspaceId, table.contactId),
+  ],
+);
+
+/**
+ * The other people of a thread with several, such as an Intercom group conversation. Operators see
+ * it from each of them.
+ */
+export const importedParticipant = pgTable(
+  "imported_participant",
+  {
+    workspaceId: ownedByWorkspace(),
+    conversationId: uuid("conversation_id").notNull(),
+    contactId: uuid("contact_id").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.conversationId, table.contactId] }),
+    foreignKey({
+      name: "imported_participant_conversation_fk",
+      columns: [table.workspaceId, table.conversationId],
+      foreignColumns: [importedConversation.workspaceId, importedConversation.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "imported_participant_contact_fk",
+      columns: [table.workspaceId, table.contactId],
+      foreignColumns: [importedContact.workspaceId, importedContact.id],
+    }).onDelete("cascade"),
+    index("imported_participant_contact_idx").on(table.workspaceId, table.contactId),
+  ],
+);
+
+export const importedMessage = pgTable(
+  "imported_message",
+  {
+    workspaceId: ownedByWorkspace(),
+    id: id(),
+    source: text("source").notNull(),
+    sourceAccount: text("source_account").notNull(),
+    // Includes the conversation's ID where the tool's message IDs are local to a conversation.
+    sourceId: text("source_id").notNull(),
+    conversationId: uuid("conversation_id").notNull(),
+    // Its order in the source, such as a timestamp in milliseconds. The thread sorts by it.
+    position: bigint("position", { mode: "number" }).notNull(),
+    side: text("side").$type<ImportedSide>().notNull(),
+    // The name the old tool showed, kept even when no member matches.
+    authorName: text("author_name"),
+    // The member whose email matched the old teammate's, or null.
+    operatorId: uuid("operator_id"),
+    // Dinghy Markdown.
+    body: text("body").notNull(),
+    // Only the team saw it in the old tool.
+    note: boolean("note").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.id] }),
+    foreignKey({
+      name: "imported_message_conversation_fk",
+      columns: [table.workspaceId, table.conversationId],
+      foreignColumns: [importedConversation.workspaceId, importedConversation.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "imported_message_operator_fk",
+      columns: [table.workspaceId, table.operatorId],
+      foreignColumns: [workspaceMember.workspaceId, workspaceMember.operatorId],
+    }),
+    enumCheck("imported_message_side", table.side, IMPORTED_SIDES),
+    unique("imported_message_source_key").on(
+      table.workspaceId,
+      table.source,
+      table.sourceAccount,
+      table.sourceId,
+    ),
+    index("imported_message_conversation_idx").on(
+      table.workspaceId,
+      table.conversationId,
+      table.position,
+    ),
+    index("imported_message_workspace_body_trgm_idx").using(
+      "gin",
+      table.workspaceId,
+      table.body.op("gin_trgm_ops"),
+    ),
+  ],
+);
+
+/** An imported message's image or file, stored like an attachment and counted in the same quota. */
+export const importedFile = pgTable(
+  "imported_file",
+  {
+    workspaceId: ownedByWorkspace(),
+    id: id(),
+    source: text("source").notNull(),
+    sourceAccount: text("source_account").notNull(),
+    sourceId: text("source_id").notNull(),
+    messageId: uuid("message_id").notNull(),
+    // The cleaned file name. An image has none.
+    name: text("name"),
+    contentType: text("content_type").notNull(),
+    byteSize: bigint("byte_size", { mode: "number" }).notNull(),
+    storageKey: text("storage_key").notNull(),
+    // The import time, not the source's.
+    createdAt: createdAt(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.id] }),
+    foreignKey({
+      name: "imported_file_message_fk",
+      columns: [table.workspaceId, table.messageId],
+      foreignColumns: [importedMessage.workspaceId, importedMessage.id],
+    }).onDelete("cascade"),
+    unique("imported_file_source_key").on(
+      table.workspaceId,
+      table.source,
+      table.sourceAccount,
+      table.sourceId,
+    ),
+    index("imported_file_message_idx").on(table.workspaceId, table.messageId),
+    index("imported_file_bytes_idx").on(table.workspaceId, table.byteSize),
+    index("imported_file_created_idx").on(table.createdAt),
+  ],
+);
+
+/**
+ * An object an import stores before the page that uses it commits. The row comes first, so a worker
+ * that stops between the upload and the commit leaves a key that the job's next page, the worker's
+ * sweep of ended jobs (`import_staged_ended()`), retention or the workspace's purge can delete.
+ */
+export const importStagedFile = pgTable(
+  "import_staged_file",
+  {
+    workspaceId: ownedByWorkspace(),
+    storageKey: text("storage_key").notNull(),
+    jobId: uuid("job_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.storageKey] }),
+    index("import_staged_file_job_idx").on(table.workspaceId, table.jobId),
+    index("import_staged_file_created_idx").on(table.createdAt),
   ],
 );

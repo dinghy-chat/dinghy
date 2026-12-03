@@ -8151,7 +8151,7 @@ button.quote:hover {
 }
 /* What's new is a sheet on the right, full height. Its head and foot stay while the updates scroll
    under them. The body itself scrolls, so Page Down works while Close has focus. */
-.dialog.updates {
+.dialog:is(.updates, .sheet) {
   width: min(480px, calc(100vw - 32px));
   max-width: none;
   height: calc(100dvh - 32px);
@@ -8166,7 +8166,7 @@ button.quote:hover {
     transform: translateX(24px);
   }
 }
-.updates .dialog-body {
+:is(.updates, .sheet) .dialog-body {
   display: flex;
   flex-direction: column;
   gap: 0;
@@ -9407,4 +9407,122 @@ button.quote:hover {
 }
 .live-people .gull-pane h3 {
   font-size: 21px;
+}
+
+/* An imported conversation, read-only, in the same sheet as What's new. */
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 24px 28px 4px;
+}
+.sheet-head h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sheet-head .icon-button {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  margin-right: -8px;
+}
+.sheet-line {
+  padding: 0 28px 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--mute);
+  font-size: 13.5px;
+}
+.sheet .nothing {
+  padding: 24px 28px;
+}
+.imported-log {
+  flex: 1;
+  padding: 20px 28px;
+}
+.imported-log :is(.msg, .shot) {
+  max-width: 85%;
+}
+@media (max-width: 480px) {
+  .dialog.sheet {
+    width: 100vw;
+    height: 100dvh;
+    margin: 0;
+    border-radius: 0;
+  }
+  .sheet-head {
+    padding: max(18px, env(safe-area-inset-top)) 20px 4px;
+  }
+  .sheet-line {
+    padding: 0 20px 12px;
+  }
+  .imported-log {
+    padding: 16px 20px max(16px, env(safe-area-inset-bottom));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dialog.sheet {
+    animation: none;
+  }
+}
+/* Settings > Import: a tool, a teammate or a past import has no icon, so its row is text and tools. */
+.item-row.tool-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.tool-row .item-name {
+  white-space: normal;
+}
+.import-steps {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 22px;
+  list-style: decimal;
+  color: var(--text);
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+.import-ids,
+.import-skipped,
+.import-names {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+.import-ids code {
+  font: 13px / 1.4 var(--mono);
+}
+.import-skipped {
+  max-height: 320px;
+  overflow-y: auto;
+}
+.import-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--navy);
+  font-weight: 600;
+}
+.import-progress .spinner {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--line);
+  border-top-color: var(--blue);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .import-progress .spinner {
+    animation: none;
+  }
+}
+/* Inbox search: the imported conversations under their own heading, below the live ones. */
+.list-subhead {
+  margin: 8px 24px 4px;
+  color: var(--mute);
+  font: 650 13px / 1.3 var(--body);
 }

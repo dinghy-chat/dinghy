@@ -49,4 +49,4 @@ Dinghy has no AI of its own. If you want a bot, connect your own agent through M
 
 ## Switching from Intercom
 
-Dinghy can’t import Intercom conversations. [Switch your site to Dinghy](/compare/#moving-over-from-another-chat). If you showed signed-in users in Intercom, [set up signed-in users in Dinghy](/docs/add-to-your-site#show-who-is-chatting) with a token your server signs.
+Import your Intercom history in **Settings > Import**. [Switch from Intercom to Dinghy](/switch/intercom).

@@ -20,7 +20,7 @@ import {
   THUMBNAIL_SIZE_PX,
   type Uploads,
 } from "./uploads.ts";
-import { guardedLookup, hasPrivateLiteral, PUBLIC_ONLY } from "./webhooks.ts";
+import { guardedLookup, mayFetch, PUBLIC_ONLY } from "./webhooks.ts";
 
 /** One deadline for a page and its image, DNS and TLS included. */
 const FETCH_DEADLINE_MS = 5000;
@@ -56,13 +56,6 @@ interface FetchedPreview {
   /** The thumbnail, as WebP. */
   image: Buffer | null;
 }
-
-const mayFetch = (url: URL) =>
-  (url.protocol === "http:" || url.protocol === "https:") &&
-  url.port === "" &&
-  url.username === "" &&
-  url.password === "" &&
-  !hasPrivateLiteral(url);
 
 function get(url: URL, network: PreviewNetwork, signal: AbortSignal): Promise<IncomingMessage> {
   const send = url.protocol === "https:" ? httpsRequest : httpRequest;

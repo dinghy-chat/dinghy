@@ -20,6 +20,8 @@ import { openRuns, runCampaignRuns } from "./campaign-runs.ts";
 import { endDueCampaigns } from "./campaigns.ts";
 import { workerHeartbeat } from "./db/schema.ts";
 import type { Database } from "./db/tenant.ts";
+import { type ImportRunner, runImports } from "./imports/index.ts";
+import { type Limits, NO_LIMITS } from "./limits.ts";
 import { noLive, type Signals } from "./live.ts";
 import { MAIL_CONNECTIONS, type Mailer } from "./mailer.ts";
 import type { NativePush } from "./native-push.ts";
@@ -88,6 +90,10 @@ interface WorkerOptions {
   webhooks?: WebhookPolicy;
   /** Dinghy Cloud's settings, read by `ee/`. Without billing, no subscription lifecycle runs. */
   cloud?: CloudSettings | undefined;
+  /** The plan's storage limit, which imported files count against. None on a self-hosted install. */
+  limits?: Limits;
+  /** Where imports' requests go. Tests replace it, because the tools are on the internet. */
+  importTransport?: ImportRunner["transport"];
   /** Wakes open inboxes after a billing change. */
   signals?: Signals | undefined;
   /** Holds the site's hours, which the worker copies to Postgres. Without it, none are copied. */
@@ -113,6 +119,8 @@ const IN_FLIGHT = 20;
 /** How long a claimed delivery or deletion stays with this worker before another may take it. */
 const CLAIM_MS = MINUTE_MS;
 const FAN_OUT_BATCH = 50;
+/** Import jobs that get a page in one pass of the import loop. */
+const IMPORT_BATCH = 5;
 const PRUNE_EVERY_MS = 60 * MINUTE_MS;
 const LIFECYCLE_EVERY_MS = MINUTE_MS;
 /** How often the site's hours go from Valkey to Postgres, which is how far behind Postgres can be. */
@@ -183,6 +191,8 @@ export function startWorker({
   uploads,
   webhooks = PUBLIC_ONLY,
   cloud,
+  limits = NO_LIMITS,
+  importTransport,
   signals = noLive,
   valkey,
   publicUrl,
@@ -464,13 +474,31 @@ export function startWorker({
     }
   })();
 
+  const importRunner: ImportRunner = {
+    db: appDb,
+    finder: db,
+    store,
+    limits,
+    authSecret: secret,
+    logger,
+    transport: importTransport,
+  };
+  const importing = (async () => {
+    while (!stopping.signal.aborted) {
+      const busy = await stage("imports", () => runImports(importRunner, IMPORT_BATCH));
+      if (!busy) await delay(pollMs, undefined, { signal: stopping.signal }).catch(() => {});
+    }
+  })();
+
   logger.info("worker started");
   return {
     async stop() {
       stopping.abort(new Error("The worker is stopping"));
       wake();
       await Promise.race([
-        running.then(() => Promise.allSettled([...inFlight, ...hooksInFlight, sweepRun])),
+        running.then(() =>
+          Promise.allSettled([...inFlight, ...hooksInFlight, sweepRun, importing]),
+        ),
         delay(STOP_WAIT_MS, undefined, { ref: false }),
       ]);
       logger.info("worker stopped");

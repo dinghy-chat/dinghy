@@ -22,6 +22,14 @@ export interface Update {
 /** Newest first. Add a new entry at the top, in the pull request that makes the change. */
 export const UPDATES: Update[] = [
   {
+    id: "import-from-another-tool",
+    date: "2026-12-03",
+    kind: "feature",
+    title: "Bring your history from another chat tool",
+    text: "Settings > Import brings your contacts, past conversations, saved replies and labels from Crisp, Intercom, Help Scout, Front, Drift, Zendesk, Freshdesk, Freshchat, Gorgias, LiveChat, Chatwoot, Papercups, Tidio, tawk.to or Olark, or from CSV files for any tool. Imported history is for your team. It shows read-only beside a contact's chat, on their contact page and in search.",
+    docs: "operator-guide#import-from-another-chat-tool",
+  },
+  {
     id: "widget-conversation-ux",
     date: "2026-12-03",
     kind: "improvement",

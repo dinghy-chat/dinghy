@@ -527,6 +527,8 @@ export interface paths {
           content: {
             "application/json": {
               conversations: components["schemas"]["FoundConversation"][];
+              /** @description Conversations imported from another tool whose text, or whose contact's name or email, holds the search, newest first, at most 20. They open read-only. */
+              imported: components["schemas"]["ImportedConversation"][];
             };
           };
         };
@@ -7728,6 +7730,7 @@ export interface components {
           | "email_unavailable"
           | "forbidden"
           | "human_handling"
+          | "import_running"
           | "grant_limit"
           | "internal_error"
           | "invalid_client"
@@ -7770,6 +7773,7 @@ export interface components {
           | "send_email_required"
           | "send_mode_required"
           | "signed_in"
+          | "source_refused"
           | "sign_in_again"
           | "site_limit"
           | "storage_full"
@@ -8246,6 +8250,18 @@ export interface components {
     FoundConversation: components["schemas"]["Conversation"] & {
       matchCount: number;
     };
+    ImportedConversation: {
+      id: string;
+      source: string;
+      subject: string | null;
+      labels: string[];
+      startedAt: string;
+      endedAt: string | null;
+      messageCount: number;
+      preview: string | null;
+      contactName: string | null;
+      contactEmail: string | null;
+    };
     Draft: {
       id: string;
       conversationId: string;
@@ -8579,6 +8595,86 @@ export interface components {
         contacts: number;
         /** @description When one of them last did it */
         lastAt: string;
+      }[];
+    };
+    ImportJob: {
+      id: string;
+      source: string;
+      /** @enum {string} */
+      status: "running" | "done" | "failed" | "cancelled";
+      bring: ("contacts" | "conversations" | "savedReplies" | "labels" | "businessHours")[];
+      appUserIdsConfirmed: boolean;
+      counts: {
+        contacts?: number;
+        conversations?: number;
+        savedReplies?: number;
+        labels?: number;
+        businessHours?: number;
+        messages?: number;
+        files?: number;
+      };
+      skipped: {
+        name: string;
+        /** @enum {string} */
+        reason:
+          | "shortcut_taken"
+          | "shortcut_invalid"
+          | "saved_reply_limit"
+          | "label_limit"
+          | "hours_set"
+          | "no_identity"
+          | "file_unavailable"
+          | "file_not_allowed"
+          | "storage_full";
+      }[];
+      /** @description Why it failed: `workspace_closed`, `key_unreadable`, `write_failed`, or the tool's own message. */
+      error: string | null;
+      retryAt: string | null;
+      createdAt: string;
+      finishedAt: string | null;
+    };
+    ImportPreview: {
+      counts: {
+        contacts?: number | null;
+        conversations?: number | null;
+        savedReplies?: number | null;
+        labels?: number | null;
+        businessHours?: number | null;
+      };
+      sampleAppUserIds: string[];
+      teammates: {
+        sourceId: string;
+        name: string;
+        email: string | null;
+        operatorId: string | null;
+      }[];
+    };
+    ImportedContact: {
+      id: string;
+      source: string;
+      name: string | null;
+      email: string | null;
+      appUserId: string | null;
+      attributes: {
+        [key: string]: string;
+      };
+      createdAt: string;
+    };
+    ImportedMessage: {
+      id: string;
+      /** @enum {string} */
+      side: "visitor" | "teammate" | "bot";
+      authorName: string | null;
+      operatorId: string | null;
+      body: string;
+      note: boolean;
+      createdAt: string;
+      files: {
+        id: string;
+        name: string | null;
+        contentType: string;
+        size: number;
+        url: string;
       }[];
     };
     OutboundMessage: {

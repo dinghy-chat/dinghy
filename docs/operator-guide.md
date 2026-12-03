@@ -273,6 +273,33 @@ The hours repeat every week. For a holiday, change that week's ranges and the aw
 
 **Settings > Labels** lists the workspace's labels, for owners and admins. **New label** asks for a **Name**, up to 40 characters, and a **Color**, one of eight. **Edit** renames or recolors one, and **Delete** takes it off every conversation that has it. No two labels share a name, whatever the case, so "Billing" and "billing" are one label. Anyone on the team adds new labels from a conversation too, with **L**.
 
+### Import from another chat tool
+
+**Settings > Import** brings your contacts and past conversations from another chat tool, for owners and admins. Pick the tool, follow its steps to get a key, and select **Check**: Dinghy reads a sample and shows about how much it will bring. Choose what to bring, then start. The import runs in the background, so you can leave the page, and live chat goes on as usual. **Cancel** stops it, and what came in stays. The summary lists what came in and what was left out, and why.
+
+- **Crisp** brings contacts, conversations with their notes and files, and segments as labels. Its API has no saved replies, so export your shortcuts from Crisp and bring them with **A CSV file**.
+- **Intercom** brings contacts with their user IDs, conversations with their notes and files, and tags as labels. It asks for the workspace ID from Intercom's address and an access token from a Developer Hub app. Its API has no macros or office hours.
+- **Help Scout** brings customers, conversations with their notes and files, tags as labels, and saved replies from every inbox. It asks for the App ID and App Secret of an app under **Your Profile > My Apps**. Help Scout keeps no user IDs from your app.
+- **Front** brings contacts, conversations with their files, comments as notes, tags as labels, and message templates as saved replies. It asks for an API token with read access. Its API has no business hours.
+- **Drift** brings conversations with their private notes and files, each person with their user ID, and tags as labels. Its API lists only people who chatted. Drift shuts down on January 31, 2027.
+- **Zendesk** brings users, tickets with their comments, notes, files and Messaging transcripts, tags as labels, and macros as saved replies. It needs an API token and an admin's email. Messaging chats that never became a ticket, Classic Chat history and business hours stay in Zendesk.
+- **Freshdesk** brings contacts, tickets with their replies, notes and files, tags as labels, and canned responses as saved replies. Use an admin's API key, so the import sees every ticket. Freshdesk does not mark replies from bots, so they come in as teammate replies.
+- **Freshchat** brings contacts, with your app's user IDs, and matches your teammates. Its API has no list of all conversations, so chat history stays in Freshchat.
+- **Gorgias** brings customers, tickets with their messages, internal notes and files, tags as labels, and macros as saved replies. Its API has no business hours.
+- **LiveChat** brings archived chats with their internal messages and files, the customers in them, tags as labels and canned responses as saved replies, with a personal access token from the Text Developer Console. A canned response's first tag becomes its shortcut. Customers who never chatted stay in LiveChat.
+- **Chatwoot** brings contacts with their identifiers, conversations with their private notes and files, labels and canned responses, from Chatwoot Cloud or your own instance. Use an administrator's access token, so it sees every inbox.
+- **Papercups** brings customers with their external IDs, conversations with their notes, bot messages and files, and tags as labels, from your instance with an API key. Archived conversations stay out.
+- **Tidio** brings contacts with their distinct IDs, and each contact's messages as one conversation, on the Plus and Premium plans. Its API has no notes, files, tags or saved replies.
+- **tawk.to** brings visitors, chats with their whispers as notes and files, and tags as labels, from the ZIP files of its Inbox export. Shortcuts and tickets stay in tawk.to, and replies keep their tawk.to names, because the export has no teammate emails.
+- **Olark** brings the contacts with an email from its transcript report. The report holds no message text, so conversations stay in Olark.
+- **A CSV file** works for any tool: a contacts file with `email`, `name` and `user_id` columns, where every other column becomes an attribute, and a saved replies file with `shortcut` and `text` columns.
+
+A teammate from the old tool shows as the member with the same email. Invite the others first, so their replies keep their names. Dinghy deletes the key when the import ends, so **Import again** asks for it again, and brings only what is new.
+
+Imported history is for your team, and visitors never see it. Earlier conversations show under **Earlier conversations from** the tool's name, in the conversation's side panel and on the contact page, for a contact with the same email or the same confirmed user ID. An email does not match when both have user IDs and they differ. They open read-only. **Contacts** lists the imported people who have not chatted yet, and deleting a contact deletes the imported contacts that match it. Search shows imported conversations under their own heading.
+
+If your tool's user IDs are the ones your app signs in for [signed-in users](add-to-your-site.md#show-who-is-chatting), answer yes when Check asks. Then imported contacts also match your contacts by user ID. **Import again** takes the user IDs the tool has now. Answer no on a later import, and the contacts it brings lose their user IDs.
+
 **Settings > Workspace** is for owners and admins. It has these sections:
 
 - **Workspace name**: owners and admins change it here, and the sidebar shows the new name at once.

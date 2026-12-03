@@ -189,6 +189,22 @@ async function refusal(
   return (counts?.taken ?? 0) > 0 ? NAME_TAKEN : null;
 }
 
+/** Adds a label unless one has its name or the workspace has LABELS_MAX. The import adds them too. */
+export async function addLabel(
+  tx: Transaction,
+  workspaceId: string,
+  input: { name: string; color?: (typeof label.$inferInsert)["color"] },
+) {
+  const refused = await refusal(tx, workspaceId, input.name, null);
+  if (refused !== null) return refused;
+  const [row] = await tx
+    .insert(label)
+    .values({ workspaceId, ...input })
+    .returning(columns);
+  if (row === undefined) throw new Error("The label insert returned no row");
+  return row;
+}
+
 /** What putting a label on a conversation, or taking it off, did. */
 type LabelOutcome = "changed" | "unchanged" | "missing";
 
@@ -263,16 +279,7 @@ export function registerLabelRoutes(app: App, db: Database, live: Live): void {
   app.openapi(addRoute, async (c) => {
     const id = c.get("memberWorkspaceId");
     const input = c.req.valid("json");
-    const outcome = await changeWorkspace(db, live, id, async (tx) => {
-      const refused = await refusal(tx, id, input.name, null);
-      if (refused !== null) return refused;
-      const [row] = await tx
-        .insert(label)
-        .values({ workspaceId: id, ...input })
-        .returning(columns);
-      if (row === undefined) throw new Error("The label insert returned no row");
-      return row;
-    });
+    const outcome = await changeWorkspace(db, live, id, (tx) => addLabel(tx, id, input));
     if ("error" in outcome) return c.json(outcome, 409);
     return c.json(outcome, 201);
   });

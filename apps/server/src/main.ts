@@ -190,6 +190,7 @@ if (role === "worker" || role === "all") {
     db: workerDb,
     appDb: drizzle(appPool, { schema }),
     cloud,
+    limits: cloudLimits(cloud, publisher, logger) ?? NO_LIMITS,
     signals,
     valkey: publisher,
     logger,

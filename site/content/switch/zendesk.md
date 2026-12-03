@@ -1,0 +1,91 @@
+---
+title: How to switch from Zendesk to Dinghy | Dinghy
+nav: Zendesk
+description: Import Zendesk tickets and their Messaging transcripts, then replace the Zendesk website widget with Dinghy.
+date: 2026-12-03
+updated: 2026-12-03
+order: 7
+card: Replace Messaging or Web Widget (Classic)
+---
+
+# Switch from Zendesk to Dinghy
+
+Check whether your site uses Messaging or classic Chat before you look for the widget code.
+
+## What moves and what doesn't
+
+| What you use | What happens when you switch |
+| --- | --- |
+| Chat on your site | Replace the widget. New chats go to your Dinghy inbox. |
+| Contacts | Import end users and any app user IDs stored as external IDs. |
+| Old conversations | Import tickets with comments, private notes, files, bot messages and Messaging transcripts on those tickets. |
+| Saved replies or canned responses | Import active macros as saved replies. |
+| Labels | Import the 100 most used ticket tags as labels. |
+| Operators | Dinghy matches teammates by email. Invite teammates who have yet to join your workspace. |
+| Business hours | Set your hours and time zone in **Settings > Business hours**. |
+| Signed-in users | Set up identity with a token your server signs for Dinghy. |
+| Bots or AI | Set up your bot or AI again if you need it. |
+
+## Before you start
+
+Check [which Zendesk widget](https://support.zendesk.com/hc/en-us/articles/4408825493914-Which-Zendesk-widget-do-I-have-with-my-account-and-website) your website uses. Make a list of any ticket forms or help center links you want to keep on your site.
+
+Set up your Dinghy workspace. Make sure you can edit and publish your website. If you have a test site, try Dinghy there first.
+
+## Step by step
+
+1. [Import your history](#import-your-history) about a week before you switch.
+2. **Find the Zendesk widget code.** For Messaging, go to **Admin Center > Channels > Messaging and social > Messaging**. Open your **Web Widget** and find its code under **Installation**. [Zendesk installation guide](https://support.zendesk.com/hc/en-us/articles/4500748175258-Installing-the-Web-Widget-for-messaging)
+3. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
+4. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
+5. **Replace the widget.** If you use [Web Widget (Classic)](https://support.zendesk.com/hc/en-us/articles/4408821673242-Adding-Web-Widget-Classic-to-your-website-or-help-center), remove its code instead. Remove the widget script from every page you want to switch. Paste the Dinghy tag where the old snippet was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
+6. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget.
+7. On switch day, use **Import again** to bring what is new.
+
+## Recreate your setup
+
+- Enter the business hours from your Zendesk schedule in **Settings > Business hours**. Check the time zone.
+- If your site has logins, [set up signed-in users](/docs/add-to-your-site#show-who-is-chatting). Use the user ID from your own app when your server signs the token.
+- If you used a Zendesk AI agent, you can [connect your own bot through the API or MCP](/docs/agents). Replies start as drafts for your team to review.
+
+## Import your history
+
+You need to be an owner or admin of your Dinghy workspace.
+
+1. In Zendesk, open **Admin Center > Apps and integrations > APIs > API tokens**.
+2. Click **Add API token**. Turn on token access first if Zendesk asks.
+3. In **Settings > Import**, choose **Zendesk**. Enter the API token, your subdomain and an admin’s email.
+
+Click **Check** to see what Dinghy finds. Choose contacts, conversations, labels and saved replies. Messaging chats without a ticket and Classic Chat history stay in Zendesk. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app. Dinghy then also matches contacts by these IDs.
+
+Dinghy matches teammates by email. Use **Invite** for the others before you start.
+
+Set your business hours in Dinghy.
+
+Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
+
+Imported history is for your team. Open **Earlier conversations from Zendesk** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Zendesk** tag.
+
+Import about a week before you switch. On switch day, use **Import again** and enter the key again. Dinghy adds only what is new.
+
+If you use standalone Zendesk Chat, save transcripts from **History > Actions > Export chat transcripts**. For other Classic Chat accounts, open the ticket linked to the chat to see its history. [Zendesk Chat history guide](https://support.zendesk.com/hc/en-us/articles/4408893866778-Reviewing-and-exporting-past-chats-in-History)
+
+If you can, keep your old inbox open for a few weeks to finish open chats.
+
+## Questions
+
+### Can I import my Zendesk history into Dinghy?
+
+Yes. Choose **Zendesk** in **Settings > Import** to bring tickets and their Messaging transcripts. Chats without a ticket and Classic Chat history stay in Zendesk.
+
+### Will my visitors notice the switch?
+
+Visitors will see the Dinghy chat button and a new chat window. Their earlier chats stay out of the new widget.
+
+### Can I run both chats at once?
+
+If you still have access to the old chat, you can test Dinghy on a separate page or site. Use one chat widget per live page so visitors know where to write.
+
+### Can I keep Zendesk for email tickets?
+
+Yes. Leave your ticket setup in place and switch the chat on your website.

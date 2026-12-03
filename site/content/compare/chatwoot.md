@@ -57,10 +57,10 @@ You get a shared inbox with saved replies, labels and [campaigns](/blog/proactiv
 
 ## Moving over
 
-Keep access to your Chatwoot history. Dinghy starts with an empty inbox.
+Import your Chatwoot history in **Settings > Import**. [Switch from Chatwoot to Dinghy](/switch/chatwoot).
 
 1. Set up Dinghy on a test page. Add that page's origin in **Settings > Install**.
 2. Send a test message from the widget. Reply from the shared inbox and check the visitor receives it.
 3. Add your production site's origin. Replace the Chatwoot widget tag with the Dinghy tag when your team is ready to switch.
 
-Keep the previous widget tag handy so you can restore it if necessary. See [how to add the chat to your website](/docs/add-to-your-site).
+Keep the previous widget tag handy so you can restore it if necessary. See [how to switch from Chatwoot to Dinghy](/switch/chatwoot).

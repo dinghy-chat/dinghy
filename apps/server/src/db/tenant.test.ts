@@ -260,6 +260,8 @@ describe("migrations", () => {
       draft_change_request_operator_fk: "a member's removal, which only the purge does",
       outbound_message_sender_fk: "a member's removal, which only the purge does",
       campaign_author_operator_fk: "a member's removal, which only the purge does",
+      import_job_created_by_fk: "a member's removal, which only the purge does",
+      imported_message_operator_fk: "a member's removal, which the purge does after the messages",
     };
     const result = await owner.execute<{ name: string }>(sql`
       select c.conname as name from pg_constraint c

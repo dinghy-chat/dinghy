@@ -2,10 +2,11 @@
 // What the team knows about a visitor, in folds: the right panel of a conversation and the contact
 // page show the same sections.
 import { Fragment, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ContactDetail, Conversation, Member, PageView } from "./api.ts";
-import { MINUTE_MS, shortTime } from "./format.ts";
+import type { ContactDetail, Conversation, ImportedConversation, Member, PageView } from "./api.ts";
+import { MINUTE_MS, shortDate, shortTime } from "./format.ts";
 import { HandlerSelect } from "./handler.tsx";
 import { Icon, type IconName } from "./icons.tsx";
+import { bySource, importedFacts, importedTitle, toolInSentence } from "./imported.tsx";
 import { LabelPicker, type LabelPicks } from "./labels.tsx";
 import { countryName, flag, languageName, localTime } from "./place.ts";
 import { readStored, store } from "./stored.ts";
@@ -35,7 +36,7 @@ function Section({
   children,
 }: {
   id: string;
-  title: TextId;
+  title: string;
   /** How many items the fold holds, shown beside its title. */
   count?: number;
   children: ReactNode;
@@ -43,7 +44,7 @@ function Section({
   const key = `dinghy.panel.${id}`;
   const [open, setOpen] = useState(() => readStored(key) !== "closed");
   return (
-    <section className="fold" aria-label={t(title)}>
+    <section className="fold" aria-label={title}>
       <h3>
         <button
           type="button"
@@ -53,7 +54,7 @@ function Section({
             setOpen(!open);
           }}
         >
-          {t(title)}
+          {title}
           {count !== undefined && <span className="fold-count">{count}</span>}
           <span className="fold-chevron">
             <Icon name="chevron" size={12} />
@@ -397,6 +398,30 @@ function ConversationLinks({
   );
 }
 
+/** Conversations from another tool, as links that open each one read-only. */
+function EarlierLinks({
+  conversations,
+  onOpen,
+}: {
+  conversations: ImportedConversation[];
+  onOpen(id: string): void;
+}) {
+  return (
+    <ul className="conversation-links">
+      {conversations.map((one) => (
+        <li key={one.id}>
+          <button type="button" className="text-button" onClick={() => onOpen(one.id)}>
+            <span className="link-preview">{importedTitle(one)}</span>
+            <small>
+              {shortDate(one.startedAt)} · {importedFacts(one)}
+            </small>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** The team's private note. It saves when the field loses focus. */
 export function NoteField({
   note,
@@ -447,7 +472,9 @@ function ContactFolds({
   online,
   pages,
   conversationId,
+  earlier,
   onOpenConversation,
+  onOpenEarlier,
   onNote,
 }: {
   /** Null until it loads: the sections from it wait. */
@@ -458,7 +485,10 @@ function ContactFolds({
   pages: PageView[];
   /** The conversation on screen, left out of the list. */
   conversationId: string;
+  /** The person's conversations from another tool. */
+  earlier: ImportedConversation[];
   onOpenConversation(id: string, status: "open" | "closed"): void;
+  onOpenEarlier(id: string): void;
   onNote(note: string | null): Promise<unknown>;
 }) {
   // With the conversations of other visitors with the same email: often the same person, signed
@@ -469,22 +499,32 @@ function ContactFolds({
   return (
     <>
       {hasDetails(visitor) && (
-        <Section id="details" title="panelDetails">
+        <Section id="details" title={t("panelDetails")}>
           <ContactDetails {...visitor} />
         </Section>
       )}
       {pages.length > 0 && (
-        <Section id="journey" title="pagesVisited" count={pages.length}>
+        <Section id="journey" title={t("pagesVisited")} count={pages.length}>
           <PageJourney pages={pages} online={online} />
         </Section>
       )}
       {others.length > 0 && (
-        <Section id="conversations" title="panelOtherConversations" count={others.length}>
+        <Section id="conversations" title={t("panelOtherConversations")} count={others.length}>
           <ConversationLinks conversations={others} onOpen={onOpenConversation} />
         </Section>
       )}
+      {bySource(earlier).map((group) => (
+        <Section
+          key={group.source}
+          id={`earlier-${group.source}`}
+          title={t("importedEarlier", { tool: toolInSentence(group.source) })}
+          count={group.conversations.length}
+        >
+          <EarlierLinks conversations={group.conversations} onOpen={onOpenEarlier} />
+        </Section>
+      ))}
       {contact !== null && (
-        <Section id="note" title="panelNote">
+        <Section id="note" title={t("panelNote")}>
           <NoteField note={contact.note} onSave={onNote} />
         </Section>
       )}
@@ -508,6 +548,8 @@ export function VisitorPanel({
   onGiveBack,
   onOpenContact,
   onOpenConversation,
+  earlier,
+  onOpenEarlier,
   onNote,
   onClose,
 }: {
@@ -528,6 +570,9 @@ export function VisitorPanel({
   onGiveBack(): void;
   onOpenContact(): void;
   onOpenConversation(id: string, status: "open" | "closed"): void;
+  /** The visitor's conversations from another tool, which open read-only. */
+  earlier: ImportedConversation[];
+  onOpenEarlier(id: string): void;
   onNote(note: string | null): Promise<unknown>;
   onClose(): void;
 }) {
@@ -610,7 +655,9 @@ export function VisitorPanel({
         online={online === true}
         pages={pages}
         conversationId={conversation.id}
+        earlier={earlier}
         onOpenConversation={onOpenConversation}
+        onOpenEarlier={onOpenEarlier}
         onNote={onNote}
       />
     </aside>

@@ -53,4 +53,4 @@ Some teams keep Help Scout for email and use Dinghy for chat.
 
 ## Moving over
 
-Dinghy can’t import Help Scout conversations. You can turn off chat in Beacon and keep the rest of Beacon on your site. [Switch your site to Dinghy](/compare/#moving-over-from-another-chat).
+Import your Help Scout history in **Settings > Import**. [Switch from Help Scout to Dinghy](/switch/help-scout).

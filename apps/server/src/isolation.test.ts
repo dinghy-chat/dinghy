@@ -30,6 +30,11 @@ import {
   draftReply,
   emailStop,
   event,
+  importedContact,
+  importedConversation,
+  importedFile,
+  importedMessage,
+  importJob,
   invite,
   label,
   message,
@@ -152,6 +157,8 @@ interface World {
   outboundB: { id: string };
   /** A live campaign in the other workspace. */
   campaignB: { id: string; key: string };
+  /** A running import and its history in the other workspace, and the file's signed address. */
+  importB: ImportedB;
   /** Strings that belong to someone else, for each kind of caller. */
   secrets: { two: string; b: string };
   widget(
@@ -168,6 +175,91 @@ interface World {
 }
 
 const inWorkspace = (id: string, path = "") => `/v1/operator/workspaces/${id}${path}`;
+
+interface ImportedB {
+  jobId: string;
+  contactId: string;
+  conversationId: string;
+  fileUrl: string;
+  /** Visitor one's email, which the other workspace's contact shares. */
+  email: string;
+  secret: string;
+}
+
+/** History in the other workspace, written straight to the database, that matches visitor one. */
+async function importIn(
+  b: NewWorkspace,
+  createdBy: string,
+  one: VisitorWorld,
+  fileUrl: (workspaceId: string, fileId: string) => string,
+): Promise<ImportedB> {
+  const scope = { workspaceId: b.id, source: "crisp", sourceAccount: randomUUID() };
+  const email = `shared-${randomUUID()}@example.com`;
+  const userId = `shared-${randomUUID()}`;
+  const secret = "their imported secret";
+  await owner.update(visitor).set({ email }).where(eq(visitor.id, one.id));
+  const [job] = await owner
+    .insert(importJob)
+    .values({
+      ...scope,
+      options: { bring: ["conversations"], teammates: {}, appUserIdsConfirmed: true },
+      secret: Buffer.from("sealed"),
+      createdBy,
+    })
+    .returning();
+  const [contact] = await owner
+    .insert(importedContact)
+    .values({ ...scope, sourceId: "c", email, name: secret, appUserId: userId })
+    .returning();
+  const [conversation] = await owner
+    .insert(importedConversation)
+    .values({
+      ...scope,
+      sourceId: "s",
+      contactId: contact?.id ?? "",
+      subject: secret,
+      labels: [],
+      startedAt: new Date(),
+    })
+    .returning();
+  const [said] = await owner
+    .insert(importedMessage)
+    .values({
+      ...scope,
+      sourceId: "m",
+      conversationId: conversation?.id ?? "",
+      position: 1,
+      side: "visitor",
+      body: secret,
+      note: false,
+      createdAt: new Date(),
+    })
+    .returning();
+  const [file] = await owner
+    .insert(importedFile)
+    .values({
+      ...scope,
+      sourceId: "f",
+      messageId: said?.id ?? "",
+      name: "secret.pdf",
+      contentType: "application/octet-stream",
+      byteSize: 6,
+      storageKey: `${b.id}/import-${randomUUID()}`,
+    })
+    .returning();
+  return {
+    jobId: job?.id ?? "",
+    contactId: contact?.id ?? "",
+    conversationId: conversation?.id ?? "",
+    fileUrl: fileUrl(b.id, file?.id ?? ""),
+    email,
+    secret,
+  };
+}
+
+const importJobRow = (id: string) => owner.select().from(importJob).where(eq(importJob.id, id));
+const importedContactRow = (id: string) =>
+  owner.select().from(importedContact).where(eq(importedContact.id, id));
 
 /**
  * Sends a request on the other workspace's row under each workspace's path, and checks that both
@@ -487,8 +579,92 @@ const CAMPAIGN_ATTACKS: Record<string, Attack> = {
 };
 
 /** Runs against a route as the one caller that must be refused or see only its own data. */
+const IMPORT_ATTACKS: Record<string, Attack> = {
+  "GET /v1/operator/workspaces/:workspaceId/imports": async ({
+    operator: as,
+    anna,
+    a,
+    b,
+    importB,
+  }) => {
+    expect((await as(anna, "GET", inWorkspace(b.id, "/imports"))).status).toBe(404);
+    const own = await as(anna, "GET", inWorkspace(a.id, "/imports"));
+    expect(own.status).toBe(200);
+    expect(await own.text()).not.toContain(importB.jobId);
+  },
+  "POST /v1/operator/workspaces/:workspaceId/imports/check": async ({ operator: as, anna, b }) => {
+    const body = { source: "csv", credential: { contacts: "email\na@b.co" } };
+    expect((await as(anna, "POST", inWorkspace(b.id, "/imports/check"), body)).status).toBe(404);
+  },
+  "POST /v1/operator/workspaces/:workspaceId/imports": async ({ operator: as, anna, b }) => {
+    const jobs = () => owner.select().from(importJob).where(eq(importJob.workspaceId, b.id));
+    const before = await jobs();
+    const body = {
+      source: "csv",
+      credential: { contacts: "email\na@b.co" },
+      bring: ["contacts"],
+      appUserIdsConfirmed: false,
+    };
+    expect((await as(anna, "POST", inWorkspace(b.id, "/imports"), body)).status).toBe(404);
+    expect(await jobs()).toEqual(before);
+  },
+  "GET /v1/operator/workspaces/:workspaceId/imports/:importId": async (world) => {
+    const id = world.importB.jobId;
+    await refusedInBoth(world, "GET", `/imports/${id}`, () => importJobRow(id));
+  },
+  "POST /v1/operator/workspaces/:workspaceId/imports/:importId/cancel": async (world) => {
+    const id = world.importB.jobId;
+    await refusedInBoth(world, "POST", `/imports/${id}/cancel`, () => importJobRow(id));
+  },
+  "GET /v1/operator/workspaces/:workspaceId/contacts/:visitorId/imported": async (world) => {
+    const { operator: as, anna, a, b, one, other, importB } = world;
+    const own = await as(anna, "GET", inWorkspace(a.id, `/contacts/${one.id}/imported`));
+    expect(own.status).toBe(200);
+    expect(await own.text()).not.toContain(importB.secret);
+    for (const space of [a.id, b.id]) {
+      const path = inWorkspace(space, `/contacts/${other.id}/imported`);
+      expect((await as(anna, "GET", path)).status).toBe(404);
+    }
+  },
+  "GET /v1/operator/workspaces/:workspaceId/imported-contacts": async (world) => {
+    const { operator: as, anna, a, b, importB } = world;
+    expect((await as(anna, "GET", inWorkspace(b.id, "/imported-contacts"))).status).toBe(404);
+    const own = await as(anna, "GET", inWorkspace(a.id, "/imported-contacts"));
+    expect(own.status).toBe(200);
+    expect(await own.text()).not.toContain(importB.secret);
+  },
+  "GET /v1/operator/workspaces/:workspaceId/imported-contacts/:importedContactId": async (
+    world,
+  ) => {
+    const id = world.importB.contactId;
+    await refusedInBoth(world, "GET", `/imported-contacts/${id}`, () => importedContactRow(id));
+  },
+  "DELETE /v1/operator/workspaces/:workspaceId/imported-contacts/:importedContactId": async (
+    world,
+  ) => {
+    const id = world.importB.contactId;
+    await refusedInBoth(world, "DELETE", `/imported-contacts/${id}`, () => importedContactRow(id));
+  },
+  "GET /v1/operator/workspaces/:workspaceId/imported-conversations/:importedConversationId": async (
+    world,
+  ) => {
+    const id = world.importB.conversationId;
+    await refusedInBoth(world, "GET", `/imported-conversations/${id}`, () =>
+      owner.select().from(importedConversation).where(eq(importedConversation.id, id)),
+    );
+  },
+  "GET /v1/imported-files/:workspaceId/:fileId": async ({ server, a, b, importB }) => {
+    const signed = new URL(importB.fileUrl);
+    const moved = `${signed.pathname.replace(b.id, a.id)}${signed.search}`;
+    expect((await server.request(moved)).status).toBe(404);
+    const asAttachment = `${signed.pathname.replace("/v1/imported-files/", "/v1/files/")}${signed.search}`;
+    expect((await server.request(asAttachment)).status).toBe(404);
+  },
+};
+
 const ATTACKS: Record<string, Attack> = {
   ...CAMPAIGN_ATTACKS,
+  ...IMPORT_ATTACKS,
   "GET /v1/meta": async ({ server, secrets }) => {
     const text = await (await server.request("/v1/meta")).text();
     expect(text).not.toContain(secrets.b);
@@ -2746,6 +2922,11 @@ const signer = createUploads({
 
 async function buildWorld(db: Database): Promise<World> {
   const auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
+  const uploads = createUploads({
+    store: localStore(await mkdtemp(join(tmpdir(), "dinghy-isolation-"))),
+    secret: AUTH_SECRET,
+    publicUrl: PUBLIC_URL,
+  });
   const server = createApp({
     alerts: {
       push: createPush(pushKeys, (async (url: string) => {
@@ -2764,11 +2945,7 @@ async function buildWorld(db: Database): Promise<World> {
     },
     auth,
     db,
-    uploads: createUploads({
-      store: localStore(await mkdtemp(join(tmpdir(), "dinghy-isolation-"))),
-      secret: AUTH_SECRET,
-      publicUrl: PUBLIC_URL,
-    }),
+    uploads,
     inboundEmail: INBOUND,
     logger,
     valkey,
@@ -2966,6 +3143,7 @@ async function buildWorld(db: Database): Promise<World> {
     outboundTwo: await madeOutbound(anna, a, two.id),
     outboundB: await madeOutbound(bea, b, other.id),
     campaignB: await madeCampaign(),
+    importB: await importIn(b, bea.id, one, uploads.importedUrl),
     secrets: { two: "written by two", b: "written in the other workspace" },
     widget,
     operator: operatorCall,

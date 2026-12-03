@@ -5,6 +5,7 @@ import { AppearancePage } from "./appearance.tsx";
 import { BusinessHoursPage } from "./business-hours.tsx";
 import { DevelopersPage } from "./developers.tsx";
 import { Icon } from "./icons.tsx";
+import { ImportPage } from "./import-page.tsx";
 import { InstallPage } from "./install.tsx";
 import { LabelsPage } from "./labels-page.tsx";
 import { useLoad } from "./load.ts";
@@ -24,6 +25,7 @@ const PAGES = [
   "team",
   "saved-replies",
   "labels",
+  "import",
   "appearance",
   "business-hours",
   "install",
@@ -37,7 +39,7 @@ const GROUPS: { label: TextId; pages: SettingsPage[] }[] = [
   { label: "settingsGroupYou", pages: ["profile", "notifications"] },
   {
     label: "settingsGroupWorkspace",
-    pages: ["workspace", "billing", "team", "saved-replies", "labels"],
+    pages: ["workspace", "billing", "team", "saved-replies", "labels", "import"],
   },
   { label: "settingsGroupWidget", pages: ["appearance", "business-hours", "install"] },
   { label: "settingsGroupDevelopers", pages: ["developers"] },
@@ -51,6 +53,7 @@ const PAGE_TEXT: Record<SettingsPage, TextId> = {
   team: "pageTeam",
   "saved-replies": "pageSavedReplies",
   labels: "pageLabels",
+  import: "pageImport",
   appearance: "pageAppearance",
   "business-hours": "pageBusinessHours",
   install: "pageInstall",
@@ -254,6 +257,10 @@ export function Settings({
         return <SavedRepliesPage api={api} />;
       case "labels":
         return <LabelsPage api={api} />;
+      case "import":
+        return (
+          <ImportPage api={api} role={role} members={members} emailAvailable={emailAvailable} />
+        );
       case "appearance":
         return (
           <AppearancePage

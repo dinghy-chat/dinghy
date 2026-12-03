@@ -24,6 +24,7 @@ import {
   okContent,
   ROLE_WRITE_ERRORS,
 } from "./errors.ts";
+import { deleteMatchedImported } from "./imports/index.ts";
 import type { FounderPicture } from "./inbox.ts";
 import { ContactFields, UserId } from "./inputs.ts";
 import { forgetVisitor, PageContextSchema, visitorPages } from "./journey.ts";
@@ -539,6 +540,7 @@ export async function deleteContacts(
       and(eq(conversation.workspaceId, workspaceId), inArray(conversation.visitorId, visitorIds)),
     );
   await deleteConversations(tx, workspaceId, conversations);
+  await deleteMatchedImported(tx, workspaceId, visitorIds);
   await forgetVisitor(tx, workspaceId, visitorIds);
   const deleted = await tx
     .delete(visitor)

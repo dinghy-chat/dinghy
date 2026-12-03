@@ -48,4 +48,4 @@ Dinghy does one thing. If your team lives in email tickets, that's a gap, not a 
 
 ## Moving over
 
-Dinghy can't import Freshdesk tickets or chats. [Switch your site to Dinghy](/compare/#moving-over-from-another-chat).
+Import Freshdesk tickets or Freshchat contacts in **Settings > Import**. [Switch from Freshdesk to Dinghy](/switch/freshdesk).

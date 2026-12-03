@@ -13,6 +13,7 @@ import { type ComposeMode, Composer, focusComposer } from "./composer.tsx";
 import { useConversationActions } from "./conversation-actions.ts";
 import type { Draft } from "./drafts.ts";
 import { Icon } from "./icons.tsx";
+import { ImportedThread } from "./imported.tsx";
 import type { LabelPicks } from "./labels.tsx";
 import { LinkCardView, useLinkPreview } from "./link-card.tsx";
 import { previewCard } from "./link-preview.ts";
@@ -255,6 +256,11 @@ export function Thread({
     () => (visitorId === null ? null : api.contact(visitorId)),
     [api, visitorId, version],
   );
+  const history = useLoad(
+    () => (visitorId === null ? null : api.contactHistory(visitorId)),
+    [api, visitorId],
+  );
+  const [earlierId, setEarlierId] = useState<string | null>(null);
   // A read-only workspace can still answer in its welcome chat, in text: the server takes it there.
   const repliesOffReason: TextId | null = suspended
     ? "suspendedHelp"
@@ -576,11 +582,16 @@ export function Thread({
           onGiveBack={() => void change.giveBack()}
           onOpenContact={() => onOpenContact(conversation.visitor.id)}
           onOpenConversation={onOpenConversation}
+          earlier={history.data?.conversations ?? []}
+          onOpenEarlier={setEarlierId}
           onNote={async (note) => {
             contact.setData(await api.changeContact(conversation.visitor.id, { note }));
           }}
           onClose={panel.toggle}
         />
+      )}
+      {earlierId !== null && (
+        <ImportedThread api={api} conversationId={earlierId} onClose={() => setEarlierId(null)} />
       )}
     </div>
   );

@@ -42,4 +42,4 @@ Dinghy has no add-on menu. On Dinghy Cloud, $9 a month is the subscription price
 
 ## Moving over
 
-Dinghy can’t import tawk.to conversations. [Switch your site to Dinghy](/compare/#moving-over-from-another-chat).
+Import your tawk.to history in **Settings > Import**. [Switch from tawk.to to Dinghy](/switch/tawk-to).

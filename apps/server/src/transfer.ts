@@ -33,6 +33,14 @@ import {
   conversationLabel,
   emailStop,
   IF_CONVERSATION_OPEN,
+  IMPORT_STATUSES,
+  IMPORTED_SIDES,
+  importedContact,
+  importedConversation,
+  importedFile,
+  importedMessage,
+  importedParticipant,
+  importJob,
   LABEL_COLORS,
   label,
   MESSAGE_KINDS,
@@ -58,6 +66,7 @@ import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import { errorAnswer, failure, MEMBER_ERRORS } from "./errors.ts";
 import { allowedFileName, FILE_TYPE, FILENAME_INPUT_MAX } from "./files.ts";
 import { sha256Hex } from "./identity.ts";
+import { IMPORT_KINDS, SKIP_REASONS } from "./imports/types.ts";
 import { ClientId, DedupeKey } from "./inputs.ts";
 import { PAGE_PATH_MAX, PAGE_TITLE_MAX, PageContextSchema } from "./journey.ts";
 import { workspaceParams } from "./member.ts";
@@ -72,6 +81,8 @@ const VERSION = 1;
 const JSON_NAME = "export.json";
 // Files too, under the name archives had when they held only images.
 const UPLOAD_PREFIX = "images/";
+/** The files of imported history. */
+const IMPORTED_PREFIX = "imported-files/";
 const INSERT_BATCH = 500;
 /** Messages are read and written to JSON this many at a time, so no export holds them all. */
 const EXPORT_PAGE = 5000;
@@ -80,6 +91,11 @@ const date = z.iso.datetime({ offset: true });
 const nullableDate = date.nullable();
 const seq = z.string().regex(/^\d{1,18}$/);
 const id = z.uuid();
+
+const SOURCE_TEXT_MAX = 1000;
+const sourceText = z.string().min(1).max(SOURCE_TEXT_MAX);
+/** An imported row's own ID and its key in the tool it came from. */
+const sourceKey = { id, source: sourceText, sourceAccount: sourceText, sourceId: sourceText };
 
 /** An import may come from another machine, so nothing in the file is trusted. */
 const ExportFile = z.strictObject({
@@ -369,6 +385,80 @@ const ExportFile = z.strictObject({
       viewedAt: date,
     }),
   ),
+  importJobs: z
+    .array(
+      z.strictObject({
+        id,
+        source: sourceText,
+        sourceAccount: sourceText,
+        status: z.enum(IMPORT_STATUSES).exclude(["running"]),
+        options: z.strictObject({
+          bring: z.array(z.enum(IMPORT_KINDS)),
+          teammates: z.record(z.string().max(SOURCE_TEXT_MAX), id),
+          appUserIdsConfirmed: z.boolean(),
+        }),
+        counts: z.record(z.string().max(40), z.number().int().min(0)),
+        skipped: z.array(
+          z.strictObject({ name: z.string().max(1000), reason: z.enum(SKIP_REASONS) }),
+        ),
+        error: z.string().max(1000).nullable(),
+        createdBy: id,
+        createdAt: date,
+        finishedAt: nullableDate,
+      }),
+    )
+    .default([]),
+  importedContacts: z
+    .array(
+      z.strictObject({
+        ...sourceKey,
+        email: z.string().max(320).nullable(),
+        name: z.string().max(1000).nullable(),
+        appUserId: z.string().max(512).nullable(),
+        attributes: z.record(z.string().max(100), z.string().max(1000)),
+        createdAt: date,
+      }),
+    )
+    .default([]),
+  importedConversations: z
+    .array(
+      z.strictObject({
+        ...sourceKey,
+        contactId: id.nullable(),
+        subject: z.string().max(1000).nullable(),
+        labels: z.array(z.string().max(LABEL_NAME_MAX)),
+        startedAt: date,
+        endedAt: nullableDate,
+      }),
+    )
+    .default([]),
+  importedParticipants: z.array(z.strictObject({ conversationId: id, contactId: id })).default([]),
+  importedFiles: z
+    .array(
+      z.strictObject({
+        ...sourceKey,
+        messageId: id,
+        // Null for an image.
+        name: z.string().max(FILENAME_INPUT_MAX).nullable(),
+        createdAt: date,
+      }),
+    )
+    .default([]),
+  importedMessages: z
+    .array(
+      z.strictObject({
+        ...sourceKey,
+        conversationId: id,
+        position: z.number().int(),
+        side: z.enum(IMPORTED_SIDES),
+        authorName: z.string().max(1000).nullable(),
+        operatorId: id.nullable(),
+        body: z.string().max(100_000),
+        note: z.boolean(),
+        createdAt: date,
+      }),
+    )
+    .default([]),
 });
 
 type ExportData = z.infer<typeof ExportFile>;
@@ -475,33 +565,122 @@ async function messagesJson(tx: Transaction, workspaceId: string): Promise<Buffe
   }
 }
 
-/** The items of the `pageViews` array, one piece per page of EXPORT_PAGE rows. */
-async function pageViewsJson(tx: Transaction, workspaceId: string): Promise<Buffer[]> {
+const FIRST_ID = "00000000-0000-0000-0000-000000000000";
+
+/** The items of an array read a page of EXPORT_PAGE rows at a time by ID, one piece per page. */
+async function pagedJson<T extends { id: string }>(
+  readPage: (after: string) => Promise<T[]>,
+  view: (row: T) => unknown,
+): Promise<Buffer[]> {
   const pieces: Buffer[] = [];
-  for (let after = "00000000-0000-0000-0000-000000000000"; ; ) {
-    const page = await tx
-      .select()
-      .from(pageView)
-      .where(and(eq(pageView.workspaceId, workspaceId), gt(pageView.id, after)))
-      .orderBy(asc(pageView.id))
-      .limit(EXPORT_PAGE);
+  for (let after = FIRST_ID; ; ) {
+    const page = await readPage(after);
     if (page.length > 0) {
-      const text = page
-        .map((row) =>
-          JSON.stringify({
-            visitorId: row.visitorId,
-            path: row.path,
-            title: row.title,
-            viewedAt: iso(row.viewedAt),
-          } satisfies ExportData["pageViews"][number]),
-        )
-        .join(",");
+      const text = page.map((row) => JSON.stringify(view(row))).join(",");
       pieces.push(Buffer.from(pieces.length === 0 ? text : `,${text}`));
     }
     const last = page.at(-1);
     if (last === undefined || page.length < EXPORT_PAGE) return pieces;
     after = last.id;
   }
+}
+
+const pageViewsJson = (tx: Transaction, workspaceId: string) =>
+  pagedJson(
+    (after) =>
+      tx
+        .select()
+        .from(pageView)
+        .where(and(eq(pageView.workspaceId, workspaceId), gt(pageView.id, after)))
+        .orderBy(asc(pageView.id))
+        .limit(EXPORT_PAGE),
+    (row): ExportData["pageViews"][number] => ({
+      visitorId: row.visitorId,
+      path: row.path,
+      title: row.title,
+      viewedAt: iso(row.viewedAt),
+    }),
+  );
+
+const importedMessagesJson = (tx: Transaction, workspaceId: string) =>
+  pagedJson(
+    (after) =>
+      tx
+        .select()
+        .from(importedMessage)
+        .where(and(eq(importedMessage.workspaceId, workspaceId), gt(importedMessage.id, after)))
+        .orderBy(asc(importedMessage.id))
+        .limit(EXPORT_PAGE),
+    ({ workspaceId: _workspace, ...row }): ExportData["importedMessages"][number] => ({
+      ...row,
+      createdAt: iso(row.createdAt),
+    }),
+  );
+
+/**
+ * The imported history and its jobs, without their credentials. A running job goes as cancelled,
+ * since its credential stays behind, and it must not hold the restored workspace's running slot.
+ */
+async function archiveJson(tx: Transaction, workspaceId: string, exportedAt: Date) {
+  const jobs = await tx.select().from(importJob).where(eq(importJob.workspaceId, workspaceId));
+  const contacts = await tx
+    .select()
+    .from(importedContact)
+    .where(eq(importedContact.workspaceId, workspaceId));
+  const conversations = await tx
+    .select()
+    .from(importedConversation)
+    .where(eq(importedConversation.workspaceId, workspaceId));
+  const participants = await tx
+    .select()
+    .from(importedParticipant)
+    .where(eq(importedParticipant.workspaceId, workspaceId));
+  const files = await tx
+    .select()
+    .from(importedFile)
+    .where(eq(importedFile.workspaceId, workspaceId));
+  const archive: Pick<
+    ExportData,
+    | "importJobs"
+    | "importedContacts"
+    | "importedConversations"
+    | "importedParticipants"
+    | "importedFiles"
+  > = {
+    importJobs: jobs.map((row) => ({
+      id: row.id,
+      source: row.source,
+      sourceAccount: row.sourceAccount,
+      status: row.status === "running" ? "cancelled" : row.status,
+      options: row.options,
+      counts: row.counts,
+      skipped: row.skipped,
+      error: row.error,
+      createdBy: row.createdBy,
+      createdAt: iso(row.createdAt),
+      finishedAt: isoOrNull(row.finishedAt ?? (row.status === "running" ? exportedAt : null)),
+    })),
+    importedContacts: contacts.map(({ workspaceId: _workspace, ...row }) => ({
+      ...row,
+      createdAt: iso(row.createdAt),
+    })),
+    importedConversations: conversations.map(({ workspaceId: _workspace, ...row }) => ({
+      ...row,
+      startedAt: iso(row.startedAt),
+      endedAt: isoOrNull(row.endedAt),
+    })),
+    importedParticipants: participants.map(({ workspaceId: _workspace, ...row }) => row),
+    importedFiles: files.map((row) => ({
+      id: row.id,
+      source: row.source,
+      sourceAccount: row.sourceAccount,
+      sourceId: row.sourceId,
+      messageId: row.messageId,
+      name: row.name,
+      createdAt: iso(row.createdAt),
+    })),
+  };
+  return { archive, fileKeys: new Map(files.map((row) => [row.id, row.storageKey])) };
 }
 
 /**
@@ -512,7 +691,11 @@ async function pageViewsJson(tx: Transaction, workspaceId: string): Promise<Buff
 async function readWorkspace(
   db: Database,
   workspaceId: string,
-): Promise<{ json: Buffer[]; storageKeys: Map<string, string> } | null> {
+): Promise<{
+  json: Buffer[];
+  storageKeys: Map<string, string>;
+  importedKeys: Map<string, string>;
+} | null> {
   return withWorkspace(
     db,
     workspaceId,
@@ -584,6 +767,12 @@ async function readWorkspace(
         | "campaignDays"
         | "contactEvents"
         | "pageViews"
+        | "importJobs"
+        | "importedContacts"
+        | "importedConversations"
+        | "importedParticipants"
+        | "importedFiles"
+        | "importedMessages"
       > = {
         version: VERSION,
         // The signing secret stays out. An export travels, and that secret signs in any user.
@@ -756,14 +945,21 @@ async function readWorkspace(
           lastAt: iso(row.lastAt),
         })),
       };
+      const { archive, fileKeys } = await archiveJson(tx, workspaceId, new Date());
       const json = [
         Buffer.from(`${JSON.stringify(head).slice(0, -1)},"messages":[`),
         ...(await messagesJson(tx, workspaceId)),
         Buffer.from(`],${JSON.stringify(tail).slice(1, -1)},"pageViews":[`),
         ...(await pageViewsJson(tx, workspaceId)),
+        Buffer.from(`],${JSON.stringify(archive).slice(1, -1)},"importedMessages":[`),
+        ...(await importedMessagesJson(tx, workspaceId)),
         Buffer.from("]}"),
       ];
-      return { json, storageKeys: new Map(attachments.map((row) => [row.id, row.storageKey])) };
+      return {
+        json,
+        storageKeys: new Map(attachments.map((row) => [row.id, row.storageKey])),
+        importedKeys: fileKeys,
+      };
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );
@@ -781,27 +977,43 @@ export async function* exportArchive(
   const read = await readWorkspace(db, workspaceId);
   if (read === null) throw new Error("The workspace does not exist");
   yield* tarEntryParts(JSON_NAME, read.json);
-  for (const [attachmentId, storageKey] of read.storageKeys) {
-    const stream = await store.get(storageKey);
+  const stillThere = (table: typeof attachment | typeof importedFile, rowId: string) =>
+    withWorkspace(db, workspaceId, async (tx) => {
+      const rows = await tx
+        .select({ id: table.id })
+        .from(table)
+        .where(and(eq(table.workspaceId, workspaceId), eq(table.id, rowId)));
+      return rows.length > 0;
+    });
+  const files = [
+    ...[...read.storageKeys].map(([rowId, key]) => ({
+      rowId,
+      key,
+      table: attachment,
+      prefix: UPLOAD_PREFIX,
+    })),
+    ...[...read.importedKeys].map(([rowId, key]) => ({
+      rowId,
+      key,
+      table: importedFile,
+      prefix: IMPORTED_PREFIX,
+    })),
+  ];
+  for (const { rowId, key, table, prefix } of files) {
+    const stream = await store.get(key);
     if (stream === null) {
       // Deleted since the read, and then the message simply has none. If its row is still here, the
       // object is missing, as when the store settings are wrong. Going on would lose it.
-      const rows = await withWorkspace(db, workspaceId, (tx) =>
-        tx
-          .select({ id: attachment.id })
-          .from(attachment)
-          .where(and(eq(attachment.workspaceId, workspaceId), eq(attachment.id, attachmentId))),
-      );
-      if (rows.length > 0) {
+      if (await stillThere(table, rowId)) {
         throw new Error(
-          `The stored file for upload ${attachmentId} is missing. Check the storage settings, or restore the file, and try again.`,
+          `The stored file for upload ${rowId} is missing. Check the storage settings, or restore the file, and try again.`,
         );
       }
       continue;
     }
     const parts: Uint8Array[] = [];
     for await (const part of stream) parts.push(part);
-    yield* tarEntry(`${UPLOAD_PREFIX}${attachmentId}`, Buffer.concat(parts));
+    yield* tarEntry(`${prefix}${rowId}`, Buffer.concat(parts));
   }
   yield tarEnd();
 }
@@ -884,6 +1096,11 @@ async function checkedUpload(row: ExportData["attachments"][number], bytes: Uint
   return { data: bytes, contentType: FILE_TYPE, filename };
 }
 
+interface StoredUploads {
+  attachments: (typeof attachment.$inferInsert)[];
+  importedFiles: (typeof importedFile.$inferInsert)[];
+}
+
 /**
  * Stores each image and file the archive holds, and records its key in `stored` at once, so a
  * failure can remove what was stored.
@@ -893,28 +1110,52 @@ async function storeUploads(
   data: ExportData,
   store: ObjectStore,
   stored: string[],
-): Promise<(typeof attachment.$inferInsert)[]> {
+): Promise<StoredUploads> {
   const workspaceId = data.workspace.id;
   const wanted = new Map(data.attachments.map((row) => [row.id, row]));
-  const uploads: (typeof attachment.$inferInsert)[] = [];
+  const importedWanted = new Map(data.importedFiles.map((row) => [row.id, row]));
+  const uploads: StoredUploads = { attachments: [], importedFiles: [] };
+  const put = async (rowId: string, bytes: Uint8Array, contentType: string) => {
+    const storageKey = `${workspaceId}/${rowId}-${randomUUID()}`;
+    await store.put(storageKey, bytes, contentType);
+    stored.push(storageKey);
+    return storageKey;
+  };
   for await (const { name, bytes } of entries) {
+    const imported = name.startsWith(IMPORTED_PREFIX)
+      ? importedWanted.get(name.slice(IMPORTED_PREFIX.length))
+      : undefined;
+    if (imported !== undefined) {
+      const { name: fileName, createdAt, ...row } = imported;
+      const { data: checked, ...upload } = await checkedUpload(
+        fileName === null
+          ? { id: row.id, messageId: row.messageId, createdAt, kind: "image" }
+          : { id: row.id, messageId: row.messageId, createdAt, kind: "file", filename: fileName },
+        bytes,
+      );
+      uploads.importedFiles.push({
+        ...row,
+        workspaceId,
+        name: "filename" in upload ? upload.filename : null,
+        contentType: upload.contentType,
+        byteSize: checked.length,
+        storageKey: await put(row.id, checked, upload.contentType),
+        createdAt: new Date(createdAt),
+      });
+      continue;
+    }
     const attachmentId = name.startsWith(UPLOAD_PREFIX) ? name.slice(UPLOAD_PREFIX.length) : "";
     const row = wanted.get(attachmentId);
-    // Exact names only, so an entry cannot name a path outside this workspace's files.
     if (row === undefined) {
       throw new ImportError(`This file has an unexpected entry: ${name.slice(0, 100)}`);
     }
     const { data: checked, ...upload } = await checkedUpload(row, bytes);
-    // Unique to this import, so cleaning up a failure cannot touch another import's files.
-    const storageKey = `${workspaceId}/${attachmentId}-${randomUUID()}`;
-    await store.put(storageKey, checked, upload.contentType);
-    stored.push(storageKey);
-    uploads.push({
+    uploads.attachments.push({
       ...upload,
       workspaceId,
       id: attachmentId,
       messageId: row.messageId,
-      storageKey,
+      storageKey: await put(attachmentId, checked, upload.contentType),
       byteSize: checked.length,
       createdAt: new Date(row.createdAt),
     });
@@ -934,7 +1175,7 @@ async function readLogo(data: ExportData): Promise<Buffer | null> {
 async function insertWorkspace(
   tx: Transaction,
   data: ExportData,
-  uploads: (typeof attachment.$inferInsert)[],
+  uploads: StoredUploads,
   logo: Buffer | null,
 ): Promise<string[]> {
   const workspaceId = data.workspace.id;
@@ -1077,7 +1318,7 @@ async function insertWorkspace(
     );
   }
   const importedImages = new Map(
-    uploads.flatMap(({ messageId, id: attachmentId, width, height }) =>
+    uploads.attachments.flatMap(({ messageId, id: attachmentId, width, height }) =>
       width == null || height == null ? [] : [[`${messageId}/${attachmentId}`, { width, height }]],
     ),
   );
@@ -1108,7 +1349,7 @@ async function insertWorkspace(
       })),
     );
   }
-  for (const rows of batches(uploads)) await tx.insert(attachment).values(rows);
+  for (const rows of batches(uploads.attachments)) await tx.insert(attachment).values(rows);
   // After the messages, which they name.
   for (const rows of batches(data.outboundMessages)) {
     await tx.insert(outboundMessage).values(
@@ -1161,6 +1402,7 @@ async function insertWorkspace(
       .insert(conversationLabel)
       .values(rows.map((row) => ({ workspaceId, ...row, createdAt: new Date(row.createdAt) })));
   }
+  await importArchiveTables(tx, workspaceId, data, uploads.importedFiles, operatorOf);
   for (const rows of batches(data.emailStops)) {
     await tx.insert(emailStop).values(
       rows.map((row) => ({
@@ -1171,6 +1413,65 @@ async function insertWorkspace(
     );
   }
   return created;
+}
+
+/** The history imported from another tool, its files and its jobs, with members mapped here. */
+async function importArchiveTables(
+  tx: Transaction,
+  workspaceId: string,
+  data: ExportData,
+  files: (typeof importedFile.$inferInsert)[],
+  operatorOf: (exported: string) => string,
+) {
+  for (const rows of batches(data.importJobs)) {
+    await tx.insert(importJob).values(
+      rows.map((row) => ({
+        workspaceId,
+        ...row,
+        options: {
+          ...row.options,
+          teammates: Object.fromEntries(
+            Object.entries(row.options.teammates).map(([teammate, member]) => [
+              teammate,
+              operatorOf(member),
+            ]),
+          ),
+        },
+        createdBy: operatorOf(row.createdBy),
+        createdAt: new Date(row.createdAt),
+        finishedAt: dateOrNull(row.finishedAt),
+      })),
+    );
+  }
+  for (const rows of batches(data.importedContacts)) {
+    await tx
+      .insert(importedContact)
+      .values(rows.map((row) => ({ workspaceId, ...row, createdAt: new Date(row.createdAt) })));
+  }
+  for (const rows of batches(data.importedConversations)) {
+    await tx.insert(importedConversation).values(
+      rows.map((row) => ({
+        workspaceId,
+        ...row,
+        startedAt: new Date(row.startedAt),
+        endedAt: dateOrNull(row.endedAt),
+      })),
+    );
+  }
+  for (const rows of batches(data.importedParticipants)) {
+    await tx.insert(importedParticipant).values(rows.map((row) => ({ workspaceId, ...row })));
+  }
+  for (const rows of batches(data.importedMessages)) {
+    await tx.insert(importedMessage).values(
+      rows.map((row) => ({
+        workspaceId,
+        ...row,
+        operatorId: row.operatorId === null ? null : operatorOf(row.operatorId),
+        createdAt: new Date(row.createdAt),
+      })),
+    );
+  }
+  for (const rows of batches(files)) await tx.insert(importedFile).values(rows);
 }
 
 type Definition = ExportData["campaigns"][number]["definition"];
@@ -1275,8 +1576,12 @@ export async function importArchive(
       name: data.workspace.name,
       conversations: data.conversations.length,
       messages: data.messages.length,
-      uploads: uploads.length,
-      missingUploads: data.attachments.length - uploads.length,
+      uploads: uploads.attachments.length + uploads.importedFiles.length,
+      missingUploads:
+        data.attachments.length +
+        data.importedFiles.length -
+        uploads.attachments.length -
+        uploads.importedFiles.length,
       newOperators,
     };
   } catch (error) {
