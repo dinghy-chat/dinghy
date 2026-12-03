@@ -1,5 +1,20 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { and, asc, desc, eq, ilike, inArray, isNotNull, not, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  exists,
+  ilike,
+  inArray,
+  isNotNull,
+  isNull,
+  lte,
+  not,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { SESSION } from "../api-security.ts";
 import type { App } from "../app.ts";
 import {
@@ -33,8 +48,10 @@ const PREFIX = `${WORKSPACE_PREFIX}/{workspaceId}`;
 const CONVERSATIONS_SHOWN = 50;
 const PREVIEW_MAX = 200;
 const PAGE_SIZE_MAX = 100;
-/** A thread shows at most this many messages, the oldest first. */
-const THREAD_MAX = 2000;
+/** A thread's messages come this many at a time, the oldest first, with a cursor for the rest. */
+const THREAD_PAGE_SIZE = 200;
+/** `{position}:{id}` of the last message of a page. */
+export const ThreadCursor = z.string().regex(/^-?\d{1,19}:[0-9a-f-]{36}$/);
 
 const ImportedContactSchema = z
   .object({
@@ -159,13 +176,19 @@ const threadRoute = createRoute({
   path: `${PREFIX}/imported-conversations/{importedConversationId}`,
   security: SESSION,
   summary: "Read an imported conversation, with its notes and files",
-  request: { params: conversationParams },
+  request: {
+    params: conversationParams,
+    query: z.object({
+      after: ThreadCursor.optional().openapi({ description: "The `next` of the page before." }),
+    }),
+  },
   responses: {
     200: jsonAnswer(
-      "The conversation, oldest message first",
+      "The conversation and up to 200 of its messages, oldest first",
       z.object({
         conversation: ImportedConversationSchema,
         messages: z.array(ImportedMessageSchema),
+        next: z.string().nullable().openapi({ description: "Null after the last message." }),
       }),
     ),
     ...MEMBER_ERRORS,
@@ -184,12 +207,23 @@ const contactColumns = {
 type ContactRow = { createdAt: Date } & Omit<z.infer<typeof ImportedContactSchema>, "createdAt">;
 const contactView = (row: ContactRow) => ({ ...row, createdAt: row.createdAt.toISOString() });
 
-/** An imported contact is this person by the same email, or by a confirmed user ID. */
+/**
+ * An imported contact is this person by a confirmed user ID, or by the same email unless both have
+ * user IDs that differ.
+ */
 function matching(person: { email: string | null; userId: string | null }): SQL | null {
+  const sameEmail = sql`lower(${importedContact.email}) = lower(${person.email})`;
   const rules = [
     ...(person.email === null
       ? []
-      : [sql`lower(${importedContact.email}) = lower(${person.email})`]),
+      : [
+          person.userId === null
+            ? sameEmail
+            : and(
+                sameEmail,
+                or(isNull(importedContact.appUserId), eq(importedContact.appUserId, person.userId)),
+              ),
+        ]),
     ...(person.userId === null ? [] : [eq(importedContact.appUserId, person.userId)]),
   ];
   return rules.length === 0 ? null : (or(...rules) ?? null);
@@ -291,6 +325,26 @@ async function deleteImportedContacts(
   contactIds: string[],
 ): Promise<number> {
   if (contactIds.length === 0) return 0;
+  await tx
+    .update(importedConversation)
+    .set({ visitorVisible: false })
+    .where(
+      and(
+        eq(importedConversation.workspaceId, workspaceId),
+        inArray(
+          importedConversation.id,
+          tx
+            .select({ id: importedParticipant.conversationId })
+            .from(importedParticipant)
+            .where(
+              and(
+                eq(importedParticipant.workspaceId, workspaceId),
+                inArray(importedParticipant.contactId, contactIds),
+              ),
+            ),
+        ),
+      ),
+    );
   const files = await tx
     .select({ storageKey: importedFile.storageKey })
     .from(importedFile)
@@ -394,25 +448,39 @@ export const SearchImportedSchema = z.array(ImportedConversationSchema).openapi(
 
 type FileUrl = (workspaceId: string, fileId: string) => string;
 
-/** A thread's messages, oldest first, with signed file URLs. `publicOnly` leaves notes out. */
-async function threadMessages(
-  tx: Transaction,
-  workspaceId: string,
-  conversationIds: string[],
-  fileUrl: FileUrl | undefined,
-  publicOnly: boolean,
-) {
-  if (conversationIds.length === 0) return [];
-  const messages = await tx
+interface ThreadQuery {
+  conversationIds: string[];
+  fileUrl: FileUrl | undefined;
+  /** Leaves notes out. */
+  publicOnly: boolean;
+  /** Only for one conversation: its messages after this cursor. */
+  after?: string | undefined;
+}
+
+const cursorOf = (one: { position: number; id: string }) => `${one.position}:${one.id}`;
+
+/**
+ * Each conversation's first page of messages after the cursor, oldest first, with signed file URLs,
+ * and its `next` cursor, or null after its last message.
+ */
+async function threadPages(tx: Transaction, workspaceId: string, query: ThreadQuery) {
+  const { conversationIds, fileUrl, publicOnly, after } = query;
+  const pages = new Map<string, { messages: ThreadMessage[]; next: string | null }>();
+  if (conversationIds.length === 0) return pages;
+  const [afterPosition, afterId] = after?.split(":") ?? [];
+  const ranked = tx
     .select({
       id: importedMessage.id,
       conversationId: importedMessage.conversationId,
+      position: importedMessage.position,
       side: importedMessage.side,
       authorName: importedMessage.authorName,
       operatorId: importedMessage.operatorId,
       body: importedMessage.body,
       note: importedMessage.note,
       createdAt: importedMessage.createdAt,
+      rank: sql<number>`(row_number() over (partition by ${importedMessage.conversationId}
+        order by ${importedMessage.position}, ${importedMessage.id}))::int`.as("rank"),
     })
     .from(importedMessage)
     .where(
@@ -420,12 +488,25 @@ async function threadMessages(
         eq(importedMessage.workspaceId, workspaceId),
         inArray(importedMessage.conversationId, conversationIds),
         ...(publicOnly ? [eq(importedMessage.note, false)] : []),
+        ...(afterPosition === undefined || afterId === undefined
+          ? []
+          : [
+              sql`(${importedMessage.position}, ${importedMessage.id}) > (${afterPosition}::bigint, ${afterId}::uuid)`,
+            ]),
       ),
     )
-    .orderBy(asc(importedMessage.position), asc(importedMessage.createdAt))
-    .limit(THREAD_MAX);
+    .as("ranked");
+  const rows = await tx
+    .select()
+    .from(ranked)
+    .where(lte(ranked.rank, THREAD_PAGE_SIZE + 1))
+    .orderBy(asc(ranked.position), asc(ranked.id));
+  const shown = rows.filter((row) => row.rank <= THREAD_PAGE_SIZE);
+  const hasMore = new Set(
+    rows.filter((row) => row.rank > THREAD_PAGE_SIZE).map((row) => row.conversationId),
+  );
   const files =
-    messages.length === 0
+    shown.length === 0
       ? []
       : await tx
           .select()
@@ -435,38 +516,53 @@ async function threadMessages(
               eq(importedFile.workspaceId, workspaceId),
               inArray(
                 importedFile.messageId,
-                messages.map((one) => one.id),
+                shown.map((one) => one.id),
               ),
             ),
           );
-  return messages.map((one) => ({
-    ...one,
-    createdAt: one.createdAt.toISOString(),
-    files:
-      fileUrl === undefined
-        ? []
-        : files
-            .filter((file) => file.messageId === one.id)
-            .map((file) => ({
-              id: file.id,
-              name: file.name,
-              contentType: file.contentType,
-              size: file.byteSize,
-              url: fileUrl(workspaceId, file.id),
-            })),
-  }));
+  for (const id of conversationIds) pages.set(id, { messages: [], next: null });
+  for (const { rank, position, ...one } of shown) {
+    const page = pages.get(one.conversationId);
+    if (page === undefined) continue;
+    if (rank === THREAD_PAGE_SIZE && hasMore.has(one.conversationId)) {
+      page.next = cursorOf({ position, id: one.id });
+    }
+    page.messages.push({
+      ...one,
+      createdAt: one.createdAt.toISOString(),
+      files:
+        fileUrl === undefined
+          ? []
+          : files
+              .filter((file) => file.messageId === one.id)
+              .map((file) => ({
+                id: file.id,
+                name: file.name,
+                contentType: file.contentType,
+                size: file.byteSize,
+                url: fileUrl(workspaceId, file.id),
+              })),
+    });
+  }
+  return pages;
 }
 
+type ThreadMessage = z.infer<typeof ImportedMessageSchema> & { conversationId: string };
+
+const widgetMessage = ({ id, side, authorName, body, createdAt, files }: ThreadMessage) => ({
+  id,
+  side,
+  authorName,
+  body,
+  createdAt,
+  files,
+});
+
 /**
- * The widget's earlier conversations: the ones a confirmed user ID started, with nobody else in
- * them, and their public messages only. An email never shows them.
+ * The conversations a confirmed user ID may read in the widget: the tool said that person was its
+ * only customer, and at least one message is public. An email never shows them.
  */
-export async function widgetHistory(
-  tx: Transaction,
-  workspaceId: string,
-  userId: string,
-  fileUrl: FileUrl | undefined,
-) {
+function widgetVisible(tx: Transaction, workspaceId: string, userId: string) {
   const owners = tx
     .select({ id: importedContact.id })
     .from(importedContact)
@@ -477,6 +573,31 @@ export async function widgetHistory(
         eq(importedContact.appUserId, userId),
       ),
     );
+  const publicMessage = tx
+    .select({ id: importedMessage.id })
+    .from(importedMessage)
+    .where(
+      and(
+        eq(importedMessage.workspaceId, workspaceId),
+        eq(importedMessage.conversationId, importedConversation.id),
+        eq(importedMessage.note, false),
+      ),
+    );
+  return and(
+    eq(importedConversation.workspaceId, workspaceId),
+    eq(importedConversation.visitorVisible, true),
+    inArray(importedConversation.contactId, owners),
+    exists(publicMessage),
+  );
+}
+
+/** The widget's earlier conversations, newest first, each with its first page of public messages. */
+export async function widgetHistory(
+  tx: Transaction,
+  workspaceId: string,
+  userId: string,
+  fileUrl: FileUrl | undefined,
+) {
   const conversations = await tx
     .select({
       id: importedConversation.id,
@@ -486,42 +607,52 @@ export async function widgetHistory(
       endedAt: importedConversation.endedAt,
     })
     .from(importedConversation)
-    .where(
-      and(
-        eq(importedConversation.workspaceId, workspaceId),
-        inArray(importedConversation.contactId, owners),
-        not(
-          sql`exists (select 1 from ${importedParticipant} p where p.workspace_id = ${workspaceId}
-            and p.conversation_id = ${importedConversation.id})`,
-        ),
-      ),
-    )
+    .where(widgetVisible(tx, workspaceId, userId))
     .orderBy(desc(importedConversation.startedAt))
     .limit(CONVERSATIONS_SHOWN);
-  const messages = await threadMessages(
-    tx,
-    workspaceId,
-    conversations.map((one) => one.id),
+  const pages = await threadPages(tx, workspaceId, {
+    conversationIds: conversations.map((one) => one.id),
     fileUrl,
-    true,
-  );
-  return conversations.map((one) => ({
-    id: one.id,
-    source: one.source,
-    subject: one.subject,
-    startedAt: one.startedAt.toISOString(),
-    endedAt: one.endedAt?.toISOString() ?? null,
-    messages: messages
-      .filter((message) => message.conversationId === one.id)
-      .map(({ id, side, authorName, body, createdAt, files }) => ({
-        id,
-        side,
-        authorName,
-        body,
-        createdAt,
-        files,
-      })),
-  }));
+    publicOnly: true,
+  });
+  return conversations.map((one) => {
+    const page = pages.get(one.id);
+    return {
+      id: one.id,
+      source: one.source,
+      subject: one.subject,
+      startedAt: one.startedAt.toISOString(),
+      endedAt: one.endedAt?.toISOString() ?? null,
+      messages: (page?.messages ?? []).map(widgetMessage),
+      next: page?.next ?? null,
+    };
+  });
+}
+
+/** The public messages after `after` of one earlier conversation the widget may show, or null. */
+export async function widgetThread(
+  tx: Transaction,
+  workspaceId: string,
+  userId: string,
+  conversationId: string,
+  after: string,
+  fileUrl: FileUrl | undefined,
+) {
+  const [found] = await tx
+    .select({ id: importedConversation.id })
+    .from(importedConversation)
+    .where(
+      and(eq(importedConversation.id, conversationId), widgetVisible(tx, workspaceId, userId)),
+    );
+  if (found === undefined) return null;
+  const pages = await threadPages(tx, workspaceId, {
+    conversationIds: [found.id],
+    fileUrl,
+    publicOnly: true,
+    after,
+  });
+  const page = pages.get(found.id);
+  return { messages: (page?.messages ?? []).map(widgetMessage), next: page?.next ?? null };
 }
 
 interface HistoryOptions {
@@ -620,6 +751,7 @@ export function registerHistoryRoutes(app: App, { db, live, uploads }: HistoryOp
   app.openapi(threadRoute, async (c) => {
     const id = c.get("memberWorkspaceId");
     const { importedConversationId } = c.req.valid("param");
+    const { after } = c.req.valid("query");
     const found = await withWorkspace(db, id, async (tx) => {
       const [row] = await tx
         .select(conversationColumns(id))
@@ -638,10 +770,17 @@ export function registerHistoryRoutes(app: App, { db, live, uploads }: HistoryOp
           ),
         );
       if (row === undefined) return null;
-      const messages = await threadMessages(tx, id, [row.id], fileUrl, false);
+      const pages = await threadPages(tx, id, {
+        conversationIds: [row.id],
+        fileUrl,
+        publicOnly: false,
+        after,
+      });
+      const page = pages.get(row.id);
       return {
         conversation: conversationView(row),
-        messages: messages.map(({ conversationId: _conversation, ...one }) => one),
+        messages: (page?.messages ?? []).map(({ conversationId: _conversation, ...one }) => one),
+        next: page?.next ?? null,
       };
     });
     if (found === null) return c.json(NOT_FOUND, 404);

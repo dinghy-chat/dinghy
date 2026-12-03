@@ -296,9 +296,9 @@ The hours repeat every week. For a holiday, change that week's ranges and the aw
 
 A teammate from the old tool shows as the member with the same email. Invite the others first, so their replies keep their names. Dinghy deletes the key when the import ends, so **Import again** asks for it again, and brings only what is new.
 
-Earlier conversations show under **Earlier conversations from** the tool's name, in the conversation's side panel and on the contact page, for a contact with the same email. They open read-only. **Contacts** lists the imported people who have not chatted yet, and deleting a contact deletes the imported contacts that match it. Search shows imported conversations under their own heading.
+Earlier conversations show under **Earlier conversations from** the tool's name, in the conversation's side panel and on the contact page, for a contact with the same email or the same confirmed user ID. An email does not match when both have user IDs and they differ. They open read-only. **Contacts** lists the imported people who have not chatted yet, and deleting a contact deletes the imported contacts that match it. Search shows imported conversations under their own heading.
 
-If your tool's user IDs are the ones your app signs in for [signed-in users](add-to-your-site.md#show-who-is-chatting), answer yes when Check asks. Then a signed-in visitor sees their own earlier conversations in the widget, without notes. Visitors who are not signed in never see them.
+If your tool's user IDs are the ones your app signs in for [signed-in users](add-to-your-site.md#show-who-is-chatting), answer yes when Check asks. Then a signed-in visitor sees their own earlier Intercom conversations that had no other customer in the widget, without notes. Other tools do not say who else could read a conversation, so their history stays with your team. Visitors who are not signed in never see them.
 
 **Settings > Workspace** is for owners and admins. It has these sections:
 

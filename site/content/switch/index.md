@@ -33,7 +33,7 @@ Dinghy matches teammates by email when your tool provides it. Use **Invite** for
 
 Look for a heading such as **Earlier conversations from Crisp** beside the chat or on the contact page. Imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with a tag such as **From Crisp**.
 
-Signed-in visitors can see public messages from their own one-person chats if you confirmed their app user IDs during the import. Their Dinghy sign-in token must use the same ID.
+Signed-in visitors can see public messages from their own Intercom chats that had no other customer, if you confirmed their app user IDs during the import. Their Dinghy sign-in token must use the same ID. Other tools do not say who else could read a conversation, so their history stays with your team.
 
 ## Find your old chat tool
 

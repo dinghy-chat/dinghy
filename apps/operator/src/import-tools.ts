@@ -297,3 +297,12 @@ export const importTool = (id: string) => IMPORT_TOOLS.find((tool) => tool.id ==
 
 /** "From Crisp" for a row from a known tool, and nothing for an unknown one. */
 export const fromTool = (source: string): TextId | null => importTool(source)?.from ?? null;
+
+/**
+ * Everything the tool brings, whether or not Check could count it. A kind that comes from a file of
+ * its own, such as a CSV of saved replies, needs that file.
+ */
+export const offeredKinds = (tool: ImportTool, credential: Record<string, string>) =>
+  tool.kinds.filter((kind) =>
+    tool.fields.every((field) => field.kind !== "file" || field.key !== kind || !!credential[kind]),
+  );

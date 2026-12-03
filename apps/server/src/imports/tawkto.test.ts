@@ -187,6 +187,7 @@ describe("tawk.to", () => {
         sourceId: "chat-1",
         contactSourceId: "visitor-chat-1",
         participantSourceIds: [],
+        visitorVisible: false,
         subject: null,
         labels: ["billing"],
         startedAt: new Date("2026-03-01T09:00:00.000Z"),
@@ -320,6 +321,16 @@ describe("tawk.to", () => {
     await expect(
       check(exportsOf(zipOf({ "a.json": JSON.stringify({ hello: 1 }) })).exports),
     ).rejects.toThrow("no tawk.to chats");
+  });
+
+  test("the exports of one import share one unzipped budget", async () => {
+    const big = zipOf({ "a.json": `[${" ".repeat(60 * 1024 * 1024)}]` });
+    expect(big.length).toBeLessThan(1024 * 1024);
+    const check = (...zips: Buffer[]) => tawktoSource.check(exportsOf(...zips), http);
+    await expect(check(big, zipOf({ "b.json": JSON.stringify([refundChat]) }))).resolves.toEqual(
+      expect.objectContaining({ teammates: expect.any(Array) }),
+    );
+    await expect(check(big, big)).rejects.toThrow("more than Dinghy reads");
   });
 
   test("stops unzipping past its limit", () => {

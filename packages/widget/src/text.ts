@@ -67,6 +67,7 @@ const en = {
   outboundCard: "A message from the team",
   outboundClose: "Close this message",
   earlier: "Earlier conversations",
+  earlierMore: "Show more",
 };
 
 export type Texts = typeof en;

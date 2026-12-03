@@ -102,6 +102,9 @@ const side = (message: PapercupsMessage) =>
         ? "visitor"
         : "bot";
 
+/** The message types the customer saw. Papercups leaves the type out on older versions. */
+const PUBLIC_TYPES = new Set(["reply", "bot"]);
+
 function messageItem(conversationId: string, message: PapercupsMessage): Imported {
   const createdAt = utc(message.created_at);
   const messageSide = side(message);
@@ -117,7 +120,7 @@ function messageItem(conversationId: string, message: PapercupsMessage): Importe
         : (message.customer?.name ?? null),
     teammateSourceId: messageSide === "teammate" ? String(message.user_id) : null,
     body: { text: message.body ?? "" },
-    note: message.type === "note" || message.private === true,
+    note: !PUBLIC_TYPES.has(message.type ?? "reply") || message.private === true,
     createdAt,
     files: (message.attachments ?? []).map((file) => ({
       sourceId: file.id,
@@ -184,6 +187,7 @@ async function conversationPage(
       sourceId: data.id,
       contactSourceId: data.customer_id ?? null,
       participantSourceIds: [],
+      visitorVisible: false,
       subject: data.subject ?? null,
       labels,
       startedAt: utc(data.created_at),

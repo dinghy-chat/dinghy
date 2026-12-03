@@ -234,6 +234,7 @@ describe("the LiveChat source", () => {
         sourceId: "K600PKZON8",
         contactSourceId: customer.id,
         participantSourceIds: [],
+        visitorVisible: false,
         subject: null,
         labels: ["billing"],
         startedAt: new Date("2019-12-17T07:57:41.512Z"),

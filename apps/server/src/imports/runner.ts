@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import type { Logger } from "pino";
-import { importedFile, importJob, storageDeletion } from "../db/schema.ts";
+import { importedFile, importJob, importStagedFile, storageDeletion } from "../db/schema.ts";
 import {
   type Database,
   type Transaction,
@@ -19,7 +19,7 @@ import { openCredential } from "./secret.ts";
 import { type Imported, RetryLater, SourceError, type SourcePage } from "./source.ts";
 import { sourceOf } from "./sources.ts";
 import type { ImportCounts, ImportCursor, Skipped, SourceCursor } from "./types.ts";
-import { type JobScope, knownMessages, type StagedFile, writePage } from "./writer.ts";
+import { type JobScope, knownFiles, type StagedFile, skippedEntry, writePage } from "./writer.ts";
 
 /** A worker holds a job this long while it fetches a page, which may hold many files. */
 const CLAIM_MS = 10 * MINUTE_MS;
@@ -28,6 +28,8 @@ const MAX_FAILURES = 3;
 const RETRY_BASE_MS = 30_000;
 /** The summary lists this many skipped things, and counts the rest. */
 const SKIPPED_MAX = 200;
+/** A tool's error is shown up to this length, which the workspace export also allows. */
+const ERROR_MAX = 1000;
 
 export interface ImportRunner {
   /** The app's role, which reads and writes jobs and archive rows under the tenant policies. */
@@ -92,7 +94,7 @@ async function claim(db: Database, workspaceId: string, jobId: string): Promise<
 /** Ends a job: its credential goes, whatever the outcome. */
 export const endedJob = (status: "done" | "failed" | "cancelled", error: string | null = null) => ({
   status,
-  error,
+  error: error?.slice(0, ERROR_MAX) ?? null,
   secret: null,
   claimedUntil: null,
   finishedAt: sql`now()`,
@@ -105,6 +107,45 @@ export async function queueDeletions(tx: Transaction, workspaceId: string, keys:
       .insert(storageDeletion)
       .values(keys.map((storageKey) => ({ workspaceId, storageKey })));
   }
+}
+
+/** The keys of stored objects that no imported file row holds. */
+async function withoutRows(tx: Transaction, workspaceId: string, keys: string[]) {
+  if (keys.length === 0) return [];
+  const kept = await tx
+    .select({ storageKey: importedFile.storageKey })
+    .from(importedFile)
+    .where(and(eq(importedFile.workspaceId, workspaceId), inArray(importedFile.storageKey, keys)));
+  const keptKeys = new Set(kept.map((row) => row.storageKey));
+  return keys.filter((key) => !keptKeys.has(key));
+}
+
+/**
+ * Queues the objects a job stored for a page that never committed, such as one a stopped worker
+ * left. A worker still writing that page then finds its rows gone and drops the page.
+ */
+export async function sweepStaged(tx: Transaction, workspaceId: string, jobId: string) {
+  const left = await tx
+    .delete(importStagedFile)
+    .where(and(eq(importStagedFile.workspaceId, workspaceId), eq(importStagedFile.jobId, jobId)))
+    .returning({ storageKey: importStagedFile.storageKey });
+  const keys = left.map((row) => row.storageKey);
+  await queueDeletions(tx, workspaceId, await withoutRows(tx, workspaceId, keys));
+}
+
+/** Takes the staged rows of these keys. False when one is gone, because a sweep queued it. */
+async function takeStaged(tx: Transaction, workspaceId: string, keys: string[]) {
+  if (keys.length === 0) return true;
+  const taken = await tx
+    .delete(importStagedFile)
+    .where(
+      and(
+        eq(importStagedFile.workspaceId, workspaceId),
+        inArray(importStagedFile.storageKey, keys),
+      ),
+    )
+    .returning({ storageKey: importStagedFile.storageKey });
+  return taken.length === keys.length;
 }
 
 /** A failed page waits and is tried again, until MAX_FAILURES in a row end the job. */
@@ -160,9 +201,10 @@ async function checkedFile(bytes: Uint8Array, name: string) {
 type Download = (url: string, maxBytes: number) => Promise<Uint8Array>;
 
 /**
- * Downloads, checks and stores the files of the page's new messages, before the write. A file that
- * cannot come is skipped and listed. Each stored key goes into `stored` at once, so a failure can
- * queue what was stored.
+ * Downloads, checks and stores the page's files that are not in yet, before the write. A file that
+ * cannot come is skipped and listed, and the next Import again tries it again. Each key is recorded
+ * under the workspace before its upload, and goes into `stored` once uploaded, so a failure or a
+ * stopped worker can queue what was stored.
  */
 async function stageFiles(
   runner: ImportRunner,
@@ -178,26 +220,30 @@ async function stageFiles(
   );
   if (store === undefined || messages.length === 0) return [];
   const known = await withWorkspace(runner.db, job.workspaceId, (tx) =>
-    knownMessages(
+    knownFiles(
       tx,
       job,
-      messages.map((item) => item.sourceId),
+      messages.flatMap((item) => item.files.map((file) => file.sourceId)),
     ),
   );
   const skipped: Skipped[] = [];
   for (const message of messages) {
-    if (known.has(message.sourceId)) continue;
     for (const ref of message.files) {
+      if (known.has(ref.sourceId)) continue;
       const bytes = await download(ref.url, MAX_FILE_BYTES).catch(() => null);
       const checked = bytes === null ? null : await checkedFile(bytes, ref.name);
       if (checked === null) {
-        skipped.push({
-          name: ref.name,
-          reason: bytes === null ? "file_unavailable" : "file_not_allowed",
-        });
+        skipped.push(
+          skippedEntry(ref.name, bytes === null ? "file_unavailable" : "file_not_allowed"),
+        );
         continue;
       }
       const storageKey = `${job.workspaceId}/import-${randomUUID()}`;
+      await withWorkspace(runner.db, job.workspaceId, (tx) =>
+        tx
+          .insert(importStagedFile)
+          .values({ workspaceId: job.workspaceId, storageKey, jobId: job.id }),
+      );
       await store.put(storageKey, checked.data, checked.contentType);
       stored.push({
         ref,
@@ -241,7 +287,12 @@ async function commitPage(
       .where(jobRow(workspaceId, job.id))
       .for("update", { skipLocked: true });
     const keys = staged.map((file) => file.storageKey);
-    if (row?.status !== "running" || !samePosition(row.cursor.at, job.cursor.at)) {
+    const isStillStaged = await takeStaged(tx, workspaceId, keys);
+    if (
+      row?.status !== "running" ||
+      !samePosition(row.cursor.at, job.cursor.at) ||
+      !isStillStaged
+    ) {
       await queueDeletions(tx, workspaceId, keys);
       return;
     }
@@ -271,24 +322,15 @@ async function commitPage(
 
 /**
  * After a write that failed, its reply may have been lost after a commit that worked. Only the
- * objects with no row are queued, so a committed file is never deleted.
+ * objects with no row are queued, so a committed file is never deleted. The job's next page sweeps
+ * a key whose upload failed after its row was recorded.
  */
 async function releaseStaged(runner: ImportRunner, workspaceId: string, staged: StagedFile[]) {
   if (staged.length === 0) return;
   const keys = staged.map((file) => file.storageKey);
   await withWorkspace(runner.db, workspaceId, async (tx) => {
-    const kept = await tx
-      .select({ storageKey: importedFile.storageKey })
-      .from(importedFile)
-      .where(
-        and(eq(importedFile.workspaceId, workspaceId), inArray(importedFile.storageKey, keys)),
-      );
-    const keptKeys = new Set(kept.map((row) => row.storageKey));
-    await queueDeletions(
-      tx,
-      workspaceId,
-      keys.filter((key) => !keptKeys.has(key)),
-    );
+    await takeStaged(tx, workspaceId, keys);
+    await queueDeletions(tx, workspaceId, await withoutRows(tx, workspaceId, keys));
   });
 }
 
@@ -300,6 +342,7 @@ async function runImportPage(
 ): Promise<boolean> {
   const job = await claim(runner.db, workspaceId, jobId);
   if (job === null) return false;
+  await withWorkspace(runner.db, workspaceId, (tx) => sweepStaged(tx, workspaceId, jobId));
   const source = sourceOf(job.source);
   const opened = job.secret === null ? null : openCredential(runner.authSecret, job.id, job.secret);
   const credential = source?.credential.safeParse(opened);

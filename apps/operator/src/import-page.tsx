@@ -2,7 +2,7 @@
 import { type FormEvent, useId, useState } from "react";
 import type { ImportKind, ImportPreview, Member, Role, WorkspaceApi } from "./api.ts";
 import { countText, ImportJobView, importFailure, KIND_TEXT, PastImports } from "./import-job.tsx";
-import { IMPORT_TOOLS, type ImportTool, importTool } from "./import-tools.ts";
+import { IMPORT_TOOLS, type ImportTool, importTool, offeredKinds } from "./import-tools.ts";
 import { useLoad } from "./load.ts";
 import { InviteDialog } from "./team.tsx";
 import { oneOrMany, t } from "./text.ts";
@@ -184,15 +184,12 @@ function KeyForm({
   );
 }
 
-function estimates(tool: ImportTool, preview: ImportPreview) {
-  const counts = tool.kinds.flatMap((kind) => {
-    if (!(kind in preview.counts)) return [];
+function estimates(offered: ImportKind[], preview: ImportPreview) {
+  const counts = offered.map((kind) => {
     const count = preview.counts[kind];
-    return [
-      count === null || count === undefined
-        ? t("importCountUnknown", { kind: t(KIND_TEXT[kind]) })
-        : countText(kind, count),
-    ];
+    return count === null || count === undefined
+      ? t("importCountUnknown", { kind: t(KIND_TEXT[kind]) })
+      : countText(kind, count);
   });
   const teammates = preview.teammates.length;
   if (teammates > 0) {
@@ -340,7 +337,7 @@ function ImportOptions({
   onStarted(jobId: string): void;
   onBack(): void;
 }) {
-  const offered = tool.kinds.filter((kind) => kind in preview.counts);
+  const offered = offeredKinds(tool, credential);
   const [bring, setBring] = useState(offered);
   const [isConfirmed, setConfirmed] = useState(false);
   const [inviting, setInviting] = useState<string | null>(null);
@@ -365,7 +362,7 @@ function ImportOptions({
   return (
     <div className="stack">
       <h3>{t(tool.name)}</h3>
-      <p>{t("importFound", { list: estimates(tool, preview) })}</p>
+      <p>{t("importFound", { list: estimates(offered, preview) })}</p>
       <KindPicker offered={offered} bring={bring} onChange={setBring} />
       {preview.sampleAppUserIds.length > 0 && (
         <UserIdQuestion

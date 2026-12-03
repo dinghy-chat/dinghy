@@ -109,6 +109,7 @@ function threadItems(chat: LiveChatChat): Imported[] {
     sourceId: chat.thread.id,
     contactSourceId: customer?.id ?? null,
     participantSourceIds: [],
+    visitorVisible: false,
     subject: null,
     labels: chat.thread.tags ?? [],
     startedAt: new Date(chat.thread.created_at),
@@ -150,7 +151,7 @@ function eventItem(
     authorName: author?.name ?? null,
     teammateSourceId: side === "teammate" ? (event.author_id ?? null) : null,
     body: { text },
-    note: event.visibility === "agents",
+    note: event.visibility !== "all",
     createdAt,
     files:
       event.type === "file" && event.url

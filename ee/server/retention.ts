@@ -70,8 +70,9 @@ export async function removeOldUploads(db: Database, now = new Date()): Promise<
 }
 
 /**
- * Removes imported files older than 12 months after their import. The imported message keeps its
- * text, and the history shows it without the file.
+ * Removes imported files older than 12 months after their import, and objects an import stored for
+ * a page that never committed. The imported message keeps its text, and the history shows it
+ * without the file.
  */
 async function removeOldImported(tx: Transaction, workspaceId: string, cutoff: Date) {
   const claimed = await tx.execute<{ storage_key: string }>(sql`
@@ -84,10 +85,15 @@ async function removeOldImported(tx: Transaction, workspaceId: string, cutoff: D
       FOR UPDATE SKIP LOCKED
     )
     RETURNING storage_key`);
-  if (claimed.rows.length > 0) {
+  const staged = await tx.execute<{ storage_key: string }>(sql`
+    DELETE FROM import_staged_file
+    WHERE workspace_id = ${workspaceId} AND created_at < ${cutoff.toISOString()}
+    RETURNING storage_key`);
+  const keys = [...claimed.rows, ...staged.rows].map((row) => row.storage_key);
+  if (keys.length > 0) {
     await tx
       .insert(storageDeletion)
-      .values(claimed.rows.map((row) => ({ workspaceId, storageKey: row.storage_key })));
+      .values(keys.map((storageKey) => ({ workspaceId, storageKey })));
   }
   return claimed.rows.length;
 }

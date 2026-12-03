@@ -61,4 +61,5 @@ export const es: Texts = {
   outboundCard: "Un mensaje del equipo",
   outboundClose: "Cerrar este mensaje",
   earlier: "Conversaciones anteriores",
+  earlierMore: "Mostrar más",
 };

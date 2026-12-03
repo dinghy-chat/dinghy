@@ -254,6 +254,7 @@ describe("the Gorgias source", () => {
       sourceId: "12",
       contactSourceId: "3924",
       participantSourceIds: [],
+      visitorVisible: false,
       subject: "Where is my order?",
       labels: ["shipping"],
       startedAt: new Date("2024-01-02T09:00:00Z"),

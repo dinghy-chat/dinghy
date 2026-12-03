@@ -272,6 +272,7 @@ describe("the Help Scout source", () => {
       sourceId: "1001",
       contactSourceId: "42",
       participantSourceIds: [],
+      visitorVisible: false,
       subject: "Refund",
       labels: ["billing"],
       startedAt: new Date("2026-01-02T09:00:00Z"),

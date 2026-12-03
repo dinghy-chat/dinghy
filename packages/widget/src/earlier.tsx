@@ -1,11 +1,9 @@
 /** @jsxImportSource preact */
 import { useEffect, useRef, useState } from "preact/hooks";
-import type { Client, EarlierConversation } from "./client.ts";
+import type { Client, EarlierConversation, EarlierMessage } from "./client.ts";
 import { REFRESH_LIMIT_MS } from "./compose.ts";
 import { ChatLine, type Line, startsRun } from "./panel.tsx";
 import { language, t } from "./text.ts";
-
-type EarlierMessage = EarlierConversation["messages"][number];
 
 /** One message's lines: its text, then each file, on the side the live chat puts them. */
 function messageLines(message: EarlierMessage): Line[] {
@@ -64,7 +62,21 @@ export function useEarlier(client: Client, token: string | null, wanted: boolean
     lastAsk.current = Date.now();
     setAsks((current) => current + 1);
   };
-  return { conversations, refresh };
+  const more = (id: string, after: string) => {
+    if (token === null) return;
+    client.earlierMore(token, id, after).then(
+      (page) =>
+        setConversations((list) =>
+          list.map((one) =>
+            one.id === id && one.next === after
+              ? { ...one, messages: one.messages.concat(page.messages), next: page.next }
+              : one,
+          ),
+        ),
+      () => {},
+    );
+  };
+  return { conversations, refresh, more };
 }
 
 const noop = () => {};
@@ -76,10 +88,13 @@ const openImage = (line: Line) => {
 function Thread({
   conversation,
   onExpired,
+  onMore,
 }: {
   conversation: EarlierConversation;
   onExpired(): void;
+  onMore(id: string, after: string): void;
 }) {
+  const { next } = conversation;
   const lines = earlierLines(conversation);
   const date = new Date(conversation.startedAt).toLocaleDateString(language(), {
     dateStyle: "medium",
@@ -106,6 +121,11 @@ function Thread({
           </div>
         );
       })}
+      {next !== null && (
+        <button type="button" class="more" onClick={() => onMore(conversation.id, next)}>
+          {t("earlierMore")}
+        </button>
+      )}
     </section>
   );
 }
@@ -118,10 +138,12 @@ export function Earlier({
   conversations,
   onOpen,
   onExpired,
+  onMore,
 }: {
   conversations: EarlierConversation[];
   onOpen(): void;
   onExpired(): void;
+  onMore(id: string, after: string): void;
 }) {
   const [isOpen, setOpen] = useState(false);
   return (
@@ -137,7 +159,7 @@ export function Earlier({
       <summary>{t("earlier")}</summary>
       {isOpen &&
         conversations.map((one) => (
-          <Thread key={one.id} conversation={one} onExpired={onExpired} />
+          <Thread key={one.id} conversation={one} onExpired={onExpired} onMore={onMore} />
         ))}
     </details>
   );

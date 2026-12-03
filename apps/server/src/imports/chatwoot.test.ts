@@ -208,6 +208,7 @@ describe("the Chatwoot source", () => {
       sourceId: "12",
       contactSourceId: "501",
       participantSourceIds: [],
+      visitorVisible: false,
       subject: null,
       labels: ["billing"],
       startedAt: new Date(1_700_000_000_000),

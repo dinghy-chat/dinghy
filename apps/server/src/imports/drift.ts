@@ -101,6 +101,9 @@ function contactItem(contact: Contact): Imported {
   };
 }
 
+/** The one message type the contact saw. Any other, such as `private_note`, stays a note. */
+const PUBLIC_TYPE = "chat";
+
 function messageItem(conversationId: string, message: Message): Imported | null {
   const attachments = message.attachments ?? [];
   if (!message.body && attachments.length === 0) return null;
@@ -121,7 +124,7 @@ function messageItem(conversationId: string, message: Message): Imported | null 
     authorName: null,
     teammateSourceId: side === "teammate" && author ? String(author.id) : null,
     body: { html: message.body ?? "" },
-    note: message.type === "private_note",
+    note: message.type !== PUBLIC_TYPE,
     createdAt: new Date(message.createdAt),
     files: attachments.map((file, index) => ({
       sourceId: `${sourceId}/${index}`,
@@ -144,6 +147,7 @@ function conversationItems(
       sourceId: String(conversation.id),
       contactSourceId: contact === null ? null : String(contact.id),
       participantSourceIds: [],
+      visitorVisible: false,
       subject: null,
       labels,
       startedAt: new Date(conversation.createdAt),

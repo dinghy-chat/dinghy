@@ -2482,6 +2482,9 @@ export const importedConversation = pgTable(
     labels: text("labels").array().notNull().default(sql`'{}'::text[]`),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
+    // The tool said the contact was its only customer, so a confirmed user ID may read it in the
+    // widget. Never inferred.
+    visitorVisible: boolean("visitor_visible").notNull().default(false),
   },
   (table) => [
     primaryKey({ columns: [table.workspaceId, table.id] }),
@@ -2502,7 +2505,7 @@ export const importedConversation = pgTable(
 
 /**
  * The other people of a thread with several, such as an Intercom group conversation. Operators see
- * it from each of them. The widget never shows a thread that has a row here.
+ * it from each of them.
  */
 export const importedParticipant = pgTable(
   "imported_participant",
@@ -2616,5 +2619,25 @@ export const importedFile = pgTable(
     index("imported_file_message_idx").on(table.workspaceId, table.messageId),
     index("imported_file_bytes_idx").on(table.workspaceId, table.byteSize),
     index("imported_file_created_idx").on(table.createdAt),
+  ],
+);
+
+/**
+ * An object an import stores before the page that uses it commits. The row comes first, so a worker
+ * that stops between the upload and the commit leaves a key that the job's next page, its cancel,
+ * retention or the workspace's purge can delete.
+ */
+export const importStagedFile = pgTable(
+  "import_staged_file",
+  {
+    workspaceId: ownedByWorkspace(),
+    storageKey: text("storage_key").notNull(),
+    jobId: uuid("job_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.storageKey] }),
+    index("import_staged_file_job_idx").on(table.workspaceId, table.jobId),
+    index("import_staged_file_created_idx").on(table.createdAt),
   ],
 );

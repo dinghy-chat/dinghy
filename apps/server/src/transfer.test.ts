@@ -44,7 +44,9 @@ import {
   workspaceLogo,
   workspaceMember,
 } from "./db/schema.ts";
-import type { Database } from "./db/tenant.ts";
+import { type Database, withWorkspace } from "./db/tenant.ts";
+import { writePage } from "./imports/writer.ts";
+import { NO_LIMITS } from "./limits.ts";
 import { CURSOR_PATTERN } from "./messages.ts";
 import { localStore, type ObjectStore } from "./storage.ts";
 import { exportArchive, ImportError, importArchive } from "./transfer.ts";
@@ -1385,14 +1387,26 @@ describe("history imported from another tool", () => {
     const boss = await addPerson(install, space.id, "owner");
     const agent = await addPerson(install, space.id, "member");
     const scope = { workspaceId: space.id, source: "crisp", sourceAccount: "site-1" };
+    const options = {
+      bring: ["conversations" as const],
+      teammates: { "op-1": agent.id },
+      appUserIdsConfirmed: true,
+    };
+    const tooLong = "x".repeat(1001);
+    const written = await withWorkspace(install.db, space.id, (tx) =>
+      writePage(
+        tx,
+        { ...scope, options },
+        [{ kind: "savedReply", shortcut: tooLong, text: "Hi" }],
+        [],
+        NO_LIMITS,
+      ),
+    );
     await install.owner.insert(importJob).values({
       ...scope,
-      options: {
-        bring: ["conversations"],
-        teammates: { "op-1": agent.id },
-        appUserIdsConfirmed: true,
-      },
+      options,
       secret: Buffer.from("a sealed key"),
+      skipped: written.skipped,
       createdBy: boss.id,
     });
     const [contact] = await install.owner
@@ -1407,6 +1421,7 @@ describe("history imported from another tool", () => {
         contactId: contact?.id ?? "",
         labels: ["vip"],
         startedAt: new Date("2024-05-01T10:00:00Z"),
+        visitorVisible: true,
       })
       .returning();
     const [reply] = await install.owner
@@ -1465,6 +1480,9 @@ describe("history imported from another tool", () => {
     expect(Buffer.from(await new Response(stored).arrayBuffer()).equals(pdf)).toBe(true);
     const [contact] = await target.owner.select().from(importedContact);
     expect(contact).toMatchObject({ email: "jo@example.com", appUserId: "u-1" });
+    const [thread] = await target.owner.select().from(importedConversation);
+    expect(thread?.visitorVisible).toBe(true);
+    expect(job?.skipped).toEqual([{ name: "x".repeat(200), reason: "shortcut_invalid" }]);
   }, 30_000);
 
   test("an archive from before imports, with none of their keys, still imports", async () => {

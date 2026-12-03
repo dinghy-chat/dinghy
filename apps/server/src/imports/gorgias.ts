@@ -138,6 +138,7 @@ function ticketItems(ticket: Ticket): Imported[] {
       sourceId: String(ticket.id),
       contactSourceId: customer ? String(customer.id) : null,
       participantSourceIds: [],
+      visitorVisible: false,
       subject: ticket.subject ?? null,
       labels: (ticket.tags ?? []).map((tag) => tag.name),
       startedAt: utc(ticket.created_datetime),
@@ -166,7 +167,7 @@ function messageItem(ticketId: string, message: Message, bots: ReadonlySet<strin
     authorName: message.sender?.name ?? null,
     teammateSourceId: side === "teammate" ? senderId : null,
     body: html ? { html } : { text: message.body_text ?? "" },
-    note: message.channel === NOTE_CHANNEL || message.public === false,
+    note: message.channel === NOTE_CHANNEL || message.public !== true,
     createdAt,
     files: (message.attachments ?? []).map((file, index) => ({
       sourceId: `${sourceId}/${index}`,

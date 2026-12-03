@@ -16,11 +16,12 @@ const EMAIL = "anna@example.com";
 const SOURCE = { source: "crisp", sourceAccount: "website-1" };
 
 let server: Awaited<ReturnType<typeof startE2EServer>>;
+const annaId = randomUUID();
 
 /** One imported conversation of Anna's, with a public thread and a note that stays hidden. */
 async function seedHistory() {
   const workspaceId = server.workspace.id;
-  const contactId = randomUUID();
+  const contactId = annaId;
   const conversationId = randomUUID();
   await server.owner.insert(importedContact).values({
     ...SOURCE,
@@ -39,6 +40,7 @@ async function seedHistory() {
     contactId,
     subject: "Order 42",
     startedAt: new Date("2025-02-03T10:00:00Z"),
+    visitorVisible: true,
     endedAt: new Date("2025-02-03T10:30:00Z"),
   });
   const messages = [
@@ -132,6 +134,47 @@ test("a signed-in visitor reads their earlier conversation, without its note", a
   await openChat(page);
   await expect(page.getByRole("textbox", { name: "Your message" })).toBeVisible();
   expect(asked).toHaveLength(1);
+});
+
+test("a long earlier conversation shows its first 200 messages, then the rest on Show more", async ({
+  browser,
+}) => {
+  const workspaceId = server.workspace.id;
+  const conversationId = randomUUID();
+  await server.owner.insert(importedConversation).values({
+    ...SOURCE,
+    workspaceId,
+    id: conversationId,
+    sourceId: "session-long",
+    contactId: annaId,
+    subject: "Long chat",
+    startedAt: new Date("2024-01-01T10:00:00Z"),
+    visitorVisible: true,
+  });
+  await server.owner.insert(importedMessage).values(
+    Array.from({ length: 201 }, (_, index) => ({
+      ...SOURCE,
+      workspaceId,
+      sourceId: `long-${index}`,
+      conversationId,
+      position: index,
+      side: "visitor" as const,
+      body: `Line ${index}`,
+      createdAt: new Date(Date.UTC(2024, 0, 1, 10, 0, index)),
+    })),
+  );
+  const page = await hostPage(browser, await hostToken(server.workspace, USER_ID));
+  const answered = earlierAnswer(page);
+  await openChat(page);
+  await answered;
+  const section = earlierSection(page);
+  await section.getByText("Earlier conversations").click();
+  const long = section.locator(".past", { hasText: "Long chat" });
+  await expect(long.getByText("Line 199", { exact: true })).toBeVisible();
+  await expect(long.getByText("Line 200", { exact: true })).toHaveCount(0);
+  await long.getByRole("button", { name: "Show more" }).click();
+  await expect(long.getByText("Line 200", { exact: true })).toBeVisible();
+  await expect(long.getByRole("button", { name: "Show more" })).toHaveCount(0);
 });
 
 test("an anonymous visitor never asks for earlier conversations", async ({ browser }) => {

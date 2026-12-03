@@ -107,6 +107,7 @@ const log = ok({
       author: { display_name: "Ada Lovelace", type: "agent", "zen:support:user_id": 9001 },
       content: { body: "<p>A new printer is on its way.</p>", type: "html" },
       created_at: "2024-01-02T09:03:00Z",
+      reference: "zen:ticket_event:777",
     }),
     event({ id: "01JSED0VSGBJP9TJ471NTUGYYG", type: "Status", created_at: "2024-01-03T12:00:00Z" }),
   ],
@@ -115,6 +116,8 @@ const log = ok({
 });
 
 const exportUrl = `${API}/incremental/tickets/cursor?start_time=0&per_page=100&include=users`;
+const auditsUrl = `${API}/tickets/35436/audits?page[size]=100`;
+const noAudits = ok({ audits: [], meta: end });
 
 const routes = () =>
   new Map<string, ToolAnswer>([
@@ -166,6 +169,7 @@ const routes = () =>
         end_of_stream: true,
       }),
     ],
+    [auditsUrl, noAudits],
     [`${API}/tickets/35436/conversation_log?page[size]=100`, log],
   ]);
 
@@ -211,6 +215,7 @@ describe("the Zendesk source", () => {
       `${API}/tags?page[size]=100`,
       `${API}/macros?active=true&page[size]=100`,
       exportUrl,
+      auditsUrl,
       `${API}/tickets/35436/conversation_log?page[size]=100`,
     ]);
     expect(items[0]).toEqual({
@@ -239,6 +244,7 @@ describe("the Zendesk source", () => {
         sourceId: "35436",
         contactSourceId: "501",
         participantSourceIds: [],
+        visitorVisible: false,
         subject: "Help, my printer is on fire!",
         labels: ["enterprise", "printer"],
         startedAt: new Date("2024-01-02T09:00:00Z"),
@@ -279,6 +285,30 @@ describe("the Zendesk source", () => {
     expect(found[1]?.position).toBe(Date.parse("2024-01-02T09:01:00Z"));
   });
 
+  test("a public comment that an agent made private later comes in as a note", async () => {
+    const tool = fakeTool(
+      new Map([
+        ...routes(),
+        [
+          auditsUrl,
+          ok({
+            audits: [
+              { events: [{ id: 1, type: "Comment", public: true }] },
+              {
+                events: [
+                  { id: 1274, type: "CommentPrivacyChange", comment_id: 777, public: false },
+                ],
+              },
+            ],
+            meta: end,
+          }),
+        ],
+      ]),
+    );
+    const found = messagesOf((await readAll(["conversations"], tool)).items);
+    expect(found.map((one) => one.note)).toEqual([false, false, true, true]);
+  });
+
   test("a long ticket comes in pages of 100 events, and the export goes on from its cursor", async () => {
     const events = Array.from({ length: 150 }, (_, index) =>
       event({
@@ -296,6 +326,7 @@ describe("the Zendesk source", () => {
           exportUrl,
           ok({ tickets: [ticket], users: [jo], after_cursor: "abc=", end_of_stream: false }),
         ],
+        [auditsUrl, noAudits],
         [
           `${API}/tickets/35436/conversation_log?page[size]=100`,
           ok({ events: events.slice(0, 100), meta: { has_more: true, after_cursor: "p2" } }),

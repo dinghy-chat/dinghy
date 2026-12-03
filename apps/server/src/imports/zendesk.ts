@@ -60,9 +60,22 @@ const Event = z.object({
     .nullish(),
   attachments: z.array(Attachment).nullish(),
   metadata: z.object({ public: z.boolean().nullish() }).nullish(),
+  /** `zen:ticket_event:{comment ID}` for a Comment. */
+  reference: z.string().nullish(),
   created_at: z.string(),
 });
 type Event = z.infer<typeof Event>;
+
+/** An audit's event. A CommentPrivacyChange names the comment an agent made private or public. */
+const AuditEvent = z.object({
+  type: z.string(),
+  comment_id: z.number().nullish(),
+  public: z.boolean().nullish(),
+});
+const Audits = z.object({
+  audits: z.array(z.object({ events: z.array(AuditEvent) })),
+  meta: CursorMeta,
+});
 
 const Macro = z.object({
   title: z.string(),
@@ -71,6 +84,9 @@ const Macro = z.object({
 
 /** The ticket events that hold what someone wrote. The others are changes to fields. */
 const MESSAGE_EVENTS = new Set(["Comment", "Messaging::ConversationMessage"]);
+/** A Messaging message is the chat with the customer, so it is public unless Zendesk says not. */
+const MESSAGING = "Messaging::ConversationMessage";
+const COMMENT_REFERENCE = /^zen:ticket_event:(\d+)$/;
 const SIDES = { user: "visitor", agent: "teammate", bot: "bot" } as const;
 const ENDED = new Set(["solved", "closed"]);
 
@@ -93,6 +109,8 @@ const TicketsAt = z.object({
   index: z.number().int().min(0),
   /** The Conversation Log's cursor in the current ticket. */
   log: z.string().nullable(),
+  /** The current ticket's comments that an agent made private after they were sent. */
+  hidden: z.array(z.string()).default([]),
 });
 type TicketsAt = z.infer<typeof TicketsAt>;
 
@@ -115,7 +133,14 @@ function eventBody(event: Event): { html: string } | { text: string } {
   return { text: content?.text ?? content?.body ?? "" };
 }
 
-function messageItem(ticketId: string, event: Event): Imported | null {
+/** A comment is public only when Zendesk says so and no agent made it private since. */
+function isPublic(event: Event, hidden: ReadonlySet<string>) {
+  if (event.type === MESSAGING) return event.metadata?.public !== false;
+  const commentId = COMMENT_REFERENCE.exec(event.reference ?? "")?.[1];
+  return event.metadata?.public === true && commentId !== undefined && !hidden.has(commentId);
+}
+
+function messageItem(ticketId: string, event: Event, hidden: ReadonlySet<string>): Imported | null {
   const author = event.author;
   const side = author ? SIDES[author.type as keyof typeof SIDES] : undefined;
   if (!MESSAGE_EVENTS.has(event.type) || side === undefined) return null;
@@ -131,7 +156,7 @@ function messageItem(ticketId: string, event: Event): Imported | null {
     authorName: author?.display_name ?? null,
     teammateSourceId: side === "teammate" && userId != null ? String(userId) : null,
     body: eventBody(event),
-    note: event.metadata?.public === false,
+    note: !isPublic(event, hidden),
     createdAt,
     files: (event.attachments ?? [])
       .filter((file) => !file.deleted)
@@ -178,6 +203,7 @@ async function ticketList(http: ImportHttp, base: string, at: TicketsAt): Promis
         sourceId: String(ticket.id),
         contactSourceId: ticket.requester_id == null ? null : String(ticket.requester_id),
         participantSourceIds: [],
+        visitorVisible: false,
         subject: ticket.subject ?? null,
         labels: ticket.tags ?? [],
         startedAt: new Date(ticket.created_at),
@@ -186,29 +212,62 @@ async function ticketList(http: ImportHttp, base: string, at: TicketsAt): Promis
     ),
   ];
   const isListDone = list.end_of_stream || !list.after_cursor;
-  const next = { ...at, list: list.after_cursor ?? null, isListDone, index: 0, log: null };
+  const next = {
+    ...at,
+    list: list.after_cursor ?? null,
+    isListDone,
+    index: 0,
+    log: null,
+    hidden: [],
+  };
   if (tickets.length > 0)
     return { items, next: { ...next, tickets: tickets.map((t) => String(t.id)) } };
   return { items, next: isListDone ? null : { ...next, tickets: [] } };
+}
+
+/**
+ * The ticket's comments that are private now, from its audits. The Conversation Log has no event
+ * for a comment made private after it was sent.
+ */
+async function hiddenComments(http: ImportHttp, base: string, ticketId: string) {
+  const hidden = new Set<string>();
+  let cursor: string | null = null;
+  do {
+    const page: z.infer<typeof Audits> = await read(
+      http,
+      `${base}/api/v2/tickets/${ticketId}/audits?page[size]=${PAGE_SIZE}${after(cursor)}`,
+      Audits,
+    );
+    for (const change of page.audits.flatMap((audit) => audit.events)) {
+      if (change.type !== "CommentPrivacyChange" || change.comment_id == null) continue;
+      if (change.public === true) hidden.delete(String(change.comment_id));
+      else hidden.add(String(change.comment_id));
+    }
+    cursor = page.meta.has_more ? (page.meta.after_cursor ?? null) : null;
+  } while (cursor !== null);
+  return [...hidden];
 }
 
 /** One page of a ticket's Conversation Log, then the next ticket, then the next list. */
 async function ticketsPage(http: ImportHttp, base: string, at: TicketsAt): Promise<SourcePage> {
   if (at.tickets.length === 0) return ticketList(http, base, at);
   const ticketId = at.tickets[at.index] ?? "";
+  const hidden = at.log === null ? await hiddenComments(http, base, ticketId) : at.hidden;
   const log = await read(
     http,
     `${base}/api/v2/tickets/${ticketId}/conversation_log?page[size]=${PAGE_SIZE}${after(at.log)}`,
     z.object({ events: z.array(Event), meta: CursorMeta }),
   );
-  const items = log.events.flatMap((event) => messageItem(ticketId, event) ?? []);
+  const hiddenSet = new Set(hidden);
+  const items = log.events.flatMap((event) => messageItem(ticketId, event, hiddenSet) ?? []);
   if (log.meta.has_more && log.meta.after_cursor) {
-    return { items, next: { ...at, log: log.meta.after_cursor } };
+    return { items, next: { ...at, log: log.meta.after_cursor, hidden } };
   }
+  const nextTicket = { log: null, hidden: [] };
   if (at.index + 1 < at.tickets.length) {
-    return { items, next: { ...at, index: at.index + 1, log: null } };
+    return { items, next: { ...at, ...nextTicket, index: at.index + 1 } };
   }
-  return { items, next: at.isListDone ? null : { ...at, tickets: [], index: 0, log: null } };
+  return { items, next: at.isListDone ? null : { ...at, ...nextTicket, tickets: [], index: 0 } };
 }
 
 /** A list read with Zendesk's cursor paging, such as users or macros. */
@@ -233,7 +292,7 @@ const firstOf = (stage: Stage | null): SourceCursor | null =>
   stage === null
     ? null
     : stage === "conversations"
-      ? { stage, list: null, isListDone: false, tickets: [], index: 0, log: null }
+      ? { stage, list: null, isListDone: false, tickets: [], index: 0, log: null, hidden: [] }
       : { stage, after: null };
 
 async function stagePage(

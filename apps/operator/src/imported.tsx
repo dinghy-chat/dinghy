@@ -105,6 +105,16 @@ export function ImportedThread({
   const titleId = useId();
   const loaded = useLoad(() => api.importedConversation(conversationId), [api, conversationId]);
   const conversation = loaded.data?.conversation;
+  const next = loaded.data?.next ?? null;
+  const more = async () => {
+    if (next === null) return;
+    const page = await api.importedConversation(conversationId, next);
+    loaded.setData((current) =>
+      current === null || current.next !== next
+        ? current
+        : { ...page, messages: current.messages.concat(page.messages) },
+    );
+  };
   return (
     <Modal className="dialog sheet" labelledBy={titleId} onClose={onClose}>
       {(close) => (
@@ -138,6 +148,11 @@ export function ImportedThread({
                   );
                 })}
               </div>
+              {next !== null && (
+                <button type="button" className="text-button" onClick={() => void more()}>
+                  {t("loadMore")}
+                </button>
+              )}
             </>
           )}
         </div>

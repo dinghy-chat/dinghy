@@ -68,7 +68,7 @@ Click **Start import**. You can follow the progress or click **Cancel import**. 
 
 Open **Earlier conversations from Intercom** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Intercom** tag.
 
-Signed-in visitors can see public messages from their own one-person chats if you confirmed their app user IDs. Their Dinghy sign-in token must use the same ID.
+Signed-in visitors can see public messages from their own chats that had no other customer, if you confirmed their app user IDs. Their Dinghy sign-in token must use the same ID.
 
 Import about a week before you switch. On switch day, use **Import again** and enter the key again. Dinghy adds only what is new.
 

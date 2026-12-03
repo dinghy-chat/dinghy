@@ -177,6 +177,7 @@ describe("the Tidio source", () => {
         sourceId: JO,
         contactSourceId: JO,
         participantSourceIds: [],
+        visitorVisible: false,
         subject: null,
         labels: [],
         startedAt: new Date("2023-01-02T09:00:00Z"),

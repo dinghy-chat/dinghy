@@ -83,8 +83,6 @@ Click **Start import**. You can follow the progress or click **Cancel import**. 
 
 Open **Earlier conversations from Freshdesk** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Freshdesk** or **From Freshchat** tag.
 
-Signed-in visitors can see public messages from their own Freshdesk ticket history if you confirmed their app user IDs. Their Dinghy sign-in token must use the same ID.
-
 Import about a week before you switch. On switch day, use **Import again** and enter the key again. Dinghy adds only what is new.
 
 Freshchat brings contacts with their text properties, including app user IDs stored as reference IDs. Freshchat’s API has no list of all conversations. If you need a copy, save transcripts in Freshchat. [Freshchat transcript guide](https://crmsupport.freshworks.com/support/solutions/articles/50000004370-how-to-download-transcripts-of-your-conversations-on-freshchat)
@@ -103,7 +101,7 @@ You can import Freshchat contacts. Choose **Freshchat** in **Settings > Import**
 
 ### Will my visitors notice the switch?
 
-Visitors will see the Dinghy chat button and a new chat window. Only imported Freshdesk ticket history can appear there for signed-in visitors with confirmed app user IDs.
+Visitors will see the Dinghy chat button and a new chat window. Their earlier chats stay out of the new widget.
 
 ### Can I run both chats at once?
 

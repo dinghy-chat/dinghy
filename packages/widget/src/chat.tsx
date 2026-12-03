@@ -1004,6 +1004,7 @@ function Chat({
               conversations={earlier.conversations}
               onOpen={hold}
               onExpired={earlier.refresh}
+              onMore={earlier.more}
             />
           )}
           {lines.length === 0 && outbound.waiting.length === 0 && (

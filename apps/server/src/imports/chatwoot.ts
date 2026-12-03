@@ -77,8 +77,11 @@ const CannedResponse = z.object({ short_code: z.string(), content: z.string() })
 
 /** Chatwoot's message types. Activity rows, such as "resolved by", are left out. */
 const INCOMING = 0;
+const OUTGOING = 1;
 const ACTIVITY = 2;
 const FILE_TYPES = new Set(["image", "audio", "video", "file"]);
+/** The message types the contact saw, when the message is not private. */
+const PUBLIC_TYPES = new Set([INCOMING, OUTGOING]);
 
 const base = (credential: ChatwootCredential) =>
   `${credential.instanceUrl}/api/v1/accounts/${credential.accountId}`;
@@ -114,6 +117,7 @@ function conversationItems(conversation: z.infer<typeof Conversation>): Imported
       sourceId: String(conversation.id),
       contactSourceId: contact === null ? null : String(contact.id),
       participantSourceIds: [],
+      visitorVisible: false,
       subject: null,
       labels: conversation.labels ?? [],
       startedAt: new Date(conversation.created_at * 1000),
@@ -145,7 +149,7 @@ function messageItem(conversationId: number, message: ChatwootMessage): Imported
     teammateSourceId:
       messageSide === "teammate" && message.sender?.id != null ? String(message.sender.id) : null,
     body: html ? { html } : { text: message.content ?? "" },
-    note: message.private === true,
+    note: message.private !== false || !PUBLIC_TYPES.has(message.message_type),
     createdAt: new Date(message.created_at * 1000),
     files: (message.attachments ?? []).flatMap((file) =>
       file.data_url && FILE_TYPES.has(file.file_type ?? "")

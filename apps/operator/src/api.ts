@@ -1282,9 +1282,14 @@ export function workspaceApi(workspaceId: string) {
     importedContact: (id: string) => call<ImportedHistory>(`${base}/imported-contacts/${id}`),
     deleteImportedContact: (id: string) =>
       call<{ ok: true }>(`${base}/imported-contacts/${id}`, { method: "DELETE" }),
-    importedConversation: (id: string) =>
-      call<{ conversation: ImportedConversation; messages: ImportedMessage[] }>(
-        `${base}/imported-conversations/${id}`,
+    /** Up to 200 messages, after the `next` of the page before. */
+    importedConversation: (id: string, after: string | null = null) =>
+      call<{
+        conversation: ImportedConversation;
+        messages: ImportedMessage[];
+        next: string | null;
+      }>(
+        `${base}/imported-conversations/${id}${after === null ? "" : `?after=${encodeURIComponent(after)}`}`,
       ),
     /** Puts one label on a conversation with `added`, or takes it off. */
     setLabel: (id: string, labelId: string, added: boolean) =>

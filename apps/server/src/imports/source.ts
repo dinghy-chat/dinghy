@@ -40,6 +40,11 @@ export type Imported =
       contactSourceId: string | null;
       /** The other people of a thread with several. */
       participantSourceIds: string[];
+      /**
+       * True only when the tool lists the thread's customers and the contact is the only one. Then
+       * a confirmed user ID may read its public messages in the widget. Never inferred.
+       */
+      visitorVisible: boolean;
       subject: string | null;
       labels: string[];
       startedAt: Date;
@@ -57,6 +62,7 @@ export type Imported =
       teammateSourceId: string | null;
       /** HTML is turned into text with the inbound email's reader. */
       body: { text: string } | { html: string };
+      /** False only for a type the tool documents as one the customer saw. */
       note: boolean;
       createdAt: Date;
       files: ImportedFileRef[];

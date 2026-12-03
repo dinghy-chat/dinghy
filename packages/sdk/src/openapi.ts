@@ -8003,6 +8003,8 @@ export interface components {
             url: string;
           }[];
         }[];
+        /** @description Read the rest with `earlier/{conversationId}?after=`. Null after the last message. */
+        next: string | null;
       }[];
     };
     MessagePage: {

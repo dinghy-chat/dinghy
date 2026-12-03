@@ -110,6 +110,8 @@ const after = (cursor: string | null) =>
   cursor === null ? "" : `&starting_after=${encodeURIComponent(cursor)}`;
 
 const VISITOR_AUTHORS = new Set(["user", "lead", "contact"]);
+/** The part types the customer saw. Any other, such as `note_and_unsnooze`, stays a note. */
+const PUBLIC_PARTS = new Set(["comment"]);
 
 /** Intercom's author types: people, admins, and Fin or other bots. A team stands for no one member. */
 function authorOf(author: z.infer<typeof Author> | null | undefined) {
@@ -138,7 +140,7 @@ function messageItem(conversationId: string, part: Part): Imported | null {
     position: part.created_at * 1000,
     ...authorOf(part.author),
     body: { html: part.body ?? "" },
-    note: part.part_type === "note",
+    note: !PUBLIC_PARTS.has(part.part_type),
     createdAt: fromSeconds(part.created_at),
     files: attachments.map((file, index) => ({
       sourceId: `${sourceId}/${index}`,
@@ -177,6 +179,7 @@ function conversationItems(conversation: Conversation, bring: ReadonlySet<Import
       sourceId: conversation.id,
       contactSourceId: people[0]?.id ?? null,
       participantSourceIds: people.slice(1).map((person) => person.id),
+      visitorVisible: people.length === 1,
       subject: conversation.title || source.subject || null,
       labels,
       startedAt: fromSeconds(conversation.created_at),

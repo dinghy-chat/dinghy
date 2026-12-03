@@ -126,6 +126,7 @@ function conversationItems(
       sourceId: sessionId,
       contactSourceId: contact,
       participantSourceIds: [],
+      visitorVisible: false,
       subject: meta?.subject ?? null,
       labels,
       startedAt: new Date(conversation.created_at),
@@ -146,6 +147,8 @@ function messageText(message: CrispMessage): string | null {
 }
 
 const FILE_TYPES = new Set(["file", "animation", "audio"]);
+/** The message types the visitor saw. Any other, such as `note`, stays a note. */
+const PUBLIC_TYPES = new Set(["text", "file", "animation", "audio", "picker", "field", "carousel"]);
 
 function messageItem(sessionId: string, message: CrispMessage): Imported | null {
   const sourceId = `${sessionId}/${message.fingerprint}`;
@@ -163,7 +166,7 @@ function messageItem(sessionId: string, message: CrispMessage): Imported | null 
     teammateSourceId:
       message.from === "operator" && !isBot ? (message.user?.user_id ?? null) : null,
     body: { text },
-    note: message.type === "note",
+    note: !PUBLIC_TYPES.has(message.type),
     createdAt: new Date(message.timestamp),
     files:
       file?.success === true

@@ -228,6 +228,7 @@ describe("the Front source", () => {
       sourceId: "cnv_yo1kg5q",
       contactSourceId: "crd_3cgz4ge",
       participantSourceIds: [],
+      visitorVisible: false,
       subject: "Refund",
       labels: ["billing"],
       startedAt: new Date(1_700_000_000_123),

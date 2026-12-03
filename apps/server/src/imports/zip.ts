@@ -17,7 +17,7 @@ export interface ZipEntry {
 
 const broken = () =>
   new SourceError("This ZIP file is damaged or uses a format Dinghy does not read.");
-const tooMuch = () =>
+export const tooMuch = () =>
   new SourceError("These files hold more than Dinghy reads in one import. Send fewer.");
 
 function inflate(packed: Uint8Array, maxBytes: number) {

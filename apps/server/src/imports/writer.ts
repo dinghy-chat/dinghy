@@ -23,6 +23,12 @@ import type { ImportCounts, ImportOptions, Skipped } from "./types.ts";
 /** An imported message's text is cut here, ten times a live message's limit. */
 const BODY_MAX = 100_000;
 const TEXT_MAX = 1000;
+/** A source ID longer than this is no ID a tool writes, so its item stays out. */
+const SOURCE_ID_MAX = 1000;
+/** A skipped thing's name in the summary, such as a shortcut, is cut here. */
+const SKIPPED_NAME_MAX = 200;
+const ATTRIBUTE_NAME_MAX = 100;
+const ATTRIBUTES_MAX = 50;
 
 /** Which tool and account a job reads, which scope every source ID. */
 export interface JobScope {
@@ -62,8 +68,48 @@ const lastById = <T extends { sourceId: string }>(rows: T[]) => [
 const clip = (text: string | null, max = TEXT_MAX) =>
   text === null || text.trim() === "" ? null : text.trim().slice(0, max);
 
+const isSourceId = (sourceId: string) => sourceId !== "" && sourceId.length <= SOURCE_ID_MAX;
+
+/** Every source ID an item holds, which the archive and its export keep as keys. */
+const sourceIdsOf = (item: Imported): string[] => {
+  switch (item.kind) {
+    case "contact":
+      return [item.sourceId];
+    case "conversation":
+      return [item.sourceId, ...(item.contactSourceId ?? []), ...item.participantSourceIds];
+    case "message":
+      return [item.sourceId, item.conversationSourceId, ...item.files.map((file) => file.sourceId)];
+    default:
+      return [];
+  }
+};
+
+/** Items whose source IDs fit the archive. Others are no ID a tool writes, and stay out. */
+const withValidIds = (items: Imported[]) =>
+  items.filter((item) => sourceIdsOf(item).every(isSourceId));
+
+export const skippedEntry = (name: string, reason: Skipped["reason"]): Skipped => ({
+  name: name.slice(0, SKIPPED_NAME_MAX),
+  reason,
+});
+
+const cappedAttributes = (attributes: Record<string, string>) =>
+  Object.fromEntries(
+    Object.entries(attributes)
+      .filter(([name]) => name !== "")
+      .slice(0, ATTRIBUTES_MAX)
+      .map(([name, value]) => [
+        name.slice(0, ATTRIBUTE_NAME_MAX),
+        String(value).slice(0, TEXT_MAX),
+      ]),
+  );
+
 const inScope = (
-  table: typeof importedContact | typeof importedConversation | typeof importedMessage,
+  table:
+    | typeof importedContact
+    | typeof importedConversation
+    | typeof importedMessage
+    | typeof importedFile,
   scope: JobScope,
   sourceIds: string[],
 ) =>
@@ -104,7 +150,7 @@ async function writeContacts(tx: Transaction, scope: JobScope, items: Of<"contac
     email: clip(item.email, 320)?.toLowerCase() ?? null,
     name: clip(item.name, 200),
     appUserId: scope.options.appUserIdsConfirmed ? clip(item.appUserId, 512) : null,
-    attributes: item.attributes,
+    attributes: cappedAttributes(item.attributes),
     ...(item.createdAt !== null && { createdAt: item.createdAt }),
   }));
   const written = await tx
@@ -144,16 +190,21 @@ async function writeConversations(tx: Transaction, scope: JobScope, items: Of<"c
   const written = await tx
     .insert(importedConversation)
     .values(
-      unique.map((item) => ({
-        ...keyOf(scope),
-        sourceId: item.sourceId,
-        contactId:
-          item.contactSourceId === null ? null : (contacts.get(item.contactSourceId) ?? null),
-        subject: clip(item.subject),
-        labels: [...new Set(item.labels.map((name) => name.slice(0, LABEL_NAME_MAX)))],
-        startedAt: item.startedAt,
-        endedAt: item.endedAt,
-      })),
+      unique.map((item) => {
+        const contactId =
+          item.contactSourceId === null ? null : (contacts.get(item.contactSourceId) ?? null);
+        return {
+          ...keyOf(scope),
+          sourceId: item.sourceId,
+          contactId,
+          subject: clip(item.subject),
+          labels: [...new Set(item.labels.map((name) => name.slice(0, LABEL_NAME_MAX)))],
+          startedAt: item.startedAt,
+          endedAt: item.endedAt,
+          visitorVisible:
+            item.visitorVisible && contactId !== null && item.participantSourceIds.length === 0,
+        };
+      }),
     )
     .onConflictDoUpdate({
       target: [
@@ -166,6 +217,8 @@ async function writeConversations(tx: Transaction, scope: JobScope, items: Of<"c
         subject: sql`coalesce(excluded.subject, ${importedConversation.subject})`,
         labels: sql`excluded.labels`,
         endedAt: sql`excluded.ended_at`,
+        contactId: sql`excluded.contact_id`,
+        visitorVisible: sql`excluded.visitor_visible`,
       },
     })
     .returning({
@@ -174,6 +227,14 @@ async function writeConversations(tx: Transaction, scope: JobScope, items: Of<"c
       isNew: sql<boolean>`xmax = 0`,
     });
   const ids = new Map(written.map((row) => [row.sourceId, row.id]));
+  await tx
+    .delete(importedParticipant)
+    .where(
+      and(
+        eq(importedParticipant.workspaceId, scope.workspaceId),
+        inArray(importedParticipant.conversationId, [...ids.values()]),
+      ),
+    );
   const participants = unique.flatMap((item) =>
     item.participantSourceIds.flatMap((sourceId) => {
       const contactId = contacts.get(sourceId);
@@ -192,7 +253,10 @@ async function writeConversations(tx: Transaction, scope: JobScope, items: Of<"c
 const bodyText = (body: Of<"message">["body"]) =>
   ("html" in body ? htmlText(body.html) : body.text).trim().slice(0, BODY_MAX);
 
-/** New messages come in, and a known one is skipped. Answers the new ones' IDs by source ID. */
+/**
+ * New messages come in, and a known one takes the tool's current text and privacy. Answers every
+ * written message's ID by source ID, and how many are new.
+ */
 async function writeMessages(tx: Transaction, scope: JobScope, items: Of<"message">[]) {
   const conversations = await idsOf(
     tx,
@@ -221,17 +285,32 @@ async function writeMessages(tx: Transaction, scope: JobScope, items: Of<"messag
       },
     ];
   });
-  if (rows.length === 0) return new Map<string, string>();
+  if (rows.length === 0) return { ids: new Map<string, string>(), added: 0 };
   const written = await tx
     .insert(importedMessage)
-    .values(rows)
-    .onConflictDoNothing()
-    .returning({ id: importedMessage.id, sourceId: importedMessage.sourceId });
-  return new Map(written.map((row) => [row.sourceId, row.id]));
+    .values(lastById(rows))
+    .onConflictDoUpdate({
+      target: [
+        importedMessage.workspaceId,
+        importedMessage.source,
+        importedMessage.sourceAccount,
+        importedMessage.sourceId,
+      ],
+      set: { note: sql`excluded.note`, body: sql`excluded.body` },
+    })
+    .returning({
+      id: importedMessage.id,
+      sourceId: importedMessage.sourceId,
+      isNew: sql<boolean>`xmax = 0`,
+    });
+  return {
+    ids: new Map(written.map((row) => [row.sourceId, row.id])),
+    added: written.filter((row) => row.isNew).length,
+  };
 }
 
 /**
- * The files of the new messages, each within the storage limit, which counts the ones before it in
+ * The files of the page's messages, each within the storage limit, which counts the ones before it in
  * this transaction. The others' objects go back to the caller to delete.
  */
 async function writeFiles(
@@ -250,7 +329,7 @@ async function writeFiles(
     }
     if (!(await limits.mayStore(tx, scope.workspaceId, file.byteSize))) {
       out.unused.push(file.storageKey);
-      out.skipped.push({ name: file.ref.name, reason: "storage_full" });
+      out.skipped.push(skippedEntry(file.ref.name, "storage_full"));
       continue;
     }
     const kept = await tx
@@ -278,12 +357,13 @@ async function writeSettings(tx: Transaction, scope: JobScope, items: Imported[]
     if (name === "") continue;
     const added = await addLabel(tx, workspaceId, { name: name.slice(0, LABEL_NAME_MAX) });
     if (!("error" in added)) out.counts.labels = (out.counts.labels ?? 0) + 1;
-    else if (added.error.code === "label_limit") out.skipped.push({ name, reason: "label_limit" });
+    else if (added.error.code === "label_limit")
+      out.skipped.push(skippedEntry(name, "label_limit"));
   }
   for (const { shortcut, text } of ofKind(items, "savedReply")) {
     const body = text.trim().slice(0, SAVED_REPLY_BODY_MAX);
     if (!SAVED_REPLY_SHORTCUT.test(shortcut) || body === "") {
-      out.skipped.push({ name: shortcut, reason: "shortcut_invalid" });
+      out.skipped.push(skippedEntry(shortcut, "shortcut_invalid"));
       continue;
     }
     const added = await addSavedReply(tx, workspaceId, { shortcut, body });
@@ -292,7 +372,7 @@ async function writeSettings(tx: Transaction, scope: JobScope, items: Imported[]
     } else {
       const reason =
         added.error.code === "saved_reply_limit" ? "saved_reply_limit" : "shortcut_taken";
-      out.skipped.push({ name: shortcut, reason });
+      out.skipped.push(skippedEntry(shortcut, reason));
     }
   }
   for (const { timeZone, week } of ofKind(items, "businessHours")) {
@@ -300,7 +380,7 @@ async function writeSettings(tx: Transaction, scope: JobScope, items: Imported[]
     if (hours.success && (await saveBusinessHoursUnlessSet(tx, workspaceId, hours.data))) {
       out.counts.businessHours = 1;
     } else {
-      out.skipped.push({ name: timeZone, reason: "hours_set" });
+      out.skipped.push(skippedEntry(timeZone, "hours_set"));
     }
   }
 }
@@ -317,28 +397,30 @@ export async function writePage(
   limits: Limits,
 ): Promise<Written> {
   const out: Written = { counts: {}, skipped: [], unused: [] };
-  const contacts = await writeContacts(tx, scope, ofKind(items, "contact"));
-  const conversations = await writeConversations(tx, scope, ofKind(items, "conversation"));
-  const messages = await writeMessages(tx, scope, ofKind(items, "message"));
+  const valid = withValidIds(items);
+  const contacts = await writeContacts(tx, scope, ofKind(valid, "contact"));
+  const conversations = await writeConversations(tx, scope, ofKind(valid, "conversation"));
+  const messages = await writeMessages(tx, scope, ofKind(valid, "message"));
   if (contacts > 0) out.counts.contacts = contacts;
   if (conversations > 0) out.counts.conversations = conversations;
-  if (messages.size > 0) out.counts.messages = messages.size;
-  await writeFiles(tx, scope, staged, messages, limits, out);
-  await writeSettings(tx, scope, items, out);
-  for (const { name, reason } of ofKind(items, "skipped")) out.skipped.push({ name, reason });
+  if (messages.added > 0) out.counts.messages = messages.added;
+  await writeFiles(tx, scope, staged, messages.ids, limits, out);
+  await writeSettings(tx, scope, valid, out);
+  for (const { name, reason } of ofKind(valid, "skipped"))
+    out.skipped.push(skippedEntry(name, reason));
   return out;
 }
 
-/** The source IDs of these messages that are in already, whose files need no download. */
-export async function knownMessages(
+/** The source IDs of these files that are in already, which need no download. */
+export async function knownFiles(
   tx: Transaction,
   scope: JobScope,
   sourceIds: string[],
 ): Promise<Set<string>> {
   if (sourceIds.length === 0) return new Set();
   const rows = await tx
-    .select({ sourceId: importedMessage.sourceId })
-    .from(importedMessage)
-    .where(inScope(importedMessage, scope, sourceIds));
+    .select({ sourceId: importedFile.sourceId })
+    .from(importedFile)
+    .where(inScope(importedFile, scope, sourceIds));
   return new Set(rows.map((row) => row.sourceId));
 }

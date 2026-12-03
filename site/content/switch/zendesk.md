@@ -66,8 +66,6 @@ Click **Start import**. You can follow the progress or click **Cancel import**. 
 
 Open **Earlier conversations from Zendesk** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Zendesk** tag.
 
-Signed-in visitors can see public messages from their own one-person chats if you confirmed their app user IDs. Their Dinghy sign-in token must use the same ID.
-
 Import about a week before you switch. On switch day, use **Import again** and enter the key again. Dinghy adds only what is new.
 
 If you use standalone Zendesk Chat, save transcripts from **History > Actions > Export chat transcripts**. For other Classic Chat accounts, open the ticket linked to the chat to see its history. [Zendesk Chat history guide](https://support.zendesk.com/hc/en-us/articles/4408893866778-Reviewing-and-exporting-past-chats-in-History)
@@ -82,7 +80,7 @@ Yes. Choose **Zendesk** in **Settings > Import** to bring tickets and their Mess
 
 ### Will my visitors notice the switch?
 
-Visitors will see the Dinghy chat button and a new chat window. Signed-in visitors can see their own earlier conversations if you confirmed their app user IDs.
+Visitors will see the Dinghy chat button and a new chat window. Their earlier chats stay out of the new widget.
 
 ### Can I run both chats at once?
 

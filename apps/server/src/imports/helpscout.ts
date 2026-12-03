@@ -123,6 +123,8 @@ const nameOf = (first: string | null | undefined, last: string | null | undefine
 
 /** Lines of a log, such as "Assigned to Ada", have no words of a person. */
 const SKIPPED_THREADS = new Set(["lineitem"]);
+/** The thread types the customer saw. Any other, such as `note` or `phone`, stays a note. */
+const PUBLIC_THREADS = new Set(["customer", "message", "reply", "chat"]);
 
 function messageItem(conversationId: string, thread: Thread): Imported | null {
   const files = thread._embedded?.attachments ?? [];
@@ -140,7 +142,7 @@ function messageItem(conversationId: string, thread: Thread): Imported | null {
     authorName: nameOf(by?.first, by?.last),
     teammateSourceId: side === "teammate" && by ? String(by.id) : null,
     body: { html: thread.body ?? "" },
-    note: thread.type === "note",
+    note: !PUBLIC_THREADS.has(thread.type),
     createdAt,
     files: files.flatMap((file) => {
       const url = file._links?.download?.href;
@@ -171,6 +173,7 @@ function conversationItems(conversation: Conversation, bring: ReadonlySet<Import
       sourceId: String(conversation.id),
       contactSourceId: customer ? String(customer.id) : null,
       participantSourceIds: [],
+      visitorVisible: false,
       subject: conversation.subject ?? null,
       labels,
       startedAt: new Date(conversation.createdAt),

@@ -21,7 +21,7 @@ import { type RateLimit, tooManyRequests } from "../rate-limit.ts";
 import { allowed } from "../team.ts";
 import { CSV_MAX_CHARS } from "./csv.ts";
 import { sourceHttp, type Transport } from "./http.ts";
-import { endedJob } from "./runner.ts";
+import { endedJob, sweepStaged } from "./runner.ts";
 import { sealCredential } from "./secret.ts";
 import {
   type ImportSource,
@@ -354,12 +354,13 @@ export function registerImportRoutes(
     if (!allowed.settings(c.get("memberRole"))) return c.json(FORBIDDEN, 403);
     const workspaceId = c.get("memberWorkspaceId");
     const { importId } = c.req.valid("param");
-    await withWorkspace(db, workspaceId, (tx) =>
-      tx
+    await withWorkspace(db, workspaceId, async (tx) => {
+      await tx
         .update(importJob)
         .set(endedJob("cancelled"))
-        .where(and(thisJob(workspaceId, importId), eq(importJob.status, "running"))),
-    );
+        .where(and(thisJob(workspaceId, importId), eq(importJob.status, "running")));
+      await sweepStaged(tx, workspaceId, importId);
+    });
     const [row] = await readJob(workspaceId, importId);
     if (row === undefined) return c.json(NOT_FOUND, 404);
     return c.json(jobView(row), 200);

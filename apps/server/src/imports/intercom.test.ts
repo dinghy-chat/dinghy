@@ -152,6 +152,11 @@ const parts = [
   }),
   part("5", { part_type: "assignment", body: null, created_at: 1_700_000_500 }),
   part("6", { part_type: "close", body: null, created_at: 1_700_000_600 }),
+  part("7", {
+    part_type: "note_and_unsnooze",
+    body: "<p>Ask finance first</p>",
+    created_at: 1_700_000_700,
+  }),
 ];
 
 const routes = () =>
@@ -291,6 +296,7 @@ describe("the Intercom source", () => {
       sourceId: "503",
       contactSourceId: "6762f1261bb69f9f2193bba7",
       participantSourceIds: ["6762f1261bb69f9f2193bba8"],
+      visitorVisible: false,
       subject: "Refund",
       labels: ["billing"],
       startedAt: new Date(1_700_000_000_000),
@@ -325,6 +331,7 @@ describe("the Intercom source", () => {
       ["503/2", "teammate", "991267645", true, { html: "<p>Refunded in Stripe</p>" }],
       ["503/3", "visitor", null, false, { html: "" }],
       ["503/4", "bot", null, false, { html: "<p>Rate us!</p>" }],
+      ["503/7", "teammate", "991267645", true, { html: "<p>Ask finance first</p>" }],
     ]);
     expect(messagesOf(items).find((one) => one.sourceId === "503/3")?.files).toEqual([
       {
@@ -338,6 +345,27 @@ describe("the Intercom source", () => {
       ["6762f1261bb69f9f2193bba7", "70"],
       ["6762f1261bb69f9f2193bba8", null],
     ]);
+  });
+
+  test("a thread with one contact is the only one the widget may show", async () => {
+    const alone = {
+      ...conversation,
+      contacts: { type: "contact.list", contacts: conversation.contacts.contacts.slice(0, 1) },
+    };
+    const list = (conversations: unknown[]) => ({
+      json: { type: "conversation.list", conversations, pages: { type: "pages", page: 1 } },
+    });
+    const visibleOf = async (one: unknown) => {
+      const tool = fakeTool(
+        new Map([...routes(), [`${API}/conversations?per_page=20`, list([one])]]),
+      );
+      const { items } = await readAll(["conversations"], tool);
+      const found = items.find((item) => item.kind === "conversation");
+      return found?.kind === "conversation" && found.visitorVisible;
+    };
+    expect(await visibleOf(alone)).toBe(true);
+    expect(await visibleOf(conversation)).toBe(false);
+    expect(await visibleOf({ ...conversation, contacts: null })).toBe(false);
   });
 
   test("a long thread comes in pages of at most 100 messages, following the parts' pages", async () => {

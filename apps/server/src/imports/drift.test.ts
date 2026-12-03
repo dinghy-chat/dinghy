@@ -196,6 +196,7 @@ describe("the Drift source", () => {
       sourceId: "116119985",
       contactSourceId: "903182234",
       participantSourceIds: [],
+      visitorVisible: false,
       subject: null,
       labels: ["billing"],
       startedAt: new Date(1528293067340),

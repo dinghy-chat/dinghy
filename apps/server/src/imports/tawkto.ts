@@ -8,7 +8,7 @@ import {
   SourceError,
   type Teammate,
 } from "./source.ts";
-import { unzip } from "./zip.ts";
+import { tooMuch, unzip } from "./zip.ts";
 
 /** All the exports of one import are read up to this size, unzipped. */
 const EXPORTS_MAX_BYTES = 100 * 1024 * 1024;
@@ -55,6 +55,8 @@ const Chat = z.object({
 type TawkChat = z.infer<typeof Chat>;
 
 const MESSAGE_TYPES = new Set(["msg", "whisper", "file"]);
+/** The message types the visitor saw. A whisper stays a note. */
+const PUBLIC_TYPES = new Set(["msg", "file"]);
 
 /** The chats in one JSON file: a chat, a list of them, or either under `data` or `chats`. */
 function chatsIn(value: unknown): unknown[] {
@@ -65,12 +67,17 @@ function chatsIn(value: unknown): unknown[] {
   return [...chatsIn(data), ...chatsIn(chats)];
 }
 
+/** The JSON files of every export, within one unzipped budget for them all, checked as each inflates. */
 function jsonFiles(exports: string): Uint8Array[] {
+  let budget = EXPORTS_MAX_BYTES;
   return exports.split(/\s+/).flatMap((part) => {
     if (!BASE64.test(part)) throw new SourceError("Choose the ZIP files from tawk.to's export.");
     const bytes = new Uint8Array(Buffer.from(part, "base64"));
-    if (Buffer.from(bytes.subarray(0, 4)).toString("latin1") !== ZIP_MAGIC) return [bytes];
-    return unzip(bytes, EXPORTS_MAX_BYTES)
+    const isZip = Buffer.from(bytes.subarray(0, 4)).toString("latin1") === ZIP_MAGIC;
+    const files = isZip ? unzip(bytes, budget) : [{ name: "export.json", bytes }];
+    budget -= files.reduce((sum, file) => sum + file.bytes.byteLength, 0);
+    if (budget < 0) throw tooMuch();
+    return files
       .filter(({ name }) => name.toLowerCase().endsWith(".json") && !name.startsWith("__MACOSX/"))
       .map(({ bytes: file }) => file);
   });
@@ -120,6 +127,7 @@ function conversationItem(chat: TawkChat): Imported {
     sourceId: chat.id,
     contactSourceId: contactId(chat),
     participantSourceIds: [],
+    visitorVisible: false,
     subject: null,
     labels: chat.tags ?? [],
     startedAt: chat.createdOn,
@@ -158,7 +166,7 @@ function messageItem(chat: TawkChat, message: TawkMessage, index: number): Impor
     authorName: by === "v" ? (chat.visitor?.name ?? null) : by === "a" ? (name ?? null) : null,
     teammateSourceId: by === "a" ? (id ?? null) : null,
     body: { text },
-    note: message.type === "whisper",
+    note: !PUBLIC_TYPES.has(message.type),
     createdAt: message.time,
     files,
   };

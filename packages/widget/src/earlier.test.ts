@@ -15,6 +15,7 @@ test("each message becomes its text, then its files, on the side the live chat p
     id: "c1",
     subject: null,
     startedAt: "2025-03-01T10:00:00.000Z",
+    next: null,
     messages: [
       message({ body: "Where is my **order**?" }),
       message({
@@ -69,6 +70,7 @@ test("a teammate with no name has no author line, and a bot's reply shows as a b
     id: "c1",
     subject: "Refund",
     startedAt: "2025-03-01T10:00:00.000Z",
+    next: null,
     messages: [
       message({ side: "teammate", body: "Hello" }),
       message({ id: "m2", side: "bot", authorName: "Helper", body: "Hi" }),

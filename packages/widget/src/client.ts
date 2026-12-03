@@ -74,13 +74,17 @@ export interface EarlierConversation {
   id: string;
   subject: string | null;
   startedAt: string;
-  messages: {
-    id: string;
-    side: "visitor" | "teammate" | "bot";
-    authorName: string | null;
-    body: string;
-    files: EarlierFile[];
-  }[];
+  messages: EarlierMessage[];
+  /** The cursor of the rest of its messages, or null after the last. */
+  next: string | null;
+}
+
+export interface EarlierMessage {
+  id: string;
+  side: "visitor" | "teammate" | "bot";
+  authorName: string | null;
+  body: string;
+  files: EarlierFile[];
 }
 
 /** An outbound message that waits to show, outside any conversation. */
@@ -263,6 +267,12 @@ export function createClient(
     /** A signed-in visitor's conversations from the team's earlier chat tool, newest first. */
     earlier: async (token: string) =>
       (await call<{ conversations: EarlierConversation[] }>("earlier", token)).conversations,
+    /** The next messages of one earlier conversation, after its `next` cursor. */
+    earlierMore: (token: string, conversationId: string, after: string) =>
+      call<Pick<EarlierConversation, "messages" | "next">>(
+        `earlier/${conversationId}?after=${encodeURIComponent(after)}`,
+        token,
+      ),
     waiting: async (token: string) =>
       (await call<{ outboundMessages: Waiting[] }>("outbound-messages", token)).outboundMessages,
     readOutbound: (token: string, id: string) =>
