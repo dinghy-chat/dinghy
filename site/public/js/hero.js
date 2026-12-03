@@ -278,6 +278,7 @@ class Voyage {
   }
 
   churn(strength, t, step) {
+    if (this.quiet) return;
     const { boat, water } = this;
     drawWake(water, boat, strength, t);
     if (Math.random() < 0.22 * strength) {
@@ -304,7 +305,7 @@ export function startHero() {
   const farBoat = new Boat(boats, farSize(), { main: CREAM, jib: CREAM });
   const chatBoat = new Boat(boats, small() ? 104 : 138);
   // Phones show only the far boat: the chat boat and its bubble crowd the text.
-  // The voyage waits while the chat boat is hidden.
+  // The voyage keeps sailing out of sight, without wake or spray.
   const phone = matchMedia("(max-width: 640px)");
   let sunX = 0;
   let farX = water.width * 0.3;
@@ -327,10 +328,12 @@ export function startHero() {
     farX += (small() ? 0.1 : 0.16) * step * 60;
     if (farX > water.width + 60) farX = -60;
     water.float(farBoat, farX, 0, t);
-    chatBoat.element.style.display = phone.matches ? "none" : "";
-    if (!phone.matches) {
-      water.float(chatBoat, chatBoat.x, CHAT_LAYER, t);
-      voyage?.advance(step, t);
+    // Visibility keeps the bubble's size, so it stays centred when the boat shows again.
+    chatBoat.element.style.visibility = phone.matches ? "hidden" : "";
+    water.float(chatBoat, chatBoat.x, CHAT_LAYER, t);
+    if (voyage) {
+      voyage.quiet = phone.matches;
+      voyage.advance(step, t);
     }
     spray.draw(water.back, step);
     water.drawLayer(water.front, 2, t);
