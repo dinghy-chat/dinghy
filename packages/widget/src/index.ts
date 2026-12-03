@@ -30,7 +30,7 @@ export interface InitOptions extends Appearance {
   url: string;
   /** The workspace's public key, from Settings > Install. */
   key: string;
-  /** Hides or shows the boat in the open chat, over the saved setting. Every state keeps its text. */
+  /** Hides or shows the gull in an empty chat, over the saved setting. Every state keeps its text. */
   mascot?: boolean;
   /** False hides the launcher, so your own button opens the chat. */
   launcher?: boolean;

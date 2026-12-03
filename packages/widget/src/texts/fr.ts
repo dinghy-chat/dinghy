@@ -14,6 +14,7 @@ export const fr: Texts = {
   close: "Fermer le chat",
   blocked: "Vous ne pouvez pas envoyer de messages dans ce chat.",
   notHere: "Ce chat n'est pas disponible sur ce site.",
+  playGull: "Jouer avec la mouette",
   empty: "Envoyez-nous un message. Nous vous répondrons ici.",
   inputLabel: "Votre message",
   inputPlaceholder: "Écrivez un message...",

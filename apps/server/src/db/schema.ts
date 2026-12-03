@@ -1731,7 +1731,7 @@ export const widgetSettings = pgTable(
     position: widgetPosition("position").notNull().default(WIDGET_DEFAULTS.position),
     theme: widgetTheme("theme").notNull().default(WIDGET_DEFAULTS.theme),
     launcher: widgetLauncher("launcher").notNull().default(WIDGET_DEFAULTS.launcher),
-    // The boat in the open chat. A logo takes its place in the header either way.
+    // The gull in an empty chat.
     mascot: boolean("mascot").notNull().default(WIDGET_DEFAULTS.mascot),
     // Pixels, for the chat's corners and the launcher's.
     radius: smallint("radius").notNull().default(WIDGET_DEFAULTS.radius),

@@ -95,7 +95,12 @@ type Leap = { x: number; waterY: number; start: number };
 
 export type Perch = ReturnType<typeof createPerch>;
 
-export function createPerch(canvas: HTMLCanvasElement, size: PerchSize, scale: number) {
+export function createPerch(
+  canvas: HTMLCanvasElement,
+  size: PerchSize,
+  scale: number,
+  { activity = window, frameMs = 0 }: { activity?: EventTarget; frameMs?: number } = {},
+) {
   const { w: W, h: H, pondScale } = SIZES[size];
   let ctx = pixelCanvas(canvas, W, H, scale);
   let pixel = scale;
@@ -275,25 +280,30 @@ export function createPerch(canvas: HTMLCanvasElement, size: PerchSize, scale: n
     } else if (s.extra === "skiff") s.flip = skiff.x + 5 < CX;
   }
 
-  const loop = animate(canvas, (deltaS, now) => {
-    if (!isLessMotion()) move(deltaS);
-    due(now);
-    look(now);
-    draw(now);
-  });
+  const loop = animate(
+    canvas,
+    (deltaS, now) => {
+      if (!isLessMotion()) move(deltaS);
+      due(now);
+      look(now);
+      draw(now);
+    },
+    frameMs,
+  );
 
   const onActive = () => {
     s.activeAt = performance.now();
   };
-  const onPointer = (event: PointerEvent) => {
+  const onPointer = (event: Event) => {
+    if (!(event instanceof PointerEvent)) return;
     s.pointerX = event.clientX;
     s.pointerAt = performance.now();
     s.activeAt = s.pointerAt;
     loop.redraw();
   };
-  addEventListener("pointermove", onPointer);
-  addEventListener("pointerdown", onActive);
-  addEventListener("keydown", onActive);
+  activity.addEventListener("pointermove", onPointer);
+  activity.addEventListener("pointerdown", onActive);
+  activity.addEventListener("keydown", onActive);
 
   function face(left: boolean) {
     s.flip = left;
@@ -319,7 +329,7 @@ export function createPerch(canvas: HTMLCanvasElement, size: PerchSize, scale: n
     leaps.push({ x: at, waterY: POND + 4, start: now });
     face(x < CX);
     // The second fish in a row is one too many for the gull.
-    if (now - s.lastLeap < SECOND_LEAP_MS && s.mode === "idle" && !s.isAway) {
+    if (s.lastLeap > 0 && now - s.lastLeap < SECOND_LEAP_MS && s.mode === "idle" && !s.isAway) {
       s.lastLeap = 0;
       perch.onSecondLeap?.(toScreen(at + 5, POND - 10), () => leaps.pop());
     } else s.lastLeap = now;
@@ -362,6 +372,7 @@ export function createPerch(canvas: HTMLCanvasElement, size: PerchSize, scale: n
       s.hat = !s.hat;
       perch.squawk();
     },
+    poke: pokeGull,
     squawk() {
       s.squawkUntil = performance.now() + SQUAWK_MS;
       loop.redraw(SQUAWK_MS);
@@ -374,9 +385,9 @@ export function createPerch(canvas: HTMLCanvasElement, size: PerchSize, scale: n
     at: () => toScreen(CX, TOP + GULL_BOX.middleY),
     stop() {
       loop.stop();
-      removeEventListener("pointermove", onPointer);
-      removeEventListener("pointerdown", onActive);
-      removeEventListener("keydown", onActive);
+      activity.removeEventListener("pointermove", onPointer);
+      activity.removeEventListener("pointerdown", onActive);
+      activity.removeEventListener("keydown", onActive);
       canvas.removeEventListener("click", onClick);
     },
     onLoop: null as (() => void) | null,

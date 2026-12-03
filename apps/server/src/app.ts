@@ -659,7 +659,7 @@ export function createApp({
       uploadsOrigin: uploads?.origin,
       analyticsHost: cloud?.analytics?.host,
     });
-  if (widgetDirectory !== undefined) registerWidgetFiles(app, widgetDirectory);
+  if (widgetDirectory !== undefined) registerWidgetFiles(app, widgetDirectory, operatorDirectory);
 
   registerSecuritySchemes(app.openAPIRegistry);
   app.doc31("/v1/openapi.json", {

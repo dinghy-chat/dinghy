@@ -47,7 +47,7 @@ export interface WidgetSettings {
   position: "left" | "right";
   theme: "light" | "dark" | "auto";
   launcher: "bubble" | "label" | "square" | "boat" | "hidden";
-  /** The boat in the open chat. */
+  /** The gull in an empty chat. */
   mascot: boolean;
   /** Pixels, for the chat's corners and the launcher's. */
   radius: number;

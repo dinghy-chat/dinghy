@@ -1,9 +1,10 @@
 /** @jsxImportSource preact */
 // The operator app's preview of the Widget tab: the chat's own pieces, with sample messages, and no
 // request to any server. It changes with each edit, before a save.
-import { Fragment, render } from "preact";
+import { render } from "preact";
 import { useRef } from "preact/hooks";
 import { LAUNCHER_CSS, LAUNCHER_ICONS, type LauncherKind, paintColors } from "./launcher.ts";
+import { EmailSlot } from "./motion.tsx";
 import { Choices } from "./outbound.tsx";
 import {
   Branding,
@@ -24,7 +25,7 @@ import type { OutboundButton, OutboundShow, SavedAppearance, TeamFace } from "./
 // stays in its box, where on a phone it would fill the screen. `.stage .panel` is as specific as
 // the phone's rule, and this sheet comes after. The icon's wrapper is no box of its own.
 const PREVIEW_CSS =
-  ":host{display:block}.stage .preview{position:static}.stage{display:flex;flex-direction:column;align-items:flex-end;gap:16px}:host([data-side=left]) .stage{align-items:flex-start}.stage .panel{position:relative;inset:auto;width:100%;max-width:370px;height:500px;max-height:none;border-radius:var(--dinghy-radius,var(--d-radius,16px))}.launcher i{display:contents}";
+  ":host{display:block}.stage .preview{position:static}.stage{display:flex;flex-direction:column;align-items:flex-end;gap:16px}:host([data-side=left]) .stage{align-items:flex-start}.stage .panel{position:relative;inset:auto;width:100%;max-width:400px;height:620px;max-height:none;border-radius:var(--dinghy-radius,var(--d-radius,16px))}.launcher i{display:contents}";
 
 /** The sample conversation, in the operator app's words. */
 interface PreviewSample {
@@ -147,41 +148,48 @@ function OpenPreview({ appearance, sample, outbound }: PreviewProps) {
           online
           members={sampleOnline(appearance)}
           replySeconds={SAMPLE_REPLY_SECONDS}
-          mascot={mascot}
           saved={appearance}
           say={say}
           onClose={ignore}
         />
         <div class="log">
-          {outbound !== undefined && <OutboundLine outbound={outbound} />}
-          {lines.length === 0 && outbound === undefined && (
-            <EmptyLog mascot={mascot} greeting={say("empty")} />
-          )}
-          {lines.map((line, index) => (
-            <Fragment key={line.id}>
-              <ChatLine
-                line={line}
-                showAuthor={startsRun(lines, index)}
-                onView={ignore}
-                onUploadError={ignore}
-                onRetry={ignore}
+          <div class="history">
+            {outbound !== undefined && <OutboundLine outbound={outbound} />}
+            {lines.length === 0 && outbound === undefined && (
+              <EmptyLog
+                base={new URL("/widget/", location.href).href}
+                mascot={mascot}
+                greeting={say("empty")}
               />
-              {/* The card follows the sample visitor's message, as in the chat. */}
-              {line.fromVisitor && email.form && card}
-            </Fragment>
-          ))}
+            )}
+            {lines.map((line, index) => (
+              <div class="entry turn" key={line.id}>
+                <ChatLine
+                  line={line}
+                  showAuthor={startsRun(lines, index)}
+                  onView={ignore}
+                  onUploadError={ignore}
+                  onRetry={ignore}
+                />
+                {/* The card follows the sample visitor's message, as in the chat. */}
+                {line.fromVisitor && email.form && <EmailSlot view="ask">{card}</EmailSlot>}
+              </div>
+            ))}
+          </div>
         </div>
-        {email.form && !email.composer && card}
-        {email.composer && (
-          <Composer
-            draft=""
-            inputRef={input}
-            onDraft={ignore}
-            onSubmit={preventSubmit}
-            onFiles={ignore}
-            filesAllowed={appearance.visitorFiles}
-          />
-        )}
+        <EmailSlot dock view={email.composer ? "compose" : "ask"}>
+          {email.form && !email.composer && card}
+          {email.composer && (
+            <Composer
+              draft=""
+              inputRef={input}
+              onDraft={ignore}
+              onSubmit={preventSubmit}
+              onFiles={ignore}
+              filesAllowed={appearance.visitorFiles}
+            />
+          )}
+        </EmailSlot>
         <Branding />
       </section>
       {/* A hidden launcher draws nothing, and the operator app says so. */}

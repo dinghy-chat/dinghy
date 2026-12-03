@@ -293,7 +293,7 @@ function LanguageField({
   );
 }
 
-/** The colors, the side, the theme, the launcher, the corners and the boat. */
+/** The colors, the side, the theme, the launcher, the corners and the empty chat illustration. */
 function LayoutFields({
   settings,
   onChange,

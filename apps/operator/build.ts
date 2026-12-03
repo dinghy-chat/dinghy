@@ -8,7 +8,7 @@ const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 export async function buildOperator(outdir: string): Promise<void> {
   await mkdir(outdir, { recursive: true });
   await build({
-    entryPoints: { app: here("./src/main.tsx") },
+    entryPoints: { app: here("./src/main.tsx"), gull: here("./src/widget-gull.ts") },
     bundle: true,
     minify: true,
     format: "esm",

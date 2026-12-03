@@ -14,6 +14,7 @@ import { useDraft } from "./draft.ts";
 import "./globals.ts";
 import { type HoursState, hoursState, knownHours } from "./hours.ts";
 import { loadTexts, pickLocale } from "./locale.ts";
+import { EmailSlot, usePanelMotion } from "./motion.tsx";
 import { Choices, type Choosable, PreviewCard, useOutbound, waitingLine } from "./outbound.tsx";
 import { emit, reportConversation } from "./page-events.ts";
 import { useDraftPreview, usePageReports } from "./page-reports.ts";
@@ -323,6 +324,7 @@ function Chat({
 
   // The panel waits for the saved look, so its words never change after it shows.
   const shown = open && saved !== undefined;
+  const held = usePanelMotion(panel, shown, fullPage);
   const { log, following, seen } = useReading(shown, delivered);
   // The chat's language is set before the saved look arrives.
   const hasLanguage = saved !== undefined;
@@ -835,7 +837,12 @@ function Chat({
   const saveEmail = async (event: Event) => {
     event.preventDefault();
     try {
+      const form = event.currentTarget as HTMLFormElement;
       await client.saveEmail(await ensureToken(), emailDraft.trim());
+      // Once the focused form is replaced, keep keyboard navigation in the conversation.
+      if (form.contains(context.shadow.activeElement)) {
+        panel.current?.focus({ preventScroll: true });
+      }
       setEmailState("saved");
     } catch (error) {
       // The server checked the address, so only a 400 means it is wrong.
@@ -845,7 +852,7 @@ function Chat({
     }
   };
 
-  if (!shown) {
+  if (saved === undefined || (!shown && !held)) {
     // A card waits for the settings too, for its theme and words, and none shows over the chat.
     if (open || saved === undefined) return null;
     // The page's card goes first, as the page asked for it at this moment. Its text is plain, so
@@ -922,12 +929,17 @@ function Chat({
   );
   // After the first message, the card, then the line that replaces it, stays in the conversation
   // right after the visitor's first message, so it never reads as a second message box.
-  const emailInLog =
-    emailState === "saved" ? (
-      <EmailSaved email={emailDraft.trim()} />
-    ) : (
-      email.form && email.composer && emailCard
-    );
+  const emailInLog = (
+    <EmailSlot
+      view={emailState === "saved" ? "saved" : email.form && email.composer ? "ask" : "empty"}
+    >
+      {emailState === "saved" ? (
+        <EmailSaved email={emailDraft.trim()} />
+      ) : (
+        email.form && email.composer && emailCard
+      )}
+    </EmailSlot>
+  );
   const emailAt = lines.findIndex((line) => line.fromVisitor);
   // A message's buttons show until the visitor writes after it, or dismisses it.
   const answeredAt = lines.map((line) => line.fromVisitor).lastIndexOf(true);
@@ -940,6 +952,7 @@ function Chat({
   return (
     <section
       ref={panel}
+      inert={!shown}
       tabIndex={-1}
       class={`panel${fullPage ? " page" : ""}${dropping ? " drop" : ""}`}
       onDragOver={(event) => {
@@ -965,7 +978,6 @@ function Chat({
         online={online}
         members={members}
         replySeconds={replySeconds}
-        mascot={mascot}
         saved={saved}
         say={say}
         back={closed && hours.reopensAt ? backLine(hours.reopensAt, new Date()) : undefined}
@@ -974,10 +986,22 @@ function Chat({
       <div class="log" tabIndex={-1} role="log" aria-live={loaded ? "polite" : "off"} ref={log}>
         <div class="history">
           {lines.length === 0 && outbound.waiting.length === 0 && (
-            <EmptyLog mascot={mascot} greeting={say("empty")} />
+            <EmptyLog
+              base={base}
+              mascot={mascot && (token === null || loaded)}
+              greeting={say("empty")}
+            />
           )}
           {lines.map((line, index) => (
-            <div class="entry" key={line.id} data-seq={line.seq?.toString()}>
+            <div
+              class={
+                line.fromVisitor !== lines[index - 1]?.fromVisitor || startsRun(lines, index)
+                  ? "entry turn"
+                  : "entry"
+              }
+              key={line.id}
+              data-seq={line.seq?.toString()}
+            >
               <ChatLine
                 line={line}
                 showAuthor={startsRun(lines, index)}
@@ -1075,31 +1099,33 @@ function Chat({
           {problem}
         </div>
       )}
-      {email.form && !email.composer && emailCard}
-      {email.composer && (
-        <Composer
-          draft={draft}
-          inputRef={input}
-          files={files}
-          uploading={uploading}
-          onRemove={(id) => {
-            cancelFileRetry();
-            setFiles((current) => current.filter((one) => one.id !== id));
-          }}
-          onDraft={(value) => {
-            cancelFileRetry();
-            composerDraft.type(value);
-          }}
-          onSubmit={submit}
-          onFiles={stageFiles}
-          filesAllowed={saved.visitorFiles}
-          quoting={quoting}
-          onUnquote={() => {
-            cancelFileRetry();
-            setQuoting(null);
-          }}
-        />
-      )}
+      <EmailSlot dock view={email.composer ? "compose" : email.form ? "ask" : "empty"}>
+        {email.form && !email.composer && emailCard}
+        {email.composer && (
+          <Composer
+            draft={draft}
+            inputRef={input}
+            files={files}
+            uploading={uploading}
+            onRemove={(id) => {
+              cancelFileRetry();
+              setFiles((current) => current.filter((one) => one.id !== id));
+            }}
+            onDraft={(value) => {
+              cancelFileRetry();
+              composerDraft.type(value);
+            }}
+            onSubmit={submit}
+            onFiles={stageFiles}
+            filesAllowed={saved.visitorFiles}
+            quoting={quoting}
+            onUnquote={() => {
+              cancelFileRetry();
+              setQuoting(null);
+            }}
+          />
+        )}
+      </EmailSlot>
       <Branding />
     </section>
   );

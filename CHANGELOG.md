@@ -6,7 +6,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Changed
 
-- The visitor widget previews attachments before sending, keeps the reading position on incoming replies, restores drafts in the same tab, and retries interrupted sends on reconnect. The header shows availability and the phone composer has larger touch targets.
+- The visitor widget previews attachments before sending, keeps the reading position on incoming replies, restores drafts in the same tab, and retries interrupted sends on reconnect. The header shows availability and the phone composer has larger touch targets. The desktop panel has more room, messages are grouped by speaker, and the empty chat shows the interactive inbox gull. Opening, closing and email prompts respect reduced motion.
 
 ## [0.71.0] - 2026-12-03
 

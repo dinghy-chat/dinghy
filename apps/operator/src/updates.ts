@@ -26,7 +26,7 @@ export const UPDATES: Update[] = [
     date: "2026-12-03",
     kind: "improvement",
     title: "Preview attachments and keep your place in chat",
-    text: "Visitors can check attachments before sending, return to a draft in the same tab, and read earlier messages while new replies arrive. The header keeps showing your team's availability.",
+    text: "Visitors can check attachments before sending, return to a draft in the same tab, and read earlier messages while new replies arrive. The larger desktop chat groups replies by speaker. An empty chat shows the interactive inbox gull.",
   },
   {
     id: "mobile-workspace-switcher",

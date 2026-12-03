@@ -129,9 +129,8 @@ test("the host page's CSS does not change the widget", async ({ page }) => {
   await page.goto(`${server.hostOrigin}/hostile`);
   await expect(launcher(page)).toBeVisible();
   await launcher(page).click();
-  const box = await input(page).boundingBox();
-  // One line of 21px and 5px above and below, inside the message box.
-  expect(box?.height).toBe(31);
+  // The host cannot change the layout height, even during the panel’s opening transform.
+  await expect(input(page)).toHaveCSS("height", "31px");
   const style = await input(page).evaluate((element) => {
     const computed = getComputedStyle(element);
     return { fontSize: computed.fontSize, color: computed.color };
@@ -275,7 +274,7 @@ test("after the first message, the email question is a card in the conversation"
 
   // The card follows the visitor's first message in the log, and the message box stays alone.
   const card = page.getByRole("form", { name: "Get replies by email" });
-  await expect(page.getByRole("log").locator(".mine + .card")).toHaveCount(1);
+  await expect(page.getByRole("log").locator(".mine + .email-slot > .card")).toHaveCount(1);
   await expect(card).toContainText("We'll email you when we reply, if you have left the page.");
   await expect(page.locator(".compose input[type=email]")).toHaveCount(0);
   await expect(input(page)).toBeFocused();
@@ -892,8 +891,14 @@ test("on a phone, the open chat fills the screen, and on a computer it floats", 
     const page = await context.newPage();
     await page.goto(`${server.hostOrigin}/plain`);
     await launcher(page).click();
-    const box = await page.getByRole("region", { name: "Chat with us" }).boundingBox();
-    expect(box !== null && box.x === 0 && box.y === 0 && box.width === width).toBe(full);
+    const panel = page.getByRole("region", { name: "Chat with us" });
+    await expect(panel).toBeVisible();
+    await expect
+      .poll(async () => {
+        const box = await panel.boundingBox();
+        return box !== null && box.x === 0 && box.y === 0 && box.width === width;
+      })
+      .toBe(full);
     await context.close();
   }
 });

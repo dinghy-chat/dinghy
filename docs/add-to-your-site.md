@@ -20,7 +20,7 @@ Put the chat on your own site, not on a page served from the same address as Din
 
 ## Change how it looks
 
-The easiest way needs no code: **Settings > Appearance** in the operator app sets the colors, the side, the theme, the chat button, the corners, the boat, the words and when to ask for an email. The [operator guide](operator-guide.md#change-the-widget) explains it. Pages of your site that open after a save show the change within 5 minutes, and a page already open keeps the look it loaded with. The chat always shows a "Live chat by Dinghy" link to dinghy.chat under the message box.
+The easiest way needs no code: **Settings > Appearance** in the operator app sets the colors, the side, the theme, the chat button, the corners, the empty chat illustration, the words and when to ask for an email. The [operator guide](operator-guide.md#change-the-widget) explains it. Pages of your site that open after a save show the change within 5 minutes, and a page already open keeps the look it loaded with. The chat always shows a "Live chat by Dinghy" link to dinghy.chat under the message box.
 
 You can also set the look in the tag. These attributes win over the saved settings, and `Dinghy.configure()` wins too:
 
@@ -28,7 +28,7 @@ You can also set the look in the tag. These attributes win over the saved settin
 |---|---|---|
 | `data-primary` | A full hex color, such as `#112233` | The color of the header, the visitor's messages and the boat's hull |
 | `data-accent` | A full hex color | The color of the buttons and the boat's sail |
-| `data-mascot` | `false` or `true` | Hides or shows the boat in the open chat. Each state still shows its text |
+| `data-mascot` | `false` or `true` | Hides or shows the gull in an empty chat. Each state still shows its text |
 | `data-launcher` | `bubble`, `label`, `square`, `boat` or `hidden` | The chat button. `label` shows the chat's title beside the icon, and `hidden` lets you open the chat from your own button |
 | `data-position` | `left` or `right` | The corner for the button and the chat |
 | `data-offset-x` | Pixels, such as `24` | The distance from the side of the window. The default is `16` |

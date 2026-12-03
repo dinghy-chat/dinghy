@@ -21,6 +21,7 @@ const en = {
   close: "Close chat",
   blocked: "You cannot send messages in this chat.",
   notHere: "This chat is not available on this site.",
+  playGull: "Play with the gull",
   empty: "Send us a message. We will reply here.",
   inputLabel: "Your message",
   inputPlaceholder: "Write a message...",

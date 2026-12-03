@@ -1,9 +1,8 @@
 /** @jsxImportSource preact */
 // The chat's panel, as pieces that hold no state of their own. The chat puts them together, and so
 // does the operator app's preview of the Widget tab, so both show the same widget.
-import { type ComponentChildren, Fragment, h, type RefObject } from "preact";
+import { Fragment, h, type RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { BOAT_CSS, boatSvg } from "./boat.ts";
 import type { Attachment, LinkCard } from "./client.ts";
 import {
   acceptedFiles,
@@ -17,7 +16,6 @@ import {
 import { EMOJIS, insertEmoji, SMILEY_ICON } from "./emoji.ts";
 import { renderMarkdown } from "./markdown.ts";
 import { type Quote, quoteStandIn } from "./quote.ts";
-import { FAR, MIDDLE, NEAR, type SeaOptions, startSea } from "./sea.ts";
 import {
   DEFAULT_COLORS,
   MESSAGE_MAX,
@@ -42,8 +40,8 @@ const { primary: PRIMARY, accent: ACCENT } = DEFAULT_COLORS;
 export const CSS = `
 *{box-sizing:border-box;scrollbar-width:thin}
 .panel,.preview{--primary:var(--d-primary,${PRIMARY});--paper:#fff;--ink:#0b2239;--fog:#f1f3f6;--sand:#faf8f2;--line:#e6e8ec;--mute:#5f6e80;--bad:#c62a21;--choice:var(--primary);--focus:#1b60bd;color:var(--ink);scrollbar-color:color-mix(in srgb,var(--primary) 60%,var(--line)) transparent;font:14.5px/21px var(--dinghy-font,system-ui,-apple-system,Segoe UI,Roboto,sans-serif)}
-.panel{position:absolute;right:0;bottom:0;display:flex;flex-direction:column;width:370px;max-width:calc(100vw - var(--d-x,16px) - 16px);height:560px;max-height:calc(100vh - var(--d-y,16px) - 16px);background:linear-gradient(var(--primary) 0 40px,var(--paper) 40px);border-radius:var(--dinghy-radius,var(--d-radius,16px));overflow:hidden;box-shadow:0 2px 6px rgb(13 34 64/.08),0 24px 56px rgb(13 34 64/.22)}
-.head{display:flex;align-items:center;gap:8px;padding:10px 8px 10px 14px;background:var(--primary);color:var(--d-primary-text,#fff)}
+.panel{transform-origin:bottom right;position:absolute;right:0;bottom:0;display:flex;flex-direction:column;width:400px;max-width:calc(100vw - var(--d-x,16px) - 16px);height:620px;max-height:calc(100vh - var(--d-y,16px) - 16px);background:linear-gradient(var(--primary) 0 40px,var(--paper) 40px);border-radius:var(--dinghy-radius,var(--d-radius,16px));overflow:hidden;box-shadow:0 2px 6px rgb(13 34 64/.08),0 24px 56px rgb(13 34 64/.22)}
+.head{display:flex;align-items:center;gap:8px;padding:12px 12px 12px 16px;background:var(--primary);color:var(--d-primary-text,#fff)}
 .scene{flex:1;min-width:0;display:flex;align-items:center;gap:10px}
 .scene>div{min-width:0}
 .scene b,.scene small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -52,24 +50,14 @@ export const CSS = `
 .scene small::before{content:"";display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:currentColor;opacity:.55;vertical-align:1px}
 .on small::before{background:#2fd08a;opacity:1}
 .scene small+small::before{content:none}
-.sea,.port{position:relative;flex:none;width:36px;height:36px;overflow:hidden;background:#ffc917;border-radius:50%}
 .logo{flex:none;width:36px;height:36px;border-radius:10px;object-fit:contain;background:#fff}
-.sea canvas,.port canvas{position:absolute;left:0;top:0;width:100%;height:100%}
-.float{position:absolute;left:0;top:0;z-index:1;transform-origin:50% 88%}
-.sea-front{z-index:2}
-.ship,.hull{display:block;animation:bob 3.4s ease-in-out infinite}
-.ship svg,.hull svg{display:block}
-.moon{position:absolute;right:7px;top:6px;width:9px;height:9px;border-radius:50%;background:#fff8df}
-.away .ship,.empty-state .ship{animation-duration:4.8s}
-@keyframes bob{50%{transform:translateY(-2px) rotate(-2deg)}}
-@media (prefers-reduced-motion:reduce){.ship,.hull{animation:none}}
-.log{flex:1;display:flex;flex-direction:column;gap:7px;padding:16px;overflow-y:auto;background:var(--sand)}
-.history,.entry{display:flex;flex-direction:column;gap:7px;flex:none}.history{min-height:100%}.jump{align-self:center;background:var(--primary);color:var(--d-primary-text,#fff);border:0;border-radius:20px;padding:7px 14px;font:inherit;cursor:pointer}
+.log{flex:1;display:flex;flex-direction:column;gap:7px;padding:20px 16px;overflow-y:auto;background:var(--sand)}
+.history,.entry{display:flex;flex-direction:column;gap:7px;flex:none}.history{min-height:100%;gap:0}.history>:not(:first-child){margin-top:7px}.entry{gap:4px}.entry+.entry{margin-top:4px}.entry+.turn{margin-top:16px}.entry .who{margin-top:0}.jump{align-self:center;background:var(--primary);color:var(--d-primary-text,#fff);border:0;border-radius:20px;padding:7px 14px;font:inherit;cursor:pointer}
 .empty{margin:auto 0;display:grid;justify-items:center;gap:12px;color:var(--mute);text-align:center}
 .empty p{margin:0}
-.port{width:150px;height:100px;border-radius:26px}
-.sun{position:absolute;left:calc(78% - 12px);top:34px;width:24px;height:24px;border-radius:50%;background:#fff8df;box-shadow:0 0 0 5px rgb(255 248 223/.4)}
-.msg{align-self:flex-start;max-width:84%;padding:9px 13px;border-radius:18px 18px 18px 5px;background:var(--paper);box-shadow:0 1px 2px rgb(13 34 64/.08);overflow-wrap:anywhere;white-space:pre-wrap}
+.pond{position:relative;display:block;border:0;padding:0;background:transparent;line-height:0;cursor:pointer;border-radius:8px}.pond:disabled{visibility:hidden;width:220px;height:156px}.pond canvas{display:block;image-rendering:pixelated}.pond .gull-flyer{position:absolute;top:0;left:0;pointer-events:none}.pond[hidden],.pond [hidden]{display:none}
+.email-slot{display:flow-root;flex:none}.email-slot:empty{display:none}.entry .email-slot:not(:empty){margin-top:8px}
+.msg{font-size:15px;align-self:flex-start;max-width:84%;padding:9px 13px;border-radius:18px 18px 18px 5px;background:var(--paper);box-shadow:0 1px 2px rgb(13 34 64/.08);overflow-wrap:anywhere;white-space:pre-wrap}
 .msg :where(p,ul,ol,pre,blockquote){margin:0}.msg blockquote{padding:6px 10px;border-radius:10px;background:rgb(127 127 127/.14)}.msg>*+*{margin-top:10px}.msg ul,.msg ol{padding-left:20px}
 .msg pre,.msg code{font:13px/1.4 ui-monospace,monospace}.msg code{padding:0 3px;border-radius:4px;background:rgb(127 127 127/.18)}.msg pre code{display:block;padding:6px 8px;overflow-x:auto}.msg a{color:inherit}
 .doc{display:flex;align-items:center;gap:8px;text-decoration:none}.doc>*+*{margin-top:0}.doc span{min-width:0}.doc small{flex:none;opacity:.7}
@@ -88,7 +76,7 @@ input:focus-visible{outline:2px solid #1f6bff;outline-offset:-1px}
 .head button:focus-visible{outline-color:currentColor}
 form{display:flex;align-items:flex-end;gap:10px;padding:10px 12px 12px;border-top:1px solid var(--line)}
 input{flex:1;min-width:0;font:inherit;color:inherit;background:var(--fog);border:1px solid transparent;border-radius:22px;padding:11px 16px}
-.compose{display:block;padding:8px 12px;border:0}
+.compose{display:block;padding:12px 16px 6px;border:0}
 .box{display:flex;align-items:flex-end;gap:4px;padding:5px;border:1px solid var(--line);border-radius:14px;background:var(--paper);box-shadow:0 1px 2px rgb(13 34 64/.05)}
 .box:focus-within{border-color:var(--focus);box-shadow:0 0 0 2px var(--focus)}
 textarea{flex:1;min-width:0;max-height:117px;margin:0 2px;padding:5px 0;font:inherit;color:inherit;background:none;border:0;outline:0;resize:none}
@@ -120,9 +108,9 @@ dialog{max-width:none;max-height:none;padding:0;border:0;background:transparent;
 dialog::backdrop{background:rgb(11 34 57/.85)}
 dialog img{display:block;max-width:95vw;max-height:95svh}
 .panel.page{inset:0;margin:auto;width:100%;max-width:720px;height:auto;max-height:none;border-radius:0}
-@media (max-width:480px){.panel.page{height:var(--viewport-height,100dvh);top:var(--viewport-top,0px);bottom:auto}.box .tool,.head .x{width:44px;height:44px}.box .emoji{display:none}.box{align-items:center}.panel:not(.page){position:fixed;inset:0;width:100%;max-width:none;height:100%;height:var(--viewport-height,100dvh);top:var(--viewport-top,0px);max-height:none;border-radius:0}textarea,input{font-size:16px}.panel:not(.page) .head{padding-top:max(10px,env(safe-area-inset-top))}.panel:not(.page)>:last-child{padding-bottom:max(12px,env(safe-area-inset-bottom))}}
+@media (max-width:480px){.panel.page{height:var(--viewport-height,100dvh);top:var(--viewport-top,0px);bottom:auto}.box .tool,.head .x{width:44px;height:44px}.box .emoji{display:none}.box{align-items:center}.panel:not(.page){--enter-panel:translateY(12px);position:fixed;inset:0;width:100%;max-width:none;height:100%;height:var(--viewport-height,100dvh);top:var(--viewport-top,0px);max-height:none;border-radius:0}textarea,input{font-size:16px}.panel:not(.page) .head{padding-top:max(12px,env(safe-area-inset-top))}.panel:not(.page)>:last-child{padding-bottom:max(12px,env(safe-area-inset-bottom))}}
 .panel:focus{outline:none}
-:host([data-side=left]) .panel{right:auto;left:0}
+:host([data-side=left]) .panel{right:auto;left:0;transform-origin:bottom left}
 .opened{display:none!important}
 .badge{position:absolute;top:-3px;right:-3px;min-width:22px;height:22px;padding:0 4px;box-sizing:border-box;border-radius:11px;background:#e5352b;color:#fff;box-shadow:0 0 0 2px #fff;font:700 12px/22px system-ui,sans-serif;text-align:center}
 .panel.drop{outline:3px dashed var(--d-accent,${ACCENT});outline-offset:-6px}
@@ -130,11 +118,10 @@ dialog img{display:block;max-width:95vw;max-height:95svh}
 .emojis{position:absolute;left:8px;right:8px;bottom:100%;margin:0;min-width:0;display:grid;grid-template-columns:repeat(8,1fr);gap:2px;padding:6px;background:var(--paper);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 24px rgb(13 34 64/.18)}
 .emojis button{height:36px;padding:0;border:0;border-radius:8px;background:none;font-size:20px;cursor:pointer}
 .emojis button:hover{background:var(--fog)}
-.card{display:block;align-self:stretch;margin:6px 0;padding:12px 14px;border:0;border-radius:16px;background:color-mix(in srgb,var(--primary) 7%,var(--paper));box-shadow:0 1px 2px rgb(13 34 64/.08)}
-.card .who{margin:0;color:var(--ink);font-weight:600}
+.card{display:block;align-self:stretch;margin:0;padding:14px 16px;border:1px solid var(--line);border-radius:16px;background:var(--paper)}
+.dock>.card{margin:8px 16px}.card .who{margin:0;color:var(--ink);font-weight:600}
 .card p{margin:4px 0 0;font-size:13px;line-height:18px;color:var(--mute)}
 .card .bad{color:var(--bad)}
-.card .face svg{width:18px;height:auto}
 .row{display:flex;gap:8px;margin-top:10px}
 .card input{padding:9px 14px;background:var(--paper);border-color:var(--line)}
 .notice{padding:7px 16px;font-size:12.5px;line-height:16px;color:var(--mute);border-top:1px solid var(--line)}
@@ -145,13 +132,13 @@ dialog img{display:block;max-width:95vw;max-height:95svh}
 .faces .face{width:26px;height:26px;margin-left:-6px;box-shadow:0 0 0 2px var(--primary)}
 .faces>span{position:relative;display:flex}
 .faces i{position:absolute;z-index:1;right:-1px;bottom:-1px;width:8px;height:8px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 2px var(--primary)}
-.brand{display:block;padding:0 12px 8px;font-size:11px;line-height:14px;color:var(--mute);text-align:center;text-decoration:none}
+.brand{display:block;padding:0 12px 10px;font-size:11px;line-height:14px;color:var(--mute);text-align:center;text-decoration:none}
 .brand:hover{text-decoration:underline}
 :host([data-theme=dark]) :is(.panel,.preview){${DARK}}
 @media (prefers-color-scheme:dark){:host([data-theme=auto]) :is(.panel,.preview){${DARK}}}
 .preview{position:absolute;right:0;bottom:76px;display:flex;flex-direction:column;gap:6px;width:300px;max-width:calc(100vw - var(--d-x,16px) - 16px);padding:14px 16px;border-radius:16px;background:var(--paper);box-shadow:0 2px 6px rgb(13 34 64/.08),0 16px 40px rgb(13 34 64/.2)}
 .launcher[style*=none]~div .preview{bottom:0}
-:host([data-side=left]) .preview{right:auto;left:0}
+:host([data-side=left]) .preview{right:auto;left:0;transform-origin:bottom left}
 .preview .x{position:absolute;top:6px;right:6px;width:28px;height:28px;color:var(--mute)}
 .peek{display:flex;flex-direction:column;gap:6px;padding-right:24px;cursor:pointer}
 .preview .who{margin:0}
@@ -162,7 +149,6 @@ dialog img{display:block;max-width:95vw;max-height:95svh}
 .choices button:hover{background:var(--fog)}
 @media (prefers-reduced-motion:no-preference){.preview{animation:rise .2s ease-out}}
 @keyframes rise{from{transform:translateY(8px);opacity:0}}
-${BOAT_CSS}
 `;
 
 /** A Phosphor Icons (MIT) duotone path pair: the light layer, then the main one. */
@@ -230,55 +216,6 @@ export interface Line {
 }
 
 export type SceneState = "waiting" | "away" | "empty";
-
-// The landing page's three swells, in the header's round window and in the empty chat.
-const HEAD_SEA: SeaOptions = {
-  layers: [
-    { level: 0.6, swell: 1, ...FAR },
-    { level: 0.75, swell: 1.2, ...MIDDLE },
-    { level: 0.9, swell: 1.2, ...NEAR },
-  ],
-  boatLayer: 1,
-  boatAt: 0.5,
-  drift: 2,
-};
-const PORT_SEA: SeaOptions = {
-  layers: [
-    { level: 0.56, swell: 1.8, ...FAR },
-    { level: 0.72, swell: 2, ...MIDDLE },
-    { level: 0.88, swell: 2, ...NEAR },
-  ],
-  boatLayer: 1,
-  boatAt: 0.42,
-  drift: 6,
-  sunAt: 0.78,
-};
-
-/** A boat on moving swell. The text beside it says the same. */
-function Sea(props: {
-  class: string;
-  options: SeaOptions;
-  boat: string;
-  boatClass: string;
-  children?: ComponentChildren;
-}) {
-  const host = useRef<HTMLDivElement>(null);
-  useEffect(
-    () => (host.current ? startSea(host.current, props.options) : undefined),
-    [props.options],
-  );
-  return (
-    <div class={props.class} ref={host} aria-hidden="true">
-      {props.children}
-      <canvas class="sea-back" />
-      <span class="float">
-        {/* biome-ignore lint/security/noDangerouslySetInnerHtml: a fixed string from boat.ts. */}
-        <span class={props.boatClass} dangerouslySetInnerHTML={{ __html: props.boat }} />
-      </span>
-      <canvas class="sea-front" />
-    </div>
-  );
-}
 
 /** The workspace's own words where it set them, and Dinghy's text everywhere else. */
 type Say = (id: TextId) => string;
@@ -402,7 +339,7 @@ export function backLine(at: Date, now: Date): string {
 }
 
 /**
- * The panel's title bar: the workspace's logo or the boat's scene, what the scene means in words,
+ * The panel's title bar: the workspace's logo and availability,
  * the team's faces and the close button.
  */
 export function ChatHead({
@@ -410,7 +347,6 @@ export function ChatHead({
   online,
   members,
   replySeconds,
-  mascot,
   saved,
   say,
   back,
@@ -422,7 +358,6 @@ export function ChatHead({
   members: string[];
   /** The usual first reply time, from the presence answer. */
   replySeconds: number | null;
-  mascot: boolean;
   saved: SavedAppearance;
   say: Say;
   /** Outside business hours, when the team is back, under the away text. */
@@ -441,15 +376,7 @@ export function ChatHead({
     <div class="head">
       <div class={`scene ${scene === "empty" ? "empty-state" : scene}${isOnline ? " on" : ""}`}>
         {/* The title beside it names the company, so the logo needs no text of its own. */}
-        {logoUrl !== null ? (
-          <img class="logo" src={logoUrl} alt="" />
-        ) : (
-          mascot && (
-            <Sea class="sea" options={HEAD_SEA} boat={boatSvg("sail", 26)} boatClass="ship">
-              {scene === "away" && <i class="moon" />}
-            </Sea>
-          )
-        )}
+        {logoUrl !== null && <img class="logo" src={logoUrl} alt="" />}
         <div>
           <b>{say("title")}</b>
           {/* An owner's own away text can be long, so the whole of it is in the title. */}
@@ -605,15 +532,58 @@ export function ChatLine({
   );
 }
 
-/** An empty chat: the boat in port, and the greeting. */
-export function EmptyLog({ mascot, greeting }: { mascot: boolean; greeting: string }) {
+function Gull({ base }: { base: string }) {
+  const button = useRef<HTMLButtonElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [artState, setArtState] = useState<"loading" | "ready" | "failed">("loading");
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    let active = true;
+    const url = new URL("gull.js", base).href;
+    // The picture is optional. A blocked or missing asset must leave the greeting and composer usable.
+    void import(url)
+      .then(
+        (art: { drawGull(button: HTMLButtonElement, canvas: HTMLCanvasElement): () => void }) => {
+          if (active && button.current && canvas.current) {
+            stop = art.drawGull(button.current, canvas.current);
+            setArtState("ready");
+          }
+        },
+      )
+      .catch(() => {
+        if (active) setArtState("failed");
+      });
+    return () => {
+      active = false;
+      stop?.();
+    };
+  }, [base]);
+  return (
+    <button
+      ref={button}
+      hidden={artState === "failed"}
+      disabled={artState !== "ready"}
+      class="pond"
+      type="button"
+      aria-label={t("playGull")}
+    >
+      <canvas ref={canvas} />
+    </button>
+  );
+}
+
+export function EmptyLog({
+  mascot,
+  greeting,
+  base,
+}: {
+  mascot: boolean;
+  greeting: string;
+  base: string;
+}) {
   return (
     <div class="empty">
-      {mascot && (
-        <Sea class="port" options={PORT_SEA} boat={boatSvg("sail", 64)} boatClass="hull">
-          <i class="sun" />
-        </Sea>
-      )}
+      {mascot && <Gull base={base} />}
       <p>{greeting}</p>
     </div>
   );
@@ -632,7 +602,7 @@ export function EmailCard({
   onInput,
   onSubmit,
 }: {
-  /** The team member the card comes from, or null for the boat. */
+  /** The team member the card comes from, or null when no face is available. */
   face: TeamFace | null;
   lead: TextId;
   email: string;
@@ -644,12 +614,7 @@ export function EmailCard({
   return (
     <form class="card" aria-label={t("emailTitle")} onSubmit={onSubmit}>
       <b class="who">
-        {face === null ? (
-          // biome-ignore lint/security/noDangerouslySetInnerHtml: a fixed string from boat.ts.
-          <span class="face" dangerouslySetInnerHTML={{ __html: boatSvg("sail", 18) }} />
-        ) : (
-          <Face {...face} />
-        )}
+        {face && <Face {...face} />}
         {t("emailTitle")}
       </b>
       <p>{t(lead)}</p>
