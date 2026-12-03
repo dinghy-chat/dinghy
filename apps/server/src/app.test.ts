@@ -25,6 +25,29 @@ const app = (options: Partial<AppOptions> = {}) =>
     ...options,
   });
 
+describe("app links", () => {
+  test("the app claims only conversation links, on iOS and Android", async () => {
+    const apple = await app().request("/.well-known/apple-app-site-association");
+    expect(apple.status).toBe(200);
+    expect(apple.headers.get("content-type")).toContain("application/json");
+    expect(await apple.json()).toEqual({
+      applinks: {
+        details: [
+          {
+            appIDs: ["46DR2RY722.chat.dinghy.operator"],
+            components: [{ "/": "/", "?": { conversation: "?*" } }],
+          },
+        ],
+      },
+    });
+    const android = await app().request("/.well-known/assetlinks.json");
+    expect(android.status).toBe(200);
+    expect(await android.json()).toMatchObject([
+      { target: { namespace: "android_app", package_name: "chat.dinghy.operator" } },
+    ]);
+  });
+});
+
 describe("health", () => {
   test("the liveness route needs no service", async () => {
     const response = await app({ checks: { postgres: down, valkey: down } }).request("/healthz");

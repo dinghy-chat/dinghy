@@ -174,12 +174,14 @@ function App() {
     );
   }
   if (me === null) {
-    // An email's link to a page, such as Settings > Billing, opens that page after sign-in.
+    // A link to a page or a conversation, such as Settings > Billing in an email or a Telegram
+    // alert's button, opens it after sign-in.
+    const returnTo = `${path}${address.search}`;
     return (
       <SignIn
         emailAvailable={meta.email}
         signup={meta.signup !== null}
-        {...(path !== "/" && { returnTo: `${path}${address.search}` })}
+        {...(returnTo !== "/" && { returnTo })}
       />
     );
   }

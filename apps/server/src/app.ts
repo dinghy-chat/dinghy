@@ -13,6 +13,7 @@ import { registerAlertRoutes, registerEmailStop } from "./alert-routes.ts";
 import { registerAnalyticsRoute } from "./analytics.ts";
 import { type Actor, registerApiKeyRoutes } from "./api-keys.ts";
 import { registerSecuritySchemes } from "./api-security.ts";
+import { registerAppLinks } from "./app-links.ts";
 import type { Auth } from "./auth.ts";
 import { registerBulkRoute } from "./bulk.ts";
 import { registerBusinessHoursRoutes } from "./business-hours.ts";
@@ -361,6 +362,7 @@ export function createApp({
 
   // Liveness: the process answers. A restart cannot fix a database outage, so it checks nothing.
   app.get("/healthz", (c) => c.json({ status: "ok" }));
+  registerAppLinks(app);
 
   // Readiness: this instance can serve traffic. Only Postgres decides it. Without Valkey, chat
   // still works: limits fail open and streams read from Postgres. The body still says which one

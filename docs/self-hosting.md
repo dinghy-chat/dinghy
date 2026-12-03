@@ -109,7 +109,7 @@ Operators can get their alerts in Telegram, as they do on a browser or a phone. 
 1. In Telegram, open [@BotFather](https://t.me/BotFather), send `/newbot` and follow the steps. It gives you a token.
 2. Set `TELEGRAM_ALERT_BOT_TOKEN` to that token in `.env`, and run `docker compose up -d --wait`.
 
-Telegram must reach `PUBLIC_URL` over `https`, so this needs a domain. Use this bot only for Dinghy: Dinghy points the bot's webhook at itself when an operator first connects a chat.
+Telegram must reach `PUBLIC_URL` over `https`, so this needs a domain. Use this bot only for Dinghy: Dinghy points the bot's webhook at itself when an operator first connects a chat. An alert's button opens the conversation in the web app. The Dinghy Chat app opens only Dinghy Cloud's links.
 
 ### A separate origin for uploads
 

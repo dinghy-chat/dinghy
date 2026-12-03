@@ -40,6 +40,7 @@ import {
   type PushRegistration,
   type PushStatus,
   registerForPush,
+  routeFromUrl,
 } from "./src/notifications";
 import { SignInScreen } from "./src/sign-in-screen";
 import { TabBarInsetContext } from "./src/tab-bar-inset";
@@ -593,14 +594,25 @@ function SignedInApp({
   }, [openRoute, session.workspace.id]);
 
   useEffect(() => {
+    // A conversation link to this server, such as a Telegram alert's button, opens like an alert.
+    const openLink = (link?: string | null) => {
+      const route = routeFromUrl(link ?? undefined, session.origin);
+      if (route.conversationId) void openRoute(route);
+    };
     if (!consumedColdStart.current) {
       consumedColdStart.current = true;
       void coldStartRoute().then((route) => {
         if (route) void openRoute(route);
       });
+      void Linking.getInitialURL().then(openLink);
     }
-    return listenForNotificationRoutes((route) => void openRoute(route));
-  }, [openRoute]);
+    const links = Linking.addEventListener("url", ({ url }) => openLink(url));
+    const stopRoutes = listenForNotificationRoutes((route) => void openRoute(route));
+    return () => {
+      links.remove();
+      stopRoutes();
+    };
+  }, [openRoute, session.origin]);
 
   const deliver = useCallback(
     async (reply: PendingReply) => {

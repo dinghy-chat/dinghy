@@ -30,11 +30,12 @@ function routeFromResponse(response: Notifications.NotificationResponse): Notifi
   return route;
 }
 
-function routeFromUrl(url?: string): NotificationRoute {
+/** The conversation in a link to `origin`. A relative link, as in an alert, needs no origin. */
+export function routeFromUrl(url?: string, origin = "https://dinghy.invalid"): NotificationRoute {
   if (!url) return {};
   try {
-    const parsed = new URL(url, "https://dinghy.invalid");
-    if (parsed.origin !== "https://dinghy.invalid" || parsed.pathname !== "/") return {};
+    const parsed = new URL(url, origin);
+    if (parsed.origin !== origin || parsed.pathname !== "/") return {};
     const route: NotificationRoute = {};
     const workspaceId = safeId(parsed.searchParams.get("workspace"));
     const conversationId = safeId(parsed.searchParams.get("conversation"));
