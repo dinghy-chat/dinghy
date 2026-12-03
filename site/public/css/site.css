@@ -4067,7 +4067,10 @@ main:has(> .lost) {
   }
 
   .hero-water .boat-still {
-    display: none;
+    top: 40px;
+    width: 44px;
+    height: 44px;
+    margin-left: -22px;
   }
 
   .hero-text h1 {
