@@ -52,4 +52,4 @@ If you don't want to pay at all, Dinghy is open source and free on your own serv
 
 ## Moving over
 
-Dinghy can’t import Tidio conversations. Follow the [Shopify guide](/guides/shopify) or the [WordPress guide](/guides/wordpress) if you use either platform. [Switch your site to Dinghy](/compare/#moving-over-from-another-chat).
+Dinghy can’t import Tidio conversations. Follow the [Shopify guide](/guides/shopify) or the [WordPress guide](/guides/wordpress) if you use either platform. [Switch your site to Dinghy](/switch/tidio).

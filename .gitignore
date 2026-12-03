@@ -18,6 +18,7 @@ site/public/compare/
 site/public/tools/
 site/public/templates/
 site/public/guides/
+site/public/switch/
 site/public/blog/
 site/public/changelog/
 # Content pages at the site's root. The hand-written pages are the exceptions.

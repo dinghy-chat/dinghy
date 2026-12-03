@@ -44,4 +44,4 @@ Dinghy Cloud is $9 a month for the workspace, up to 5 people. No per-agent price
 
 ## Moving over
 
-Dinghy can’t import Zendesk conversations. [Switch your site to Dinghy](/compare/#moving-over-from-another-chat).
+Dinghy can’t import Zendesk conversations. [Switch your site to Dinghy](/switch/zendesk).

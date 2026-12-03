@@ -48,6 +48,6 @@ To self-host it, you run one install script on a small Linux server. We ran the 
 
 ## Moving off Papercups
 
-Dinghy can't import Papercups data. The [self-hosting guide](/docs/self-hosting) has the install, and [moving over from another chat](/compare/#moving-over-from-another-chat) has the steps.
+Dinghy can't import Papercups data. The [self-hosting guide](/docs/self-hosting) has the install, and [moving over from another chat](/switch/papercups) has the steps.
 
 For more options, see [open-source live chat in 2026](/compare/open-source).

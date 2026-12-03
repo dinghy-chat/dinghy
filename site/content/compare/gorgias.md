@@ -53,4 +53,4 @@ Dinghy has no AI of its own. If you want a bot, connect your own agent through M
 
 ## Moving over
 
-Dinghy can't import Gorgias tickets. [Switch your site to Dinghy](/compare/#moving-over-from-another-chat).
+Dinghy can't import Gorgias tickets. [Switch your site to Dinghy](/switch/gorgias).

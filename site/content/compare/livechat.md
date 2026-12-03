@@ -50,4 +50,4 @@ Dinghy has no AI of its own. Every answer comes from someone on your team, unles
 
 ## Moving over
 
-Dinghy can’t import LiveChat conversations. [Switch your site to Dinghy](/compare/#moving-over-from-another-chat).
+Dinghy can’t import LiveChat conversations. [Switch your site to Dinghy](/switch/livechat).

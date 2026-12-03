@@ -27,7 +27,7 @@ export const PUBLIC = "site/public";
 const ILLUSTRATIONS = "/img/illustrations/";
 const CONTENT = "site/content";
 /** The folders this script owns. It empties them before it writes. */
-export const OWNED_DIRS = ["docs", "for", "compare", "tools", "templates", "guides", "blog", "changelog"].map((dir) => join(PUBLIC, dir));
+export const OWNED_DIRS = ["docs", "for", "compare", "tools", "templates", "guides", "switch", "blog", "changelog"].map((dir) => join(PUBLIC, dir));
 
 interface Page {
   kind: "docs" | "content";
@@ -181,6 +181,7 @@ const GROUPS: [string, string][] = [
   ["templates", "Templates"],
   ["for", "Use cases"],
   ["guides", "Install guides"],
+  ["switch", "Switch to Dinghy"],
   ["blog", "Blog"],
   ["changelog", "Changelog"],
 ];
@@ -460,7 +461,7 @@ function render(page: Page): Rendered {
 }
 
 /** The headings that start a page's FAQ section. */
-const FAQ_HEADINGS = new Set(["FAQ", "Questions people ask"]);
+const FAQ_HEADINGS = new Set(["FAQ", "Questions", "Questions people ask"]);
 
 /** A renderer with no page state, for the structured data: the page's own one numbers code blocks and
  * collects sections and images. */
@@ -655,7 +656,7 @@ const BAND = (heading: string, lede: string, meta: string, extra = "") => `    <
     </section>`;
 
 /** Content folders whose name labels a card that links across folders. */
-const LABELLED_GROUPS = new Set(["Why Dinghy", "Compare", "Free tools", "Templates", "Use cases", "Install guides", "Blog"]);
+const LABELLED_GROUPS = new Set(["Why Dinghy", "Compare", "Free tools", "Templates", "Use cases", "Install guides", "Switch to Dinghy", "Blog"]);
 
 /** A content page's title, from its Markdown, for the cards that link to it. */
 export function headingOf(page: Page): string {
@@ -702,6 +703,7 @@ const CARD_ACTION: Record<string, string> = {
   Templates: "Get the templates",
   "Use cases": "See how",
   "Install guides": "Open the guide",
+  "Switch to Dinghy": "Read the guide",
   Blog: "Read the post",
   "Why Dinghy": "Read more",
 };
@@ -740,14 +742,21 @@ ${top}
   return `<div class="cards">\n        ${items}\n      </div>`;
 }
 
-/** Up to three other pages to read next: the ones after this page in its group, then from the start. */
+/** Up to three other pages to read next: a compare page's switch guide first, then the ones after this page in its group, then from the start. */
 function related(page: Page): Page[] {
   const pool =
     page.group === "Why Dinghy"
       ? CONTENT_PAGES.filter((other) => other.group === "Why Dinghy" || other.path === "/compare/" || other.path === "/for/")
       : groupPages(page.group);
   const at = pool.indexOf(page);
-  return [...pool.slice(at + 1), ...pool.slice(0, Math.max(at, 0))].filter((other) => other !== page).slice(0, 3);
+  const switchGuide = page.group === "Compare"
+    ? CONTENT_PAGES.find((other) => other.path === page.path.replace("/compare/", "/switch/"))
+    : undefined;
+  return [
+    ...(switchGuide ? [switchGuide] : []),
+    ...pool.slice(at + 1),
+    ...pool.slice(0, Math.max(at, 0)),
+  ].slice(0, 3);
 }
 
 /** The home page's footer, with its section links pointed back at the home page. */
