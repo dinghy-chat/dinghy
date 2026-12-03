@@ -161,7 +161,18 @@ test("review three files, remove one, then send the remaining files and text in 
   await page.getByRole("button", { name: "Remove wrong.pdf" }).click();
   await page.getByRole("textbox", { name: "Your message" }).fill("Both invoices");
   expect(sent).toEqual([]);
+  const release = Promise.withResolvers<void>();
+  await page.route("**/uploads?*", async (route) => {
+    await release.promise;
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Add an emoji" }).click();
   await page.getByRole("button", { name: "Send", exact: true }).click();
+  try {
+    await expect(page.locator(".emojis button").first()).toBeDisabled();
+  } finally {
+    release.resolve();
+  }
   await expect(page.locator(".doc.mine")).toHaveCount(2);
   await expect(page.getByText("Both invoices", { exact: true })).toBeVisible();
   await expect.poll(() => sent).toEqual(["first.pdf", "last.pdf", "Both invoices"]);

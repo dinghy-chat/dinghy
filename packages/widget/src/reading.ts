@@ -52,5 +52,13 @@ export function useReading(shown: boolean, delivered: bigint) {
     };
   }, [shown, delivered]);
 
-  return { log, following, seen };
+  function follow() {
+    follows.current = true;
+    setFollowing(true);
+    // Scroll after Preact inserts the outgoing line.
+    requestAnimationFrame(() => {
+      if (log.current) log.current.scrollTop = log.current.scrollHeight;
+    });
+  }
+  return { log, following, seen, follow };
 }

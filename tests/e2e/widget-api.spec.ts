@@ -341,3 +341,51 @@ test("restoring a draft waits for fresh typing before sending a preview", async 
   await expect.poll(() => previews).toContain("Words left in this tab!");
   expect(previews).not.toContain("Words left in this tab");
 });
+
+test("history clears a submitted draft after the send response was lost", async ({ page }) => {
+  await page.route("**/stream*", (route) => route.abort());
+  await page.goto(`${server.hostOrigin}/watched`);
+  await launcher(page).click();
+  await sendMessage(page, "Establish a conversation");
+  await page.route("**/messages", async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  await input(page).fill("Sent before reload");
+  await input(page).press("Enter");
+  await expect(page.getByRole("button", { name: "Not sent" })).toBeVisible();
+  await page.unroute("**/stream*");
+  await page.reload();
+  await expect(page.getByText("Sent before reload", { exact: true })).toBeVisible();
+  await expect(input(page)).toHaveValue("");
+});
+
+test("resending an unchanged draft after a reload reuses its client ID", async ({ page }) => {
+  await page.goto(`${server.hostOrigin}/watched`);
+  await launcher(page).click();
+  await sendMessage(page, "Establish a conversation");
+  const ids: string[] = [];
+  await page.route("**/messages", (route) => {
+    ids.push(route.request().postDataJSON().clientId);
+    return ids.length === 1 ? route.abort() : route.continue();
+  });
+  await input(page).fill("Try again");
+  await input(page).press("Enter");
+  await expect(page.getByRole("button", { name: "Not sent" })).toBeVisible();
+  await page.reload();
+  await expect(input(page)).toHaveValue("Try again");
+  await input(page).press("Enter");
+  await expect(page.getByText("Try again", { exact: true })).toBeVisible();
+  await expect.poll(() => ids.length).toBe(2);
+  expect(ids[1]).toBe(ids[0]);
+});
+
+test("an unedited page suggestion stays on its page after a failed send", async ({ page }) => {
+  await page.goto(`${server.hostOrigin}/queued`);
+  await expect(input(page)).toHaveValue("From the queue");
+  await page.route("**/messages", (route) => route.abort());
+  await input(page).press("Enter");
+  await expect(page.getByRole("button", { name: "Not sent" })).toBeVisible();
+  await page.goto(`${server.hostOrigin}/watched`);
+  await expect(input(page)).toHaveValue("");
+});

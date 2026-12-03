@@ -1065,6 +1065,13 @@ test("reading earlier replies keeps the scroll position and unread receipt", asy
   await expect(page.getByText("The next step", { exact: true })).toBeInViewport();
   await expect.poll(() => reads.some((seq) => seq >= sequence)).toBe(true);
   await expect(jump).toHaveCount(0);
+  await log.evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  await expect.poll(() => log.evaluate((element) => element.scrollTop)).toBe(0);
+  await input(page).fill("My next step");
+  await input(page).press("Enter");
+  await expect(page.getByText("My next step", { exact: true })).toBeInViewport();
 });
 
 test("reconnecting retries a network failure once and leaves a refusal alone", async ({ page }) => {

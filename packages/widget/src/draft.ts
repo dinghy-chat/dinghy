@@ -1,43 +1,39 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { newClientId } from "./compose.ts";
 import { DRAFT_PREFIX } from "./shared.ts";
 
-function storeDraft(key: string, owner: string, text: string) {
+function readDraft(key: string) {
   try {
-    if (text) sessionStorage.setItem(key, JSON.stringify([owner, text]));
-    else sessionStorage.removeItem(key);
+    const record: unknown = JSON.parse(sessionStorage.getItem(key) ?? "null");
+    if (Array.isArray(record) && typeof record[0] === "string" && typeof record[1] === "string") {
+      const [owner, text, id] = record;
+      return { owner, text, id: typeof id === "string" ? id : null };
+    }
   } catch {
-    // The composer still works when the host blocks storage.
+    // A host can block storage, and an older widget may have written a different value.
   }
+  return null;
 }
 
 export function useDraft(publicKey: string, anonymous: boolean, prefill: { text: string } | null) {
   const key = DRAFT_PREFIX + publicKey;
-  const [owner, updateOwner] = useState<string | null>(anonymous ? "" : null);
-  const currentOwner = useRef(owner);
-  currentOwner.current = owner;
-  const [draft, setDraft] = useState("");
+  const [stored] = useState(() => readDraft(key));
+  const owner = useRef<string | null>(anonymous ? "" : null);
+  const [draft, setDraft] = useState(anonymous && stored?.owner === "" ? stored.text : "");
   const edited = useRef<string | null>(null);
-  const pending = useRef<string | null>(null);
+  // A replay can confirm the send before /me confirms who owns the draft.
+  const pending = useRef(stored?.id ?? null);
   const pageMessage = useRef<string | null>(null);
 
-  useEffect(() => {
-    if (owner === null) return;
-    if (edited.current !== null) {
-      storeDraft(key, owner, edited.current);
-      return;
-    }
+  function persist(text: string) {
+    if (owner.current === null) return;
     try {
-      const record: unknown = JSON.parse(sessionStorage.getItem(key) ?? "null");
-      if (Array.isArray(record) && record[0] === owner && typeof record[1] === "string") {
-        pageMessage.current = null;
-        setDraft(record[1]);
-      } else if (owner && record !== null) {
-        sessionStorage.removeItem(key);
-      }
+      if (text) sessionStorage.setItem(key, JSON.stringify([owner.current, text, pending.current]));
+      else sessionStorage.removeItem(key);
     } catch {
-      // Storage can be unavailable or hold an old value.
+      // The visitor can still type when storage is unavailable.
     }
-  }, [key, owner]);
+  }
 
   useEffect(() => {
     if (prefill === null) return;
@@ -48,40 +44,55 @@ export function useDraft(publicKey: string, anonymous: boolean, prefill: { text:
     });
   }, [prefill]);
 
-  function type(text: string) {
-    pending.current = null;
-    pageMessage.current = null;
-    edited.current = text;
-    setDraft(text);
-    if (owner !== null) storeDraft(key, owner, text);
-  }
-
   return {
     draft,
     preview: edited.current === draft ? draft : "",
-    type,
+    type(text: string) {
+      pending.current = null;
+      pageMessage.current = null;
+      edited.current = text;
+      setDraft(text);
+      persist(text);
+    },
     setOwner(id: string) {
-      if (currentOwner.current && currentOwner.current !== id) {
+      const previous = owner.current;
+      if (previous === id) return;
+      owner.current = id;
+      if (previous) {
         edited.current = null;
         pending.current = null;
         pageMessage.current = null;
         setDraft("");
+        persist("");
+      } else if (edited.current !== null) {
+        persist(edited.current);
+      } else if (stored?.owner === id || (previous === "" && stored?.owner === "")) {
+        pageMessage.current = null;
+        setDraft(stored.text);
+        persist(stored.text);
+      } else if (stored) {
+        pending.current = null;
+        persist("");
       }
-      currentOwner.current = id;
-      updateOwner(id);
     },
-    submitted(id: string) {
-      pending.current = id;
-      edited.current = draft;
-      pageMessage.current = null;
+    submit() {
+      const suggested = pageMessage.current !== null;
+      const id = (!suggested && pending.current) || newClientId();
       setDraft("");
-      if (currentOwner.current !== null) storeDraft(key, currentOwner.current, draft);
+      pageMessage.current = null;
+      if (!suggested) {
+        pending.current = id;
+        edited.current = draft;
+        persist(draft);
+      }
+      return id;
     },
     confirmed(id: string | null) {
       if (id === null || pending.current !== id) return;
       pending.current = null;
       edited.current = "";
-      if (currentOwner.current !== null) storeDraft(key, currentOwner.current, "");
+      if (pageMessage.current === null) setDraft("");
+      persist("");
     },
   };
 }

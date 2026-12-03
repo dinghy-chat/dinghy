@@ -755,6 +755,7 @@ export function Composer({
       {emojis && (
         <fieldset
           class="emojis"
+          disabled={uploading !== null}
           aria-label={t("emoji")}
           onKeyDown={(event) => {
             if (event.key === "Escape") {
@@ -848,7 +849,7 @@ export function Composer({
             // The first Escape drops the quote, and the next one closes the chat.
             if (event.key === "Escape" && quoting) {
               event.stopPropagation();
-              onUnquote?.();
+              if (uploading === null) onUnquote?.();
             }
           }}
         />

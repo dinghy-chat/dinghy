@@ -326,7 +326,7 @@ function Chat({
   // The panel waits for the saved look, so its words never change after it shows.
   const shown = open && saved !== undefined;
   const held = usePanelMotion(panel, shown, fullPage);
-  const { log, following, seen } = useReading(shown, delivered);
+  const { log, following, seen, follow } = useReading(shown, delivered);
   // The chat's language is set before the saved look arrives.
   const hasLanguage = saved !== undefined;
 
@@ -738,8 +738,12 @@ function Chat({
     });
   };
 
-  const outgoing = (body: string, extra: Pick<Line, "quote" | "button">): Line => ({
-    id: newClientId(),
+  const outgoing = (
+    body: string,
+    extra: Pick<Line, "quote" | "button">,
+    id = newClientId(),
+  ): Line => ({
+    id,
     seq: null,
     body,
     attachment: null,
@@ -759,6 +763,7 @@ function Chat({
     if (button === undefined || button.url !== undefined || button.dismiss) {
       return outbound.press(one, index);
     }
+    follow();
     outbound.readBy(one, button);
     sendLine(outgoing(button.label, { button: { outboundMessageId: one.id, index } }));
   };
@@ -781,7 +786,7 @@ function Chat({
   }
 
   const sendBatch = async (batch: StagedFile[], body: string) => {
-    if (sendingFiles.current || (!batch.length && !body)) return;
+    if (sendingFiles.current) return;
     cancelFileRetry();
     sendingFiles.current = true;
 
@@ -808,8 +813,7 @@ function Chat({
         setFiles((current) => current.filter((one) => one.id !== item.id));
       }
       if (body) {
-        const line = outgoing(body, { quote: quoting });
-        composerDraft.submitted(line.id);
+        const line = outgoing(body, { quote: quoting }, composerDraft.submit());
         clearPrefill(null);
         sendLine(line);
       }
@@ -822,10 +826,11 @@ function Chat({
 
   const submit = (event: Event) => {
     event.preventDefault();
-    void sendBatch(
-      files.filter((one) => !one.refused),
-      draft.trim(),
-    );
+    const batch = files.filter((one) => !one.refused);
+    const body = draft.trim();
+    if (sendingFiles.current || (!batch.length && !body)) return;
+    follow();
+    void sendBatch(batch, body);
   };
 
   const stageFiles = (selected: Iterable<File>) => {
