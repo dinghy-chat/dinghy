@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   cancelTelegramPairing,
   connectTelegram,
@@ -143,6 +143,13 @@ function TelegramRow() {
   const [pairing, setPairing] = useState<TelegramPairing | null>(null);
   const [note, setNote] = useState<TextId | null>(null);
   const { setData } = status;
+  // Each click takes a number, so a status that an older click read cannot replace a newer one.
+  const lastAction = useRef(0);
+  const startAction = () => ++lastAction.current;
+  const showLatest = async (action: number) => {
+    const next = await getTelegram().catch(() => null);
+    if (next !== null && action === lastAction.current) setData(next);
+  };
 
   // The bot learns the code, not the app, so the app asks until the chat shows up or the code expires.
   useEffect(() => {
@@ -177,6 +184,7 @@ function TelegramRow() {
   };
 
   const sendTest = async () => {
+    const action = startAction();
     setNote(null);
     const result = await testTelegram().catch(() => null);
     if (result !== null && result.sent > 0) {
@@ -185,17 +193,27 @@ function TelegramRow() {
     }
     setNote("pushTestFailed");
     // A chat that blocked the bot was just disconnected, so show what the server holds now.
-    const next = await getTelegram().catch(() => null);
-    if (next !== null) setData(next);
+    await showLatest(action);
   };
 
-  // The link would still connect a chat that presses Start later, so the server forgets it.
+  // The link would still connect a chat that presses Start later, so the server forgets it first.
+  // The link stays on screen until then, so a new Connect cannot overtake the cancel.
   const cancel = async () => {
+    const action = startAction();
+    setNote(null);
+    try {
+      await cancelTelegramPairing();
+    } catch {
+      setNote("actionFailed");
+      return;
+    }
     setPairing(null);
-    await cancelTelegramPairing().catch(() => {});
+    // The chat may have connected just before the cancel.
+    await showLatest(action);
   };
 
   const disconnect = async () => {
+    startAction();
     setNote(null);
     try {
       await disconnectTelegram();

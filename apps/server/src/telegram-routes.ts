@@ -27,6 +27,8 @@ const PAIRING_MS = 10 * MINUTE_MS;
 // 32 characters of base64url, well inside Telegram's 64 for a start parameter.
 const PAIRING_CODE_BYTES = 24;
 const PAIRINGS_PER_MINUTE = 5;
+// The device test's limit, in operator.ts, which this shares.
+const TESTS_PER_MINUTE = 5;
 const UPDATE_MAX_BYTES = 64 * 1024;
 const START_COMMAND = /^\/start ([A-Za-z0-9_-]{1,64})$/;
 
@@ -34,7 +36,8 @@ const text = {
   connected:
     "Dinghy alerts now come to this chat. To stop them, disconnect Telegram in Dinghy, under Settings, Notifications.",
   tryAgain: "This link expired or was already used. Connect Telegram again from Dinghy.",
-  alreadyConnected: "This chat already gets Dinghy alerts.",
+  alreadyConnected:
+    "This chat already gets Dinghy alerts. To connect it to another account, use a new link from Dinghy.",
 };
 
 const NO_TELEGRAM = failure("telegram_unavailable", "This server has no Telegram bot.");
@@ -101,6 +104,9 @@ const testTelegram = createRoute({
     ),
     ...OPERATOR_POST_ERRORS,
     409: errorAnswer("telegram_unavailable: this server has no Telegram bot"),
+    429: errorAnswer(
+      "too_many_requests: over 5 tests a minute, with the device test. Retry after `retry-after`",
+    ),
   },
 });
 
@@ -173,6 +179,12 @@ export function registerTelegramRoutes(
   app.use("/v1/operator/telegram", async (c, next) => {
     if (c.req.method !== "POST") return next();
     const wait = await rateLimit.hit("telegram", c.get("operatorId"), PAIRINGS_PER_MINUTE, 60);
+    return wait === null ? next() : tooManyRequests(c, wait);
+  });
+
+  // One budget with the device test, because both send through the install's shared senders.
+  app.use("/v1/operator/telegram/test", async (c, next) => {
+    const wait = await rateLimit.hit("push-test", c.get("operatorId"), TESTS_PER_MINUTE, 60);
     return wait === null ? next() : tooManyRequests(c, wait);
   });
 

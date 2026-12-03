@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
+import { Redis } from "iovalkey";
 import { pino } from "pino";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
-import { AUTH_SECRET, PUBLIC_URL } from "../test/env.ts";
+import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { signedInOperator } from "../test/operators.ts";
 import { fanOutOne } from "./alerts.ts";
 import { type App, createApp } from "./app.ts";
@@ -48,6 +49,7 @@ let appDb: Database;
 let workerDb: Database;
 let space: NewWorkspace;
 let server: App;
+let auth: ReturnType<typeof createAuth>;
 let operatorId: string;
 let cookie: string;
 const workers: Worker[] = [];
@@ -147,7 +149,7 @@ beforeEach(async () => {
   calls = [];
   sendStatuses = [];
   space = await createWorkspace(appDb, "Acme", ["https://app.example.com"]);
-  const auth = createAuth({ db: appDb, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
+  auth = createAuth({ db: appDb, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
   server = createApp({
     alerts: { telegram: bot(), emailAvailable: false, secret: AUTH_SECRET },
     auth,
@@ -220,7 +222,7 @@ describe("pairing", () => {
     const secondTap = await postUpdate(update(`/start ${code}`));
     expect(await secondTap.json()).toMatchObject({
       chat_id: 4242,
-      text: "This chat already gets Dinghy alerts.",
+      text: expect.stringContaining("already gets Dinghy alerts"),
     });
   });
 
@@ -267,6 +269,36 @@ describe("pairing", () => {
     expect(calls.filter((call) => call.method === "sendMessage")).toHaveLength(1);
     await request("POST", "/v1/operator/push-test", {});
     expect(calls.filter((call) => call.method === "sendMessage")).toHaveLength(1);
+  });
+
+  test("the Telegram test shares the device test's limit", async () => {
+    await pair();
+    // Limits live in Valkey, which the other tests' app goes without.
+    const valkey = new Redis(VALKEY_URL, { enableOfflineQueue: false, maxRetriesPerRequest: 1 });
+    await new Promise((resolve) => valkey.once("ready", resolve));
+    const limited = createApp({
+      alerts: { telegram: bot(), emailAvailable: false, secret: AUTH_SECRET },
+      auth,
+      checks: { postgres: async () => {}, valkey: async () => {} },
+      db: appDb,
+      logger,
+      valkey,
+    });
+    const test = (path: string) =>
+      limited.request(path, {
+        method: "POST",
+        headers: { cookie, origin: ORIGIN, "content-type": "application/json" },
+        body: "{}",
+      });
+    try {
+      for (let sent = 0; sent < 4; sent++) {
+        expect((await test("/v1/operator/telegram/test")).status).toBe(200);
+      }
+      expect((await test("/v1/operator/push-test")).status).not.toBe(429);
+      expect((await test("/v1/operator/telegram/test")).status).toBe(429);
+    } finally {
+      valkey.disconnect();
+    }
   });
 
   test("a blocked bot clears the chat and keeps a new link", async () => {

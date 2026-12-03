@@ -28104,6 +28104,16 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "too_many_requests: over 5 tests a minute, with the device test. Retry after `retry-after`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
