@@ -21,17 +21,22 @@ import {
   WRONG_ORIGIN,
 } from "../../apps/server/src/errors.ts";
 import {
-  LINK_LASTS,
   letter,
   link,
-  note,
   type Paragraph,
   plainLetterHtml,
+  signInMail,
+  signupMail,
 } from "../../apps/server/src/letter.ts";
 import { type Live, OPERATORS } from "../../apps/server/src/live.ts";
 import { createLinkLimit, tooManyAttempts } from "../../apps/server/src/login-limit.ts";
 import type { Mailer } from "../../apps/server/src/mailer.ts";
-import { limitByIp, type RateLimit, tooManyRequests } from "../../apps/server/src/rate-limit.ts";
+import {
+  limitByIp,
+  type RateLimit,
+  SIGNUP_LINKS,
+  tooManyRequests,
+} from "../../apps/server/src/rate-limit.ts";
 import {
   insertWorkspace,
   type NewWorkspace,
@@ -58,22 +63,6 @@ export const CLOUD_CONTACT = "hello@dinghy.chat";
 
 // Plain text. Every string has a key here, so a locale can be added later.
 const text = {
-  signupSubject: "Finish signing up for Dinghy",
-  // Fixed text only: nobody has proved this address yet.
-  signupBody: (url: string): Paragraph[] => [
-    ["Thanks for trying Dinghy! ", link("Confirm your email and set up your workspace", url), "."],
-    LINK_LASTS,
-    "Didn't sign up? You can ignore this email, and nothing happens.",
-  ],
-  takenSubject: "Your Dinghy sign-in link",
-  // Sent instead of an answer that would tell the person signing up that this email has an account.
-  takenBody: (url: string): Paragraph[] => [
-    "Someone, hopefully you, just tried to sign up for Dinghy with this email. You already have " +
-      "an account, so here's a link to sign in instead. From there, you can add a workspace.",
-    [link("Sign in to Dinghy", url), "."],
-    LINK_LASTS,
-    "If it wasn't you, you can ignore this email. Nobody gets in without the link.",
-  ],
   welcomeSubject: (workspace: string) => `${workspace} is ready`,
   // The operator proved this address with their link before they named themselves and the workspace.
   // Only early signup sends it, so it lists only what works before the cloud opens: no widget yet.
@@ -101,8 +90,9 @@ const signupRoute = createRoute({
   responses: {
     200: {
       description:
-        "Check the email: this answer is the same whether or not the email has an account. The " +
-        "link signs in, and the account adds a workspace next, at POST /v1/operator/workspaces",
+        "Check the email: this answer is the same whether or not the email has an account. A new " +
+        "email's link creates the account, which adds its workspace next, at " +
+        "POST /v1/operator/workspaces. An email with an account gets the sign-in link",
       content: { "application/json": { schema: z.object({ ok: z.literal(true) }) } },
     },
     403: errorAnswer("Another site sent this"),
@@ -224,7 +214,10 @@ export function registerSignup(
       .catch((err: unknown) => logger.warn({ err }, "a welcome email was not sent"));
   };
 
-  /** A new email gets the signup link. One with an account gets a sign-in link and a note. */
+  /**
+   * A new email gets the signup link. One with an account gets the sign-in page's own link, which
+   * opens its inbox, so signing up again is the same as signing in.
+   */
   const sendLink = async (email: string) => {
     if (mailer === undefined) return;
     const [known] = await db
@@ -233,16 +226,13 @@ export function registerSignup(
       .where(eq(operator.email, email));
     // An account that never opened its link, from before links, counts as new: it proves itself.
     const taken = known?.proven === true;
-    // A known email lands on the workspace setup, which is why its owner came to sign up.
-    const url = await signInLink(auth, email, taken ? "add-workspace" : "signup", "email");
-    const mail = note(
-      taken ? text.takenSubject : text.signupSubject,
-      taken ? text.takenBody(url) : text.signupBody(url),
-    );
+    const url = await signInLink(auth, email, taken ? "sign-in" : "signup", "email");
+    const mail = taken ? signInMail(url) : signupMail(url);
     await mailer.send(email, mail.subject, mail.body, { html: mail.html });
   };
 
-  app.use("/v1/signup", limitByIp(rateLimit, "signup", 10, 3600));
+  const { name, max, seconds } = SIGNUP_LINKS;
+  app.use("/v1/signup", limitByIp(rateLimit, name, max, seconds));
   app.use("/v1/signup", bodyLimit({ maxSize: 8 * 1024 }));
 
   app.openapi(signupRoute, async (c) => {

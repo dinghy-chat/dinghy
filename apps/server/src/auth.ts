@@ -23,17 +23,10 @@ export { LINK_MINUTES };
 
 /**
  * What a link is for. It picks the confirm page's button and where the browser goes after it.
- * `add-workspace` is a sign-in that lands on the workspace setup, for cloud signup with an account.
  * `delete-account` deletes the account that asked for it. `cancel-removal` cancels a request to
  * remove two-step sign-in.
  */
-type LinkPurpose =
-  | "sign-in"
-  | "signup"
-  | "add-workspace"
-  | "join"
-  | "delete-account"
-  | "cancel-removal";
+type LinkPurpose = "sign-in" | "signup" | "join" | "delete-account" | "cancel-removal";
 
 /**
  * The link an email carries: a page of the operator app, whose button uses the token. Opening it
@@ -94,8 +87,9 @@ export function createAuth({ db, secret, baseURL }: AuthOptions) {
         // A copy of the database must not hold links that still work.
         storeToken: "hashed",
         // Opening a link for an email with no account creates one, so only the server's own code
-        // may deliver such a link: cloud signup, to the email that asked. The sign-in route never
-        // sends an unknown email a link.
+        // may deliver such a link, to the email that asked. Only the cloud does: its signup page and
+        // its sign-in page both send an unknown email the signup link. A self-hosted server never
+        // sends one.
         disableSignUp: false,
         sendMagicLink: async (link) => {
           const deliver = delivery.getStore();

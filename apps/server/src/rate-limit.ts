@@ -97,6 +97,12 @@ export const tooManyRequests = (c: Context, retryAfter: number) => {
   return c.json(TOO_MANY_REQUESTS, 429);
 };
 
+/**
+ * The signup links one client address gets in an hour. The cloud's signup page and its sign-in page
+ * count in the same bucket, so neither page adds to what the other allows.
+ */
+export const SIGNUP_LINKS = { name: "signup", max: 10, seconds: 3600 } as const;
+
 /** A route limit per client address. */
 export function limitByIp(limit: RateLimit, name: string, max: number, windowSeconds: number) {
   return async (c: Context, next: Next) => {

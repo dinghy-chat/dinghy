@@ -270,7 +270,7 @@ test.describe("with early signup and no Stripe keys", () => {
     await expect(page.locator(".row", { hasText: "Julien from Dinghy" })).toBeVisible();
   });
 
-  test("an existing account that signs up again gets a sign-in link, then adds a workspace", async ({
+  test("an existing account that signs up again gets a sign-in link to its inbox", async ({
     page,
     context,
   }) => {
@@ -281,9 +281,8 @@ test.describe("with early signup and no Stripe keys", () => {
     await context.clearCookies();
 
     // The welcome came after the workspace. Then the same answer as a new email gets, and the
-    // email is a sign-in link instead.
+    // email is the sign-in page's own link.
     await expect.poll(() => server.mail.filter((one) => one.to === email).length).toBe(2);
-    // An email with an account gets a sign-in link, which lands on the workspace setup.
     await createAccount(page, server, email, { index: 2, button: "Sign in" });
     const sent = server.mail.filter((one) => one.to === email);
     expect(sent.map((one) => one.subject)).toEqual([
@@ -295,26 +294,22 @@ test.describe("with early signup and no Stripe keys", () => {
     expect(sent[1]?.text).not.toMatch(/opens soon|coming/i);
     // The widget does not run before the cloud opens, so the welcome does not ask for it.
     expect(sent[1]?.text).not.toContain("widget");
-    expect(sent[2]?.text).toContain("tried to sign up");
-    // The link lands on the workspace setup, which is why the person signed up again.
-    await onboard(page, "Second Shop");
+    expect(sent[2]?.text).not.toContain("sign up");
+    // The link opens the account's workspace, as a sign-in does.
     const picked = page.getByRole("button", { name: /^Workspace:/ });
-    // First Shop's welcome chat waits for a reply, so the name also says a chat waits elsewhere.
-    await expect(picked).toHaveAccessibleName(
-      "Workspace: Second Shop, chats wait in another workspace",
-    );
-    // On Dinghy Cloud the switcher also starts another workspace, at the signup's second step.
+    await expect(picked).toHaveAccessibleName(/^Workspace: First Shop/);
+    // On Dinghy Cloud the switcher starts another workspace, at the signup's second step.
     await picked.click();
-    await expect(page.getByRole("menuitemradio", { name: "Second Shop" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
     await page.getByRole("menuitem", { name: "Create a workspace" }).click();
-    await expect(page.getByRole("heading", { name: "Set up your workspace" })).toBeVisible();
     expect(new URL(page.url()).pathname).toBe("/signup");
     // With a workspace already, the setup has Cancel, which goes back to it, and no sign-out.
+    await expect(page.getByRole("heading", { name: "Set up your workspace" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Sign out" })).toHaveCount(0);
     await page.getByRole("button", { name: "Cancel" }).click();
-    await expect(page.getByRole("button", { name: "Workspace: Second Shop" })).toBeVisible();
+    await expect(picked).toHaveAccessibleName(/^Workspace: First Shop/);
+    await picked.click();
+    await page.getByRole("menuitem", { name: "Create a workspace" }).click();
+    await onboard(page, "Second Shop");
+    await expect(page.getByRole("button", { name: /^Workspace: Second Shop/ })).toBeVisible();
   });
 });

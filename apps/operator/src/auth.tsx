@@ -7,7 +7,7 @@ import {
   redeemJoinLink,
   redeemSignInLink,
 } from "./api.ts";
-import { ADD_WORKSPACE_ADDRESS, navigate } from "./nav.ts";
+import { navigate } from "./nav.ts";
 import { AuthPage } from "./scene.tsx";
 import { readStored, store } from "./stored.ts";
 import { type TextId, t } from "./text.ts";
@@ -74,7 +74,12 @@ export function SignIn({
 
   if (sentTo !== null) {
     return (
-      <CheckEmail text={t("checkEmailSignIn")} email={sentTo} onBack={() => setSentTo(null)} />
+      <CheckEmail
+        // On the cloud, an email with no account gets the signup link, so a link always goes out.
+        text={t(signup ? "checkEmail" : "checkEmailSignIn")}
+        email={sentTo}
+        onBack={() => setSentTo(null)}
+      />
     );
   }
   if (!emailAvailable) {
@@ -150,13 +155,6 @@ export function CheckEmail({
 const PURPOSES = {
   "sign-in": { title: "linkWelcomeBack", button: "linkSignIn", help: "linkHelp", again: "/" },
   signup: { title: "linkWelcome", button: "linkSignup", help: "linkHelp", again: "/signup" },
-  // Cloud signup with an email that has an account: sign in, then add a workspace.
-  "add-workspace": {
-    title: "linkWelcomeBack",
-    button: "linkSignIn",
-    help: "linkHelp",
-    again: "/signup",
-  },
   // Only the invite makes a new join link, and the sign-in page cannot: the account may not exist.
   join: { title: "linkJoinTitle", button: "linkJoin", help: "linkHelp", again: null },
   // Only the account's Profile page makes a new delete link.
@@ -215,7 +213,10 @@ export function LinkPage({ purpose, token }: { purpose: string; token: string })
         return;
       }
       await redeemSignInLink(token);
-      navigate(kind === "add-workspace" ? ADD_WORKSPACE_ADDRESS : (takeReturn() ?? "/"));
+      // Read in every case, since reading also clears it. A new account sets up its workspace
+      // first, even when it asked for the link from a page that would return elsewhere.
+      const back = takeReturn();
+      navigate(kind === "signup" ? "/" : (back ?? "/"));
     } catch (failure) {
       setBusy(false);
       setError(failureText(failure, { 400: "linkInvalid", 404: "inviteInvalid" }));

@@ -4,6 +4,11 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- On Dinghy Cloud, both **Get started** and **Sign in** send one email with one link, whichever page you use. An email with an account gets the usual sign-in link, which opens the inbox. Before, **Get started** sent it a note about a signup attempt, and its link opened the workspace setup. An email with no account gets the signup link from either page. Before, **Sign in** sent it a note that pointed to the signup page.
+- On Dinghy Cloud, the signup page and the sign-in page share one limit of 10 signup links per client address an hour.
+
 ## [0.64.0] - 2026-12-03
 
 ### Added
