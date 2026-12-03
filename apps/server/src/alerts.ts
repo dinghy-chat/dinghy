@@ -194,7 +194,6 @@ export async function sendToOperator(
           .select({ chatId: telegramChat.chatId })
           .from(telegramChat)
           .where(eq(telegramChat.operatorId, operatorId));
-  const chatIds = chats.flatMap(({ chatId }) => (chatId === null ? [] : [chatId]));
   const { workspaceId: _workspaceId, conversationId: _conversationId, ...webPayload } = payload;
   const results = await Promise.all([
     ...webTargets.map(async (target) => {
@@ -221,14 +220,11 @@ export async function sendToOperator(
       }
       return result ?? "failed";
     }),
-    ...chatIds.map(async (chatId) => {
+    ...chats.map(async ({ chatId }) => {
       const result = await telegram?.send(chatId, payload, signal);
-      // Only this chat's binding: the operator may have connected another one, or asked for a new
-      // link, meanwhile.
       if (result === "gone") {
         await db
-          .update(telegramChat)
-          .set({ chatId: null, chatName: null })
+          .delete(telegramChat)
           .where(and(eq(telegramChat.operatorId, operatorId), eq(telegramChat.chatId, chatId)));
       }
       return result ?? "failed";
@@ -244,8 +240,7 @@ interface Channels {
   /** Web push is configured. */
   push: boolean;
   nativePushProviders?: readonly NativePushProvider[];
-  /** Telegram alerts are configured. */
-  telegram?: boolean;
+  telegram: boolean;
   email: boolean;
 }
 
@@ -310,11 +305,11 @@ async function alertReach(
           )
       : [];
   const withChat =
-    channels.telegram === true && ids.length > 0
+    channels.telegram && ids.length > 0
       ? await tx
           .select({ operatorId: telegramChat.operatorId })
           .from(telegramChat)
-          .where(and(inArray(telegramChat.operatorId, ids), isNotNull(telegramChat.chatId)))
+          .where(inArray(telegramChat.operatorId, ids))
       : [];
   return members.map(({ operatorId, email }) => ({
     operatorId,

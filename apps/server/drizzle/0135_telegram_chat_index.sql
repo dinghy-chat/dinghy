@@ -1,1 +1,0 @@
-CREATE INDEX "telegram_chat_chat_idx" ON "telegram_chat" USING btree ("chat_id");

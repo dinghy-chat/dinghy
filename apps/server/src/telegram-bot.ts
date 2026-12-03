@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import type { PushPayload, PushResult } from "./push.ts";
+import { type PushPayload, type PushResult, sendSignal } from "./push.ts";
 
 /** One bot per install, from @BotFather, whose operators connect their own chats for alerts. */
 export interface TelegramBot {
@@ -14,17 +14,14 @@ export interface TelegramBot {
 interface BotOptions {
   token: string;
   publicUrl: string;
-  /** Tests answer in Telegram's place. */
-  request?: typeof fetch;
+  fetch?: typeof fetch;
 }
 
 export const TELEGRAM_WEBHOOK_PATH = "/v1/telegram/webhook";
 const API_BASE = "https://api.telegram.org";
-const SEND_TIMEOUT_MS = 15_000;
-// The webhook's secret comes from the token, so the bot needs no second setting.
 const WEBHOOK_SECRET_LABEL = "dinghy-telegram-webhook";
 
-const text = { open: "Open conversation" };
+const text = { open: "Open the conversation" };
 
 const BotAnswer = z.object({ ok: z.boolean(), result: z.unknown() });
 const Me = z.object({ username: z.string().min(1) });
@@ -32,7 +29,6 @@ const Me = z.object({ username: z.string().min(1) });
 const webhookSecret = (token: string) =>
   createHmac("sha256", token).update(WEBHOOK_SECRET_LABEL).digest("hex");
 
-/** The message an alert becomes: plain text, because a visitor's words must never become markup. */
 const alertMessage = (chatId: string, payload: PushPayload, publicUrl: string) => ({
   chat_id: chatId,
   text: `${payload.title}\n${payload.body}`,
@@ -42,7 +38,11 @@ const alertMessage = (chatId: string, payload: PushPayload, publicUrl: string) =
   },
 });
 
-export function createTelegramBot({ token, publicUrl, request = fetch }: BotOptions): TelegramBot {
+export function createTelegramBot({
+  token,
+  publicUrl,
+  fetch: request = fetch,
+}: BotOptions): TelegramBot {
   const secret = webhookSecret(token);
   const post = (method: string, body: unknown, signal: AbortSignal) =>
     request(`${API_BASE}/bot${token}/${method}`, {
@@ -53,7 +53,7 @@ export function createTelegramBot({ token, publicUrl, request = fetch }: BotOpti
       signal,
     });
   const call = async (method: string, body: unknown) => {
-    const response = await post(method, body, AbortSignal.timeout(SEND_TIMEOUT_MS));
+    const response = await post(method, body, sendSignal());
     const answer = BotAnswer.safeParse(await response.json().catch(() => null));
     if (!response.ok || !answer.success || !answer.data.ok) {
       throw new Error(`Telegram answered ${response.status} to ${method}`);
@@ -79,12 +79,11 @@ export function createTelegramBot({ token, publicUrl, request = fetch }: BotOpti
       return `https://t.me/${await username}?start=${code}`;
     },
     async send(chatId, payload, signal) {
-      const timeout = AbortSignal.timeout(SEND_TIMEOUT_MS);
       try {
         const response = await post(
           "sendMessage",
           alertMessage(chatId, payload, publicUrl),
-          signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
+          sendSignal(signal),
         );
         const answer = await response.text();
         if (response.ok) return "sent";

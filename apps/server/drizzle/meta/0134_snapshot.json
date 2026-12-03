@@ -1,6 +1,6 @@
 {
-  "id": "a041a02b-411c-48a9-b4e2-fd52b9c1349a",
-  "prevId": "8e9fa606-c879-4314-aa47-dbd4960089a6",
+  "id": "4855ed5b-eaef-4fa8-a4d9-adeb6bdeb066",
+  "prevId": "7259397e-301a-495a-a069-656a485eab3e",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5617,25 +5617,13 @@
           "name": "chat_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "chat_name": {
           "name": "chat_name",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
-        },
-        "pairing_code_hash": {
-          "name": "pairing_code_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pairing_expires_at": {
-          "name": "pairing_expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "created_at": {
           "name": "created_at",
@@ -5658,10 +5646,58 @@
         }
       },
       "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.telegram_pairing": {
+      "name": "telegram_pairing",
+      "schema": "",
+      "columns": {
+        "operator_id": {
+          "name": "operator_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "code_hash": {
+          "name": "code_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "telegram_pairing_operator_id_operator_id_fk": {
+          "name": "telegram_pairing_operator_id_operator_id_fk",
+          "tableFrom": "telegram_pairing",
+          "columnsFrom": ["operator_id"],
+          "tableTo": "operator",
+          "columnsTo": ["id"],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "telegram_chat_pairing_code_hash_unique": {
-          "name": "telegram_chat_pairing_code_hash_unique",
-          "columns": ["pairing_code_hash"],
+        "telegram_pairing_code_hash_unique": {
+          "name": "telegram_pairing_code_hash_unique",
+          "columns": ["code_hash"],
           "nullsNotDistinct": false
         }
       },

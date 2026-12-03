@@ -454,7 +454,7 @@ describe("test visitors", () => {
     const steps = await asOperator(app, boss.cookie, "GET", inSpace("/get-started"));
     expect(await steps.json()).toMatchObject({ chat: false });
     const worker = database.connect("worker", 2).db;
-    while (await fanOutOne(worker, { push: true, email: true }));
+    while (await fanOutOne(worker, { push: true, telegram: false, email: true }));
     const alerts = await owner
       .select()
       .from(alertDelivery)

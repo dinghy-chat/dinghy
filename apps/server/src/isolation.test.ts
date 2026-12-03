@@ -42,6 +42,7 @@ import {
   pushSubscription,
   savedReply,
   telegramChat,
+  telegramPairing,
   twoFactorRemoval,
   verification,
   visitor,
@@ -1795,16 +1796,20 @@ const ATTACKS: Record<string, Attack> = {
   },
   "POST /v1/operator/telegram": async ({ operator: as, anna, bea }) => {
     await owner
-      .insert(telegramChat)
-      .values({ operatorId: bea.id, chatId: "1", chatName: "Bea's chat" })
+      .insert(telegramPairing)
+      .values({
+        operatorId: bea.id,
+        codeHash: `bea-${randomUUID()}`,
+        expiresAt: new Date(Date.now() + 60_000),
+      })
       .onConflictDoNothing();
     const before = await owner
       .select()
-      .from(telegramChat)
-      .where(eq(telegramChat.operatorId, bea.id));
+      .from(telegramPairing)
+      .where(eq(telegramPairing.operatorId, bea.id));
     expect((await as(anna, "POST", "/v1/operator/telegram", {})).status).toBe(200);
     expect(
-      await owner.select().from(telegramChat).where(eq(telegramChat.operatorId, bea.id)),
+      await owner.select().from(telegramPairing).where(eq(telegramPairing.operatorId, bea.id)),
     ).toEqual(before);
   },
   "DELETE /v1/operator/telegram": async ({ operator: as, anna, bea }) => {
@@ -1818,37 +1823,39 @@ const ATTACKS: Record<string, Attack> = {
     ).toHaveLength(1);
   },
   "DELETE /v1/operator/telegram/pairing": async ({ operator: as, anna, bea }) => {
-    const code = `bea-${crypto.randomUUID()}`;
-    const pending = {
-      pairingCodeHash: code,
-      pairingExpiresAt: new Date(Date.now() + 60_000),
-    };
+    const pending = { codeHash: `bea-${randomUUID()}`, expiresAt: new Date(Date.now() + 60_000) };
     await owner
-      .insert(telegramChat)
+      .insert(telegramPairing)
       .values({ operatorId: bea.id, ...pending })
-      .onConflictDoUpdate({ target: telegramChat.operatorId, set: pending });
+      .onConflictDoUpdate({ target: telegramPairing.operatorId, set: pending });
     expect((await as(anna, "DELETE", "/v1/operator/telegram/pairing")).status).toBe(200);
     const [row] = await owner
       .select()
-      .from(telegramChat)
-      .where(eq(telegramChat.operatorId, bea.id));
-    expect(row?.pairingCodeHash).toBe(code);
+      .from(telegramPairing)
+      .where(eq(telegramPairing.operatorId, bea.id));
+    expect(row?.codeHash).toBe(pending.codeHash);
   },
   "POST /v1/operator/telegram/test": async ({ operator: as, anna, bea }) => {
-    await owner
-      .insert(telegramChat)
-      .values({ operatorId: bea.id, chatId: "1", chatName: "Bea's chat" })
-      .onConflictDoNothing();
-    // Anna has no chat, so her test reaches nobody, and Bea's chat least of all.
+    const chats = [
+      { operatorId: anna.id, chatId: ANNA_CHAT_ID, chatName: "Anna's chat" },
+      { operatorId: bea.id, chatId: BEA_CHAT_ID, chatName: "Bea's chat" },
+    ];
+    for (const chat of chats) {
+      await owner
+        .insert(telegramChat)
+        .values(chat)
+        .onConflictDoUpdate({ target: telegramChat.operatorId, set: chat });
+    }
+    const before = telegramSent.length;
     const response = await as(anna, "POST", "/v1/operator/telegram/test", {});
-    expect(await response.json()).toEqual({ sent: 0, failed: 0 });
+    expect(await response.json()).toEqual({ sent: 1, failed: 0 });
+    expect(telegramSent.slice(before)).toEqual([ANNA_CHAT_ID]);
   },
   "POST /v1/telegram/webhook": async ({ server, bea }) => {
     const before = await owner
       .select()
       .from(telegramChat)
       .where(eq(telegramChat.operatorId, bea.id));
-    // Without Telegram's secret, nobody can bind a chat, whatever code they send.
     const response = await server.request("/v1/telegram/webhook", {
       method: "POST",
       headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": "guess" },
@@ -2716,13 +2723,20 @@ async function setupToolsStayHome({ withKey, setupA, other, hookB, a, b }: World
 }
 
 const pushed: string[] = [];
+const telegramSent: string[] = [];
+const ANNA_CHAT_ID = "1001";
+const BEA_CHAT_ID = "1002";
 /** A bot whose Telegram answers every call, so the routes run without the network. */
 const telegramBot = () =>
   createTelegramBot({
     token: "123:isolation",
     publicUrl: PUBLIC_URL,
-    request: (async () =>
-      Response.json({ ok: true, result: { username: "dinghy_bot" } })) as typeof fetch,
+    fetch: (async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).endsWith("/sendMessage")) {
+        telegramSent.push(String(JSON.parse(String(init?.body)).chat_id));
+      }
+      return Response.json({ ok: true, result: { username: "dinghy_bot" } });
+    }) as typeof fetch,
   });
 const signer = createUploads({
   store: localStore(tmpdir()),
@@ -3232,7 +3246,7 @@ describe("the worker with no row-level security", () => {
         },
       ),
     );
-    while (await fanOutOne(worker, { push: true, email: false }));
+    while (await fanOutOne(worker, { push: true, telegram: false, email: false }));
     // Other tests leave due rows too, so this claims until it holds this workspace's row.
     const claimMine = async () => {
       for (;;) {

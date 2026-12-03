@@ -142,7 +142,7 @@ export async function startE2EServer(
   const telegram = createTelegramBot({
     token: "123:e2e",
     publicUrl: apiOrigin,
-    request: (async (url: string, init?: RequestInit) => {
+    fetch: (async (url: string, init?: RequestInit) => {
       const method = url.split("/").at(-1) ?? "";
       telegramCalls.push({ method, body: JSON.parse(String(init?.body ?? "{}")) });
       return Response.json({ ok: true, result: { username: "dinghy_e2e_bot" } });

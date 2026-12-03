@@ -99,18 +99,18 @@ Delivery is at least once. A claim counts as an attempt, and a worker that stops
 
 ### Telegram alerts
 
-With `TELEGRAM_ALERT_BOT_TOKEN` set, an operator's Telegram chat is one more push target, next to their browsers and phones. The `telegram_chat` table holds one row per operator, global like a push subscription.
+With `TELEGRAM_ALERT_BOT_TOKEN` set, an operator's Telegram chat is one more push target, next to their browsers and phones. Two tables hold it, each with one row per operator and global like a push subscription. `telegram_pairing` holds an unused link's code. `telegram_chat` holds the connected chat.
 
 Pairing works like this:
 
-1. **Connect Telegram** asks the server for a code. The server keeps the code's SHA-256 hash for 10 minutes and answers a `t.me` link that opens the bot with the code.
+1. **Connect Telegram** asks the server for a code. The server keeps the code's SHA-256 hash in `telegram_pairing` for 10 minutes and answers a `t.me` link that opens the bot with the code.
 2. The first such request in a process calls `setWebhook`, with `${PUBLIC_URL}/v1/telegram/webhook` and a secret: an HMAC of a fixed label with the bot's token. So the bot needs no second setting.
-3. The operator presses **Start**, and Telegram posts `/start <code>` to the webhook. The route checks the secret header in constant time. In a private chat only, it binds the chat to the code's operator and clears the code, in one statement, so a code works once. Its answer carries the bot's reply.
-4. The app asks for the chat every 2 seconds until it is connected or the code expires. **Cancel** clears the code on the server, so the link stops working.
+3. The operator presses **Start**, and Telegram posts `/start <code>` to the webhook. The route checks the secret header in constant time. In a private chat only, one transaction deletes the unexpired pairing row with that hash and saves the chat for its operator. So a code works once. Its answer carries the bot's reply.
+4. The app asks for the chat every 2 seconds until it is connected or the code expires. **Cancel** deletes the pairing row, so the link stops working.
 
-The worker sends an alert with `sendMessage` in plain text, with no `parse_mode`, so a visitor's words never become markup. A button opens the conversation. A 403, or a 400 that says the chat is gone, clears the chat from the row and keeps any new code. A 429, a 5xx or a timeout fails the send. The delivery retries with the usual backoff only when no browser, phone or chat of the operator got the alert, because a retry would alert the others again.
+The worker sends an alert with `sendMessage` in plain text, with no `parse_mode`, so a visitor's words never become markup. A button opens the conversation. A 403, or a 400 that says the chat is gone, deletes that chat's row. A new link lives in the other table, so it stays. A 429, a 5xx or a timeout fails the send. The delivery retries with the usual backoff only when no browser, phone or chat of the operator got the alert, because a retry would alert the others again.
 
-The Telegram row's test reaches only the chat, and the browser row's test reaches only devices, so each row reports what it reached.
+The Telegram row's test reaches only the chat, and the browser row's test reaches only devices, so each row reports what it reached. Both tests share one rate limit, registered once in `operator.ts`.
 
 ## Core and `ee/`
 

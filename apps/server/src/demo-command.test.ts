@@ -138,7 +138,7 @@ describe("chat demo", () => {
     const first = await chat(review.id, "--yes");
     expect(first.code, first.out).toBe(0);
     // The worker's step that turns events into pushes and emails finds nothing to send.
-    while (await fanOutOne(worker, { push: true, email: true }));
+    while (await fanOutOne(worker, { push: true, telegram: false, email: true }));
     const filled = await contents(review.id);
     expect(filled).toMatchObject({
       conversations: STORY_CONVERSATIONS,

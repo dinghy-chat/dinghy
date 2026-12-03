@@ -1034,6 +1034,8 @@ const en = {
   telegramTestSent: "The test was sent. It should appear in Telegram in a few seconds.",
   telegramExpired: "The link expired. Connect Telegram again.",
   telegramFailed: "Dinghy could not reach Telegram. Try again in a moment.",
+  telegramTestFailed:
+    "The test did not reach Telegram. If you blocked the bot, connect Telegram again.",
   soundTitle: "Sound",
   soundHelp:
     "Play a sound when a visitor writes and you are not viewing that conversation. This setting applies only to this browser.",

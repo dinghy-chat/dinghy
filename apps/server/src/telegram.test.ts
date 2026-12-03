@@ -9,7 +9,14 @@ import { signedInOperator } from "../test/operators.ts";
 import { fanOutOne } from "./alerts.ts";
 import { type App, createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
-import { alertDelivery, event, telegramChat, visitor, workspaceMember } from "./db/schema.ts";
+import {
+  alertDelivery,
+  event,
+  telegramChat,
+  telegramPairing,
+  visitor,
+  workspaceMember,
+} from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
 import { appendMessage } from "./messages.ts";
 import { createTelegramBot } from "./telegram-bot.ts";
@@ -20,7 +27,6 @@ const logger = pino({ level: "silent" });
 const ORIGIN = new URL(PUBLIC_URL).origin;
 const BOT_USERNAME = "dinghy_test_bot";
 
-/** One call the bot made to Telegram, by method name. */
 interface BotCall {
   method: string;
   body: Record<string, unknown>;
@@ -41,7 +47,7 @@ const telegramApi = (async (url: string | URL | Request, init?: RequestInit) => 
 }) as typeof fetch;
 
 const bot = () =>
-  createTelegramBot({ token: "123:test-token", publicUrl: PUBLIC_URL, request: telegramApi });
+  createTelegramBot({ token: "123:test-token", publicUrl: PUBLIC_URL, fetch: telegramApi });
 
 let database: TestDatabase;
 let owner: Database;
@@ -91,8 +97,11 @@ async function startPairing(): Promise<string> {
   return link.searchParams.get("start") ?? "";
 }
 
-const chatOf = async (id = operatorId) =>
-  (await owner.select().from(telegramChat).where(eq(telegramChat.operatorId, id)))[0];
+const chatOf = async () =>
+  (await owner.select().from(telegramChat).where(eq(telegramChat.operatorId, operatorId)))[0];
+
+const pairingOf = async () =>
+  (await owner.select().from(telegramPairing).where(eq(telegramPairing.operatorId, operatorId)))[0];
 
 async function visitorWrites(body: string) {
   const visitorId = randomUUID();
@@ -172,6 +181,7 @@ afterEach(async () => {
   await owner.delete(alertDelivery);
   await owner.update(event).set({ needsAlert: false });
   await owner.delete(telegramChat);
+  await owner.delete(telegramPairing);
 });
 
 describe("pairing", () => {
@@ -195,7 +205,7 @@ describe("pairing", () => {
   test("a webhook without the secret is refused", async () => {
     const code = await startPairing();
     expect((await postUpdate(update(`/start ${code}`), "wrong")).status).toBe(401);
-    expect((await chatOf())?.chatId).toBeNull();
+    expect(await chatOf()).toBeUndefined();
   });
 
   test("/start with the code binds the chat once, and the code works only once", async () => {
@@ -203,11 +213,8 @@ describe("pairing", () => {
     const answer = await postUpdate(update(`/start ${code}`));
     expect(answer.status).toBe(200);
     expect(await answer.json()).toMatchObject({ method: "sendMessage", chat_id: 4242 });
-    expect(await chatOf()).toMatchObject({
-      chatId: "4242",
-      chatName: "Anna Lee",
-      pairingCodeHash: null,
-    });
+    expect(await chatOf()).toMatchObject({ chatId: "4242", chatName: "Anna Lee" });
+    expect(await pairingOf()).toBeUndefined();
     const status = await request("GET", "/v1/operator/telegram");
     expect(await status.json()).toEqual({ chat: { name: "Anna Lee" } });
 
@@ -218,31 +225,30 @@ describe("pairing", () => {
       text: expect.stringContaining("expired"),
     });
     expect((await chatOf())?.chatId).toBe("4242");
-
-    const secondTap = await postUpdate(update(`/start ${code}`));
-    expect(await secondTap.json()).toMatchObject({
-      chat_id: 4242,
-      text: expect.stringContaining("already gets Dinghy alerts"),
-    });
   });
 
   test("cancel revokes the link and keeps a connected chat", async () => {
     await pair();
     const code = await startPairing();
     expect((await request("DELETE", "/v1/operator/telegram/pairing")).status).toBe(200);
+    expect(await pairingOf()).toBeUndefined();
     await postUpdate(update(`/start ${code}`, { id: 777 }));
-    expect(await chatOf()).toMatchObject({ chatId: "4242", pairingCodeHash: null });
+    expect((await chatOf())?.chatId).toBe("4242");
   });
 
   test("an expired code is refused", async () => {
     const code = await startPairing();
     await owner
-      .update(telegramChat)
-      .set({ pairingExpiresAt: new Date(Date.now() - 1000) })
-      .where(eq(telegramChat.operatorId, operatorId));
+      .update(telegramPairing)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(telegramPairing.operatorId, operatorId));
     const answer = await postUpdate(update(`/start ${code}`));
-    expect(await answer.json()).toMatchObject({ method: "sendMessage", chat_id: 4242 });
-    expect((await chatOf())?.chatId).toBeNull();
+    expect(await answer.json()).toMatchObject({
+      method: "sendMessage",
+      chat_id: 4242,
+      text: expect.stringContaining("expired"),
+    });
+    expect(await chatOf()).toBeUndefined();
   });
 
   test("a group chat and other updates are ignored", async () => {
@@ -252,7 +258,7 @@ describe("pairing", () => {
     expect(await group.text()).toBe("");
     expect((await postUpdate({ update_id: 2, edited_message: {} })).status).toBe(200);
     expect((await postUpdate(update("hello"))).status).toBe(200);
-    expect((await chatOf())?.chatId).toBeNull();
+    expect(await chatOf()).toBeUndefined();
   });
 
   test("disconnect removes the chat", async () => {
@@ -273,10 +279,9 @@ describe("pairing", () => {
 
   test("the Telegram test shares the device test's limit", async () => {
     await pair();
-    // Limits live in Valkey, which the other tests' app goes without.
     const valkey = new Redis(VALKEY_URL, { enableOfflineQueue: false, maxRetriesPerRequest: 1 });
     await new Promise((resolve) => valkey.once("ready", resolve));
-    const limited = createApp({
+    const appWithValkey = createApp({
       alerts: { telegram: bot(), emailAvailable: false, secret: AUTH_SECRET },
       auth,
       checks: { postgres: async () => {}, valkey: async () => {} },
@@ -285,7 +290,7 @@ describe("pairing", () => {
       valkey,
     });
     const test = (path: string) =>
-      limited.request(path, {
+      appWithValkey.request(path, {
         method: "POST",
         headers: { cookie, origin: ORIGIN, "content-type": "application/json" },
         body: "{}",
@@ -307,9 +312,8 @@ describe("pairing", () => {
     sendStatuses = [403];
     const response = await request("POST", "/v1/operator/telegram/test", {});
     expect(await response.json()).toEqual({ sent: 0, failed: 0 });
-    const row = await chatOf();
-    expect(row).toMatchObject({ chatId: null, chatName: null });
-    expect(row?.pairingCodeHash).not.toBeNull();
+    expect(await chatOf()).toBeUndefined();
+    expect(await pairingOf()).toBeDefined();
   });
 });
 
@@ -334,7 +338,7 @@ describe("delivery", () => {
         inline_keyboard: [
           [
             {
-              text: "Open conversation",
+              text: "Open the conversation",
               url: `${PUBLIC_URL}/?workspace=${space.id}&conversation=${written.message.conversationId}`,
             },
           ],
@@ -348,7 +352,7 @@ describe("delivery", () => {
     sendStatuses = [403];
     await visitorWrites("Hello?");
     runWorker();
-    await until(async () => (await chatOf())?.chatId === null, "the chat to go");
+    await until(async () => (await chatOf()) === undefined, "the chat to go");
     await until(
       async () => (await deliveries()).every((row) => row.finishedAt !== null),
       "the alert to finish",
@@ -386,7 +390,7 @@ describe("delivery", () => {
   test("without the bot, a paired chat does not count", async () => {
     await pair();
     await visitorWrites("Hello?");
-    while (await fanOutOne(workerDb, { push: false, email: false }));
+    while (await fanOutOne(workerDb, { push: false, telegram: false, email: false }));
     expect(await deliveries()).toEqual([]);
   });
 });

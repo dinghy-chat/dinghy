@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   cancelTelegramPairing,
   connectTelegram,
@@ -8,6 +8,7 @@ import {
   getTelegram,
   saveDevice,
   type TelegramPairing,
+  type TelegramStatus,
   testPush,
   testTelegram,
   type WorkspaceApi,
@@ -137,57 +138,80 @@ function PushRow({ pushKey }: { pushKey: string | null }) {
   );
 }
 
-/** Alerts in the operator's own Telegram chat, for every workspace: connect it, test it, or not. */
-function TelegramRow() {
-  const status = useLoad(() => getTelegram(), []);
-  const [pairing, setPairing] = useState<TelegramPairing | null>(null);
-  const [note, setNote] = useState<TextId | null>(null);
-  const { setData } = status;
-  // One action at a time, each through its status refresh, so no answer can overtake another.
+/** Runs one action at a time, so no answer can overtake another. */
+function useOneAtATime() {
   const [isBusy, setBusy] = useState(false);
   const busy = useRef(false);
-  const run = async (action: () => Promise<void>) => {
+  const run = useCallback(async (action: () => Promise<void>) => {
     if (busy.current) return;
     busy.current = true;
     setBusy(true);
-    setNote(null);
     try {
       await action();
     } finally {
       busy.current = false;
       setBusy(false);
     }
-  };
-  const refresh = async () => {
-    const next = await getTelegram().catch(() => null);
-    if (next !== null) setData(next);
-  };
+  }, []);
+  return { isBusy, run };
+}
 
-  // The bot learns the code, not the app, so the app asks until the chat shows up or the code expires.
+/** Asks the server until the chat shows up or the link expires. `pairing` null stops asking. */
+function useChatWait(
+  pairing: TelegramPairing | null,
+  onConnected: (status: TelegramStatus) => void,
+  onExpired: () => void,
+) {
   useEffect(() => {
     if (pairing === null) return;
-    // A poll that answers after the wait ended, such as after Cancel, changes nothing.
     let isWaiting = true;
     const check = async () => {
       if (Date.now() >= Date.parse(pairing.expiresAt)) {
-        setPairing(null);
-        setNote("telegramExpired");
+        onExpired();
         return;
       }
       const next = await getTelegram().catch(() => null);
-      if (!isWaiting || busy.current || next === null || next.chat === null) return;
-      setData(next);
-      setPairing(null);
+      if (isWaiting && next !== null && next.chat !== null) onConnected(next);
     };
     const timer = setInterval(() => void check(), TELEGRAM_POLL_MS);
     return () => {
       isWaiting = false;
       clearInterval(timer);
     };
-  }, [pairing, setData]);
+  }, [pairing, onConnected, onExpired]);
+}
+
+/** Alerts in the operator's own Telegram chat, for every workspace: connect it, test it, or not. */
+function TelegramRow() {
+  const status = useLoad(() => getTelegram(), []);
+  const [pairing, setPairing] = useState<TelegramPairing | null>(null);
+  const [note, setNote] = useState<TextId | null>(null);
+  const { setData } = status;
+  const { isBusy, run } = useOneAtATime();
+  const act = (action: () => Promise<void>) =>
+    run(async () => {
+      setNote(null);
+      await action();
+    });
+  const reloadStatus = async () => {
+    const next = await getTelegram().catch(() => null);
+    if (next !== null) setData(next);
+  };
+  const onConnected = useCallback(
+    (next: TelegramStatus) => {
+      setData(next);
+      setPairing(null);
+    },
+    [setData],
+  );
+  const onExpired = useCallback(() => {
+    setPairing(null);
+    setNote("telegramExpired");
+  }, []);
+  useChatWait(isBusy ? null : pairing, onConnected, onExpired);
 
   const connect = () =>
-    run(async () => {
+    act(async () => {
       try {
         setPairing(await connectTelegram());
       } catch {
@@ -196,20 +220,18 @@ function TelegramRow() {
     });
 
   const sendTest = () =>
-    run(async () => {
+    act(async () => {
       const result = await testTelegram().catch(() => null);
       if (result !== null && result.sent > 0) {
         toast("telegramTestSent");
         return;
       }
-      setNote("pushTestFailed");
-      // A chat that blocked the bot was just disconnected, so show what the server holds now.
-      await refresh();
+      setNote("telegramTestFailed");
+      await reloadStatus();
     });
 
-  // The link would still connect a chat that presses Start later, so the server forgets it first.
   const cancel = () =>
-    run(async () => {
+    act(async () => {
       try {
         await cancelTelegramPairing();
       } catch {
@@ -217,12 +239,11 @@ function TelegramRow() {
         return;
       }
       setPairing(null);
-      // The chat may have connected just before the cancel.
-      await refresh();
+      await reloadStatus();
     });
 
   const disconnect = () =>
-    run(async () => {
+    act(async () => {
       try {
         await disconnectTelegram();
         setData({ chat: null });

@@ -636,7 +636,7 @@ export function createApp({
         senders: { push, nativePush, telegram },
         emailAvailable: alerts.emailAvailable,
       });
-      registerTelegramRoutes(app, { db, logger, rateLimit, bot: telegram });
+      registerTelegramRoutes(app, { db, logger, rateLimit, telegram });
       registerEmailStop(app, db, alerts.secret, rateLimit);
     }
     registerWorkspaceDelete(app, {

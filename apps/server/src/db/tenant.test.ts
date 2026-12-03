@@ -293,6 +293,7 @@ describe("migrations", () => {
       "push_subscription",
       "session",
       "telegram_chat",
+      "telegram_pairing",
       "two_factor_removal",
       "verification",
       "worker_heartbeat",

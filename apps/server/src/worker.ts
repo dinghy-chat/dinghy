@@ -221,9 +221,6 @@ export function startWorker({
     plan: Exclude<AlertPlan, { channel: "later" }>,
   ): Promise<"sent" | "skipped"> => {
     if (plan.channel === "push") {
-      if (push === undefined && nativePush === undefined && telegram === undefined) {
-        return "skipped";
-      }
       const result = await sendToOperator(
         db,
         { push, nativePush, telegram },
