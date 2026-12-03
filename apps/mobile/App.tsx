@@ -40,6 +40,7 @@ import {
   type PushRegistration,
   type PushStatus,
   registerForPush,
+  routeFromLink,
 } from "./src/notifications";
 import { SignInScreen } from "./src/sign-in-screen";
 import { TabBarInsetContext } from "./src/tab-bar-inset";
@@ -85,12 +86,17 @@ void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 function SignedInApp({
   session: initialSession,
+  link,
+  onLinkOpened,
   onSignedOut,
   palette,
   theme,
   onTheme,
 }: {
   session: Session;
+  /** A link that the app claims, such as a Telegram alert's button, to open once. */
+  link: string | null;
+  onLinkOpened(): void;
   onSignedOut(): void;
   palette: Palette;
   theme: ThemePreference;
@@ -602,6 +608,13 @@ function SignedInApp({
     return listenForNotificationRoutes((route) => void openRoute(route));
   }, [openRoute]);
 
+  useEffect(() => {
+    if (link === null) return;
+    onLinkOpened();
+    const route = routeFromLink(link, session.origin);
+    if (route.conversationId) void openRoute(route);
+  }, [link, onLinkOpened, openRoute, session.origin]);
+
   const deliver = useCallback(
     async (reply: PendingReply) => {
       if (isOffline || !isForeground || activeDelivery.current || scopeRef.current !== scopeKey) {
@@ -1087,6 +1100,8 @@ function AppContent() {
   const systemTheme = useColorScheme();
   const [theme, setTheme] = useState<ThemePreference | undefined>(undefined);
   const [session, setSession] = useState<Session | null | undefined>(undefined);
+  // A link that the app claims waits here while the operator signs in.
+  const [link, setLink] = useState<string | null>(null);
   const isNight = displayTheme(session != null, theme ?? "system", systemTheme) === "dark";
   const palette = isNight ? night : day;
   // Native alerts, action sheets and keyboards follow the app's theme, not the phone's.
@@ -1121,6 +1136,13 @@ function AppContent() {
       active = false;
     };
   }, []);
+  useEffect(() => {
+    void Linking.getInitialURL().then((url) => {
+      if (url) setLink(url);
+    });
+    const subscription = Linking.addEventListener("url", ({ url }) => setLink(url));
+    return () => subscription.remove();
+  }, []);
   const isReady =
     theme !== undefined && session !== undefined && (fontsLoaded || fontError !== null);
   useEffect(() => {
@@ -1140,6 +1162,8 @@ function AppContent() {
       ) : (
         <SignedInApp
           key={`${session.origin}-${session.workspace.id}-${session.operator.id}`}
+          link={link}
+          onLinkOpened={() => setLink(null)}
           onSignedOut={() => setSession(null)}
           onTheme={(next) => {
             setTheme(next);

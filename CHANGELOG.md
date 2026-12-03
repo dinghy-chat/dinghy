@@ -4,6 +4,14 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- On Dinghy Cloud, a Telegram alert's button opens the conversation in the Dinghy Chat app when the app is installed. The button links to `/open`, which the app claims through `/.well-known/apple-app-site-association` and `/.well-known/assetlinks.json`. Without the app, `/open` redirects to the web app. This needs the next version of the app.
+
+### Fixed
+
+- A conversation link that asks the operator to sign in opens that conversation after sign-in, not the Inbox.
+
 ## [0.69.0] - 2026-12-03
 
 ### Changed

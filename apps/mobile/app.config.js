@@ -6,7 +6,9 @@ module.exports = {
   version: "1.0.0",
   userInterfaceStyle: "automatic",
   ios: {
-    buildNumber: "15",
+    buildNumber: "19",
+    // A link under /open on Dinghy Cloud, such as a Telegram alert's button, opens the app.
+    associatedDomains: ["applinks:app.dinghy.chat"],
     config: { usesNonExemptEncryption: false },
     // The share sheet's Save Image adds a chat image to Photos.
     infoPlist: {
@@ -24,7 +26,16 @@ module.exports = {
     },
     package: "chat.dinghy.operator",
     // Google Play refuses a bundle whose versionCode is not above every one it has.
-    versionCode: 2,
+    versionCode: 3,
+    // Only links under /open, which the server keeps for the app. See app-links.ts.
+    intentFilters: [
+      {
+        action: "VIEW",
+        autoVerify: true,
+        data: [{ scheme: "https", host: "app.dinghy.chat", path: "/open" }],
+        category: ["BROWSABLE", "DEFAULT"],
+      },
+    ],
     // Permissions that Expo's template and modules add and the app never uses. The image picker
     // uses the system photo picker, which needs no storage permission.
     blockedPermissions: [

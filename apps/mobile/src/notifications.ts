@@ -46,6 +46,17 @@ function routeFromUrl(url?: string): NotificationRoute {
   }
 }
 
+/** The page in a link that the app claims, such as a Telegram alert's button. See app.config.js. */
+export function routeFromLink(link: string, origin: string): NotificationRoute {
+  try {
+    const parsed = new URL(link);
+    if (parsed.origin !== origin || parsed.pathname !== "/open") return {};
+    return routeFromUrl(`/${parsed.search}`);
+  } catch {
+    return {};
+  }
+}
+
 export function conversationFromRoute(
   route: NotificationRoute,
   workspaceId: string,
