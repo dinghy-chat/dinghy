@@ -3,7 +3,15 @@ import type { TextId } from "./text.ts";
 
 type ToolField =
   | { kind: "text"; key: string; label: TextId; isSecret: boolean }
-  | { kind: "file"; key: string; label: TextId; hint: TextId };
+  | {
+      kind: "file";
+      key: string;
+      label: TextId;
+      hint: TextId;
+      accept: string;
+      /** `archives` takes several files of any kind, sent in base64, one per line. */
+      reads: "text" | "archives";
+    };
 
 /** A tool on Settings > Import. A new adapter on the server adds one entry here. */
 export interface ImportTool {
@@ -20,6 +28,8 @@ export interface ImportTool {
   steps: TextId[];
   fields: ToolField[];
 }
+
+const CSV_FILES = ".csv,text/csv";
 
 export const IMPORT_TOOLS: ImportTool[] = [
   {
@@ -38,6 +48,46 @@ export const IMPORT_TOOLS: ImportTool[] = [
     ],
   },
   {
+    id: "tawkto",
+    name: "importTawkto",
+    inSentence: "importTawktoInSentence",
+    from: "importFromTawkto",
+    brings: "importTawktoBrings",
+    cannot: "importTawktoCannot",
+    kinds: ["contacts", "conversations", "labels"],
+    steps: ["importTawktoStep1", "importTawktoStep2", "importTawktoStep3", "importTawktoStep4"],
+    fields: [
+      {
+        kind: "file",
+        key: "exports",
+        label: "importTawktoExports",
+        hint: "importTawktoExportsHint",
+        accept: ".zip,application/zip,.json,application/json",
+        reads: "archives",
+      },
+    ],
+  },
+  {
+    id: "olark",
+    name: "importOlark",
+    inSentence: "importOlarkInSentence",
+    from: "importFromOlark",
+    brings: "importOlarkBrings",
+    cannot: "importOlarkCannot",
+    kinds: ["contacts"],
+    steps: ["importOlarkStep1", "importOlarkStep2"],
+    fields: [
+      {
+        kind: "file",
+        key: "transcripts",
+        label: "importOlarkTranscripts",
+        hint: "importOlarkTranscriptsHint",
+        accept: CSV_FILES,
+        reads: "text",
+      },
+    ],
+  },
+  {
     id: "csv",
     name: "importCsv",
     inSentence: "importCsvInSentence",
@@ -47,12 +97,21 @@ export const IMPORT_TOOLS: ImportTool[] = [
     kinds: ["contacts", "savedReplies"],
     steps: ["importCsvStep1", "importCsvStep2"],
     fields: [
-      { kind: "file", key: "contacts", label: "importCsvContacts", hint: "importCsvContactsHint" },
+      {
+        kind: "file",
+        key: "contacts",
+        label: "importCsvContacts",
+        hint: "importCsvContactsHint",
+        accept: CSV_FILES,
+        reads: "text",
+      },
       {
         kind: "file",
         key: "savedReplies",
         label: "importCsvSavedReplies",
         hint: "importCsvSavedRepliesHint",
+        accept: CSV_FILES,
+        reads: "text",
       },
     ],
   },

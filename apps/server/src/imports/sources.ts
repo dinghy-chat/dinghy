@@ -1,11 +1,18 @@
 import { crispSource } from "./crisp.ts";
 import { csvSource } from "./csv.ts";
+import { olarkSource } from "./olark.ts";
 import type { ImportSource } from "./source.ts";
+import { tawktoSource } from "./tawkto.ts";
 
 /** The tools Dinghy imports from, by the ID that jobs and routes use. */
-const SOURCES = { csv: csvSource, crisp: crispSource };
+const SOURCES = { csv: csvSource, crisp: crispSource, tawkto: tawktoSource, olark: olarkSource };
 
-export const SOURCE_IDS = ["csv", "crisp"] as const satisfies readonly (keyof typeof SOURCES)[];
+export const SOURCE_IDS = [
+  "csv",
+  "crisp",
+  "tawkto",
+  "olark",
+] as const satisfies readonly (keyof typeof SOURCES)[];
 type SourceId = (typeof SOURCE_IDS)[number];
 
 /** The adapter for a stored job's source, or undefined for one this version does not know. */

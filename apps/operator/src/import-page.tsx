@@ -51,13 +51,32 @@ function ToolList({ onPick }: { onPick(tool: ImportTool): void }) {
   );
 }
 
+/** A file's bytes in base64, without the data URL's prefix. */
+const base64Of = (file: File) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+
+async function readFiles(files: File[], reads: "text" | "archives") {
+  if (files.length === 0) return null;
+  if (reads === "text") return (files[0] as File).text();
+  return (await Promise.all(files.map(base64Of))).join("\n");
+}
+
 function FileField({
   label,
   hint,
+  accept,
+  reads,
   onRead,
 }: {
   label: string;
   hint: string;
+  accept: string;
+  reads: "text" | "archives";
   onRead(text: string | null): void;
 }) {
   const hintId = useId();
@@ -66,13 +85,10 @@ function FileField({
       <span>{label}</span>
       <input
         type="file"
-        accept=".csv,text/csv"
+        accept={accept}
+        multiple={reads === "archives"}
         aria-describedby={hintId}
-        onChange={(event) => {
-          const file = event.target.files?.[0];
-          if (file === undefined) onRead(null);
-          else void file.text().then(onRead);
-        }}
+        onChange={(event) => void readFiles([...(event.target.files ?? [])], reads).then(onRead)}
       />
       <small className="hint" id={hintId}>
         {hint}
@@ -145,6 +161,8 @@ function KeyForm({
             key={field.key}
             label={t(field.label)}
             hint={t(field.hint)}
+            accept={field.accept}
+            reads={field.reads}
             onRead={(text) => set(field.key, text)}
           />
         ),

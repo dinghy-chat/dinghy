@@ -42,11 +42,11 @@ const CHECKS_PER_HOUR = 60;
 const IMPORT_RUNNING = failure("import_running", "An import is running. Cancel it or wait for it.");
 
 const Source = z.enum(SOURCE_IDS).openapi({
-  description: "The tool: `crisp`, or `csv` for a file from any tool.",
+  description: "The tool: `crisp`, `tawkto`, `olark`, or `csv` for a file from any tool.",
 });
 const Credential = z.record(z.string(), z.string().max(CSV_MAX_CHARS)).openapi({
   description:
-    "The tool's key, as the Import page asks for it. `crisp`: `websiteId`, `identifier` and `key`. `csv`: `contacts` and `savedReplies`, each a file's text. Never returned, and deleted when the import ends.",
+    "The tool's key, as the Import page asks for it. `crisp`: `websiteId`, `identifier` and `key`. `csv`: `contacts` and `savedReplies`, each a file's text. `tawkto`: `exports`, the Inbox export ZIP files in base64, one per line. `olark`: `transcripts`, the transcript report CSV's text. Never returned, and deleted when the import ends.",
 });
 const Kind = z.enum(IMPORT_KINDS);
 
