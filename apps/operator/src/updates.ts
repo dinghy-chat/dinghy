@@ -28,6 +28,7 @@ export const UPDATES: Update[] = [
     title: "Bring your history from another chat tool",
     text: "Settings > Import brings your contacts, past conversations, saved replies and labels from Crisp, Intercom, Help Scout, Front or Drift, or from CSV files for any tool. Earlier conversations show read-only beside a contact's chat, on their contact page and in search, and signed-in visitors can see their own in the chat.",
     text: "Settings > Import brings your contacts, past conversations, saved replies and labels from Crisp, Zendesk, Freshdesk and Gorgias, contacts from Freshchat, or CSV files from any tool. Earlier conversations show read-only beside a contact's chat, on their contact page and in search, and signed-in visitors can see their own in the chat.",
+    text: "Settings > Import brings your contacts, past conversations, saved replies and labels from Crisp, LiveChat, Chatwoot, Papercups or Tidio, or from CSV files for any tool. Earlier conversations show read-only beside a contact's chat, on their contact page and in search, and signed-in visitors can see their own in the chat.",
     docs: "operator-guide#import-from-another-chat-tool",
   },
   {

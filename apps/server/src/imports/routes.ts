@@ -48,6 +48,11 @@ const Source = z.enum(SOURCE_IDS).openapi({
 const Credential = z.record(z.string(), z.string().max(CSV_MAX_CHARS)).openapi({
   description:
     "The tool's key, as the Import page asks for it. `crisp`: `websiteId`, `identifier` and `key`. `zendesk`: `subdomain`, `email` and `token`. `freshdesk`: `domain` and `apiKey`. `freshchat`: `apiUrl` and `token`. `gorgias`: `domain`, `email` and `apiKey`. `csv`: `contacts` and `savedReplies`, each a file's text. Never returned, and deleted when the import ends.",
+    "The tool: `crisp`, `livechat`, `chatwoot`, `papercups`, `tidio`, or `csv` for a file from any tool.",
+});
+const Credential = z.record(z.string(), z.string().max(CSV_MAX_CHARS)).openapi({
+  description:
+    "The tool's key, as the Import page asks for it. `crisp`: `websiteId`, `identifier` and `key`. `livechat`: `accountId` and `token`. `chatwoot`: `instanceUrl`, `accountId` and `token`. `papercups`: `instanceUrl` and `apiKey`. `tidio`: `clientId` and `clientSecret`. `csv`: `contacts` and `savedReplies`, each a file's text. Never returned, and deleted when the import ends.",
 });
 const Kind = z.enum(IMPORT_KINDS);
 

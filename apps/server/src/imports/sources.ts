@@ -1,3 +1,4 @@
+import { chatwootSource } from "./chatwoot.ts";
 import { crispSource } from "./crisp.ts";
 import { csvSource } from "./csv.ts";
 import { driftSource } from "./drift.ts";
@@ -9,6 +10,10 @@ import { freshdeskSource } from "./freshdesk.ts";
 import { gorgiasSource } from "./gorgias.ts";
 import type { ImportSource } from "./source.ts";
 import { zendeskSource } from "./zendesk.ts";
+import { livechatSource } from "./livechat.ts";
+import { papercupsSource } from "./papercups.ts";
+import type { ImportSource } from "./source.ts";
+import { tidioSource } from "./tidio.ts";
 
 /** The tools Dinghy imports from, by the ID that jobs and routes use. */
 const SOURCES = {
@@ -22,6 +27,10 @@ const SOURCES = {
   freshdesk: freshdeskSource,
   freshchat: freshchatSource,
   gorgias: gorgiasSource,
+  livechat: livechatSource,
+  chatwoot: chatwootSource,
+  papercups: papercupsSource,
+  tidio: tidioSource,
 };
 
 export const SOURCE_IDS = [
@@ -35,6 +44,10 @@ export const SOURCE_IDS = [
   "freshdesk",
   "freshchat",
   "gorgias",
+  "livechat",
+  "chatwoot",
+  "papercups",
+  "tidio",
 ] as const satisfies readonly (keyof typeof SOURCES)[];
 type SourceId = (typeof SOURCE_IDS)[number];
 
