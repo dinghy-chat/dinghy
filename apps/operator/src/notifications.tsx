@@ -210,14 +210,24 @@ function TelegramRow() {
   }, []);
   useChatWait(isBusy ? null : pairing, onConnected, onExpired);
 
-  const connect = () =>
-    act(async () => {
+  // A browser opens a tab only during the click, so the tab opens now and gets its link later.
+  // If the browser blocks it, the Open Telegram button still opens the link.
+  const connect = () => {
+    const tab = window.open("", "_blank");
+    return act(async () => {
       try {
-        setPairing(await connectTelegram());
+        const next = await connectTelegram();
+        setPairing(next);
+        if (tab !== null) {
+          tab.opener = null;
+          tab.location.href = next.url;
+        }
       } catch {
+        tab?.close();
         setNote("telegramFailed");
       }
     });
+  };
 
   const sendTest = () =>
     act(async () => {

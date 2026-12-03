@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- **Connect Telegram** opens Telegram in one click. Before, it showed a second button, **Open Telegram**, that the operator had to select. That button stays for a browser that blocks the new tab.
+
 ## [0.65.0] - 2026-12-03
 
 ### Changed

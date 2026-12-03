@@ -81,10 +81,15 @@ test("an operator connects Telegram, sends a test there and disconnects", async 
   const context = await browser.newContext();
   const page = await context.newPage();
   await signInOn(page, server, "anna@example.com");
+  await context.route("https://t.me/**", (route) => route.fulfill({ body: "Telegram" }));
   await openSettings(page, "Notifications");
+  const opened = context.waitForEvent("page");
   await page.getByRole("button", { name: "Connect Telegram" }).click();
   await expect(page.getByText("Waiting for Telegram…")).toBeVisible();
+  // One click opens Telegram with the link that the button also holds.
+  const telegram = await opened;
   const link = await page.getByRole("link", { name: "Open Telegram" }).getAttribute("href");
+  await expect.poll(() => telegram.url()).toBe(link);
   const code = new URL(link ?? "").searchParams.get("start") ?? "";
   await server.telegramStart(code);
   await expect(page.getByText("Alerts go to Anna in Telegram.")).toBeVisible();
