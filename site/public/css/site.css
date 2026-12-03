@@ -4057,6 +4057,19 @@ main:has(> .lost) {
 }
 
 @media (max-width: 640px) {
+  /* Phones have no chat boat, so the text sits lower and the water comes closer. */
+  .hero {
+    padding-top: 56px;
+  }
+
+  .hero-water {
+    margin-top: 32px;
+  }
+
+  .hero-water .boat-still {
+    display: none;
+  }
+
   .hero-text h1 {
     font-size: 7.4vw;
   }

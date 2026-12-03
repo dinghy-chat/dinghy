@@ -302,7 +302,9 @@ export function startHero() {
   const small = () => water.width < SMALL_WIDTH;
   const farSize = () => (small() ? 44 : 62);
   const farBoat = new Boat(boats, farSize(), { main: CREAM, jib: CREAM });
-  const chatBoat = new Boat(boats, small() ? 104 : 138);
+  // Phones show only the far boat: the chat boat and its bubble crowd the text.
+  const phone = matchMedia("(max-width: 640px)").matches;
+  const chatBoat = phone ? null : new Boat(boats, small() ? 104 : 138);
   let sunX = 0;
   let farX = water.width * 0.3;
 
@@ -313,7 +315,7 @@ export function startHero() {
   };
 
   const spray = new Spray();
-  const voyage = reducedMotion ? null : new Voyage(water, sleeperFor(host), spray, ripples, chatBoat);
+  const voyage = reducedMotion || !chatBoat ? null : new Voyage(water, sleeperFor(host), spray, ripples, chatBoat);
 
   const draw = (t, step) => {
     water.clear();
@@ -324,7 +326,7 @@ export function startHero() {
     farX += (small() ? 0.1 : 0.16) * step * 60;
     if (farX > water.width + 60) farX = -60;
     water.float(farBoat, farX, 0, t);
-    water.float(chatBoat, chatBoat.x, CHAT_LAYER, t);
+    if (chatBoat) water.float(chatBoat, chatBoat.x, CHAT_LAYER, t);
     voyage?.advance(step, t);
     spray.draw(water.back, step);
     water.drawLayer(water.front, 2, t);
@@ -333,7 +335,7 @@ export function startHero() {
   };
 
   const drawStill = () => {
-    chatBoat.x = water.width / 2;
+    if (chatBoat) chatBoat.x = water.width / 2;
     draw(STILL_MOMENT, 0);
   };
 
@@ -346,11 +348,11 @@ export function startHero() {
   });
 
   if (reducedMotion) {
-    new Bubble(chatBoat).show([CHATS[0].question], false);
+    if (chatBoat) new Bubble(chatBoat).show([CHATS[0].question], false);
     drawStill();
     return;
   }
   animateWhileVisible(host, draw);
   followPointer(hero, host, ripples);
-  voyage.run();
+  voyage?.run();
 }
