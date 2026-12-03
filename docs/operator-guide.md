@@ -278,6 +278,10 @@ The hours repeat every week. For a holiday, change that week's ranges and the aw
 **Settings > Import** brings your contacts and past conversations from another chat tool, for owners and admins. Pick the tool, follow its steps to get a key, and select **Check**: Dinghy reads a sample and shows about how much it will bring. Choose what to bring, then start. The import runs in the background, so you can leave the page, and live chat goes on as usual. **Cancel** stops it, and what came in stays. The summary lists what came in and what was left out, and why.
 
 - **Crisp** brings contacts, conversations with their notes and files, and segments as labels. Its API has no saved replies, so export your shortcuts from Crisp and bring them with **A CSV file**.
+- **Zendesk** brings users, tickets with their comments, notes, files and Messaging transcripts, tags as labels, and macros as saved replies. It needs an API token and an admin's email. Messaging chats that never became a ticket, Classic Chat history and business hours stay in Zendesk.
+- **Freshdesk** brings contacts, tickets with their replies, notes and files, tags as labels, and canned responses as saved replies. Use an admin's API key, so the import sees every ticket. Freshdesk does not mark replies from bots, so they come in as teammate replies.
+- **Freshchat** brings contacts, with your app's user IDs, and matches your teammates. Its API has no list of all conversations, so chat history stays in Freshchat.
+- **Gorgias** brings customers, tickets with their messages, internal notes and files, tags as labels, and macros as saved replies. Its API has no business hours.
 - **A CSV file** works for any tool: a contacts file with `email`, `name` and `user_id` columns, where every other column becomes an attribute, and a saved replies file with `shortcut` and `text` columns.
 
 A teammate from the old tool shows as the member with the same email. Invite the others first, so their replies keep their names. Dinghy deletes the key when the import ends, so **Import again** asks for it again, and brings only what is new.

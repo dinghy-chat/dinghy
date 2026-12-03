@@ -2219,6 +2219,62 @@ Ask me before you change anything outside the install. Never ask for a secret or
   importCrispWebsiteId: "Website ID",
   importCrispIdentifier: "Token identifier",
   importCrispKey: "Token key",
+  importZendesk: "Zendesk",
+  importZendeskInSentence: "Zendesk",
+  importFromZendesk: "From Zendesk",
+  importZendeskBrings:
+    "Brings users, tickets with their comments, notes, files and Messaging transcripts, tags as labels, and macros as saved replies.",
+  importZendeskCannot:
+    "Messaging chats that never became a ticket, Classic Chat history and business hours stay in Zendesk.",
+  importZendeskStep1: "In Zendesk, open Admin Center > Apps and integrations > APIs > API tokens.",
+  importZendeskStep2: "Click Add API token. If Zendesk asks, turn on token access first.",
+  importZendeskStep3:
+    "Copy the token, and enter it below with your subdomain and an admin’s email.",
+  importZendeskSubdomain: "Subdomain, such as acme in acme.zendesk.com",
+  importZendeskEmail: "Admin’s email",
+  importZendeskToken: "API token",
+  importFreshdesk: "Freshdesk",
+  importFreshdeskInSentence: "Freshdesk",
+  importFromFreshdesk: "From Freshdesk",
+  importFreshdeskBrings:
+    "Brings contacts, tickets with their replies, notes and files, tags as labels, and canned responses as saved replies.",
+  importFreshdeskCannot:
+    "Freshdesk does not mark replies from bots, so they come in as teammate replies. Business hours stay in Freshdesk.",
+  importFreshdeskStep1:
+    "In Freshdesk, click your profile picture at the top right and choose Profile settings.",
+  importFreshdeskStep2:
+    "Click View API key and complete the check. Use an admin’s key, so the import sees every ticket.",
+  importFreshdeskStep3: "Copy the key, and enter it below with your Freshdesk domain.",
+  importFreshdeskDomain: "Domain, such as acme.freshdesk.com",
+  importFreshdeskKey: "API key",
+  importFreshchat: "Freshchat",
+  importFreshchatInSentence: "Freshchat",
+  importFromFreshchat: "From Freshchat",
+  importFreshchatBrings:
+    "Brings contacts, with the user IDs from your app, and matches your teammates.",
+  importFreshchatCannot:
+    "Freshchat’s API has no list of all conversations, so your chat history stays in Freshchat.",
+  importFreshchatStep1:
+    "In Freshchat, open Admin settings > APIs for chat. In older accounts, it is Admin > Configure > API Tokens.",
+  importFreshchatStep2:
+    "Click Generate Token if there is none. Copy the token and the API URL shown with it.",
+  importFreshchatStep3:
+    "If Freshchat is part of Freshsales Suite, both are in Admin Settings > Website Tracking and APIs > API Settings.",
+  importFreshchatApiUrl: "API URL",
+  importFreshchatToken: "API token",
+  importGorgias: "Gorgias",
+  importGorgiasInSentence: "Gorgias",
+  importFromGorgias: "From Gorgias",
+  importGorgiasBrings:
+    "Brings customers, tickets with their messages, internal notes and files, tags as labels, and macros as saved replies.",
+  importGorgiasCannot: "Gorgias’s API has no business hours, so set them again in Dinghy.",
+  importGorgiasStep1:
+    "In Gorgias, click the settings icon at the bottom left, then Account > REST API.",
+  importGorgiasStep2: "Under API Access & Credentials, click Create API Key if there is none.",
+  importGorgiasStep3: "Copy the base API URL, the username and the API key into the boxes below.",
+  importGorgiasDomain: "Base API URL",
+  importGorgiasEmail: "Username",
+  importGorgiasKey: "API key",
   importCsv: "A CSV file",
   importCsvInSentence: "a CSV file",
   importFromCsv: "From a CSV file",
