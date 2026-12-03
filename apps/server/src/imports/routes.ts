@@ -53,6 +53,11 @@ const Credential = z.record(z.string(), z.string().max(CSV_MAX_CHARS)).openapi({
 const Credential = z.record(z.string(), z.string().max(CSV_MAX_CHARS)).openapi({
   description:
     "The tool's key, as the Import page asks for it. `crisp`: `websiteId`, `identifier` and `key`. `livechat`: `accountId` and `token`. `chatwoot`: `instanceUrl`, `accountId` and `token`. `papercups`: `instanceUrl` and `apiKey`. `tidio`: `clientId` and `clientSecret`. `csv`: `contacts` and `savedReplies`, each a file's text. Never returned, and deleted when the import ends.",
+  description: "The tool: `crisp`, `tawkto`, `olark`, or `csv` for a file from any tool.",
+});
+const Credential = z.record(z.string(), z.string().max(CSV_MAX_CHARS)).openapi({
+  description:
+    "The tool's key, as the Import page asks for it. `crisp`: `websiteId`, `identifier` and `key`. `csv`: `contacts` and `savedReplies`, each a file's text. `tawkto`: `exports`, the Inbox export ZIP files in base64, one per line. `olark`: `transcripts`, the transcript report CSV's text. Never returned, and deleted when the import ends.",
 });
 const Kind = z.enum(IMPORT_KINDS);
 

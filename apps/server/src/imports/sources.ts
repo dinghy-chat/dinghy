@@ -32,6 +32,12 @@ const SOURCES = {
   papercups: papercupsSource,
   tidio: tidioSource,
 };
+import { olarkSource } from "./olark.ts";
+import type { ImportSource } from "./source.ts";
+import { tawktoSource } from "./tawkto.ts";
+
+/** The tools Dinghy imports from, by the ID that jobs and routes use. */
+const SOURCES = { csv: csvSource, crisp: crispSource, tawkto: tawktoSource, olark: olarkSource };
 
 export const SOURCE_IDS = [
   "csv",
@@ -48,6 +54,8 @@ export const SOURCE_IDS = [
   "chatwoot",
   "papercups",
   "tidio",
+  "tawkto",
+  "olark",
 ] as const satisfies readonly (keyof typeof SOURCES)[];
 type SourceId = (typeof SOURCE_IDS)[number];
 
