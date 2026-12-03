@@ -418,6 +418,7 @@ export interface ContactDetail extends Contact {
 export type { CountKind, ImportKind, SkipReason };
 /** A tool Dinghy imports from: Crisp, or a CSV file from any tool. */
 export type ImportSourceId = "crisp" | "intercom" | "help-scout" | "front" | "drift" | "csv";
+export type ImportSourceId = "crisp" | "zendesk" | "freshdesk" | "freshchat" | "gorgias" | "csv";
 
 /** One import from another tool: its progress while it runs, then its summary. */
 export interface ImportJob {

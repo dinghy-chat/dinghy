@@ -282,6 +282,10 @@ The hours repeat every week. For a holiday, change that week's ranges and the aw
 - **Help Scout** brings customers, conversations with their notes and files, tags as labels, and saved replies from every inbox. It asks for the App ID and App Secret of an app under **Your Profile > My Apps**. Help Scout keeps no user IDs from your app.
 - **Front** brings contacts, conversations with their files, comments as notes, tags as labels, and message templates as saved replies. It asks for an API token with read access. Its API has no business hours.
 - **Drift** brings conversations with their private notes and files, each person with their user ID, and tags as labels. Its API lists only people who chatted. Drift shuts down on January 31, 2027.
+- **Zendesk** brings users, tickets with their comments, notes, files and Messaging transcripts, tags as labels, and macros as saved replies. It needs an API token and an admin's email. Messaging chats that never became a ticket, Classic Chat history and business hours stay in Zendesk.
+- **Freshdesk** brings contacts, tickets with their replies, notes and files, tags as labels, and canned responses as saved replies. Use an admin's API key, so the import sees every ticket. Freshdesk does not mark replies from bots, so they come in as teammate replies.
+- **Freshchat** brings contacts, with your app's user IDs, and matches your teammates. Its API has no list of all conversations, so chat history stays in Freshchat.
+- **Gorgias** brings customers, tickets with their messages, internal notes and files, tags as labels, and macros as saved replies. Its API has no business hours.
 - **A CSV file** works for any tool: a contacts file with `email`, `name` and `user_id` columns, where every other column becomes an attribute, and a saved replies file with `shortcut` and `text` columns.
 
 A teammate from the old tool shows as the member with the same email. Invite the others first, so their replies keep their names. Dinghy deletes the key when the import ends, so **Import again** asks for it again, and brings only what is new.

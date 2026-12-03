@@ -4,7 +4,11 @@ import { driftSource } from "./drift.ts";
 import { frontSource } from "./front.ts";
 import { helpScoutSource } from "./helpscout.ts";
 import { intercomSource } from "./intercom.ts";
+import { freshchatSource } from "./freshchat.ts";
+import { freshdeskSource } from "./freshdesk.ts";
+import { gorgiasSource } from "./gorgias.ts";
 import type { ImportSource } from "./source.ts";
+import { zendeskSource } from "./zendesk.ts";
 
 /** The tools Dinghy imports from, by the ID that jobs and routes use. */
 const SOURCES = {
@@ -14,6 +18,10 @@ const SOURCES = {
   "help-scout": helpScoutSource,
   front: frontSource,
   drift: driftSource,
+  zendesk: zendeskSource,
+  freshdesk: freshdeskSource,
+  freshchat: freshchatSource,
+  gorgias: gorgiasSource,
 };
 
 export const SOURCE_IDS = [
@@ -23,6 +31,10 @@ export const SOURCE_IDS = [
   "help-scout",
   "front",
   "drift",
+  "zendesk",
+  "freshdesk",
+  "freshchat",
+  "gorgias",
 ] as const satisfies readonly (keyof typeof SOURCES)[];
 type SourceId = (typeof SOURCE_IDS)[number];
 
