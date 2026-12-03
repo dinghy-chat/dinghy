@@ -970,6 +970,26 @@ export const nativePushDevice = pgTable(
   ],
 );
 
+/** An operator's unused link to connect Telegram. It is global, like a push subscription. */
+export const telegramPairing = pgTable("telegram_pairing", {
+  operatorId: uuid("operator_id")
+    .primaryKey()
+    .references(() => operator.id, { onDelete: "cascade" }),
+  codeHash: text("code_hash").notNull().unique(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: createdAt(),
+});
+
+/** The operator's Telegram chat for alerts. It is global, like a push subscription. */
+export const telegramChat = pgTable("telegram_chat", {
+  operatorId: uuid("operator_id")
+    .primaryKey()
+    .references(() => operator.id, { onDelete: "cascade" }),
+  chatId: text("chat_id").notNull(),
+  chatName: text("chat_name").notNull(),
+  createdAt: createdAt(),
+});
+
 /** One recipient and channel for one event. Delivery is at-least-once: a crash can repeat a send. */
 export const alertDelivery = pgTable(
   "alert_delivery",

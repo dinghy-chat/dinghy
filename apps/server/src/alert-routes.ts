@@ -1,7 +1,7 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { and, asc, eq, notInArray } from "drizzle-orm";
 import type { Logger } from "pino";
-import { sendToOperator, testPayload } from "./alerts.ts";
+import { type Senders, sendToOperator, testPayload } from "./alerts.ts";
 import { SESSION } from "./api-security.ts";
 import type { App } from "./app.ts";
 import {
@@ -23,8 +23,7 @@ import {
   okContent,
 } from "./errors.ts";
 import { conversationParams, workspaceParams } from "./member.ts";
-import type { NativePush } from "./native-push.ts";
-import { isPushEndpoint, isPushKeys, type Push } from "./push.ts";
+import { isPushEndpoint, isPushKeys } from "./push.ts";
 import { limitByIp, type RateLimit } from "./rate-limit.ts";
 import { queueTranscript } from "./transcripts.ts";
 import { verifyEmailStop } from "./visitor-email.ts";
@@ -48,6 +47,7 @@ const Settings = z
     email: z.boolean(),
     pushKey: z.string().nullable(),
     nativePushProviders: z.array(z.enum(NATIVE_PUSH_PROVIDERS)),
+    telegramAvailable: z.boolean(),
     emailAvailable: z.boolean(),
   })
   .openapi("AlertSettings");
@@ -196,15 +196,15 @@ const testPush = createRoute({
 interface AlertRouteOptions {
   db: Database;
   logger: Logger;
-  push?: Push | undefined;
-  nativePush?: NativePush | undefined;
+  senders: Senders;
   emailAvailable: boolean;
 }
 
 export function registerAlertRoutes(
   app: App,
-  { db, push, nativePush, emailAvailable }: AlertRouteOptions,
+  { db, senders, emailAvailable }: AlertRouteOptions,
 ): void {
+  const { push, nativePush, telegram } = senders;
   const read = async (workspaceId: string, operatorId: string) => {
     const [row] = await withWorkspace(db, workspaceId, (tx) =>
       tx
@@ -222,6 +222,7 @@ export function registerAlertRoutes(
       ...row,
       pushKey: push?.publicKey ?? null,
       nativePushProviders: [...(nativePush?.providers ?? [])],
+      telegramAvailable: telegram !== undefined,
       emailAvailable,
     };
   };
@@ -349,11 +350,9 @@ export function registerAlertRoutes(
     if (push === undefined && nativePush === undefined) return c.json(NO_PUSH, 409);
     const result = await sendToOperator(
       db,
-      push,
+      { push, nativePush },
       c.get("operatorId"),
       testPayload(crypto.randomUUID()),
-      undefined,
-      nativePush,
     );
     return c.json(result, 200);
   });

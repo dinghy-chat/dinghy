@@ -34,6 +34,7 @@ import {
   type ObjectStore,
   retryDeletion,
 } from "./storage.ts";
+import type { TelegramBot } from "./telegram-bot.ts";
 import { MINUTE_MS, RETENTION_MS } from "./time.ts";
 import { removalWorkerStep } from "./two-factor-removal.ts";
 import type { Uploads } from "./uploads.ts";
@@ -77,6 +78,7 @@ interface WorkerOptions {
   logger: Logger;
   push?: Push | undefined;
   nativePush?: NativePush | undefined;
+  telegram?: TelegramBot | undefined;
   mailer?: Mailer | undefined;
   /** Where deleted conversations' uploads are removed from. */
   store?: ObjectStore | undefined;
@@ -175,6 +177,7 @@ export function startWorker({
   logger,
   push,
   nativePush,
+  telegram,
   mailer,
   store,
   uploads,
@@ -209,6 +212,7 @@ export function startWorker({
   const channels = {
     push: push !== undefined,
     nativePushProviders: nativePush?.providers ?? [],
+    telegram: telegram !== undefined,
     email: mailer !== undefined,
   };
   let wake = () => {};
@@ -217,14 +221,12 @@ export function startWorker({
     plan: Exclude<AlertPlan, { channel: "later" }>,
   ): Promise<"sent" | "skipped"> => {
     if (plan.channel === "push") {
-      if (push === undefined && nativePush === undefined) return "skipped";
       const result = await sendToOperator(
         db,
-        push,
+        { push, nativePush, telegram },
         plan.operatorId,
         plan.payload,
         stopping.signal,
-        nativePush,
       );
       // A retry would alert the working devices again, so one device reaching the operator is enough.
       if (result.sent === 0 && result.failed > 0) {

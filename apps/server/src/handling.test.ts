@@ -719,7 +719,7 @@ describe("handoff", () => {
     expect(retry.status).toBe(200);
     expect(await notesOf(chat.conversationId)).toHaveLength(1);
 
-    while (await fanOutOne(workerDb, { push: true, email: true }));
+    while (await fanOutOne(workerDb, { push: true, telegram: false, email: true }));
     const alerts = await owner
       .select()
       .from(alertDelivery)
@@ -760,7 +760,7 @@ describe("handoff", () => {
       reason: "Angry customer",
     });
     expect(await done.json()).toEqual({ visitorMessage: null });
-    while (await fanOutOne(workerDb, { push: true, email: true }));
+    while (await fanOutOne(workerDb, { push: true, telegram: false, email: true }));
     const alerts = await owner
       .select()
       .from(alertDelivery)

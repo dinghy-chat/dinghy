@@ -41,6 +41,8 @@ import {
   pageView,
   pushSubscription,
   savedReply,
+  telegramChat,
+  telegramPairing,
   twoFactorRemoval,
   verification,
   visitor,
@@ -57,6 +59,7 @@ import { createReplyAddress } from "./inbound-email.ts";
 import { appendMessage } from "./messages.ts";
 import { createPush } from "./push.ts";
 import { localStore } from "./storage.ts";
+import { createTelegramBot } from "./telegram-bot.ts";
 import { createUploads } from "./uploads.ts";
 import { emailStopUrl } from "./visitor-email.ts";
 import { signature } from "./webhooks.ts";
@@ -1783,6 +1786,89 @@ const ATTACKS: Record<string, Attack> = {
     // Only Anna's devices, and Bea has one.
     expect(pushed.length - before).toBe(mine.length);
   },
+  "GET /v1/operator/telegram": async ({ operator: as, anna, bea }) => {
+    await owner
+      .insert(telegramChat)
+      .values({ operatorId: bea.id, chatId: "1", chatName: "Bea's chat" })
+      .onConflictDoNothing();
+    const response = await as(anna, "GET", "/v1/operator/telegram");
+    expect(await response.json()).toEqual({ chat: null });
+  },
+  "POST /v1/operator/telegram": async ({ operator: as, anna, bea }) => {
+    await owner
+      .insert(telegramPairing)
+      .values({
+        operatorId: bea.id,
+        codeHash: `bea-${randomUUID()}`,
+        expiresAt: new Date(Date.now() + 60_000),
+      })
+      .onConflictDoNothing();
+    const before = await owner
+      .select()
+      .from(telegramPairing)
+      .where(eq(telegramPairing.operatorId, bea.id));
+    expect((await as(anna, "POST", "/v1/operator/telegram", {})).status).toBe(200);
+    expect(
+      await owner.select().from(telegramPairing).where(eq(telegramPairing.operatorId, bea.id)),
+    ).toEqual(before);
+  },
+  "DELETE /v1/operator/telegram": async ({ operator: as, anna, bea }) => {
+    await owner
+      .insert(telegramChat)
+      .values({ operatorId: bea.id, chatId: "1", chatName: "Bea's chat" })
+      .onConflictDoNothing();
+    expect((await as(anna, "DELETE", "/v1/operator/telegram")).status).toBe(200);
+    expect(
+      await owner.select().from(telegramChat).where(eq(telegramChat.operatorId, bea.id)),
+    ).toHaveLength(1);
+  },
+  "DELETE /v1/operator/telegram/pairing": async ({ operator: as, anna, bea }) => {
+    const pending = { codeHash: `bea-${randomUUID()}`, expiresAt: new Date(Date.now() + 60_000) };
+    await owner
+      .insert(telegramPairing)
+      .values({ operatorId: bea.id, ...pending })
+      .onConflictDoUpdate({ target: telegramPairing.operatorId, set: pending });
+    expect((await as(anna, "DELETE", "/v1/operator/telegram/pairing")).status).toBe(200);
+    const [row] = await owner
+      .select()
+      .from(telegramPairing)
+      .where(eq(telegramPairing.operatorId, bea.id));
+    expect(row?.codeHash).toBe(pending.codeHash);
+  },
+  "POST /v1/operator/telegram/test": async ({ operator: as, anna, bea }) => {
+    const chats = [
+      { operatorId: anna.id, chatId: ANNA_CHAT_ID, chatName: "Anna's chat" },
+      { operatorId: bea.id, chatId: BEA_CHAT_ID, chatName: "Bea's chat" },
+    ];
+    for (const chat of chats) {
+      await owner
+        .insert(telegramChat)
+        .values(chat)
+        .onConflictDoUpdate({ target: telegramChat.operatorId, set: chat });
+    }
+    const before = telegramSent.length;
+    const response = await as(anna, "POST", "/v1/operator/telegram/test", {});
+    expect(await response.json()).toEqual({ sent: 1, failed: 0 });
+    expect(telegramSent.slice(before)).toEqual([ANNA_CHAT_ID]);
+  },
+  "POST /v1/telegram/webhook": async ({ server, bea }) => {
+    const before = await owner
+      .select()
+      .from(telegramChat)
+      .where(eq(telegramChat.operatorId, bea.id));
+    const response = await server.request("/v1/telegram/webhook", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": "guess" },
+      body: JSON.stringify({
+        update_id: 1,
+        message: { text: "/start guessed-code", chat: { id: 666, type: "private" } },
+      }),
+    });
+    expect(response.status).toBe(401);
+    expect(
+      await owner.select().from(telegramChat).where(eq(telegramChat.operatorId, bea.id)),
+    ).toEqual(before);
+  },
   "POST /v1/invites/preview": async ({ server, inviteB, a, b, bea }) => {
     // A row in the other workspace whose token names this one, so the hash alone would match it.
     const token = `${a.id}.${randomUUID()}`;
@@ -2637,6 +2723,21 @@ async function setupToolsStayHome({ withKey, setupA, other, hookB, a, b }: World
 }
 
 const pushed: string[] = [];
+const telegramSent: string[] = [];
+const ANNA_CHAT_ID = "1001";
+const BEA_CHAT_ID = "1002";
+/** A bot whose Telegram answers every call, so the routes run without the network. */
+const telegramBot = () =>
+  createTelegramBot({
+    token: "123:isolation",
+    publicUrl: PUBLIC_URL,
+    fetch: (async (url: string | URL | Request, init?: RequestInit) => {
+      if (String(url).endsWith("/sendMessage")) {
+        telegramSent.push(String(JSON.parse(String(init?.body)).chat_id));
+      }
+      return Response.json({ ok: true, result: { username: "dinghy_bot" } });
+    }) as typeof fetch,
+  });
 const signer = createUploads({
   store: localStore(tmpdir()),
   secret: AUTH_SECRET,
@@ -2657,6 +2758,7 @@ async function buildWorld(db: Database): Promise<World> {
           return "sent";
         },
       },
+      telegram: telegramBot(),
       emailAvailable: true,
       secret: AUTH_SECRET,
     },
@@ -3047,7 +3149,7 @@ describe("the list of routes", () => {
   test("every route in the router has an attack, and every attack has a route", async () => {
     const db = database.connect("app", 1).db;
     const server = createApp({
-      alerts: { emailAvailable: true, secret: AUTH_SECRET },
+      alerts: { telegram: telegramBot(), emailAvailable: true, secret: AUTH_SECRET },
       auth: createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL }),
       db,
       uploads: createUploads({
@@ -3144,7 +3246,7 @@ describe("the worker with no row-level security", () => {
         },
       ),
     );
-    while (await fanOutOne(worker, { push: true, email: false }));
+    while (await fanOutOne(worker, { push: true, telegram: false, email: false }));
     // Other tests leave due rows too, so this claims until it holds this workspace's row.
     const claimMine = async () => {
       for (;;) {

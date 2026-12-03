@@ -1,7 +1,7 @@
 import { connect, constants, type IncomingHttpHeaders } from "node:http2";
 import { importPKCS8, SignJWT } from "jose";
 import type { NativePushProvider } from "./db/schema.ts";
-import type { PushPayload, PushResult } from "./push.ts";
+import { type PushPayload, type PushResult, sendSignal } from "./push.ts";
 
 interface ApnsConfig {
   teamId: string;
@@ -32,7 +32,6 @@ export interface NativePush {
   send(target: NativePushTarget, payload: PushPayload, signal?: AbortSignal): Promise<PushResult>;
 }
 
-const SEND_TIMEOUT_MS = 15_000;
 const TTL_SECONDS = 86_400;
 const APNS_TOKEN_MS = 50 * 60_000;
 const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
@@ -107,8 +106,7 @@ function createApnsSender(config: ApnsConfig) {
     payload: PushPayload,
     stopping?: AbortSignal,
   ): Promise<PushResult> => {
-    const timeout = AbortSignal.timeout(SEND_TIMEOUT_MS);
-    const signal = stopping === undefined ? timeout : AbortSignal.any([stopping, timeout]);
+    const signal = sendSignal(stopping);
     try {
       const bearer = await token();
       const response = await new Promise<{ status: number; body: string }>((resolve, reject) => {
@@ -227,8 +225,7 @@ function createFcmSender(config: FcmConfig, request: typeof fetch) {
     payload: PushPayload,
     stopping?: AbortSignal,
   ): Promise<PushResult> => {
-    const timeout = AbortSignal.timeout(SEND_TIMEOUT_MS);
-    const signal = stopping === undefined ? timeout : AbortSignal.any([stopping, timeout]);
+    const signal = sendSignal(stopping);
     try {
       const bearer = await token(signal);
       const response = await request(

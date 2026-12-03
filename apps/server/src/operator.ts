@@ -191,6 +191,8 @@ const PUBLIC_IMAGE_PATH = /\/(logo|picture)$/;
 /** A reply, whose body may carry a link's card on top of its text. */
 const REPLY_PATH = /\/conversations\/[^/]+\/messages$/;
 const SMALL_BODY_BYTES = 64 * 1024;
+const TEST_PATHS = ["/v1/operator/push-test", "/v1/operator/telegram/test"];
+const TESTS_PER_MINUTE = 5;
 
 interface OperatorOptions {
   appReview?: AppReview | undefined;
@@ -451,10 +453,12 @@ export function registerOperatorRoutes(
     },
     requireOperator,
   );
-  app.use("/v1/operator/push-test", async (c, next) => {
-    const wait = await rateLimit.hit("push-test", c.get("operatorId"), 5, 60);
-    return wait === null ? next() : tooManyRequests(c, wait);
-  });
+  for (const path of TEST_PATHS) {
+    app.use(path, async (c, next) => {
+      const wait = await rateLimit.hit("push-test", c.get("operatorId"), TESTS_PER_MINUTE, 60);
+      return wait === null ? next() : tooManyRequests(c, wait);
+    });
+  }
   // One short count per workspace, each in its own workspace's context. An operator has few.
   app.openapi(waitingRoute, async (c) => {
     const operatorId = c.get("operatorId");

@@ -33,6 +33,13 @@ export interface Push {
 }
 
 const SEND_TIMEOUT_MS = 15_000;
+
+/** A send's deadline, which a stopping worker ends early. */
+export const sendSignal = (stopping?: AbortSignal): AbortSignal => {
+  const timeout = AbortSignal.timeout(SEND_TIMEOUT_MS);
+  return stopping === undefined ? timeout : AbortSignal.any([stopping, timeout]);
+};
+
 // A phone that is off for a day still gets the alert when it returns.
 const TTL_SECONDS = 86_400;
 
@@ -62,7 +69,6 @@ export function createPush(keys: PushKeys, request: typeof fetch = fetch): Push 
   return {
     publicKey: keys.publicKey,
     async send(target, payload, signal) {
-      const timeout = AbortSignal.timeout(SEND_TIMEOUT_MS);
       try {
         // Inside the try, because a key it cannot use throws, and this device must fail alone.
         const details = generateRequestDetails(
@@ -83,7 +89,7 @@ export function createPush(keys: PushKeys, request: typeof fetch = fetch): Push 
           headers: details.headers as Record<string, string>,
           body: details.body as unknown as BodyInit,
           redirect: "error",
-          signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
+          signal: sendSignal(signal),
         });
         await response.body?.cancel();
         if (response.status === 404 || response.status === 410) return "gone";

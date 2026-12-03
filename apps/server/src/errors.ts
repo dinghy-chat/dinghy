@@ -134,6 +134,8 @@ export const ERROR_CODES = [
   "storage_full",
   "suspended",
   "team_changed",
+  "telegram_failed",
+  "telegram_unavailable",
   "too_large",
   "too_many_attempts",
   "too_many_pixels",

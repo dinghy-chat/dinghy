@@ -292,6 +292,8 @@ describe("migrations", () => {
       "operator_two_factor",
       "push_subscription",
       "session",
+      "telegram_chat",
+      "telegram_pairing",
       "two_factor_removal",
       "verification",
       "worker_heartbeat",

@@ -50,6 +50,8 @@ curl https://chat.example.com/readyz
 - "Dinghy could not turn on notifications" often means a private window. Use a normal one.
 - On an iPhone, open the app from the Home Screen. See [Get alerts](operator-guide.md#get-alerts).
 
+**No Telegram alert.** In **Settings > Notifications**, check that Telegram shows your chat, and select **Send a test**. If the bot was blocked or the chat deleted, Dinghy drops the chat: connect it again. On a self-hosted server, Telegram must reach `PUBLIC_URL` over `https`, and the bot must serve only this Dinghy, because each Dinghy points the bot's webhook at itself.
+
 **No email.** Email notifications are set per workspace, in **Settings > Notifications**. Check that they are on in this workspace. Then set `SMTP_URL` and `MAIL_FROM` in `.env`, and run `docker compose up -d --wait`. Then read `docker compose logs app` for a mail error.
 
 ## Sign-in

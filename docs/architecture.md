@@ -80,9 +80,9 @@ A signed-out solo owner whose mailbox is stolen has nobody to warn, so the wait 
 
 Background work lives in Postgres tables, and the worker claims rows with `FOR UPDATE SKIP LOCKED` and a claim that expires. So several workers can run at once, and a crashed worker's rows come back after the claim ends. One loop, in `apps/server/src/worker.ts`, runs these in order:
 
-1. Fan out alerts: turn new visitor messages into one delivery per operator device and email.
+1. Fan out alerts: turn new visitor messages into one push delivery per operator, for their devices and Telegram chat, and one email delivery.
 2. Fan out webhooks: turn each event that a workspace's webhooks asked for into one delivery per webhook. An event is flagged for this only when its workspace had an enabled webhook when it committed.
-3. Send the claimed deliveries: web push, email and webhooks. Webhooks have their own slots, so a slow receiver never holds an alert back.
+3. Send the claimed deliveries: web push, native push, Telegram, email and webhooks. Webhooks have their own slots, so a slow receiver never holds an alert back.
 4. Delete stored images and files that are queued for deletion.
 5. Send the warnings of requests to remove two-step sign-in, and complete the requests whose wait ended.
 6. At start and once an hour, sweep the Shipmail mailbox. Each minute it also checks in the database whether a workspace whose emails the last sweep left has opened again, and sweeps at once if one has, so Shipmail gets about 24 calls a day. The sweep lists its messages older than 10 minutes, as a younger one is still in its webhook delivery, and takes each one as the webhook does: an email kept for a workspace that opened again, or one whose webhook delivery failed. It skips an email whose workspace is still closed without downloading it, and deletes one older than 90 days, whose reply address has expired. It runs beside the loop, as its Shipmail calls can take minutes, one instance at a time under a Postgres advisory lock, and it writes the messages through the app's database role, so the worker's role writes none.
@@ -95,7 +95,22 @@ Each step runs on its own, so a step that fails is logged and the others still r
 
 A webhook checks every address its host resolves to when it connects, so a name that later points at a private address cannot reach this server's network.
 
-Delivery is at least once. A claim counts as an attempt, and a worker that stops after a send but before its commit sends that alert again. A push carries the event's ID as its tag, so the phone replaces the first notification.
+Delivery is at least once. A claim counts as an attempt, and a worker that stops after a send but before its commit sends that alert again. A push carries the event's ID as its tag, so the phone replaces the first notification. A Telegram message has no tag, so a repeat shows twice.
+
+### Telegram alerts
+
+With `TELEGRAM_ALERT_BOT_TOKEN` set, an operator's Telegram chat is one more push target, next to their browsers and phones. Two tables hold it, each with one row per operator and global like a push subscription. `telegram_pairing` holds an unused link's code. `telegram_chat` holds the connected chat.
+
+Pairing works like this:
+
+1. **Connect Telegram** asks the server for a code. The server keeps the code's SHA-256 hash in `telegram_pairing` for 10 minutes and answers a `t.me` link that opens the bot with the code.
+2. The first such request in a process calls `setWebhook`, with `${PUBLIC_URL}/v1/telegram/webhook` and a secret: an HMAC of a fixed label with the bot's token. So the bot needs no second setting.
+3. The operator presses **Start**, and Telegram posts `/start <code>` to the webhook. The route checks the secret header in constant time. In a private chat only, one transaction deletes the unexpired pairing row with that hash and saves the chat for its operator. So a code works once. Its answer carries the bot's reply.
+4. The app asks for the chat every 2 seconds until it is connected or the code expires. **Cancel** deletes the pairing row, so the link stops working.
+
+The worker sends an alert with `sendMessage` in plain text, with no `parse_mode`, so a visitor's words never become markup. A button opens the conversation. A 403, or a 400 that says the chat is gone, deletes that chat's row. A new link lives in the other table, so it stays. A 429, a 5xx or a timeout fails the send. The delivery retries with the usual backoff only when no browser, phone or chat of the operator got the alert, because a retry would alert the others again.
+
+The Telegram row's test reaches only the chat, and the browser row's test reaches only devices, so each row reports what it reached. Both tests share one rate limit, registered once in `operator.ts`.
 
 ## Core and `ee/`
 

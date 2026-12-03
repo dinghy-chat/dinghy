@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- Operators can get their alerts in their own Telegram chat. In **Settings > Notifications**, **Connect Telegram** opens the bot, and the chat then gets visitors' messages, handoffs and mentions, with a button that opens the conversation. A self-hosted server turns it on with a bot from @BotFather in the new `TELEGRAM_ALERT_BOT_TOKEN` setting.
+
 ## [0.63.0] - 2026-12-02
 
 ### Changed

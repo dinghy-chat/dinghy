@@ -17,7 +17,8 @@ const GetStartedSchema = z
     widget: z.boolean(),
     // A second member, or an invite that can still be used.
     team: z.boolean(),
-    // Browser or native notifications on a device of this operator's, or email alerts here.
+    // Browser or native notifications on a device of this operator's, their Telegram chat, or
+    // email alerts here.
     notifications: z.boolean(),
     // A conversation, other than the cloud's welcome chat and a bot's test visitor's.
     chat: z.boolean(),
@@ -51,10 +52,13 @@ const dismissRoute = createRoute({
   responses: { 200: { description: "Hidden", content: okContent }, ...MEMBER_WRITE_ERRORS },
 });
 
-export function registerGetStartedRoutes(app: App, db: Database): void {
+export function registerGetStartedRoutes(app: App, db: Database, isTelegramOn: boolean): void {
   app.openapi(readRoute, async (c) => {
     const id = c.get("memberWorkspaceId");
     const operatorId = c.get("operatorId");
+    const telegramReaches = isTelegramOn
+      ? sql`or exists (select 1 from telegram_chat where operator_id = ${operatorId})`
+      : sql``;
     // One statement, of short index reads.
     const result = await withWorkspace(db, id, (tx) =>
       tx.execute<z.infer<typeof GetStartedSchema>>(sql`
@@ -71,6 +75,7 @@ export function registerGetStartedRoutes(app: App, db: Database): void {
              where workspace_id = ${id} and used_at is null and revoked_at is null
                and expires_at > now())) as team,
           (exists (select 1 from push_subscription where operator_id = ${operatorId})
+           ${telegramReaches}
            or exists (select 1 from native_push_device d join session s
              on s.id = d.session_id and s.user_id = d.operator_id
              join operator o on o.id = s.user_id

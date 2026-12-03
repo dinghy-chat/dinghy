@@ -738,7 +738,7 @@ describe("alerts and analytics", () => {
       .where(eq(workspaceMember.workspaceId, acme.workspaceId));
     await reply(early, acme.cookie, acme.workspaceId, link.customerConversationId, "Question");
     await reply(early, julien.cookie, dinghy.id, link.founderConversationId, "Answer");
-    while (await fanOutOne(workerDb, { push: true, email: true }));
+    while (await fanOutOne(workerDb, { push: true, telegram: false, email: true }));
     const deliveries = await owner
       .select()
       .from(alertDelivery)

@@ -105,6 +105,9 @@ const schema = z.object({
   TELEGRAM_CHAT_ID: z.string().min(1).optional(),
   TELEGRAM_TOPIC_SIGNUPS: z.coerce.number().int().positive().optional(),
   TELEGRAM_TOPIC_BILLING: z.coerce.number().int().positive().optional(),
+  // Optional. Operators can connect their own Telegram chat for alerts through this bot, which you
+  // create with @BotFather. Telegram must reach PUBLIC_URL over https. Off unless set.
+  TELEGRAM_ALERT_BOT_TOKEN: z.string().min(1).optional(),
   // Cloud only. The cloud's own app reports page views and signup steps to Dinghy's PostHog project,
   // with this public project key. Without the cloud's settings, the app ignores it.
   CLOUD_POSTHOG_KEY: z
@@ -147,6 +150,7 @@ const FROM_FILES = [
   "STRIPE_SECRET_KEY",
   "STRIPE_WEBHOOK_SECRET",
   "TELEGRAM_BOT_TOKEN",
+  "TELEGRAM_ALERT_BOT_TOKEN",
   "INBOUND_EMAIL_SECRET",
   "SHIPMAIL_API_KEY",
   "SHIPMAIL_WEBHOOK_SECRET",

@@ -217,7 +217,7 @@ const operatorWrites = (operatorId: string, conversationId: string, body: string
 const deliveries = () =>
   owner.select().from(alertDelivery).orderBy(alertDelivery.eventSeq, alertDelivery.id);
 const planOptions = { publicUrl: PUBLIC_URL, secret: AUTH_SECRET, uploadsOrigin: PUBLIC_URL };
-const fanOutAll = async (channels = { push: true, email: true }) => {
+const fanOutAll = async (channels = { push: true, telegram: false, email: true }) => {
   while (await fanOutOne(workerDb, channels));
 };
 
@@ -440,14 +440,7 @@ describe("web push", () => {
       },
     };
 
-    const result = sendToOperator(
-      app,
-      undefined,
-      anna,
-      testPayload(randomUUID()),
-      undefined,
-      nativePush,
-    );
+    const result = sendToOperator(app, { nativePush }, anna, testPayload(randomUUID()));
     await until(() => started, "the native send to start");
     await owner
       .update(nativePushDevice)
@@ -697,7 +690,7 @@ describe("claims", () => {
     for (let index = 0; index < 20; index++) await visitorWrites(from, `Message ${index}`);
     const second = database.connect("worker").db;
     const run = async (db: Database) => {
-      while (await fanOutOne(db, { push: true, email: true }));
+      while (await fanOutOne(db, { push: true, telegram: false, email: true }));
     };
     await Promise.all([run(workerDb), run(second)]);
     expect(await deliveries()).toHaveLength(20);
@@ -980,7 +973,7 @@ describe("email", () => {
   test("with no mail server, email creates no rows", async () => {
     await addOperator(`anna-${randomUUID()}@example.com`, { alertEmail: true });
     await visitorWrites(await addVisitor("v@example.com"), "Hello");
-    await fanOutAll({ push: true, email: false });
+    await fanOutAll({ push: true, telegram: false, email: false });
     expect(await deliveries()).toEqual([]);
   });
 
@@ -1379,7 +1372,7 @@ describe("email", () => {
     for (let index = 0; index < 30; index++) await visitorWrites(from, `Message ${index}`);
     const others = [database.connect("worker").db, database.connect("worker").db];
     const run = async (db: Database) => {
-      while (await fanOutOne(db, { push: true, email: true }));
+      while (await fanOutOne(db, { push: true, telegram: false, email: true }));
     };
     await Promise.all([run(workerDb), ...others.map(run)]);
     expect(await deliveries()).toHaveLength(1);
@@ -1949,6 +1942,7 @@ describe("the routes", () => {
       email: false,
       pushKey: keys.publicKey,
       nativePushProviders: ["apns", "fcm"],
+      telegramAvailable: false,
       emailAvailable: true,
     });
     const changed = await request("PATCH", path, { email: true });
@@ -2294,7 +2288,7 @@ describe("transcripts", () => {
     await fanOutAll();
     const noServer = await chat();
     await setStatus(noServer.conversationId, noServer.anna, "closed");
-    await fanOutAll({ push: true, email: false });
+    await fanOutAll({ push: true, telegram: false, email: false });
     expect(await transcripts()).toEqual([]);
   });
 

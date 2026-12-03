@@ -28,6 +28,7 @@ import {
   operator,
   pushSubscription,
   session,
+  telegramChat,
   visitor,
   widgetSettings,
   workspace,
@@ -57,6 +58,7 @@ import { imageUrls } from "./public-images.ts";
 import type { Push, PushPayload } from "./push.ts";
 import { retryDelayMs } from "./retry.ts";
 import { pruneSiteHours } from "./site-hours.ts";
+import type { TelegramBot } from "./telegram-bot.ts";
 import { MINUTE_MS } from "./time.ts";
 import {
   requestedTranscriptRows,
@@ -139,14 +141,20 @@ const messageText = (
   words: Pick<VisitorWords, "aFile" | "anImage">,
 ) => (said.kind === "file" ? words.aFile(said.filename) : (said.body ?? words.anImage));
 
-/** Sends to each of the operator's devices. A device that is gone is deleted. */
+/** The ways an alert reaches an operator's devices and chat. Each one is off when unset. */
+export interface Senders {
+  push?: Push | undefined;
+  nativePush?: NativePush | undefined;
+  telegram?: TelegramBot | undefined;
+}
+
+/** Sends to each of the operator's devices and their Telegram chat. One that is gone is deleted. */
 export async function sendToOperator(
   db: Database,
-  push: Push | undefined,
+  { push, nativePush, telegram }: Senders,
   operatorId: string,
   payload: PushPayload,
   signal?: AbortSignal,
-  nativePush?: NativePush,
 ): Promise<{ sent: number; failed: number }> {
   const webTargets =
     push === undefined
@@ -179,6 +187,13 @@ export async function sendToOperator(
               inArray(nativePushDevice.provider, [...nativePush.providers]),
             ),
           );
+  const chats =
+    telegram === undefined
+      ? []
+      : await db
+          .select({ chatId: telegramChat.chatId })
+          .from(telegramChat)
+          .where(eq(telegramChat.operatorId, operatorId));
   const { workspaceId: _workspaceId, conversationId: _conversationId, ...webPayload } = payload;
   const results = await Promise.all([
     ...webTargets.map(async (target) => {
@@ -205,6 +220,15 @@ export async function sendToOperator(
       }
       return result ?? "failed";
     }),
+    ...chats.map(async ({ chatId }) => {
+      const result = await telegram?.send(chatId, payload, signal);
+      if (result === "gone") {
+        await db
+          .delete(telegramChat)
+          .where(and(eq(telegramChat.operatorId, operatorId), eq(telegramChat.chatId, chatId)));
+      }
+      return result ?? "failed";
+    }),
   ]);
   return {
     sent: results.filter((result) => result === "sent").length,
@@ -216,6 +240,7 @@ interface Channels {
   /** Web push is configured. */
   push: boolean;
   nativePushProviders?: readonly NativePushProvider[];
+  telegram: boolean;
   email: boolean;
 }
 
@@ -227,7 +252,7 @@ export type DeliveryBase = Pick<
 
 /**
  * The current members that `picked` names, or all of them, with whether each can get a push, on a
- * device of theirs, and wants an email.
+ * device of theirs or in their Telegram chat, and wants an email.
  */
 async function alertReach(
   tx: Transaction,
@@ -279,11 +304,18 @@ async function alertReach(
             ),
           )
       : [];
+  const withChat =
+    channels.telegram && ids.length > 0
+      ? await tx
+          .select({ operatorId: telegramChat.operatorId })
+          .from(telegramChat)
+          .where(inArray(telegramChat.operatorId, ids))
+      : [];
   return members.map(({ operatorId, email }) => ({
     operatorId,
-    push:
-      withDevice.some((device) => device.operatorId === operatorId) ||
-      withNativeDevice.some((device) => device.operatorId === operatorId),
+    push: [withDevice, withNativeDevice, withChat].some((reached) =>
+      reached.some((target) => target.operatorId === operatorId),
+    ),
     email: channels.email && email,
   }));
 }
