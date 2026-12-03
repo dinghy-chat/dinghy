@@ -1,0 +1,69 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { expect, test } from "vitest";
+
+// Rules that AGENTS.md used to state in prose. Each check names the rule in its failure.
+const tracked = (...patterns: string[]) =>
+  execFileSync("git", ["ls-files", "--", ...patterns], { encoding: "utf8" })
+    .split("\n")
+    .filter(Boolean);
+
+const matches = (files: string[], pattern: RegExp) =>
+  files.flatMap((file) =>
+    readFileSync(file, "utf8")
+      .split("\n")
+      .flatMap((line, index) =>
+        pattern.test(line) ? [`${file}:${index + 1}: ${line.trim()}`] : [],
+      ),
+  );
+
+const SOURCE = ["*.ts", "*.tsx", "*.js", "*.mjs"];
+const SERVER = ["apps/server", "ee", "packages"];
+const MANIFESTS = tracked("package.json", "*/package.json");
+
+test("Bun is the only package manager, with one lockfile", () => {
+  expect(tracked("*package-lock.json", "*yarn.lock", "*pnpm-lock.yaml", "*bun.lockb")).toEqual([]);
+  expect(JSON.parse(readFileSync("package.json", "utf8")).packageManager).toMatch(/^bun@/);
+});
+
+test("live events go through Valkey and the event table, never LISTEN/NOTIFY", () => {
+  const sql = /\b(?:UN)?LISTEN\s+["\w]|\bNOTIFY\s+["\w]|pg_notify\s*\(/;
+  expect(
+    matches(tracked(...SERVER.flatMap((dir) => SOURCE.map((ext) => `${dir}/*${ext}`))), sql),
+  ).toEqual([]);
+});
+
+test("the server saves data in Postgres only, so instances can share it", () => {
+  const sqlite = /sqlite/i;
+  const serverManifests = MANIFESTS.filter((file) => !file.startsWith("apps/mobile/"));
+  expect(matches(serverManifests, sqlite)).toEqual([]);
+  expect(
+    matches(tracked(...SERVER.flatMap((dir) => SOURCE.map((ext) => `${dir}/*${ext}`))), sqlite),
+  ).toEqual([]);
+});
+
+test("tests run against the real Postgres and Valkey: only the mobile app mocks modules", () => {
+  const tests = tracked("*.test.ts", "*.test.tsx", "*.spec.ts").filter(
+    (file) => !file.startsWith("apps/mobile/"),
+  );
+  expect(matches(tests, /\bvi\.(?:mock|doMock)\(/)).toEqual([]);
+});
+
+test("a TODO or FIXME names its issue, such as TODO(#123)", () => {
+  const files = tracked(...SOURCE, "*.css", "*.sh", "*.yml", "*.yaml");
+  expect(matches(files, /\b(?:TODO|FIXME|XXX)\b(?!\(#\d+\))/)).toEqual([]);
+});
+
+test("no secret has a default or an example value", () => {
+  const secret =
+    /^(?:# *)?([A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PRIVATE_KEY|ACCESS_KEY|API_KEY)[A-Z0-9_]*)=(.+)$/;
+  expect(matches(["settings.example"], secret)).toEqual([]);
+  const defaulted =
+    /\$\{[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PRIVATE_KEY|ACCESS_KEY|API_KEY)[A-Z0-9_]*:?-[^}]/;
+  expect(matches(tracked("compose.yaml", "Dockerfile", "install.sh"), defaulted)).toEqual([]);
+});
+
+test("the widget has no runtime dependency", () => {
+  const widget = JSON.parse(readFileSync("packages/widget/package.json", "utf8"));
+  expect(widget.dependencies ?? {}).toEqual({});
+});

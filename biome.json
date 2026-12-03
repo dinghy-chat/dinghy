@@ -24,6 +24,13 @@
           "level": "error",
           "options": { "hooks": [{ "name": "useLoad", "closureIndex": 0, "dependenciesIndex": 1 }] }
         }
+      },
+      "suspicious": { "noExplicitAny": "error" },
+      "style": {
+        "noJsxLiterals": {
+          "level": "error",
+          "options": { "allowedStrings": ["·", "/", "%", "0", "–", "×", "i", "."] }
+        }
       }
     }
   }
