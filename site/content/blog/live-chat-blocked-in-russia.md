@@ -75,7 +75,7 @@ The proxy passes only the widget's paths. `client_max_body_size` lets visitors u
 
 Caddy gets the TLS certificate for the subdomain by itself:
 
-```
+```text
 chat.yoursite.ru {
 	@widget path /widget/* /v1/widget/*
 	handle @widget {
