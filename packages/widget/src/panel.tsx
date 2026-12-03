@@ -62,6 +62,7 @@ export const CSS = `
 .msg pre,.msg code{font:13px/1.4 ui-monospace,monospace}.msg code{padding:0 3px;border-radius:4px;background:rgb(127 127 127/.18)}.msg pre code{display:block;padding:6px 8px;overflow-x:auto}.msg a{color:inherit}
 .doc{display:flex;align-items:center;gap:8px;text-decoration:none}.doc>*+*{margin-top:0}.doc span{min-width:0}.doc small{flex:none;opacity:.7}
 .mine{align-self:flex-end;border-radius:18px 18px 5px 18px;background:var(--primary);color:var(--d-primary-text,#fff);box-shadow:none}
+.earlier{flex:none;padding-bottom:12px;border-bottom:1px solid var(--line)}.earlier summary{color:var(--mute);font-size:12.5px;text-align:center;cursor:pointer}.past{display:flex;flex-direction:column;margin-top:12px}
 .note{align-self:center;margin:6px 0;font-size:12px;line-height:16px;color:var(--mute);text-align:center}
 .state{font-size:12.5px;line-height:16px;color:var(--mute);align-self:flex-end}
 .bad{color:var(--bad)}

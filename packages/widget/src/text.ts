@@ -66,6 +66,7 @@ const en = {
   botTyping: "{name} is typing...",
   outboundCard: "A message from the team",
   outboundClose: "Close this message",
+  earlier: "Earlier conversations",
 };
 
 export type Texts = typeof en;

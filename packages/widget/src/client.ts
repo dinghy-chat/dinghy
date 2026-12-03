@@ -15,8 +15,11 @@ export interface Presence {
 }
 
 /** An image, or a file that only downloads. `size` is in bytes. */
-export type Attachment = { url: string; removed?: never } & (
-  | { type: "image"; width: number; height: number }
+export type Attachment = {
+  url: string;
+  removed?: never;
+} & ( // An image from the team's earlier chat tool has no known size.
+  | { type: "image"; width?: number; height?: number }
   | { type: "file"; name: string; size: number }
 );
 
@@ -57,6 +60,27 @@ export interface ChatMessage {
   /** That outbound message's buttons. Empty otherwise. */
   buttons: OutboundButton[];
   createdAt: string;
+}
+
+/** A file of a conversation from the team's earlier chat tool. A null name is an image. */
+interface EarlierFile {
+  name: string | null;
+  size: number;
+  url: string;
+}
+
+/** A conversation from the team's earlier chat tool, read-only. Its body is Markdown. */
+export interface EarlierConversation {
+  id: string;
+  subject: string | null;
+  startedAt: string;
+  messages: {
+    id: string;
+    side: "visitor" | "teammate" | "bot";
+    authorName: string | null;
+    body: string;
+    files: EarlierFile[];
+  }[];
 }
 
 /** An outbound message that waits to show, outside any conversation. */
@@ -236,6 +260,9 @@ export function createClient(
         method: "POST",
         body: JSON.stringify({ clientId, body, page: page(), replyToMessageId, ...answer }),
       }),
+    /** A signed-in visitor's conversations from the team's earlier chat tool, newest first. */
+    earlier: async (token: string) =>
+      (await call<{ conversations: EarlierConversation[] }>("earlier", token)).conversations,
     waiting: async (token: string) =>
       (await call<{ outboundMessages: Waiting[] }>("outbound-messages", token)).outboundMessages,
     readOutbound: (token: string, id: string) =>

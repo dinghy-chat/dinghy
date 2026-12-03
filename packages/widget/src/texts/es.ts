@@ -60,4 +60,5 @@ export const es: Texts = {
   botTyping: "{name} está escribiendo...",
   outboundCard: "Un mensaje del equipo",
   outboundClose: "Cerrar este mensaje",
+  earlier: "Conversaciones anteriores",
 };
