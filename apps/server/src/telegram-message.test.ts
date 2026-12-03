@@ -26,23 +26,23 @@ const html = (visitor: AlertVisitor, said: AlertSaid = hello, title = "Shipmail"
 };
 
 describe("a visitor message", () => {
-  test("names the visitor, says who and where, then the words", () => {
+  test("names the visitor, then the words, then who and where", () => {
     expect(html(anna)).toBe(
-      "<b>Anna Lee</b> · Shipmail\nanna@acme.com · France · /pricing\n\nHi, is the yearly plan cheaper?",
+      "<b>Anna Lee</b> · Shipmail\nHi, is the yearly plan cheaper?\n\nanna@acme.com · France · /pricing",
     );
   });
 
   test("an anonymous visitor with only a country", () => {
     expect(html({ ...nobody, country: "DE" })).toBe(
-      "<b>A visitor</b> · Shipmail\nGermany\n\nHi, is the yearly plan cheaper?",
+      "<b>A visitor</b> · Shipmail\nHi, is the yearly plan cheaper?\n\nGermany",
     );
   });
 
-  test("a visitor known by email shows it once, and nothing known leaves out line 2", () => {
+  test("a visitor known by email shows it once, and nothing known leaves out the last line", () => {
     expect(html({ ...nobody, email: "anna@acme.com" })).toBe(
-      "<b>anna@acme.com</b> · Shipmail\n\nHi, is the yearly plan cheaper?",
+      "<b>anna@acme.com</b> · Shipmail\nHi, is the yearly plan cheaper?",
     );
-    expect(html(nobody)).toBe("<b>A visitor</b> · Shipmail\n\nHi, is the yearly plan cheaper?");
+    expect(html(nobody)).toBe("<b>A visitor</b> · Shipmail\nHi, is the yearly plan cheaper?");
   });
 
   test("a test visitor is marked inside the bold", () => {
@@ -69,28 +69,38 @@ describe("a visitor message", () => {
 
   test("the page is a path, without its query or hash, and cut at its limit", () => {
     const page = "https://acme.com/docs/setup?ref=ad&utm=x#install";
-    expect(html({ ...nobody, page }).split("\n")[1]).toBe("/docs/setup");
-    expect(html({ ...nobody, page: "/pricing?plan=year" }).split("\n")[1]).toBe("/pricing");
+    expect(
+      html({ ...nobody, page })
+        .split("\n")
+        .at(-1),
+    ).toBe("/docs/setup");
+    expect(
+      html({ ...nobody, page: "/pricing?plan=year" })
+        .split("\n")
+        .at(-1),
+    ).toBe("/pricing");
     const deep = `https://acme.com/${"a".repeat(PAGE_PATH_CHARACTERS)}`;
-    expect(html({ ...nobody, page: deep }).split("\n")[1]).toBe(
-      `/${"a".repeat(PAGE_PATH_CHARACTERS - 1)}…`,
-    );
+    expect(
+      html({ ...nobody, page: deep })
+        .split("\n")
+        .at(-1),
+    ).toBe(`/${"a".repeat(PAGE_PATH_CHARACTERS - 1)}…`);
   });
 });
 
-test("a handoff names the bot, then the visitor", () => {
+test("a handoff names the bot, then its note, then the visitor", () => {
   expect(html(anna, { kind: "handoff", note: "Wants a refund." })).toBe(
-    "<b>Bot handoff</b> · Shipmail\nAnna Lee · anna@acme.com · France · /pricing\n\nWants a refund.",
+    "<b>Bot handoff</b> · Shipmail\nWants a refund.\n\nAnna Lee · anna@acme.com · France · /pricing",
   );
   expect(html(nobody, { kind: "handoff", note: "Wants a refund." })).toBe(
-    "<b>Bot handoff</b> · Shipmail\nA visitor\n\nWants a refund.",
+    "<b>Bot handoff</b> · Shipmail\nWants a refund.\n\nA visitor",
   );
 });
 
-test("a mention names its author, then the visitor", () => {
+test("a mention names its author, then the note, then the visitor", () => {
   const said: AlertSaid = { kind: "mention", note: "@Anna can you refund it?", by: "Ben" };
   expect(html({ ...nobody, email: "anna@acme.com" }, said)).toBe(
-    "<b>Ben mentioned you</b> · Shipmail\nanna@acme.com\n\n@Anna can you refund it?",
+    "<b>Ben mentioned you</b> · Shipmail\n@Anna can you refund it?\n\nanna@acme.com",
   );
 });
 

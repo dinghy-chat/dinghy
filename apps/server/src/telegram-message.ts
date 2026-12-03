@@ -54,11 +54,14 @@ function alertLines({ visitor, ...said }: AlertDetails): [string, string, string
   return [heading, joined([named, ...whoAndWhere(visitor)]), note];
 }
 
-/** An alert as Telegram's HTML. Every value that is not a fixed string is escaped. */
+/**
+ * An alert as Telegram's HTML: the bold line and the words first, because a phone's preview shows
+ * only the first lines, then what is known of the visitor. Every value that is not a fixed string
+ * is escaped.
+ */
 export function telegramAlertHtml({ title, details }: PushPayload): string {
   if (details === undefined) return `<b>${escapeHtml(title)}</b>\n${text.testWorks}`;
   const [heading, about, words] = alertLines(details);
   const first = `<b>${escapeHtml(heading)}</b>${SEPARATOR}${escapeHtml(title)}`;
-  const heads = about === "" ? [first] : [first, about];
-  return [...heads, "", words].join("\n");
+  return about === "" ? `${first}\n${words}` : `${first}\n${words}\n\n${about}`;
 }
