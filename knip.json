@@ -18,7 +18,7 @@
       "ignoreDependencies": ["expo-updates"]
     },
     "apps/operator": {
-      "entry": ["build.ts", "src/main.tsx"]
+      "entry": ["build.ts", "src/main.tsx", "src/widget-gull.ts"]
     },
     "packages/widget": {
       "entry": ["build.ts", "src/{index,loader,page,chat}.ts{,x}"]

@@ -10,7 +10,7 @@ import { buildWidget } from "../build.ts";
 const LIMITS: Record<string, number> = {
   "loader.js": 3190,
   "page.js": 1000,
-  "widget.js": 28_860,
+  "widget.js": 30_700,
 };
 
 test("each language but English is a file of its own, and the chat holds no other", async () => {

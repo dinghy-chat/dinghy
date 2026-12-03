@@ -47,7 +47,7 @@ export interface WidgetSettings {
   position: "left" | "right";
   theme: "light" | "dark" | "auto";
   launcher: "bubble" | "label" | "square" | "boat" | "hidden";
-  /** The boat in the open chat. */
+  /** The gull in an empty chat. */
   mascot: boolean;
   /** Pixels, for the chat's corners and the launcher's. */
   radius: number;
@@ -355,6 +355,7 @@ export interface WidgetContext {
 
 const TOKEN_PREFIX = "dinghy:token:";
 export const RESET_PREFIX = "dinghy:reset:";
+export const DRAFT_PREFIX = "dinghy:draft:";
 const OPEN_PREFIX = "dinghy:open:";
 
 /** Storage can throw in a private window or with blocked site data. */

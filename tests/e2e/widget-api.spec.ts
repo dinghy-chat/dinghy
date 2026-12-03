@@ -293,3 +293,129 @@ test("show, hide and configure move the launcher and the chat follows its side",
     await page.locator("dinghy-chat").evaluate((host) => host.style.getPropertyValue("--d-accent")),
   ).toBe("#112233");
 });
+
+test("drafts survive navigation and same-visitor identification, and clear on reset", async ({
+  page,
+}) => {
+  await page.goto(`${server.hostOrigin}/watched`);
+  await launcher(page).click();
+  await input(page).fill("An unfinished first message");
+  await page.goto(`${server.hostOrigin}/queued`);
+  await expect(input(page)).toHaveValue("An unfinished first message");
+  await dinghy(page, (api) => api.reset());
+  await expect(input(page)).toHaveValue("");
+  const first = await server.hostToken("draft-owner");
+  await page.evaluate((token) => (window as unknown as Win).Dinghy.identify(token), first);
+  await expect.poll(() => dinghy(page, (api) => api.state.visitorId)).toBeTruthy();
+  await input(page).fill("My private draft");
+  await page.evaluate(
+    (token) => (window as unknown as Win).Dinghy.identify(token),
+    await server.hostToken("draft-owner", 7200),
+  );
+  await expect(input(page)).toHaveValue("My private draft");
+  await dinghy(page, (api) => api.open({ message: "A page suggestion" }));
+  await expect(input(page)).toHaveValue("My private draft");
+  await page.evaluate(
+    (token) => (window as unknown as Win).Dinghy.identify(token),
+    await server.hostToken("another-visitor"),
+  );
+  await expect.poll(() => dinghy(page, (api) => api.state.visitorId)).toBeTruthy();
+  await expect(input(page)).not.toHaveValue("My private draft");
+});
+
+test("restoring a draft waits for fresh typing before sending a preview", async ({ page }) => {
+  await page.goto(`${server.hostOrigin}/watched`);
+  await launcher(page).click();
+  await sendMessage(page, "Start typing previews");
+  const previews: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/typing")) previews.push(request.postDataJSON().draft);
+  });
+  await input(page).fill("Words left in this tab");
+  await expect.poll(() => previews).toContain("Words left in this tab");
+  previews.length = 0;
+  await page.reload();
+  await expect(input(page)).toHaveValue("Words left in this tab");
+  await input(page).press("End");
+  await input(page).press("!");
+  await expect.poll(() => previews).toContain("Words left in this tab!");
+  expect(previews).not.toContain("Words left in this tab");
+});
+
+test("replay during an upload resend cannot duplicate text", async ({ page }) => {
+  await page.route("**/stream*", (route) => route.abort());
+  await page.goto(`${server.hostOrigin}/watched`);
+  await launcher(page).click();
+  await sendMessage(page, "Establish a conversation");
+  let posts = 0;
+  await page.route("**/messages", async (route) => {
+    if (++posts > 1) return route.continue();
+    await route.fetch();
+    await route.abort();
+  });
+  await input(page).fill("Sent before reload");
+  await input(page).press("Enter");
+  await expect(page.getByRole("button", { name: "Not sent" })).toBeVisible();
+
+  await page.unroute("**/stream*");
+  const releaseReplay = Promise.withResolvers<void>();
+  await page.route("**/stream*", async (route) => {
+    await releaseReplay.promise;
+    await route.continue();
+  });
+  await page.reload();
+  await expect(input(page)).toHaveValue("Sent before reload");
+  const releaseUpload = Promise.withResolvers<void>();
+  const uploading = Promise.withResolvers<void>();
+  await page.route("**/uploads?*", async (route) => {
+    uploading.resolve();
+    await releaseUpload.promise;
+    await route.continue();
+  });
+  await page.locator("input[type=file]").setInputFiles({
+    name: "review.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.7\nOrder 1042\n%%EOF\n"),
+  });
+  await input(page).press("Enter");
+  await uploading.promise;
+  releaseReplay.resolve();
+  try {
+    await expect(input(page)).toHaveValue("");
+  } finally {
+    releaseUpload.resolve();
+  }
+  await expect(page.locator(".doc.mine")).toBeVisible();
+  await expect(input(page)).toBeEditable();
+  expect(posts).toBe(1);
+});
+
+test("resending an unchanged draft after a reload reuses its client ID", async ({ page }) => {
+  await page.goto(`${server.hostOrigin}/watched`);
+  await launcher(page).click();
+  await sendMessage(page, "Establish a conversation");
+  const ids: string[] = [];
+  await page.route("**/messages", (route) => {
+    ids.push(route.request().postDataJSON().clientId);
+    return ids.length === 1 ? route.abort() : route.continue();
+  });
+  await input(page).fill("Try again");
+  await input(page).press("Enter");
+  await expect(page.getByRole("button", { name: "Not sent" })).toBeVisible();
+  await page.reload();
+  await expect(input(page)).toHaveValue("Try again");
+  await input(page).press("Enter");
+  await expect(page.getByText("Try again", { exact: true })).toBeVisible();
+  await expect.poll(() => ids.length).toBe(2);
+  expect(ids[1]).toBe(ids[0]);
+});
+
+test("an unedited page suggestion stays on its page after a failed send", async ({ page }) => {
+  await page.goto(`${server.hostOrigin}/queued`);
+  await expect(input(page)).toHaveValue("From the queue");
+  await page.route("**/messages", (route) => route.abort());
+  await input(page).press("Enter");
+  await expect(page.getByRole("button", { name: "Not sent" })).toBeVisible();
+  await page.goto(`${server.hostOrigin}/watched`);
+  await expect(input(page)).toHaveValue("");
+});

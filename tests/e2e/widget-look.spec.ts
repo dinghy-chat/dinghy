@@ -193,6 +193,22 @@ test.describe("the theme", () => {
   });
 });
 
+test("the optional email prompt lets a visitor keep typing their next message", async ({
+  browser,
+}) => {
+  await server.setWidgetSettings({ emailAsk: "after_first" });
+  const page = await visit(browser);
+  await launcher(page).click();
+  const input = page.getByRole("textbox", { name: "Your message" });
+  await input.fill("First message");
+  await input.press("Enter");
+  await expect(page.getByRole("textbox", { name: "Your email" })).toBeVisible();
+  await expect(input).toBeFocused();
+  await page.keyboard.type("Second draft");
+  await expect(input).toHaveValue("Second draft");
+  await page.context().close();
+});
+
 test("before the first message, the email takes the message box's place until it is given", async ({
   browser,
 }) => {

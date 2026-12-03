@@ -1,3 +1,4 @@
+import { gzipSync } from "node:zlib";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
 import { openLink } from "./links.ts";
@@ -48,13 +49,13 @@ const sendMessage = async (page: Page, text: string) => {
   await page.getByRole("textbox", { name: "Your message" }).press("Enter");
 };
 
-test.describe("each state shows its boat and its text", () => {
+test.describe("chat availability and the empty scene", () => {
   test("no team online", async ({ browser }) => {
     const page = await openWidget(browser);
     const scene = page.locator(".scene.away");
     await expect(scene).toContainText("Away, we reply");
-    await expect(scene.locator(".moon")).toBeVisible();
-    await expect(scene.locator(".ship svg")).toBeVisible();
+    await expect(scene.locator("canvas")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Play with the gull" })).toBeVisible();
     await page.context().close();
   });
 
@@ -69,29 +70,27 @@ test.describe("each state shows its boat and its text", () => {
       await route.continue().catch(() => {});
     });
     await sendMessage(page, "Held on its way");
-    const scene = page.locator(".scene.sending");
-    await expect(scene).toContainText("Sending...");
-    await expect(scene.locator(".parcel")).toBeVisible();
+    await expect(page.locator(".state")).toHaveText("Sending...");
+    await expect(page.locator(".scene")).toContainText("Away");
     release();
-    await expect(scene).toHaveCount(0);
+    await expect(page.locator(".state")).toHaveCount(0);
     await page.context().close();
   });
 
   test("connection lost", async ({ browser }) => {
     const page = await openWidget(browser);
     await sendMessage(page, "Before the outage");
-    await expect(page.locator(".scene.sending")).toHaveCount(0);
+    await expect(page.locator(".state")).toHaveCount(0);
     // Every new stream fails, so the reloaded page cannot connect.
     await page.route("**/stream*", (route) => route.abort());
     await page.reload();
     // The chat was open, so it opens again after the reload.
-    const scene = page.locator(".scene.lost");
-    await expect(scene).toContainText("Reconnecting...");
-    await expect(scene.locator(".ship svg")).toBeVisible();
+    await expect(page.locator(".notice")).toContainText("Reconnecting...");
+    await expect(page.locator(".scene")).toContainText("Away");
     await page.context().close();
   });
 
-  test("the team online, then a new reply with a flag", async ({ browser }) => {
+  test("the team stays online when a reply arrives", async ({ browser }) => {
     const operatorContext = await browser.newContext();
     const operator = await operatorContext.newPage();
     await openLink(operator, await server.signInLink("anna@example.com"));
@@ -103,11 +102,8 @@ test.describe("each state shows its boat and its text", () => {
     await operator.locator(".row", { hasText: "Is anyone there?" }).click();
     await operator.getByRole("textbox", { name: "Your reply" }).fill("Yes, I am here.");
     await operator.getByRole("textbox", { name: "Your reply" }).press("Enter");
-    const scene = page.locator(".scene.reply");
-    await expect(scene).toContainText("New reply");
-    await expect(scene.locator("path.b-f")).toHaveCount(1);
-    // It is news only for a moment.
-    await expect(scene).toHaveCount(0, { timeout: 8000 });
+    await expect(page.locator(".msg", { hasText: "Yes, I am here." })).toBeVisible();
+    await expect(page.locator(".scene.waiting")).toContainText("Online");
     await page.context().close();
     await operatorContext.close();
     await server.closeConversations();
@@ -140,73 +136,109 @@ test("an empty chat with an unknown team shows the empty state", async ({ browse
   await page.context().close();
 });
 
+test("the desktop panel can reopen during its exit without losing the draft", async ({
+  browser,
+}) => {
+  const page = await openWidget(browser);
+  const panel = page.locator(".panel");
+  await expect(panel).toHaveCSS("width", "400px");
+  await expect(panel).toHaveCSS("height", "620px");
+  const input = page.getByRole("textbox", { name: "Your message" });
+  await input.fill("Still writing");
+  await page.evaluate(async () => {
+    const api = window.Dinghy;
+    if (!api || !("close" in api)) throw new Error("Chat did not load");
+    api.close();
+    await new Promise(requestAnimationFrame);
+    api.open();
+  });
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("Still writing");
+  await expect(panel).toHaveJSProperty("inert", false);
+  await page.context().close();
+});
+
 test.describe("reduced motion", () => {
-  const animations = (page: Page, selector: string) =>
+  const widgetFrame = (page: Page) =>
     page
-      .locator(selector)
+      .locator(".pond canvas")
       .first()
-      .evaluate((element) => element.getAnimations().length);
-  // The swell carries the boat, so its place changes from frame to frame while the sea moves.
-  const boatPlace = (page: Page) =>
-    page.locator(".sea .float").evaluate((element) => (element as HTMLElement).style.transform);
+      .evaluate((canvas) => (canvas as HTMLCanvasElement).toDataURL());
 
-  test("the boat moves by default @smoke", async ({ browser }) => {
+  test("the empty chat gull flies a loop and leaves when a message is sent @smoke", async ({
+    browser,
+  }) => {
     const page = await openWidget(browser);
-    expect(await animations(page, ".ship")).toBeGreaterThan(0);
-    const first = await boatPlace(page);
-    expect(first).not.toBe("");
-    await expect.poll(() => boatPlace(page)).not.toBe(first);
+    const gull = page.getByRole("button", { name: "Play with the gull" });
+    await expect(gull).toBeVisible();
+    const first = await widgetFrame(page);
+    await expect.poll(() => widgetFrame(page)).not.toBe(first);
+    await gull.focus();
+    for (let press = 0; press < 3; press++) await gull.press("Enter");
+    await expect(page.locator(".pond .gull-flyer")).toBeVisible();
+    await sendMessage(page, "Hello!");
+    await expect(gull).toHaveCount(0);
     await page.context().close();
   });
 
-  test("a visitor who asks for less motion gets a still boat, with the same text", async ({
-    browser,
-  }) => {
-    const context = await browser.newContext({ reducedMotion: "reduce" });
-    const page = await context.newPage();
+  test("the empty chat draws at most 30 frames per second", async ({ browser }) => {
+    const page = await openWidget(browser);
+    await expect(page.getByRole("button", { name: "Play with the gull" })).toBeVisible();
+    const frames = await page
+      .locator(".pond canvas")
+      .first()
+      .evaluate(async (canvas) => {
+        const ctx = (canvas as HTMLCanvasElement).getContext("2d");
+        if (!ctx) throw new Error("Missing drawing context");
+        const clear = ctx.clearRect.bind(ctx);
+        let count = 0;
+        ctx.clearRect = (...args) => {
+          count++;
+          clear(...args);
+        };
+        const start = performance.now();
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        ctx.clearRect = clear;
+        return (count * 1000) / (performance.now() - start);
+      });
+    expect(frames).toBeGreaterThan(0);
+    expect(frames).toBeLessThanOrEqual(31);
+    await page.context().close();
+  });
+
+  test("two taps on the pond send the gull after a fish", async ({ browser }) => {
+    const page = await openWidget(browser);
+    const pond = page.getByRole("button", { name: "Play with the gull" });
+    await pond.click({ position: { x: 120, y: 126 } });
+    await expect(pond.locator(".gull-flyer")).toBeHidden();
+    await pond.click({ position: { x: 120, y: 126 } });
+    await expect(pond.locator(".gull-flyer")).toBeVisible();
+    await expect(pond.locator(".gull-flyer")).toBeHidden();
+    await page.context().close();
+  });
+
+  test("reduced motion keeps the empty chat still", async ({ browser }) => {
+    const page = await openWidget(browser, "/plain", { reducedMotion: "reduce" });
+    await expect(page.locator(".pond")).toBeVisible();
+    await page.waitForTimeout(100);
+    const still = await widgetFrame(page);
+    await page.waitForTimeout(400);
+    expect(await widgetFrame(page)).toBe(still);
+    await page.getByRole("button", { name: "Close chat" }).click();
+    await expect(page.getByRole("button", { name: "Open chat" })).toBeFocused();
+    await expect(page.locator(".panel")).toHaveCount(0);
+    await page.context().close();
+  });
+
+  test("an unavailable illustration leaves the chat usable", async ({ browser }) => {
+    const page = await browser.newPage();
+    await page.route("**/gull.js", (route) => route.abort());
     await page.goto(`${server.hostOrigin}/plain`);
-    const launcher = page.getByRole("button", { name: "Open chat" });
-    expect(
-      await launcher.locator("svg").evaluate((element) => element.getAnimations().length),
-    ).toBe(0);
-    await launcher.click();
-    // An operator from an earlier test can still be online, so either text is right here.
-    await expect(page.locator(".scene")).toContainText(/Away, we reply|Online/);
-    expect(await animations(page, ".ship")).toBe(0);
-    const still = await boatPlace(page);
-    expect(still).not.toBe("");
-    await page.waitForTimeout(400);
-    expect(await boatPlace(page)).toBe(still);
-    await context.close();
-  });
-
-  test("asking for less motion while the chat is open stops the sea at once", async ({
-    browser,
-  }) => {
-    const page = await openWidget(browser);
-    const first = await boatPlace(page);
-    await expect.poll(() => boatPlace(page)).not.toBe(first);
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    const still = await boatPlace(page);
-    await page.waitForTimeout(400);
-    expect(await boatPlace(page)).toBe(still);
-    await page.context().close();
-  });
-
-  test("the sea draws at most 30 frames a second", async ({ browser }) => {
-    const page = await openWidget(browser);
-    const places = await page.locator(".sea .float").evaluate(async (element) => {
-      const seen = new Set<string>();
-      const start = performance.now();
-      while (performance.now() - start < 1000) {
-        seen.add((element as HTMLElement).style.transform);
-        await new Promise(requestAnimationFrame);
-      }
-      return seen.size;
-    });
-    expect(places).toBeGreaterThan(10);
-    expect(places).toBeLessThanOrEqual(32);
-    await page.context().close();
+    await page.getByRole("button", { name: "Open chat" }).click();
+    await expect(page.getByText("Send us a message. We will reply here.")).toBeVisible();
+    await sendMessage(page, "Still here");
+    await expect(page.locator(".msg.mine")).toHaveText("Still here");
+    await page.close();
   });
 
   // The gull's scene is a canvas, so a frame of it is its pixels.
@@ -263,10 +295,15 @@ test.describe("reduced motion", () => {
 });
 
 test.describe("the host's options", () => {
-  test("mascot off removes the boat from the chat and keeps the text", async ({ browser }) => {
+  test("mascot off keeps the greeting and skips the illustration", async ({ browser }) => {
     const page = await openWidget(browser, "/no-mascot");
     await expect(page.locator(".scene")).toContainText(/Away, we reply|Online/);
-    await expect(page.locator(".ship")).toHaveCount(0);
+    await expect(page.locator(".pond")).toHaveCount(0);
+    expect(
+      await page.evaluate(() =>
+        performance.getEntriesByType("resource").some((r) => r.name.endsWith("/gull.js")),
+      ),
+    ).toBe(false);
     // The launcher is a setting of its own.
     await expect(page.locator(".launcher.boat")).toHaveCount(1);
     await page.context().close();
@@ -280,10 +317,9 @@ test.describe("the host's options", () => {
     await page.context().close();
   });
 
-  test("theme colors reach the header, the sail and the launcher", async ({ browser }) => {
+  test("theme colors reach the header and the launcher", async ({ browser }) => {
     const context = await browser.newContext();
     const page = await context.newPage();
-    // An unknown team leaves the sail up. An away team would lower it.
     await page.route("**/presence", (route) => route.abort());
     await page.goto(`${server.hostOrigin}/themed`);
     await page.getByRole("button", { name: "Open chat" }).click();
@@ -298,11 +334,6 @@ test.describe("the host's options", () => {
       .locator(".head")
       .evaluate((element) => getComputedStyle(element).color);
     expect(color).toBe("rgb(255, 255, 255)");
-    // WebKit gave a fill="var(...)" attribute the hull's color, so each browser checks this.
-    const sail = await page
-      .locator(".ship svg path.b-s")
-      .evaluate((element) => getComputedStyle(element).fill);
-    expect(sail).toBe("rgb(240, 224, 0)");
     const launcherSail = await page
       .locator(".launcher path.s")
       .evaluate((element) => getComputedStyle(element).fill);
@@ -330,7 +361,14 @@ test.describe("the host's options", () => {
     await page.context().close();
   });
 
-  test("the boat draws under a strict CSP with no violation", async ({ browser }) => {
+  test("the optional illustration stays within its gzip budget", async ({ request }) => {
+    const asset = await request.get(`${server.apiOrigin}/widget/gull.js`);
+    expect(asset.status()).toBe(200);
+    expect(asset.headers()["access-control-allow-origin"]).toBe("*");
+    expect(gzipSync(await asset.body()).length).toBeLessThanOrEqual(6150);
+  });
+
+  test("the interactive gull draws under a strict CSP with no violation", async ({ browser }) => {
     const context = await browser.newContext();
     const page = await context.newPage();
     const violations: string[] = [];
@@ -344,9 +382,7 @@ test.describe("the host's options", () => {
     });
     await page.goto(`${server.hostOrigin}/strict`);
     await page.getByRole("button", { name: "Open chat" }).click();
-    await expect(page.locator(".ship svg")).toBeVisible();
-    // The computed width, because the boat's rocking tilts its bounding box.
-    await expect(page.locator(".ship svg")).toHaveCSS("width", "26px");
+    await expect(page.getByRole("button", { name: "Play with the gull" })).toBeVisible();
     expect(violations).toEqual([]);
     await context.close();
   });

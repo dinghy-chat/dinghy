@@ -2,7 +2,7 @@
 // on its own small canvas over the page, which never takes a click, so it covers no real control.
 import { FISH_DOWN, GULL_FLY, NOTE } from "./gull-sprites.ts";
 import type { Perch, Point } from "./perch.ts";
-import { blit, clearCanvas, PALETTE as P, pixelCanvas } from "./pixel.ts";
+import { blit, clearCanvas, isLessMotion, PALETTE as P, pixelCanvas } from "./pixel.ts";
 
 const FLYER_W = 27;
 const FLYER_H = 24;
@@ -43,12 +43,12 @@ const ease = (part: number) => (part < 0.5 ? 2 * part * part : 1 - (-2 * part + 
 export type Flights = ReturnType<typeof createFlights>;
 
 /** Flights at `scale` CSS pixels per art pixel, on a canvas of their own over the page. */
-export function createFlights(scale: number) {
+export function createFlights(scale: number, layer?: HTMLElement) {
   const flyer = document.createElement("canvas");
   flyer.className = "gull-flyer";
   flyer.hidden = true;
   flyer.setAttribute("aria-hidden", "true");
-  document.body.append(flyer);
+  (layer ?? document.body).append(flyer);
   const ctx = pixelCanvas(flyer, FLYER_W, FLYER_H, scale);
   flyer.style.filter = `drop-shadow(${scale}px ${scale}px 0 ${SHADOW})`;
   let carrying: Carried = null;
@@ -69,17 +69,22 @@ export function createFlights(scale: number) {
 
   /** Moves the bird along an arc, in whole art pixels, so it never blurs between them. */
   function fly(from: Point, to: Point, ms: number, lift: number): Promise<void> {
+    if (isStopped || isLessMotion()) return Promise.resolve();
     heading = to.x >= from.x ? 1 : -1;
     flyer.hidden = false;
     const start = performance.now();
     return new Promise((done) => {
       const step = (now: number) => {
-        if (isStopped) return done();
+        if (isStopped || isLessMotion()) {
+          flyer.hidden = true;
+          return done();
+        }
         const eased = ease(Math.min(1, (now - start) / ms));
         const x = from.x + (to.x - from.x) * eased;
         const y = from.y + (to.y - from.y) * eased - Math.sin(eased * Math.PI) * lift;
-        const left = Math.round(x / scale - FLYER_W / 2) * scale;
-        const top = Math.round(y / scale - FLYER_H / 2) * scale;
+        const origin = layer?.getBoundingClientRect();
+        const left = Math.round((x - (origin?.left ?? 0)) / scale - FLYER_W / 2) * scale;
+        const top = Math.round((y - (origin?.top ?? 0)) / scale - FLYER_H / 2) * scale;
         flyer.style.transform = `translate(${left}px, ${top}px)`;
         drawBird();
         if (now - start < ms) requestAnimationFrame(step);

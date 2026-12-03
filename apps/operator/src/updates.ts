@@ -22,6 +22,13 @@ export interface Update {
 /** Newest first. Add a new entry at the top, in the pull request that makes the change. */
 export const UPDATES: Update[] = [
   {
+    id: "widget-conversation-ux",
+    date: "2026-12-03",
+    kind: "improvement",
+    title: "Preview attachments and keep your place in chat",
+    text: "Visitors can check attachments before sending, return to a draft in the same tab, and read earlier messages while new replies arrive. The larger desktop chat groups replies by speaker. An empty chat shows the interactive inbox gull.",
+  },
+  {
     id: "mobile-workspace-switcher",
     date: "2026-12-03",
     kind: "improvement",

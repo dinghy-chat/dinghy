@@ -688,9 +688,8 @@ const en = {
     "Only choose Hidden if your website has its own button to open the chat. Ask your developer to connect it.",
   widgetRadius: "Corner rounding",
   widgetRadiusValue: "{radius} px",
-  widgetMascot: "Show the boat in the chat",
-  widgetMascotHelp:
-    "Shown in the header when there is no logo, and above the greeting before the first message.",
+  widgetMascot: "Show the gull in an empty chat",
+  widgetMascotHelp: "Visitors can play with the gull before they send their first message.",
   widgetHeaderTitle: "Header",
   widgetHeaderHelp: "The faces beside the chat title, and the line under it.",
   widgetFaces: "Faces",

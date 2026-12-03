@@ -10,9 +10,11 @@ import {
   uploadProblem,
 } from "./compose.ts";
 import { cleanContext } from "./context.ts";
+import { useDraft } from "./draft.ts";
 import "./globals.ts";
 import { type HoursState, hoursState, knownHours } from "./hours.ts";
 import { loadTexts, pickLocale } from "./locale.ts";
+import { EmailSlot, usePanelMotion } from "./motion.tsx";
 import { Choices, type Choosable, PreviewCard, useOutbound, waitingLine } from "./outbound.tsx";
 import { emit, reportConversation } from "./page-events.ts";
 import { useDraftPreview, usePageReports } from "./page-reports.ts";
@@ -29,11 +31,13 @@ import {
   emailLayout,
   type Line,
   type SceneState,
+  type StagedFile,
   sayer,
   startsRun,
 } from "./panel.tsx";
 import { usePresence } from "./presence.ts";
 import { type Quote, quoteOfReply } from "./quote.ts";
+import { useReading } from "./reading.ts";
 import {
   BOT_TYPING_MS,
   CONTEXT_VERSION,
@@ -52,7 +56,6 @@ import { chime, prepareSound } from "./sound.ts";
 import { language, setLanguage, t } from "./text.ts";
 import { larger, useUnread } from "./use-unread.ts";
 
-const NEW_REPLY_SHOWN_MS = 5000;
 const RETRY_LIMIT_MS = 30_000;
 const RECHECK_DELAY_MS = 60_000;
 
@@ -213,13 +216,22 @@ function Chat({
   const highest = useRef(0n);
   const alive = useRef(true);
   const [lines, setLines] = useState<Line[]>([]);
-  const [draft, setDraft] = useState("");
+  const composerDraft = useDraft(publicKey, identity === null && token === null, prefill);
+  const { draft, setOwner } = composerDraft;
   // The quote the next message carries. It shows at once, and the server's copy replaces it.
   const [quoting, setQuoting] = useState<Quote | null>(null);
   const [lost, setLost] = useState(false);
+  const deliveryOrder = useRef({ started: 0, answered: 0 });
   const [problem, setProblem] = useState<string | null>(null);
+  const [files, setFiles] = useState<StagedFile[]>([]);
+  const [uploading, setUploading] = useState<string | null>(null);
+  const sendingFiles = useRef(false);
+  const retries = useRef(new Map<string, () => void>());
+  const retryFiles = useRef<string | null>(null);
+  const recovered = useCallback(() => {
+    for (const retry of [...retries.current.values()]) retry();
+  }, []);
   const [dropping, setDropping] = useState(false);
-  const [newReply, setNewReply] = useState(false);
   // A bot that types a reply: a new object for each notice, so each one restarts the timer.
   const [botTyping, setBotTyping] = useState<{ name: string } | null>(null);
   // True once the replay of history has ended, so only a message that arrives later is "new".
@@ -242,7 +254,6 @@ function Chat({
   // the old stream is aborted, so a late event of the old one cannot move the cursor back.
   const wantsReplay = useRef(false);
   const [replay, setReplay] = useState(0);
-  const log = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const panel = useRef<HTMLElement>(null);
   // Read by the stream's handler, which outlives a render: whether a live reply chimes now.
@@ -261,12 +272,14 @@ function Chat({
       if (stored !== null) setToken(stored);
     };
     addEventListener("storage", onStorage);
+    addEventListener("online", recovered);
     return () => {
       alive.current = false;
       document.removeEventListener("visibilitychange", onVisibility);
       removeEventListener("storage", onStorage);
+      removeEventListener("online", recovered);
     };
-  }, [identity, publicKey]);
+  }, [identity, publicKey, recovered]);
 
   /** Asks the host for a new token now, for a send. It returns null if this identity cannot renew. */
   const renewToken = async (): Promise<string | null> => {
@@ -304,24 +317,6 @@ function Chat({
     };
   }, [identity, renewing, renewAttempt, visible]);
 
-  // The page's message fills an empty box, or takes the place of the page's last message. A draft
-  // the visitor typed or changed stays. Once the visitor edits or sends it, it is theirs.
-  const pageMessage = useRef<string | null>(null);
-  const typeDraft = (value: string) => {
-    pageMessage.current = null;
-    setDraft(value);
-  };
-  useEffect(() => {
-    if (prefill === null) return;
-    setDraft((current) => {
-      if (current.trim() !== "" && current !== pageMessage.current) return current;
-      // Only a message that filled the box counts as the page's, so one it ignored never makes
-      // the visitor's words replaceable.
-      pageMessage.current = prefill.text;
-      return prefill.text;
-    });
-  }, [prefill]);
-
   // Only a visitor with a token has the flag, so one who never chatted stores nothing.
   // While a restore waits for the server, the flag stays, so another reload can still restore.
   useEffect(() => {
@@ -330,8 +325,28 @@ function Chat({
 
   // The panel waits for the saved look, so its words never change after it shows.
   const shown = open && saved !== undefined;
+  const held = usePanelMotion(panel, shown, fullPage);
+  const { log, following, seen, follow } = useReading(shown, delivered);
   // The chat's language is set before the saved look arrives.
   const hasLanguage = saved !== undefined;
+
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const element = panel.current;
+    if (!shown || !viewport || !element) return;
+    const fit = () => {
+      if (viewport.scale !== 1) return;
+      element.style.setProperty("--viewport-height", `${viewport.height}px`);
+      element.style.setProperty("--viewport-top", `${viewport.offsetTop}px`);
+    };
+    fit();
+    viewport.addEventListener("resize", fit);
+    viewport.addEventListener("scroll", fit);
+    return () => {
+      viewport.removeEventListener("resize", fit);
+      viewport.removeEventListener("scroll", fit);
+    };
+  }, [shown]);
 
   useEffect(() => {
     if (!shown || quiet) return;
@@ -340,12 +355,6 @@ function Chat({
     if (matchMedia("(pointer: fine)").matches) input.current?.focus();
     else panel.current?.focus();
   }, [shown, quiet]);
-
-  useEffect(() => {
-    if (!newReply) return;
-    const timer = setTimeout(() => setNewReply(false), NEW_REPLY_SHOWN_MS);
-    return () => clearTimeout(timer);
-  }, [newReply]);
 
   useEffect(() => {
     if (botTyping === null) return;
@@ -382,7 +391,7 @@ function Chat({
     client,
     token,
     openConversation && saved?.typingPreview === true,
-    draft === pageMessage.current ? "" : draft,
+    composerDraft.preview,
   );
 
   // Like the pages, the chat's language and the page's context go only for a visitor who has
@@ -398,18 +407,18 @@ function Chat({
 
   const outbound = useOutbound(context, client, token, {
     open,
-    seeing: shown && visible,
+    seeing: shown && visible && following,
     reveal,
     beat,
   });
-  const serverSaid = useUnread(
+  const { serverSaid, unread, lastRead } = useUnread(
     context,
     client,
     token,
     lines,
     loaded && (open || openConversation),
     shown && visible && loaded,
-    delivered,
+    seen,
     saved,
     outbound.unread,
   );
@@ -435,6 +444,7 @@ function Chat({
         if (replaced) return;
         renewDelay.current = 0;
         knowVisitor(context, me.visitorId);
+        setOwner(me.visitorId);
         // A send during this request leaves a conversation open that this response may not show.
         const hasOpenConversation = me.openConversation || sends.current !== sendsAtStart;
         setOpenConversation(hasOpenConversation);
@@ -497,6 +507,7 @@ function Chat({
     streaming.current = true;
     const controller = new AbortController();
     let retryMs = 1000;
+    let reconnecting = replayed.current;
     if (wantsReplay.current) {
       wantsReplay.current = false;
       cursor.current = null;
@@ -519,6 +530,11 @@ function Chat({
               // An edit or a delete sends a message again, at or below what came before.
               const isNew = seq > highest.current;
               if (isNew) highest.current = seq;
+              if (message.clientId) {
+                if (retryFiles.current !== message.clientId)
+                  retries.current.delete(message.clientId);
+                composerDraft.confirmed(message.clientId);
+              }
               setDelivered((current) => larger(current, seq));
               const fresh =
                 isNew &&
@@ -531,7 +547,7 @@ function Chat({
                 setBotTyping(null);
                 // Only a reply that arrives now, as history replays before ready.
                 if (replayed.current && wantsChime.current) chime();
-                setNewReply(true);
+
                 // A waiting message that went in the conversation was announced when it showed.
                 if (message.outboundId === null || !outbound.announced(message.outboundId)) {
                   emit(context, "message:received", {
@@ -554,6 +570,7 @@ function Chat({
             ready(next) {
               if (controller.signal.aborted) return;
               if (next !== null) cursor.current = next;
+              if (reconnecting) recovered();
               replayed.current = true;
               renewDelay.current = 0;
               setLost(false);
@@ -566,6 +583,7 @@ function Chat({
               // It reads from the start now, so the history is whole.
               partial.current = false;
               highest.current = 0n;
+              setLoaded(false);
               setLines((current) => current.filter((line) => line.seq === null));
             },
           });
@@ -587,6 +605,7 @@ function Chat({
         }
         if (controller.signal.aborted) return;
         setLost(true);
+        reconnecting = true;
         // A refused stream waits as long as the server says. Otherwise, jitter, so clients do not all
         // return at once after an outage.
         await new Promise((resolve) =>
@@ -620,12 +639,6 @@ function Chat({
     setReplay((current) => current + 1);
   }, [open]);
 
-  // Only a new line scrolls down, because a refresh of the image URLs must not move the view.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new line or a shown chat asks for a scroll.
-  useEffect(() => {
-    if (log.current !== null) log.current.scrollTop = log.current.scrollHeight;
-  }, [lines.length, shown]);
-
   const ensureToken = async (): Promise<string> => {
     if (identity !== null) {
       if (token !== null) return token;
@@ -647,6 +660,7 @@ function Chat({
           writeToken(publicKey, created.token);
           setToken(created.token);
           knowVisitor(context, created.visitorId);
+          setOwner(created.visitorId);
         }
         return created.token;
       })
@@ -661,15 +675,27 @@ function Chat({
 
   // The line's first ID is its client ID, so a manual retry cannot create a duplicate. A text
   // answers the outbound messages the visitor read, which go in the conversation first.
-  const deliver = async ({ id: lineId, body, file, quote, button }: Line) => {
-    markLine(lineId, "sending");
+  const deliver = async (
+    { id: lineId, body, quote, button }: Pick<Line, "id" | "body" | "quote" | "button">,
+    file?: File,
+  ) => {
+    const order = ++deliveryOrder.current.started;
+    // A slow answer from an earlier send cannot change the newer permission notice.
+    const permissionResult = (problem: string | null) => {
+      if (order < deliveryOrder.current.answered) return;
+      deliveryOrder.current.answered = order;
+      setProblem(problem);
+    };
+    retries.current.delete(lineId);
+    if (!file) markLine(lineId, "sending");
     const answer = outbound.answer(button);
     try {
       const first = await ensureToken();
+      if (!alive.current) return;
       const post = (token: string) =>
         file === undefined
           ? client.send(token, lineId, body, quote?.id ?? undefined, answer)
-          : client.sendUpload(token, lineId, file);
+          : client.sendUpload(token, lineId, file, quote?.id ?? undefined);
       const sent = await post(first).catch(async (error: unknown) => {
         // A tab open past the token's expiry asks the host for a new one and tries once more.
         // The client ID makes this safe.
@@ -678,6 +704,8 @@ function Chat({
         if (renewed === null) throw error;
         return post(renewed);
       });
+      if (!alive.current) return;
+      composerDraft.confirmed(lineId);
       sends.current += 1;
       if (file === undefined) outbound.answered(answer);
       const seq = BigInt(sent.seq);
@@ -687,51 +715,57 @@ function Chat({
       if (sent.conversationStarted) emit(context, "conversation:started", undefined);
       setOpenConversation(true);
       setChatted(true);
-      // A send that worked means a block was lifted, or the site was allowed again. Another warning,
-      // such as an image that was too large, is about something else and stays.
-      setProblem((current) =>
-        current === t("blocked") || current === t("notHere") ? null : current,
-      );
+      permissionResult(null);
       setLines((current) => merge(current, sent));
     } catch (error) {
-      if (file !== undefined && error instanceof ApiError && REFUSED.includes(error.status)) {
-        setProblem(t(error.code === "storage_full" ? "noRoom" : refusalProblem(error.code, file)));
-        setLines((current) => current.filter((line) => line.id !== lineId));
-        return;
-      }
+      if (!alive.current) return;
       // A block, or a site the workspace no longer serves: its allowed sites changed, or the
       // workspace became read-only or suspended during this visit.
       if (error instanceof ApiError && error.status === 403) {
-        setProblem(t(error.code === "origin_not_allowed" ? "notHere" : "blocked"));
+        permissionResult(t(error.code === "origin_not_allowed" ? "notHere" : "blocked"));
       }
-      markLine(lineId, "failed");
+      throw error;
     }
   };
 
-  /** Shows the visitor's new line at once, before the server confirms it, and sends it. */
-  const sendLine = (body: string, extra: Pick<Line, "file" | "quote" | "button">) => {
-    const line: Line = {
-      id: newClientId(),
-      seq: null,
-      body,
-      attachment: null,
-      fromVisitor: true,
-      author: null,
-      status: "sending",
-      ...extra,
-    };
-    setLines((current) => [...current, line]);
-    void deliver(line);
+  const temporary = (error: unknown) =>
+    error instanceof TypeError || (error instanceof DOMException && error.name === "TimeoutError");
+
+  const sendText = (line: Line) => {
+    void deliver(line).catch((error: unknown) => {
+      markLine(line.id, "failed");
+      if (temporary(error)) retries.current.set(line.id, () => sendText(line));
+    });
   };
 
+  const outgoing = (
+    body: string,
+    extra: Pick<Line, "quote" | "button">,
+    id = newClientId(),
+  ): Line => ({
+    id,
+    seq: null,
+    body,
+    attachment: null,
+    fromVisitor: true,
+    author: null,
+    status: "sending",
+    ...extra,
+  });
+
+  const sendLine = (line: Line) => {
+    setLines((current) => [...current, line]);
+    sendText(line);
+  };
   /** A value button answers with its label. Any other button is the hook's. */
   const choose = (one: Choosable, index: number) => {
     const button = one.buttons[index];
     if (button === undefined || button.url !== undefined || button.dismiss) {
       return outbound.press(one, index);
     }
+    follow();
     outbound.readBy(one, button);
-    sendLine(button.label, { button: { outboundMessageId: one.id, index } });
+    sendLine(outgoing(button.label, { button: { outboundMessageId: one.id, index } }));
   };
 
   // An image's URL expires after 15 minutes. Replaying from the start gives every line a new one.
@@ -746,33 +780,79 @@ function Chat({
     if (viewing !== null) viewer.current?.showModal();
   }, [viewing]);
 
-  const submit = (event: Event) => {
-    event.preventDefault();
-    const body = draft.trim();
-    if (body === "") return;
-    typeDraft("");
-    clearPrefill(null);
-    sendLine(body, { quote: quoting });
-    setQuoting(null);
+  function cancelFileRetry() {
+    if (retryFiles.current !== null) retries.current.delete(retryFiles.current);
+    retryFiles.current = null;
+  }
+
+  const sendBatch = async (batch: StagedFile[], body: string) => {
+    if (sendingFiles.current) return;
+    cancelFileRetry();
+    sendingFiles.current = true;
+
+    try {
+      for (const [index, item] of batch.entries()) {
+        try {
+          setUploading(item.id);
+          await deliver({ body: "", id: item.id, quote: quoting }, item.file);
+        } catch (error) {
+          const refused = error instanceof ApiError && REFUSED.includes(error.status);
+          const reason = refused
+            ? t(error.code === "storage_full" ? "noRoom" : refusalProblem(error.code, item.file))
+            : t("fileRetry");
+          setFiles((current) =>
+            current.map((one) => (one.id === item.id ? { ...one, error: reason, refused } : one)),
+          );
+          if (temporary(error)) {
+            retryFiles.current = item.id;
+            retries.current.set(item.id, () => void sendBatch(batch.slice(index), body));
+          }
+          return;
+        }
+        if (!alive.current) return;
+        setFiles((current) => current.filter((one) => one.id !== item.id));
+      }
+      const id = body ? composerDraft.submit() : null;
+      if (id !== null) {
+        const line = outgoing(body, { quote: quoting }, id);
+        clearPrefill(null);
+        sendLine(line);
+      }
+      setQuoting(null);
+    } finally {
+      sendingFiles.current = false;
+      setUploading(null);
+    }
   };
 
-  const sendFiles = (files: Iterable<File>) => {
-    // Once, before the loop, so a good file cannot erase the warning about the one before it.
-    setProblem(null);
-    for (const file of files) {
+  const submit = (event: Event) => {
+    event.preventDefault();
+    const batch = files.filter((one) => !one.refused);
+    const body = draft.trim();
+    if (sendingFiles.current || (!batch.length && !body)) return;
+    follow();
+    void sendBatch(batch, body);
+  };
+
+  const stageFiles = (selected: Iterable<File>) => {
+    if (sendingFiles.current) return;
+    cancelFileRetry();
+    const additions = Array.from(selected, (file) => {
       const problem = uploadProblem(file, saved?.visitorFiles === true);
-      if (problem !== null) {
-        setProblem(t(problem));
-        continue;
-      }
-      sendLine("", { file });
-    }
+      return { file, id: newClientId(), error: problem && t(problem), refused: problem !== null };
+    });
+    setFiles((current) => [...current, ...additions]);
   };
 
   const saveEmail = async (event: Event) => {
     event.preventDefault();
     try {
+      const form = event.currentTarget as HTMLFormElement;
       await client.saveEmail(await ensureToken(), emailDraft.trim());
+      // Once the focused form is replaced, keep keyboard navigation in the conversation.
+      if (form.contains(context.shadow.activeElement)) {
+        panel.current?.focus({ preventScroll: true });
+      }
       setEmailState("saved");
     } catch (error) {
       // The server checked the address, so only a 400 means it is wrong.
@@ -782,7 +862,7 @@ function Chat({
     }
   };
 
-  if (!shown) {
+  if (saved === undefined || (!shown && !held)) {
     // A card waits for the settings too, for its theme and words, and none shows over the chat.
     if (open || saved === undefined) return null;
     // The page's card goes first, as the page asked for it at this moment. Its text is plain, so
@@ -826,18 +906,12 @@ function Chat({
   }
   const everChatted = chatted || lines.length > 0;
   const closed = hours?.open === false;
-  // In this order, because a lost connection matters most and an empty chat matters least.
-  const sceneState: SceneState = lost
-    ? "lost"
-    : lines.some((line) => line.status === "sending")
-      ? "sending"
-      : newReply
-        ? "reply"
-        : online === false || closed
-          ? "away"
-          : lines.length === 0 && online === null
-            ? "empty"
-            : "waiting";
+  const sceneState: SceneState =
+    online === false || closed
+      ? "away"
+      : lines.length === 0 && online === null
+        ? "empty"
+        : "waiting";
   const say = sayer(saved);
   const mascot = pageOr(context.attribute("mascot"), saved.mascot);
   // Only a visitor the host site did not sign in, only when this server sends email, and never
@@ -865,15 +939,22 @@ function Chat({
   );
   // After the first message, the card, then the line that replaces it, stays in the conversation
   // right after the visitor's first message, so it never reads as a second message box.
-  const emailInLog =
-    emailState === "saved" ? (
-      <EmailSaved email={emailDraft.trim()} />
-    ) : (
-      email.form && email.composer && emailCard
-    );
-  const emailAt = lines.findIndex((line) => line.fromVisitor);
+  const emailInLog = (
+    <EmailSlot
+      view={emailState === "saved" ? "saved" : email.form && email.composer ? "ask" : "empty"}
+    >
+      {emailState === "saved" ? (
+        <EmailSaved email={emailDraft.trim()} />
+      ) : (
+        email.form && email.composer && emailCard
+      )}
+    </EmailSlot>
+  );
+  const fromVisitor = lines.map((line) => line.fromVisitor);
+  const emailAt = fromVisitor.indexOf(true);
   // A message's buttons show until the visitor writes after it, or dismisses it.
-  const answeredAt = lines.map((line) => line.fromVisitor).lastIndexOf(true);
+  const answeredAt = fromVisitor.lastIndexOf(true);
+  const waiting = outbound.waiting.map((one) => ({ one, line: waitingLine(one) }));
   const lineChoices = (line: Line, index: number) => {
     const one = line.outbound;
     if (one === undefined || index < answeredAt || outbound.isHidden(one.id)) return null;
@@ -883,6 +964,7 @@ function Chat({
   return (
     <section
       ref={panel}
+      inert={!shown}
       tabIndex={-1}
       class={`panel${fullPage ? " page" : ""}${dropping ? " drop" : ""}`}
       onDragOver={(event) => {
@@ -896,7 +978,7 @@ function Chat({
         setDropping(false);
         if (!event.dataTransfer?.types.includes("Files")) return;
         event.preventDefault();
-        sendFiles(event.dataTransfer.files);
+        if (email.composer) stageFiles(event.dataTransfer.files);
       }}
       aria-label={say("title")}
       onKeyDown={(event) => {
@@ -908,57 +990,106 @@ function Chat({
         online={online}
         members={members}
         replySeconds={replySeconds}
-        mascot={mascot}
         saved={saved}
         say={say}
         back={closed && hours.reopensAt ? backLine(hours.reopensAt, new Date()) : undefined}
         {...(fullPage ? {} : { onClose: () => setOpen(false) })}
       />
-      <div class="log" role="log" aria-live="polite" ref={log}>
-        {lines.length === 0 && outbound.waiting.length === 0 && (
-          <EmptyLog mascot={mascot} greeting={say("empty")} />
-        )}
-        {lines.map((line, index) => (
-          <Fragment key={line.id}>
-            <ChatLine
-              line={line}
-              showAuthor={startsRun(lines, index)}
-              onView={() => setViewing(line.id)}
-              onUploadError={refreshUploads}
-              onRetry={() => void deliver(line)}
-              onReply={
-                line.fromVisitor || line.note || line.gone || line.seq === null || !openConversation
-                  ? undefined
-                  : () => {
-                      setQuoting(quoteOfReply(line));
-                      input.current?.focus();
-                    }
-              }
+      <div class="log" tabIndex={-1} role="log" aria-live={loaded ? "polite" : "off"} ref={log}>
+        <div class="history">
+          {lines.length === 0 && outbound.waiting.length === 0 && (
+            <EmptyLog
+              base={base}
+              mascot={mascot && (token === null || loaded)}
+              greeting={say("empty")}
             />
-            {lineChoices(line, index)}
-            {index === emailAt && emailInLog}
-          </Fragment>
-        ))}
-        {emailAt === -1 && emailInLog}
-        {outbound.waiting.map((one, index) => (
-          <Fragment key={one.id}>
-            <ChatLine
-              line={waitingLine(one)}
-              showAuthor={startsRun(
-                [...lines, ...outbound.waiting.map(waitingLine)],
-                lines.length + index,
-              )}
-              onView={() => {}}
-              onUploadError={refreshUploads}
-              onRetry={() => {}}
-            />
-            <Choices one={one} onPress={(choice) => choose(one, choice)} />
-          </Fragment>
-        ))}
-        {botTyping !== null && (
-          <div class="notice">{t("botTyping").replace("{name}", botTyping.name)}</div>
-        )}
+          )}
+          {lines.map((line, index) => {
+            const previous = lines[index - 1];
+            const showAuthor = startsRun(line, previous);
+            const newTurn = line.fromVisitor !== previous?.fromVisitor || showAuthor;
+            return (
+              <div
+                class={newTurn ? "entry turn" : "entry"}
+                key={line.id}
+                data-seq={line.seq?.toString()}
+              >
+                <ChatLine
+                  line={line}
+                  showAuthor={showAuthor}
+                  onView={() => setViewing(line.id)}
+                  onUploadError={refreshUploads}
+                  onRetry={() => sendText(line)}
+                  onReply={
+                    line.fromVisitor ||
+                    line.note ||
+                    line.gone ||
+                    line.seq === null ||
+                    !openConversation
+                      ? undefined
+                      : () => {
+                          if (sendingFiles.current) return;
+                          cancelFileRetry();
+                          setQuoting(quoteOfReply(line));
+                          input.current?.focus();
+                        }
+                  }
+                />
+                {lineChoices(line, index)}
+                {index === emailAt && emailInLog}
+              </div>
+            );
+          })}
+          {emailAt === -1 && emailInLog}
+          {waiting.map(({ one, line }, index) => (
+            <Fragment key={one.id}>
+              <ChatLine
+                line={line}
+                showAuthor={startsRun(line, waiting[index - 1]?.line ?? lines.at(-1))}
+                onView={() => {}}
+                onUploadError={refreshUploads}
+                onRetry={() => {}}
+              />
+              <Choices one={one} onPress={(choice) => choose(one, choice)} />
+            </Fragment>
+          ))}
+          {botTyping !== null && (
+            <div class="notice">{t("botTyping").replace("{name}", botTyping.name)}</div>
+          )}
+        </div>
       </div>
+      {!following && unread > 0 && (
+        <button
+          class="jump"
+          type="button"
+          onClick={() => {
+            const element = log.current;
+            if (!element) return;
+            const next = lines.find(
+              (line) =>
+                !line.fromVisitor &&
+                !line.read &&
+                !line.note &&
+                !line.gone &&
+                line.seq !== null &&
+                line.seq > lastRead,
+            );
+            const entry = next && element.querySelector(`[data-seq="${next.seq}"]`);
+            element.focus({ preventScroll: true });
+            element.scrollTop += entry
+              ? entry.getBoundingClientRect().top - element.getBoundingClientRect().top
+              : element.scrollHeight;
+          }}
+        >
+          {"↓ "}
+          {t("newReply")}
+        </button>
+      )}
+      {lost && (
+        <div class="notice" role="status">
+          {t("reconnecting")}
+        </div>
+      )}
       {viewing !== null && (
         // biome-ignore lint/a11y/useKeyWithClickEvents: Escape closes a dialog.
         <dialog
@@ -978,19 +1109,33 @@ function Chat({
           {problem}
         </div>
       )}
-      {email.form && !email.composer && emailCard}
-      {email.composer && (
-        <Composer
-          draft={draft}
-          inputRef={input}
-          onDraft={typeDraft}
-          onSubmit={submit}
-          onFiles={sendFiles}
-          filesAllowed={saved.visitorFiles}
-          quoting={quoting}
-          onUnquote={() => setQuoting(null)}
-        />
-      )}
+      <EmailSlot dock view={email.composer ? "compose" : email.form ? "ask" : "empty"}>
+        {email.form && !email.composer && emailCard}
+        {email.composer && (
+          <Composer
+            draft={draft}
+            inputRef={input}
+            files={files}
+            uploading={uploading}
+            onRemove={(id) => {
+              cancelFileRetry();
+              setFiles((current) => current.filter((one) => one.id !== id));
+            }}
+            onDraft={(value) => {
+              cancelFileRetry();
+              composerDraft.type(value);
+            }}
+            onSubmit={submit}
+            onFiles={stageFiles}
+            filesAllowed={saved.visitorFiles}
+            quoting={quoting}
+            onUnquote={() => {
+              cancelFileRetry();
+              setQuoting(null);
+            }}
+          />
+        )}
+      </EmailSlot>
       <Branding />
     </section>
   );

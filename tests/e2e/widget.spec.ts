@@ -1,5 +1,6 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
+import type { DinghyApi } from "../../packages/widget/src/shared.ts";
 
 const SNIPPET = '<script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>';
 const PLAIN = `<!doctype html><title>Host</title><h1>Host</h1>${SNIPPET}`;
@@ -37,6 +38,12 @@ test.beforeAll(async () => {
   server = await startE2EServer(
     {
       "/plain": { html: PLAIN },
+      "/phone": {
+        html: PLAIN.replace(
+          "<title>",
+          '<meta name="viewport" content="width=device-width, initial-scale=1"><title>',
+        ),
+      },
       "/hostile": { html: HOSTILE, csp: STRICT_CSP },
       "/strictest": { html: PLAIN, csp: STRICTEST_CSP },
       "/queued": {
@@ -123,9 +130,8 @@ test("the host page's CSS does not change the widget", async ({ page }) => {
   await page.goto(`${server.hostOrigin}/hostile`);
   await expect(launcher(page)).toBeVisible();
   await launcher(page).click();
-  const box = await input(page).boundingBox();
-  // One line of 21px and 5px above and below, inside the message box.
-  expect(box?.height).toBe(31);
+  // The host cannot change the layout height, even during the panel’s opening transform.
+  await expect(input(page)).toHaveCSS("height", "31px");
   const style = await input(page).evaluate((element) => {
     const computed = getComputedStyle(element);
     return { fontSize: computed.fontSize, color: computed.color };
@@ -269,7 +275,7 @@ test("after the first message, the email question is a card in the conversation"
 
   // The card follows the visitor's first message in the log, and the message box stays alone.
   const card = page.getByRole("form", { name: "Get replies by email" });
-  await expect(page.getByRole("log").locator(".mine + .card")).toHaveCount(1);
+  await expect(page.getByRole("log").locator(".mine + .email-slot > .card")).toHaveCount(1);
   await expect(card).toContainText("We'll email you when we reply, if you have left the page.");
   await expect(page.locator(".compose input[type=email]")).toHaveCount(0);
   await expect(input(page)).toBeFocused();
@@ -886,8 +892,14 @@ test("on a phone, the open chat fills the screen, and on a computer it floats", 
     const page = await context.newPage();
     await page.goto(`${server.hostOrigin}/plain`);
     await launcher(page).click();
-    const box = await page.getByRole("region", { name: "Chat with us" }).boundingBox();
-    expect(box !== null && box.x === 0 && box.y === 0 && box.width === width).toBe(full);
+    const panel = page.getByRole("region", { name: "Chat with us" });
+    await expect(panel).toBeVisible();
+    await expect
+      .poll(async () => {
+        const box = await panel.boundingBox();
+        return box !== null && box.x === 0 && box.y === 0 && box.width === width;
+      })
+      .toBe(full);
     await context.close();
   }
 });
@@ -1032,3 +1044,105 @@ for (const [name, init] of [
     await expect(input(page)).toHaveValue("unfinished");
   });
 }
+
+test("reading earlier replies keeps the scroll position and unread receipt", async ({ page }) => {
+  await page.goto(`${server.hostOrigin}/plain`);
+  await sendMessage(page, Array.from({ length: 60 }, (_, i) => `Step ${i + 1}`).join("\n"));
+  const log = page.getByRole("log");
+  await log.evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  const reads: bigint[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/read")) reads.push(BigInt(request.postDataJSON().seq));
+  });
+  const sequence = await server.reply("The next step");
+  const jump = page.getByRole("button", { name: "New reply" });
+  await expect(jump).toBeVisible();
+  expect(await log.evaluate((element) => element.scrollTop)).toBe(0);
+  expect(reads.some((seq) => seq >= sequence)).toBe(false);
+  await jump.click();
+  await expect(page.getByText("The next step", { exact: true })).toBeInViewport();
+  await expect.poll(() => reads.some((seq) => seq >= sequence)).toBe(true);
+  await expect(jump).toHaveCount(0);
+  await log.evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  await expect.poll(() => log.evaluate((element) => element.scrollTop)).toBe(0);
+  await input(page).fill("My next step");
+  await input(page).press("Enter");
+  await expect(page.getByText("My next step", { exact: true })).toBeInViewport();
+});
+
+test("reconnecting retries a network failure once and leaves a refusal alone", async ({ page }) => {
+  await page.goto(`${server.hostOrigin}/plain`);
+  await sendMessage(page, "Start a chat");
+  const ids: string[] = [];
+  const firstAnswer = Promise.withResolvers<void>();
+  await page.evaluate(() => {
+    const { Dinghy } = window as Window & { Dinghy: DinghyApi };
+    Dinghy.on("message:sent", ({ body }) => {
+      document.body.dataset.lastSent = body ?? "";
+    });
+  });
+  let refused = false;
+  await page.route("**/messages", async (route) => {
+    ids.push(route.request().postDataJSON().clientId);
+    if (refused)
+      return route.fulfill({
+        status: 403,
+        headers: { "access-control-allow-origin": server.hostOrigin },
+        json: { error: { code: "blocked" } },
+      });
+    if (ids.length === 1) return route.abort();
+    const response = await route.fetch();
+    await firstAnswer.promise;
+    return route.fulfill({ response });
+  });
+  await input(page).fill("Try after reconnect");
+  await input(page).press("Enter");
+  await expect(page.getByRole("button", { name: "Not sent" })).toBeVisible();
+  await page.evaluate(() => dispatchEvent(new Event("online")));
+  await expect(page.getByRole("button", { name: "Not sent" })).toHaveCount(0);
+  await expect.poll(() => ids.length).toBe(2);
+  expect(ids[0]).toBe(ids[1]);
+  refused = true;
+  await input(page).fill("Refused");
+  await input(page).press("Enter");
+  const notice = page.getByText("You cannot send messages in this chat.");
+  try {
+    await expect(notice).toBeVisible();
+  } finally {
+    firstAnswer.resolve();
+  }
+  await expect(page.locator("body")).toHaveAttribute("data-last-sent", "Try after reconnect");
+  await expect(notice).toBeVisible();
+  await page.evaluate(() => dispatchEvent(new Event("online")));
+  await expect(page.getByRole("button", { name: "Not sent" })).toBeVisible();
+  expect(ids).toHaveLength(3);
+});
+
+test("phone controls stay inside a narrow viewport and leave room for typing", async ({
+  browser,
+  browserName,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 360, height: 640 },
+    isMobile: browserName !== "firefox",
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+  await page.goto(`${server.hostOrigin}/phone`);
+  await launcher(page).click();
+  await input(page).tap();
+  for (const selector of [".box .tool:first-child", ".send", ".head .x"]) {
+    const rect = await page.locator(selector).boundingBox();
+    expect(rect?.height).toBeGreaterThanOrEqual(44);
+    expect(rect?.width).toBeGreaterThanOrEqual(44);
+  }
+  await expect(page.getByRole("button", { name: "Add an emoji" })).toHaveCount(0);
+  await input(page).fill("On a phone");
+  await page.getByRole("button", { name: "Send", exact: true }).tap();
+  await expect(page.getByText("On a phone", { exact: true })).toBeVisible();
+  await context.close();
+});

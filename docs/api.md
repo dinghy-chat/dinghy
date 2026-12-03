@@ -223,7 +223,7 @@ For that event, the server downloads the raw email with `GET /mailboxes/{id}/inb
 | `theme` | `light`, `dark` or `auto`, which follows the visitor's device |
 | `launcher` | `bubble`, `label`, `square`, `boat` or `hidden` |
 | `radius` | The corners in pixels, a whole number from 0 to 24 |
-| `mascot` | Whether the open chat shows the boat |
+| `mascot` | Whether an empty chat shows the gull |
 | `emailAsk` | `off`, `after_first` or `before_first`: when a signed-out visitor is asked for an email |
 | `transcript` | Whether a visitor with an email gets the conversation by email 5 minutes after it closes, when someone on the team replied since the last transcript. A reopen within the 5 minutes cancels it, and a later close sends only the messages since the last transcript the visitor got |
 | `sound` | Whether the widget plays a soft chime for a reply that arrives while the chat is closed or its tab is hidden |

@@ -1,9 +1,8 @@
 /** @jsxImportSource preact */
 // The chat's panel, as pieces that hold no state of their own. The chat puts them together, and so
 // does the operator app's preview of the Widget tab, so both show the same widget.
-import { type ComponentChildren, Fragment, h, type RefObject } from "preact";
+import { Fragment, h, type RefObject } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { BOAT_CSS, type BoatKind, boatSvg } from "./boat.ts";
 import type { Attachment, LinkCard } from "./client.ts";
 import {
   acceptedFiles,
@@ -17,7 +16,6 @@ import {
 import { EMOJIS, insertEmoji, SMILEY_ICON } from "./emoji.ts";
 import { renderMarkdown } from "./markdown.ts";
 import { type Quote, quoteStandIn } from "./quote.ts";
-import { FAR, MIDDLE, NEAR, type SeaOptions, startSea } from "./sea.ts";
 import {
   DEFAULT_COLORS,
   MESSAGE_MAX,
@@ -33,7 +31,7 @@ import { language, type TextId, t } from "./text.ts";
  * color stays, and the default one turns lighter, so the visitor's messages stand out.
  */
 const DARK =
-  "color-scheme:dark;--primary:var(--d-primary,#24456e);--paper:#14263b;--ink:#e8eef5;--fog:#1d3350;--sand:#0e1d2f;--line:#253a55;--mute:#9db0c6;--bad:#ff8077;--choice:var(--ink)";
+  "color-scheme:dark;--primary:var(--d-primary,#24456e);--paper:#14263b;--ink:#e8eef5;--fog:#1d3350;--sand:#0e1d2f;--line:#253a55;--mute:#9db0c6;--bad:#ff8077;--focus:#8cb7ff;--choice:var(--ink)";
 
 const { primary: PRIMARY, accent: ACCENT } = DEFAULT_COLORS;
 
@@ -41,9 +39,9 @@ const { primary: PRIMARY, accent: ACCENT } = DEFAULT_COLORS;
 // no white edge where the browser blends the panel with the head it clips.
 export const CSS = `
 *{box-sizing:border-box;scrollbar-width:thin}
-.panel,.preview{--primary:var(--d-primary,${PRIMARY});--paper:#fff;--ink:#0b2239;--fog:#f1f3f6;--sand:#faf8f2;--line:#e6e8ec;--mute:#5f6e80;--bad:#c62a21;--choice:var(--primary);color:var(--ink);scrollbar-color:color-mix(in srgb,var(--primary) 60%,var(--line)) transparent;font:14.5px/21px var(--dinghy-font,system-ui,-apple-system,Segoe UI,Roboto,sans-serif)}
-.panel{position:absolute;right:0;bottom:0;display:flex;flex-direction:column;width:370px;max-width:calc(100vw - var(--d-x,16px) - 16px);height:560px;max-height:calc(100vh - var(--d-y,16px) - 16px);background:linear-gradient(var(--primary) 0 40px,var(--paper) 40px);border-radius:var(--dinghy-radius,var(--d-radius,16px));overflow:hidden;box-shadow:0 2px 6px rgb(13 34 64/.08),0 24px 56px rgb(13 34 64/.22)}
-.head{display:flex;align-items:center;gap:8px;padding:10px 8px 10px 14px;background:var(--primary);color:var(--d-primary-text,#fff)}
+.panel,.preview{--primary:var(--d-primary,${PRIMARY});--paper:#fff;--ink:#0b2239;--fog:#f1f3f6;--sand:#faf8f2;--line:#e6e8ec;--mute:#5f6e80;--bad:#c62a21;--choice:var(--primary);--focus:#1b60bd;color:var(--ink);scrollbar-color:color-mix(in srgb,var(--primary) 60%,var(--line)) transparent;font:14.5px/21px var(--dinghy-font,system-ui,-apple-system,Segoe UI,Roboto,sans-serif)}
+.panel{transform-origin:bottom right;position:absolute;right:0;bottom:0;display:flex;flex-direction:column;width:400px;max-width:calc(100vw - var(--d-x,16px) - 16px);height:620px;max-height:calc(100vh - var(--d-y,16px) - 16px);background:linear-gradient(var(--primary) 0 40px,var(--paper) 40px);border-radius:var(--dinghy-radius,var(--d-radius,16px));overflow:hidden;box-shadow:0 2px 6px rgb(13 34 64/.08),0 24px 56px rgb(13 34 64/.22)}
+.head{display:flex;align-items:center;gap:8px;padding:12px 12px 12px 16px;background:var(--primary);color:var(--d-primary-text,#fff)}
 .scene{flex:1;min-width:0;display:flex;align-items:center;gap:10px}
 .scene>div{min-width:0}
 .scene b,.scene small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -52,27 +50,14 @@ export const CSS = `
 .scene small::before{content:"";display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:currentColor;opacity:.55;vertical-align:1px}
 .on small::before{background:#2fd08a;opacity:1}
 .scene small+small::before{content:none}
-.sea,.port{position:relative;flex:none;width:36px;height:36px;overflow:hidden;background:#ffc917;border-radius:50%}
 .logo{flex:none;width:36px;height:36px;border-radius:10px;object-fit:contain;background:#fff}
-.sea canvas,.port canvas{position:absolute;left:0;top:0;width:100%;height:100%}
-.float{position:absolute;left:0;top:0;z-index:1;transform-origin:50% 88%}
-.sea-front{z-index:2}
-.ship,.hull{display:block;animation:bob 3.4s ease-in-out infinite}
-.ship svg,.hull svg{display:block}
-.parcel{position:absolute;left:8px;top:14px;z-index:3;width:7px;height:6px;border-radius:1.5px;background:#fff;animation:send 1.2s ease-out infinite}
-.moon{position:absolute;right:7px;top:6px;width:9px;height:9px;border-radius:50%;background:#fff8df}
-.away .ship,.empty-state .ship{animation-duration:4.8s}
-.lost .ship{transform-origin:50% 85%;animation:rock 1s ease-in-out infinite}
-@keyframes bob{50%{transform:translateY(-2px) rotate(-2deg)}}
-@keyframes rock{0%,100%{transform:rotate(-8deg)}50%{transform:rotate(8deg)}}
-@keyframes send{from{transform:translate(0,0);opacity:1}to{transform:translate(24px,-10px);opacity:0}}
-@media (prefers-reduced-motion:reduce){.ship,.lost .ship,.parcel,.hull{animation:none}}
-.log{flex:1;display:flex;flex-direction:column;gap:7px;padding:16px;overflow-y:auto;background:var(--sand)}
+.log{flex:1;display:flex;flex-direction:column;gap:7px;padding:20px 16px;overflow-y:auto;background:var(--sand)}
+.history,.entry{display:flex;flex-direction:column;gap:7px;flex:none}.history{min-height:100%;gap:0}.history>:not(:first-child){margin-top:7px}.entry{gap:4px}.entry+.entry{margin-top:4px}.entry+.turn{margin-top:16px}.entry .who{margin-top:0}.jump{align-self:center;background:var(--primary);color:var(--d-primary-text,#fff);border:0;border-radius:20px;padding:7px 14px;font:inherit;cursor:pointer}
 .empty{margin:auto 0;display:grid;justify-items:center;gap:12px;color:var(--mute);text-align:center}
 .empty p{margin:0}
-.port{width:150px;height:100px;border-radius:26px}
-.sun{position:absolute;left:calc(78% - 12px);top:34px;width:24px;height:24px;border-radius:50%;background:#fff8df;box-shadow:0 0 0 5px rgb(255 248 223/.4)}
-.msg{align-self:flex-start;max-width:84%;padding:9px 13px;border-radius:18px 18px 18px 5px;background:var(--paper);box-shadow:0 1px 2px rgb(13 34 64/.08);overflow-wrap:anywhere;white-space:pre-wrap}
+.pond{position:relative;display:block;border:0;padding:0;background:transparent;line-height:0;cursor:pointer;border-radius:8px}.pond:disabled{visibility:hidden;width:220px;height:156px}.pond canvas{display:block;image-rendering:pixelated}.pond .gull-flyer{position:absolute;top:0;left:0;pointer-events:none}.pond[hidden],.pond [hidden]{display:none}
+.email-slot{display:flow-root;flex:none}.email-slot:empty{display:none}.entry .email-slot:not(:empty){margin-top:8px}
+.msg{font-size:15px;align-self:flex-start;max-width:84%;padding:9px 13px;border-radius:18px 18px 18px 5px;background:var(--paper);box-shadow:0 1px 2px rgb(13 34 64/.08);overflow-wrap:anywhere;white-space:pre-wrap}
 .msg :where(p,ul,ol,pre,blockquote){margin:0}.msg blockquote{padding:6px 10px;border-radius:10px;background:rgb(127 127 127/.14)}.msg>*+*{margin-top:10px}.msg ul,.msg ol{padding-left:20px}
 .msg pre,.msg code{font:13px/1.4 ui-monospace,monospace}.msg code{padding:0 3px;border-radius:4px;background:rgb(127 127 127/.18)}.msg pre code{display:block;padding:6px 8px;overflow-x:auto}.msg a{color:inherit}
 .doc{display:flex;align-items:center;gap:8px;text-decoration:none}.doc>*+*{margin-top:0}.doc span{min-width:0}.doc small{flex:none;opacity:.7}
@@ -86,20 +71,20 @@ export const CSS = `
 .x{display:grid;place-items:center;flex:none;width:32px;height:32px;padding:0;border:0;border-radius:8px;background:none;color:inherit;cursor:pointer;opacity:.85}
 .x:hover{opacity:1;background:rgb(255 255 255/.16)}
 .retry{font:inherit;border:0;padding:0;background:transparent;cursor:pointer;color:var(--bad);font-size:12.5px;line-height:16px;text-decoration:underline;align-self:flex-end}
-button:focus-visible{outline:2px solid var(--d-accent,${ACCENT});outline-offset:1px}
+button:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
 input:focus-visible{outline:2px solid #1f6bff;outline-offset:-1px}
 .head button:focus-visible{outline-color:currentColor}
 form{display:flex;align-items:flex-end;gap:10px;padding:10px 12px 12px;border-top:1px solid var(--line)}
 input{flex:1;min-width:0;font:inherit;color:inherit;background:var(--fog);border:1px solid transparent;border-radius:22px;padding:11px 16px}
-.compose{display:block;padding:8px 12px;border:0}
+.compose{display:block;padding:12px 16px 6px;border:0}
 .box{display:flex;align-items:flex-end;gap:4px;padding:5px;border:1px solid var(--line);border-radius:14px;background:var(--paper);box-shadow:0 1px 2px rgb(13 34 64/.05)}
-.box:focus-within{border-color:var(--d-accent,${ACCENT});box-shadow:0 0 0 3px color-mix(in srgb,var(--d-accent,${ACCENT}) 22%,transparent)}
+.box:focus-within{border-color:var(--focus);box-shadow:0 0 0 2px var(--focus)}
 textarea{flex:1;min-width:0;max-height:117px;margin:0 2px;padding:5px 0;font:inherit;color:inherit;background:none;border:0;outline:0;resize:none}
 .tool{display:grid;place-items:center;flex:none;width:32px;height:32px;padding:0;border:0;border-radius:9px;background:none;color:var(--mute);cursor:pointer}
 .tool:hover{background:var(--fog);color:var(--ink)}
 .tool .duo{fill:currentColor;opacity:.2}
-.send.on{background:var(--d-accent,${ACCENT});color:var(--d-accent-text,#fff)}
-.send.on:hover{filter:brightness(.92)}
+.send:enabled{background:var(--d-accent,${ACCENT});color:var(--d-accent-text,#fff)}
+.send:enabled:hover{filter:brightness(.92)}
 .msg{position:relative}
 .re{position:absolute;left:100%;top:50%;margin:-16px 0 0 2px;opacity:0}
 .msg:hover .re,.re:focus-visible{opacity:1}
@@ -123,22 +108,20 @@ dialog{max-width:none;max-height:none;padding:0;border:0;background:transparent;
 dialog::backdrop{background:rgb(11 34 57/.85)}
 dialog img{display:block;max-width:95vw;max-height:95svh}
 .panel.page{inset:0;margin:auto;width:100%;max-width:720px;height:auto;max-height:none;border-radius:0}
-@media (max-width:480px){.panel:not(.page){position:fixed;inset:0;width:100%;max-width:none;height:100%;height:100dvh;max-height:none;border-radius:0}textarea,input{font-size:16px}.panel:not(.page) .head{padding-top:max(10px,env(safe-area-inset-top))}.panel:not(.page)>:last-child{padding-bottom:max(12px,env(safe-area-inset-bottom))}}
+@media (max-width:480px){.panel.page{height:var(--viewport-height,100dvh);top:var(--viewport-top,0px);bottom:auto}.box .tool,.head .x{width:44px;height:44px}.box .emoji{display:none}.box{align-items:center}.panel:not(.page){--enter-panel:translateY(12px);position:fixed;inset:0;width:100%;max-width:none;height:100%;height:var(--viewport-height,100dvh);top:var(--viewport-top,0px);max-height:none;border-radius:0}textarea,input{font-size:16px}.panel:not(.page) .head{padding-top:max(12px,env(safe-area-inset-top))}.panel:not(.page)>:last-child{padding-bottom:max(12px,env(safe-area-inset-bottom))}}
 .panel:focus{outline:none}
-:host([data-side=left]) .panel{right:auto;left:0}
+:host([data-side=left]) .panel{right:auto;left:0;transform-origin:bottom left}
 .opened{display:none!important}
 .badge{position:absolute;top:-3px;right:-3px;min-width:22px;height:22px;padding:0 4px;box-sizing:border-box;border-radius:11px;background:#e5352b;color:#fff;box-shadow:0 0 0 2px #fff;font:700 12px/22px system-ui,sans-serif;text-align:center}
 .panel.drop{outline:3px dashed var(--d-accent,${ACCENT});outline-offset:-6px}
-.compose{position:relative}
+.compose{position:relative}.tray{max-height:min(140px,25vh);overflow:auto}.staged{display:flex;align-items:center;gap:8px;padding:4px 6px;background:var(--fog);border-radius:8px;margin-bottom:4px}.staged>div{flex:1;min-width:0;overflow-wrap:anywhere}.staged small{display:block}.staged canvas{width:36px;height:36px}.tool:disabled{opacity:.55;cursor:default}
 .emojis{position:absolute;left:8px;right:8px;bottom:100%;margin:0;min-width:0;display:grid;grid-template-columns:repeat(8,1fr);gap:2px;padding:6px;background:var(--paper);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 24px rgb(13 34 64/.18)}
 .emojis button{height:36px;padding:0;border:0;border-radius:8px;background:none;font-size:20px;cursor:pointer}
 .emojis button:hover{background:var(--fog)}
-.file{position:absolute;width:1px;height:1px;padding:0;border:0;opacity:0;overflow:hidden;pointer-events:none}
-.card{display:block;align-self:stretch;margin:6px 0;padding:12px 14px;border:0;border-radius:16px;background:color-mix(in srgb,var(--primary) 7%,var(--paper));box-shadow:0 1px 2px rgb(13 34 64/.08)}
-.card .who{margin:0;color:var(--ink);font-weight:600}
+.card{display:block;align-self:stretch;margin:0;padding:14px 16px;border:1px solid var(--line);border-radius:16px;background:var(--paper)}
+.dock>.card{margin:8px 16px}.card .who{margin:0;color:var(--ink);font-weight:600}
 .card p{margin:4px 0 0;font-size:13px;line-height:18px;color:var(--mute)}
 .card .bad{color:var(--bad)}
-.card .face svg{width:18px;height:auto}
 .row{display:flex;gap:8px;margin-top:10px}
 .card input{padding:9px 14px;background:var(--paper);border-color:var(--line)}
 .notice{padding:7px 16px;font-size:12.5px;line-height:16px;color:var(--mute);border-top:1px solid var(--line)}
@@ -149,13 +132,13 @@ dialog img{display:block;max-width:95vw;max-height:95svh}
 .faces .face{width:26px;height:26px;margin-left:-6px;box-shadow:0 0 0 2px var(--primary)}
 .faces>span{position:relative;display:flex}
 .faces i{position:absolute;z-index:1;right:-1px;bottom:-1px;width:8px;height:8px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 2px var(--primary)}
-.brand{display:block;padding:0 12px 8px;font-size:11px;line-height:14px;color:var(--mute);text-align:center;text-decoration:none}
+.brand{display:block;padding:0 12px 10px;font-size:11px;line-height:14px;color:var(--mute);text-align:center;text-decoration:none}
 .brand:hover{text-decoration:underline}
 :host([data-theme=dark]) :is(.panel,.preview){${DARK}}
 @media (prefers-color-scheme:dark){:host([data-theme=auto]) :is(.panel,.preview){${DARK}}}
 .preview{position:absolute;right:0;bottom:76px;display:flex;flex-direction:column;gap:6px;width:300px;max-width:calc(100vw - var(--d-x,16px) - 16px);padding:14px 16px;border-radius:16px;background:var(--paper);box-shadow:0 2px 6px rgb(13 34 64/.08),0 16px 40px rgb(13 34 64/.2)}
 .launcher[style*=none]~div .preview{bottom:0}
-:host([data-side=left]) .preview{right:auto;left:0}
+:host([data-side=left]) .preview{right:auto;left:0;transform-origin:bottom left}
 .preview .x{position:absolute;top:6px;right:6px;width:28px;height:28px;color:var(--mute)}
 .peek{display:flex;flex-direction:column;gap:6px;padding-right:24px;cursor:pointer}
 .preview .who{margin:0}
@@ -166,7 +149,6 @@ dialog img{display:block;max-width:95vw;max-height:95svh}
 .choices button:hover{background:var(--fog)}
 @media (prefers-reduced-motion:no-preference){.preview{animation:rise .2s ease-out}}
 @keyframes rise{from{transform:translateY(8px);opacity:0}}
-${BOAT_CSS}
 `;
 
 /** A Phosphor Icons (MIT) duotone path pair: the light layer, then the main one. */
@@ -216,8 +198,6 @@ export interface Line {
   seq: bigint | null;
   body: string;
   attachment: Attachment | null;
-  /** Held until the server confirms it, so a retry can send it again. */
-  file?: File;
   fromVisitor: boolean;
   /** Null for the visitor's own message. */
   author: Author | null;
@@ -235,67 +215,7 @@ export interface Line {
   outbound?: { id: string; buttons: OutboundButton[] };
 }
 
-export type SceneState = "waiting" | "sending" | "reply" | "away" | "lost" | "empty";
-
-/** Each state has text, so it means the same with mascot: false and with no animation. */
-const SCENES: Record<SceneState, { boat: BoatKind; text: TextId }> = {
-  waiting: { boat: "sail", text: "waiting" },
-  sending: { boat: "sail", text: "sceneSending" },
-  reply: { boat: "flag", text: "newReply" },
-  away: { boat: "sail", text: "teamAway" },
-  lost: { boat: "sail", text: "reconnecting" },
-  // The greeting shows in the chat itself, so the header keeps to one short line.
-  empty: { boat: "sail", text: "waiting" },
-};
-
-// The landing page's three swells, in the header's round window and in the empty chat.
-const HEAD_SEA: SeaOptions = {
-  layers: [
-    { level: 0.6, swell: 1, ...FAR },
-    { level: 0.75, swell: 1.2, ...MIDDLE },
-    { level: 0.9, swell: 1.2, ...NEAR },
-  ],
-  boatLayer: 1,
-  boatAt: 0.5,
-  drift: 2,
-};
-const PORT_SEA: SeaOptions = {
-  layers: [
-    { level: 0.56, swell: 1.8, ...FAR },
-    { level: 0.72, swell: 2, ...MIDDLE },
-    { level: 0.88, swell: 2, ...NEAR },
-  ],
-  boatLayer: 1,
-  boatAt: 0.42,
-  drift: 6,
-  sunAt: 0.78,
-};
-
-/** A boat on moving swell. The text beside it says the same. */
-function Sea(props: {
-  class: string;
-  options: SeaOptions;
-  boat: string;
-  boatClass: string;
-  children?: ComponentChildren;
-}) {
-  const host = useRef<HTMLDivElement>(null);
-  useEffect(
-    () => (host.current ? startSea(host.current, props.options) : undefined),
-    [props.options],
-  );
-  return (
-    <div class={props.class} ref={host} aria-hidden="true">
-      {props.children}
-      <canvas class="sea-back" />
-      <span class="float">
-        {/* biome-ignore lint/security/noDangerouslySetInnerHtml: a fixed string from boat.ts. */}
-        <span class={props.boatClass} dangerouslySetInnerHTML={{ __html: props.boat }} />
-      </span>
-      <canvas class="sea-front" />
-    </div>
-  );
-}
+export type SceneState = "waiting" | "away" | "empty";
 
 /** The workspace's own words where it set them, and Dinghy's text everywhere else. */
 type Say = (id: TextId) => string;
@@ -315,10 +235,8 @@ export const sayer =
   };
 
 /** Whether this line is a reply that follows the visitor or another author, so it names who. */
-export function startsRun(lines: Line[], index: number): boolean {
-  const author = lines[index]?.author ?? null;
-  const before = lines[index - 1]?.author ?? null;
-  return author !== null && author.id !== before?.id;
+export function startsRun(line: Line, previous: Line | undefined): boolean {
+  return line.author !== null && line.author.id !== previous?.author?.id;
 }
 
 /** Whether the panel shows the email form and the message box. */
@@ -419,7 +337,7 @@ export function backLine(at: Date, now: Date): string {
 }
 
 /**
- * The panel's title bar: the workspace's logo or the boat's scene, what the scene means in words,
+ * The panel's title bar: the workspace's logo and availability,
  * the team's faces and the close button.
  */
 export function ChatHead({
@@ -427,7 +345,6 @@ export function ChatHead({
   online,
   members,
   replySeconds,
-  mascot,
   saved,
   say,
   back,
@@ -439,7 +356,6 @@ export function ChatHead({
   members: string[];
   /** The usual first reply time, from the presence answer. */
   replySeconds: number | null;
-  mascot: boolean;
   saved: SavedAppearance;
   say: Say;
   /** Outside business hours, when the team is back, under the away text. */
@@ -452,27 +368,13 @@ export function ChatHead({
   const status =
     isOnline && saved.headerStatus === "reply_time" && replySeconds !== null
       ? replyTime(replySeconds)
-      : say(isOnline ? "teamOnline" : SCENES[scene].text);
+      : say(isOnline ? "teamOnline" : scene === "away" ? "teamAway" : "waiting");
   const faces = headerFaces(saved, members);
   return (
     <div class="head">
       <div class={`scene ${scene === "empty" ? "empty-state" : scene}${isOnline ? " on" : ""}`}>
         {/* The title beside it names the company, so the logo needs no text of its own. */}
-        {logoUrl !== null ? (
-          <img class="logo" src={logoUrl} alt="" />
-        ) : (
-          mascot && (
-            <Sea
-              class="sea"
-              options={HEAD_SEA}
-              boat={boatSvg(SCENES[scene].boat, 26)}
-              boatClass="ship"
-            >
-              {scene === "away" && <i class="moon" />}
-              {scene === "sending" && <i class="parcel" />}
-            </Sea>
-          )
-        )}
+        {logoUrl !== null && <img class="logo" src={logoUrl} alt="" />}
         <div>
           <b>{say("title")}</b>
           {/* An owner's own away text can be long, so the whole of it is in the title. */}
@@ -606,8 +508,6 @@ export function ChatLine({
         </button>
       ) : line.attachment ? (
         <FileLink download={line.attachment} mine={line.fromVisitor} onExpired={onUploadError} />
-      ) : line.file !== undefined ? (
-        <div class="msg mine">{t(isImage(line.file) ? "imageSending" : "fileSending")}</div>
       ) : (
         <div class={line.fromVisitor ? "msg mine" : "msg"}>
           {line.quote && <Quoted quote={line.quote} />}
@@ -630,15 +530,58 @@ export function ChatLine({
   );
 }
 
-/** An empty chat: the boat in port, and the greeting. */
-export function EmptyLog({ mascot, greeting }: { mascot: boolean; greeting: string }) {
+function Gull({ base }: { base: string }) {
+  const button = useRef<HTMLButtonElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const [artState, setArtState] = useState<"loading" | "ready" | "failed">("loading");
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    let active = true;
+    const url = new URL("gull.js", base).href;
+    // The picture is optional. A blocked or missing asset must leave the greeting and composer usable.
+    void import(url)
+      .then(
+        (art: { drawGull(button: HTMLButtonElement, canvas: HTMLCanvasElement): () => void }) => {
+          if (active && button.current && canvas.current) {
+            stop = art.drawGull(button.current, canvas.current);
+            setArtState("ready");
+          }
+        },
+      )
+      .catch(() => {
+        if (active) setArtState("failed");
+      });
+    return () => {
+      active = false;
+      stop?.();
+    };
+  }, [base]);
+  return (
+    <button
+      ref={button}
+      hidden={artState === "failed"}
+      disabled={artState !== "ready"}
+      class="pond"
+      type="button"
+      aria-label={t("playGull")}
+    >
+      <canvas ref={canvas} />
+    </button>
+  );
+}
+
+export function EmptyLog({
+  mascot,
+  greeting,
+  base,
+}: {
+  mascot: boolean;
+  greeting: string;
+  base: string;
+}) {
   return (
     <div class="empty">
-      {mascot && (
-        <Sea class="port" options={PORT_SEA} boat={boatSvg("sail", 64)} boatClass="hull">
-          <i class="sun" />
-        </Sea>
-      )}
+      {mascot && <Gull base={base} />}
       <p>{greeting}</p>
     </div>
   );
@@ -657,7 +600,7 @@ export function EmailCard({
   onInput,
   onSubmit,
 }: {
-  /** The team member the card comes from, or null for the boat. */
+  /** The team member the card comes from, or null when no face is available. */
   face: TeamFace | null;
   lead: TextId;
   email: string;
@@ -669,12 +612,7 @@ export function EmailCard({
   return (
     <form class="card" aria-label={t("emailTitle")} onSubmit={onSubmit}>
       <b class="who">
-        {face === null ? (
-          // biome-ignore lint/security/noDangerouslySetInnerHtml: a fixed string from boat.ts.
-          <span class="face" dangerouslySetInnerHTML={{ __html: boatSvg("sail", 18) }} />
-        ) : (
-          <Face {...face} />
-        )}
+        {face && <Face {...face} />}
         {t("emailTitle")}
       </b>
       <p>{t(lead)}</p>
@@ -713,6 +651,39 @@ export function EmailSaved({ email }: { email: string }) {
   );
 }
 
+export interface StagedFile {
+  id: string;
+  file: File;
+  error: string | null;
+  refused: boolean;
+}
+
+function Thumbnail({ file }: { file: File }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const target = canvas.current;
+    let active = true;
+    if (typeof createImageBitmap !== "function") return;
+    void createImageBitmap(file)
+      .then((bitmap) => {
+        if (target && active) {
+          const scale = Math.min(target.width / bitmap.width, target.height / bitmap.height);
+          const w = bitmap.width * scale;
+          const h = bitmap.height * scale;
+          target
+            .getContext("2d")
+            ?.drawImage(bitmap, (target.width - w) / 2, (target.height - h) / 2, w, h);
+        }
+        bitmap.close();
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [file]);
+  return <canvas ref={canvas} width={64} height={64} />;
+}
+
 /** The message box, with its file picker and its send button. */
 export function Composer({
   draft,
@@ -721,6 +692,9 @@ export function Composer({
   onSubmit,
   onFiles,
   filesAllowed,
+  files = [],
+  uploading = null,
+  onRemove,
   quoting,
   onUnquote,
 }: {
@@ -731,6 +705,9 @@ export function Composer({
   onFiles(files: Iterable<File>): void;
   /** The visitor may send files as well as images. */
   filesAllowed: boolean;
+  files?: StagedFile[];
+  uploading?: string | null;
+  onRemove?(id: string): void;
   /** The quote of the team's message that the next one quotes. */
   quoting?: Quote | null;
   onUnquote?: () => void;
@@ -748,11 +725,45 @@ export function Composer({
   }, [draft, inputRef]);
   return (
     <form class="compose" onSubmit={onSubmit}>
+      {files.length > 0 && (
+        <div class="tray">
+          {files.map((item) => (
+            <div class="staged" key={item.id}>
+              {isImage(item.file) && !item.refused && <Thumbnail file={item.file} />}
+              <div>
+                <span>{item.file.name}</span>
+                {item.error && (
+                  <small class="bad" role="alert">
+                    {item.error}
+                  </small>
+                )}
+                {uploading === item.id && <small role="status">{t("sending")}</small>}
+              </div>
+              <button
+                type="button"
+                class="tool"
+                disabled={uploading !== null}
+                aria-label={t("removeFile").replace("{name}", item.file.name)}
+                onClick={() => onRemove?.(item.id)}
+              >
+                ×
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       {emojis && (
         <fieldset
           class="emojis"
+          disabled={uploading !== null}
           aria-label={t("emoji")}
-          onKeyDown={(event) => event.key === "Escape" && setEmojis(false)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              setEmojis(false);
+              inputRef.current?.focus();
+            }
+          }}
         >
           {EMOJIS.map((emoji) => (
             <button
@@ -771,12 +782,11 @@ export function Composer({
       )}
       <input
         ref={picker}
-        class="file"
+        hidden
         type="file"
         multiple
         accept={acceptedFiles(filesAllowed)}
         aria-label={attachLabel}
-        tabIndex={-1}
         onChange={(event) => {
           onFiles(event.currentTarget.files ?? []);
           event.currentTarget.value = "";
@@ -785,7 +795,13 @@ export function Composer({
       {quoting && (
         <div class="chip">
           <Quoted quote={quoting} />
-          <button type="button" class="tool" aria-label={t("cancelReply")} onClick={onUnquote}>
+          <button
+            type="button"
+            class="tool"
+            disabled={uploading !== null}
+            aria-label={t("cancelReply")}
+            onClick={onUnquote}
+          >
             ×
           </button>
         </div>
@@ -794,6 +810,7 @@ export function Composer({
         <button
           type="button"
           class="tool"
+          disabled={uploading !== null}
           aria-label={attachLabel}
           onClick={() => picker.current?.click()}
         >
@@ -801,14 +818,16 @@ export function Composer({
         </button>
         <button
           type="button"
-          class="tool"
+          class="tool emoji"
           aria-label={t("emoji")}
+          disabled={uploading !== null}
           aria-expanded={emojis}
           onClick={() => setEmojis(!emojis)}
         >
           <Icon paths={[CIRCLE, SMILEY_ICON]} />
         </button>
         <textarea
+          readOnly={uploading !== null}
           rows={1}
           onPaste={(event) => {
             // A copy from Word or Excel holds its text and a picture of it. The text is what is meant.
@@ -830,13 +849,14 @@ export function Composer({
             // The first Escape drops the quote, and the next one closes the chat.
             if (event.key === "Escape" && quoting) {
               event.stopPropagation();
-              onUnquote?.();
+              if (uploading === null) onUnquote?.();
             }
           }}
         />
         <button
           type="submit"
-          class={draft.trim() === "" ? "tool send" : "tool send on"}
+          class="tool send"
+          disabled={uploading !== null || (!draft.trim() && !files.some((one) => !one.refused))}
           aria-label={t("send")}
         >
           <Icon paths={SEND_ICON} size={18} />

@@ -162,20 +162,24 @@ const MAX_FRAME_S = 0.05;
 export function animate(
   canvas: HTMLCanvasElement,
   frame: (deltaS: number, now: number) => void,
+  frameMs = 0,
 ): { redraw(forMs?: number): void; stop(): void } {
+  let stopped = false;
   let raf = 0;
   let last = performance.now();
   let inView = true;
   let busyUntil = 0;
   const isShown = () => inView && document.visibilityState === "visible";
   const step = (now: number) => {
-    frame(Math.min(MAX_FRAME_S, (now - last) / 1000), now);
-    last = now;
     const isAwake = isShown() && (!lessMotion.matches || now < busyUntil);
+    if (!isAwake || now - last >= frameMs) {
+      frame(Math.min(MAX_FRAME_S, (now - last) / 1000), now);
+      last = now;
+    }
     raf = isAwake ? requestAnimationFrame(step) : 0;
   };
   const start = () => {
-    if (raf !== 0 || !isShown()) return;
+    if (stopped || raf !== 0 || !isShown()) return;
     last = performance.now();
     raf = requestAnimationFrame(step);
   };
@@ -193,6 +197,7 @@ export function animate(
       start();
     },
     stop() {
+      stopped = true;
       cancelAnimationFrame(raf);
       watcher.disconnect();
       document.removeEventListener("visibilitychange", start);

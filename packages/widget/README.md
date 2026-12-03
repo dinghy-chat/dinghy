@@ -29,14 +29,14 @@ dinghy.on("unread", (count) => console.log(count));
 | ------------------------ | ------------------------------------------------------------------------------------------- |
 | `data-primary="#0b2239"` | Sets the header, your visitor's messages and the boat's hull. Use six hex digits.           |
 | `data-accent="#e5352b"`  | Sets the sail and the send button, and the launcher if the boat is off. Use six hex digits. |
-| `data-mascot="false"`    | Removes the boat. Every state keeps its text.                                               |
+| `data-mascot="false"`    | Hides the gull in an empty chat.                                                            |
 | `data-launcher="hidden"` | Hides the launcher, so your own button opens the chat.                                      |
 | `data-position="left"`   | Puts the launcher and the chat on the left. The default is `right`.                         |
 | `data-offset-x="24"`     | Pixels from the side of the window. The default is `16`.                                    |
 | `data-offset-y="80"`     | Pixels from the bottom of the window. The default is `16`.                                  |
 | `data-locale="fr"`       | The widget's language: `en`, `fr` or `es`, over the workspace's Language setting.           |
 
-The widget ignores a value in any other format. The boat stops moving for a visitor who asks for reduced motion.
+The widget ignores a value in any other format. The empty chat illustration stays still when a visitor asks for reduced motion.
 
 Set `--dinghy-font`, `--dinghy-radius` and `--dinghy-launcher-radius` on the `dinghy-chat` element to match your fonts and corners.
 

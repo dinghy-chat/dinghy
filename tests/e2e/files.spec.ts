@@ -27,6 +27,7 @@ test("a PDF from the visitor downloads in the operator app, and never opens in p
   const widget = await widgetContext.newPage();
   await openWidget(widget, server);
   await widget.getByLabel("Attach an image or a file").first().setInputFiles(pdfFile);
+  await widget.getByRole("button", { name: "Send", exact: true }).click();
   await expect(widget.locator(".doc.mine")).toContainText("Order 1042.pdf");
   await expect(widget.locator(".doc.mine")).toContainText("1 kB");
 
@@ -86,6 +87,7 @@ test("files turned off during a visit are refused, with the image types", async 
   await server.setWidgetSettings({ visitorFiles: false });
   try {
     await page.locator("input[type=file]").setInputFiles(pdfFile);
+    await page.getByRole("button", { name: "Send", exact: true }).click();
     await expect(page.getByText("Send a PNG, JPEG or WebP image.")).toBeVisible();
     await expect(page.locator(".doc")).toHaveCount(0);
   } finally {
@@ -98,6 +100,7 @@ test("a file whose URL expired still downloads in the widget, and the page stays
 }) => {
   await openWidget(page, server);
   await page.locator("input[type=file]").setInputFiles(pdfFile);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   const line = page.locator(".doc.mine", { hasText: "Order 1042.pdf" });
   await expect(line).toBeVisible();
   let requests = 0;
@@ -118,6 +121,7 @@ test("a file whose URL expired still downloads in the operator app", async ({ br
   const widget = await widgetContext.newPage();
   await openWidget(widget, server);
   await widget.locator("input[type=file]").setInputFiles(pdfFile);
+  await widget.getByRole("button", { name: "Send", exact: true }).click();
   await expect(widget.locator(".doc.mine")).toContainText("Order 1042.pdf");
 
   const operatorContext = await browser.newContext();
@@ -138,4 +142,38 @@ test("a file whose URL expired still downloads in the operator app", async ({ br
   expect(requests).toBe(2);
   await widgetContext.close();
   await operatorContext.close();
+});
+
+test("review three files, remove one, then send the remaining files and text in order", async ({
+  page,
+}) => {
+  await openWidget(page, server);
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.endsWith("/uploads")) sent.push(url.searchParams.get("filename") ?? "");
+    if (url.pathname.endsWith("/messages") && request.method() === "POST")
+      sent.push(request.postDataJSON().body);
+  });
+  await page
+    .locator("input[type=file]")
+    .setInputFiles(["first.pdf", "wrong.pdf", "last.pdf"].map((name) => ({ ...pdfFile, name })));
+  await page.getByRole("button", { name: "Remove wrong.pdf" }).click();
+  await page.getByRole("textbox", { name: "Your message" }).fill("Both invoices");
+  expect(sent).toEqual([]);
+  const release = Promise.withResolvers<void>();
+  await page.route("**/uploads?*", async (route) => {
+    await release.promise;
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Add an emoji" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  try {
+    await expect(page.locator(".emojis button").first()).toBeDisabled();
+  } finally {
+    release.resolve();
+  }
+  await expect(page.locator(".doc.mine")).toHaveCount(2);
+  await expect(page.getByText("Both invoices", { exact: true })).toBeVisible();
+  await expect.poll(() => sent).toEqual(["first.pdf", "last.pdf", "Both invoices"]);
 });

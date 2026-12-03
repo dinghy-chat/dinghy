@@ -46,6 +46,8 @@ test.describe("from the visitor", () => {
       const widget = await widgetContext.newPage();
       await openWidget(widget, server);
       await send(widget);
+      await expect(widget.locator(".shot.mine")).toHaveCount(0);
+      await widget.getByRole("button", { name: "Send", exact: true }).click();
       await expectLoaded(widget.locator(".shot.mine img").first());
 
       const operatorContext = await browser.newContext();
@@ -97,6 +99,7 @@ test("the list shows that the last message is an image", async ({ browser }) => 
   const widget = await widgetContext.newPage();
   await openWidget(widget, server);
   await widget.getByLabel("Attach an image").first().setInputFiles(pngFile());
+  await widget.getByRole("button", { name: "Send", exact: true }).click();
   await expectLoaded(widget.locator(".shot.mine img").first());
   const operatorContext = await browser.newContext();
   const operator = await operatorContext.newPage();
@@ -115,6 +118,7 @@ test("an image keeps its height in a conversation long enough to scroll", async 
   await field.press("Enter");
   await expect(page.locator(".msg.mine")).toHaveCount(1);
   await page.getByLabel("Attach an image").first().setInputFiles(pngFile());
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   const image = page.locator(".shot.mine img").first();
   await expectLoaded(image);
   // The button around it keeps the image's height. The scrolling log once squeezed it to nothing,
@@ -135,6 +139,7 @@ test("the widget's images work on a hostile page with a strict CSP", async ({ br
   });
   await openWidget(page, server, "/hostile");
   await page.getByLabel("Attach an image").first().setInputFiles(pngFile());
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expectLoaded(page.locator(".shot.mine img").first());
   const box = await page.locator(".shot.mine img").first().boundingBox();
   expect(box?.width).toBe(16);
@@ -153,6 +158,7 @@ test("the widget refuses a file it cannot send, with a message", async ({ browse
     buffer: Buffer.from("not an image"),
   });
   await expect(page.getByRole("alert")).toContainText("Send an image, or a PDF, TXT");
+  await page.getByRole("button", { name: "Remove setup.exe" }).click();
   await picker.setInputFiles({
     name: "huge.png",
     mimeType: "image/png",
@@ -176,6 +182,7 @@ test("a good image finishing does not hide the warning about a refused one", asy
       pngFile("good.png"),
       { name: "huge.png", mimeType: "image/png", buffer: Buffer.alloc(5 * 1024 * 1024 + 1) },
     ]);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expectLoaded(page.locator(".shot.mine img").first());
   await expect(page.getByRole("alert")).toHaveText("This image is over 5 MB.");
   await context.close();
@@ -194,6 +201,7 @@ test("a good image after a refused one in the same selection keeps the warning",
       { name: "huge.png", mimeType: "image/png", buffer: Buffer.alloc(5 * 1024 * 1024 + 1) },
       pngFile("good.png"),
     ]);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expectLoaded(page.locator(".shot.mine img").first());
   await expect(page.getByRole("alert")).toHaveText("This image is over 5 MB.");
   await context.close();
@@ -210,7 +218,9 @@ test("a failed image can be sent again, and creates one message", async ({ brows
     return route.continue();
   });
   await page.getByLabel("Attach an image").first().setInputFiles(pngFile());
-  await page.getByRole("button", { name: "Not sent" }).click();
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Not sent");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expectLoaded(page.locator(".shot.mine img").first());
   await expect(page.locator(".shot.mine")).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Not sent" })).toHaveCount(0);
@@ -222,6 +232,7 @@ test("an image survives a refresh", async ({ browser }) => {
   const page = await context.newPage();
   await openWidget(page, server);
   await page.getByLabel("Attach an image").first().setInputFiles(pngFile());
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expectLoaded(page.locator(".shot.mine img").first());
   await page.reload();
   // The chat was open, so it opens again after the reload.
@@ -235,6 +246,7 @@ test("selecting an image shows it at full size, and Escape closes it", async ({ 
   const page = await context.newPage();
   await openWidget(page, server);
   await page.getByLabel("Attach an image").first().setInputFiles(pngFile());
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expectLoaded(page.locator(".shot.mine img").first());
   await page.getByRole("button", { name: "View the image at full size" }).click();
   await expectLoaded(page.locator("dialog img"));
@@ -248,6 +260,7 @@ test("an operator sees an image at full size", async ({ browser }) => {
   const widget = await widgetContext.newPage();
   await openWidget(widget, server);
   await widget.getByLabel("Attach an image").first().setInputFiles(pngFile());
+  await widget.getByRole("button", { name: "Send", exact: true }).click();
   await expectLoaded(widget.locator(".shot.mine img").first());
   const operatorContext = await browser.newContext();
   const operator = await operatorContext.newPage();
@@ -266,6 +279,7 @@ test("an expired image URL is replaced in the widget", async ({ browser }) => {
   const page = await context.newPage();
   await openWidget(page, server);
   await page.getByLabel("Attach an image").first().setInputFiles(pngFile());
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expectLoaded(page.locator(".shot.mine img").first());
   // The next page load finds its first URL expired, as a tab left open for an hour does.
   let requests = 0;
@@ -288,6 +302,7 @@ test("an expired image URL is replaced in the operator app", async ({ browser })
   const widget = await widgetContext.newPage();
   await openWidget(widget, server);
   await widget.getByLabel("Attach an image").first().setInputFiles(pngFile());
+  await widget.getByRole("button", { name: "Send", exact: true }).click();
   await expectLoaded(widget.locator(".shot.mine img").first());
   const operatorContext = await browser.newContext();
   const operator = await operatorContext.newPage();
@@ -313,6 +328,7 @@ test("an image that is broken for good does not reload the thread in a loop", as
   const page = await context.newPage();
   await openWidget(page, server);
   await page.getByLabel("Attach an image").first().setInputFiles(pngFile());
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expectLoaded(page.locator(".shot.mine img").first());
   let requests = 0;
   await page.route("**/v1/files/**", async (route) => {
@@ -342,6 +358,7 @@ test("a server refusal shows a message and leaves no line to retry", async ({ br
       mimeType: "image/png",
       buffer: Buffer.from("this is not really a png"),
     });
+  await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("could not be sent");
   await expect(page.getByRole("button", { name: "Not sent" })).toHaveCount(0);
   await expect(page.getByText("Sending an image...")).toHaveCount(0);
