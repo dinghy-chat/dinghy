@@ -59,3 +59,18 @@ test("thread refresh applies edited messages and retains the unchanged history",
   const url = new URL(String(mockedFetch.mock.calls[1]?.[0]));
   expect(url.searchParams.get("changesAfter")).toBe("1.2");
 });
+
+test("the waiting counts come back by workspace", async () => {
+  mockedFetch.mockResolvedValueOnce(
+    answer({
+      workspaces: [
+        { workspaceId: "a", waiting: 2 },
+        { workspaceId: "b", waiting: 0 },
+      ],
+    }),
+  );
+  expect(await api.waitingByWorkspace()).toEqual({ a: 2, b: 0 });
+  expect(String(mockedFetch.mock.calls[0]?.[0])).toBe(
+    "https://chat.example.com/v1/operator/waiting",
+  );
+});

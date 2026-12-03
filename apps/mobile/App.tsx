@@ -172,6 +172,8 @@ function SignedInApp({
   const [me, setMe] = useState<Me | null>(null);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [waiting, setWaiting] = useState(0);
+  // Each workspace's waiting count, for the switcher. Empty with one workspace.
+  const [waitingBy, setWaitingBy] = useState<Record<string, number>>({});
   const [thread, setThread] = useState<Thread | null>(null);
   const threadCache = useRef(new Map<string, Thread>());
   const [inboxLoading, setInboxLoading] = useState(false);
@@ -197,6 +199,9 @@ function SignedInApp({
   const threadRequest = useRef(0);
   const routeRequest = useRef(0);
   const pushRequest = useRef(0);
+  // The waiting counts: the last request sent, and the newest one whose answer shows.
+  const countsRequest = useRef(0);
+  const countsShown = useRef(0);
   const threadTarget = useRef<{ scope: string; conversationId: string } | null>(null);
 
   const handleFailure = useCallback(
@@ -247,6 +252,20 @@ function SignedInApp({
         setConversations(result.conversations);
         setWaiting(result.waiting);
         setHasInbox(true);
+        if (account.workspaces.length > 1) {
+          // The other workspaces have no stream here, so their counts load with the list.
+          const countsId = ++countsRequest.current;
+          void api.waitingByWorkspace().then(
+            (counts) => {
+              // An older answer still shows if no newer one arrived, even when a newer one failed.
+              if (scopeRef.current === requestScope && countsId > countsShown.current) {
+                countsShown.current = countsId;
+                setWaitingBy(counts);
+              }
+            },
+            () => undefined,
+          );
+        }
       } catch (failure) {
         if (scopeRef.current === requestScope && inboxRequest.current === request) {
           await handleFailure(failure);
@@ -429,6 +448,7 @@ function SignedInApp({
           setHasInbox(false);
           setConversations([]);
           setWaiting(0);
+          setWaitingBy({});
           setChecking(false);
           activeDelivery.current = null;
           setSendingId(null);
@@ -775,6 +795,7 @@ function SignedInApp({
     setHasInbox(false);
     setConversations([]);
     setWaiting(0);
+    setWaitingBy({});
     setChecking(false);
     activeDelivery.current = null;
     setSendingId(null);
@@ -861,6 +882,8 @@ function SignedInApp({
               <View style={styles.mainPage}>
                 {page === "inbox" && (
                   <InboxScreen
+                    // A switch starts the Inbox fresh, so no search results stay from the other workspace.
+                    key={session.workspace.id}
                     api={api}
                     conversations={conversations}
                     isOffline={isOffline}
@@ -875,10 +898,12 @@ function SignedInApp({
                     session={session}
                     meId={session.operator.id}
                     onAccount={() => setPage("settings")}
+                    onWorkspace={(workspaceId) => void switchWorkspace(workspaceId)}
                     query={inboxQuery}
                     onClearSearch={() => setInboxQuery("")}
                     topInset={0}
                     waiting={waiting}
+                    waitingBy={waitingBy}
                   />
                 )}
                 {page === "contacts" && (

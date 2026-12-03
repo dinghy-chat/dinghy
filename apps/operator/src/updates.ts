@@ -22,6 +22,13 @@ export interface Update {
 /** Newest first. Add a new entry at the top, in the pull request that makes the change. */
 export const UPDATES: Update[] = [
   {
+    id: "mobile-workspace-switcher",
+    date: "2026-12-03",
+    kind: "improvement",
+    title: "Switch workspaces from the mobile Inbox",
+    text: "If you are in several workspaces, select the workspace name at the top of the Inbox to switch. A red dot on its logo shows that chats wait in another workspace, and the list shows how many wait in each one.",
+  },
+  {
     id: "telegram-alerts",
     date: "2026-12-03",
     kind: "feature",
