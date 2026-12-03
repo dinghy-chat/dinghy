@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.66.0] - 2026-12-03
+
 ### Changed
 
 - **Connect Telegram** opens Telegram in one click. Before, it showed a second button, **Open Telegram**, that the operator had to select. That button stays for a browser that blocks the new tab.
@@ -969,7 +971,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.65.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.66.0...HEAD
+[0.66.0]: https://github.com/dinghy-chat/dinghy/compare/v0.65.0...v0.66.0
 [0.65.0]: https://github.com/dinghy-chat/dinghy/compare/v0.64.0...v0.65.0
 [0.64.0]: https://github.com/dinghy-chat/dinghy/compare/v0.63.0...v0.64.0
 [0.63.0]: https://github.com/dinghy-chat/dinghy/compare/v0.62.1...v0.63.0
