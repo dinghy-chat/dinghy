@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.72.0] - 2026-12-03
+
 ### Changed
 
 - The visitor widget previews attachments before sending, keeps the reading position on incoming replies, restores drafts in the same tab, and retries interrupted sends on reconnect. The header shows availability and the phone composer has larger touch targets. The desktop panel has more room, messages are grouped by speaker, and the empty chat shows the interactive inbox gull. Opening, closing and email prompts respect reduced motion.
@@ -1009,7 +1011,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.71.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.72.0...HEAD
+[0.72.0]: https://github.com/dinghy-chat/dinghy/compare/v0.71.0...v0.72.0
 [0.71.0]: https://github.com/dinghy-chat/dinghy/compare/v0.70.0...v0.71.0
 [0.70.0]: https://github.com/dinghy-chat/dinghy/compare/v0.69.0...v0.70.0
 [0.69.0]: https://github.com/dinghy-chat/dinghy/compare/v0.68.0...v0.69.0
