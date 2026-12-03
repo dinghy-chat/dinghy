@@ -57,7 +57,7 @@ You need to be an owner or admin of your Dinghy workspace.
 2. Click **Create token**. Select the read scopes for chats, agents, bots, tags and canned responses.
 3. In **Settings > Import**, choose **LiveChat**. Enter your account ID and personal access token.
 
-Click **Check** to see what Dinghy finds. Choose contacts, conversations, labels and saved replies. LiveChat stores no app user IDs, so old chats are available to operators only.
+Click **Check** to see what Dinghy finds. Choose contacts, conversations, labels and saved replies. LiveChat stores no app user IDs, so Dinghy matches contacts by email.
 
 Dinghy matches teammates by email. Use **Invite** for the others before you start.
 
@@ -65,7 +65,7 @@ Dinghy skips canned responses without a tag. Set your business hours in Dinghy.
 
 Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
 
-Open **Earlier conversations from LiveChat** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From LiveChat** tag.
+Imported history is for your team. Open **Earlier conversations from LiveChat** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From LiveChat** tag.
 
 Import about a week before you switch. On switch day, use **Import again** and enter the key again. Dinghy adds only what is new.
 

@@ -150,6 +150,22 @@ async function sweepEndedJobs(runner: ImportRunner, limit: number): Promise<bool
   return found.rows.length > 0;
 }
 
+/** A sweep took this key's staged row, so no page will keep its object. */
+async function isSwept(runner: ImportRunner, workspaceId: string, storageKey: string) {
+  const [row] = await withWorkspace(runner.db, workspaceId, (tx) =>
+    tx
+      .select({ storageKey: importStagedFile.storageKey })
+      .from(importStagedFile)
+      .where(
+        and(
+          eq(importStagedFile.workspaceId, workspaceId),
+          eq(importStagedFile.storageKey, storageKey),
+        ),
+      ),
+  );
+  return row === undefined;
+}
+
 /** Takes the staged rows of these keys. False when one is gone, because a sweep queued it. */
 async function takeStaged(tx: Transaction, workspaceId: string, keys: string[]) {
   if (keys.length === 0) return true;
@@ -270,6 +286,8 @@ async function stageFiles(
         name: checked.name,
       });
       await store.put(storageKey, checked.data, checked.contentType);
+      // A sweep that took the key during a slow upload may have deleted the object before it existed.
+      if (await isSwept(runner, job.workspaceId, storageKey)) await store.delete(storageKey);
     }
   }
   return skipped;
@@ -359,7 +377,7 @@ async function runImportPage(
   const job = await claim(runner.db, workspaceId, jobId);
   if (job === null) return false;
   await withWorkspace(runner.db, workspaceId, (tx) =>
-    sweepStaged(tx, workspaceId, eq(importStagedFile.jobId, jobId)),
+    sweepStaged(tx, workspaceId, and(eq(importStagedFile.jobId, jobId), settled)),
   );
   const source = sourceOf(job.source);
   const opened = job.secret === null ? null : openCredential(runner.authSecret, job.id, job.secret);

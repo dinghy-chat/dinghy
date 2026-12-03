@@ -7982,15 +7982,6 @@ export interface components {
       button: components["schemas"]["ChosenButton"];
       createdAt: string;
     };
-    EarlierConversations: {
-      conversations: {
-        id: string;
-        source: string;
-        subject: string | null;
-        startedAt: string;
-        endedAt: string | null;
-      }[];
-    };
     MessagePage: {
       messages: components["schemas"]["Message"][];
       cursor: string;

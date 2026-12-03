@@ -1,6 +1,12 @@
 import { z } from "@hono/zod-openapi";
 import { readAs } from "./read.ts";
-import { type Imported, type ImportHttp, type ImportSource, PAGE_MESSAGES_MAX } from "./source.ts";
+import {
+  type Imported,
+  type ImportHttp,
+  type ImportSource,
+  PAGE_MESSAGES_MAX,
+  UNKNOWN,
+} from "./source.ts";
 import type { SourceCursor } from "./types.ts";
 
 const ChatwootCredential = z.object({
@@ -101,7 +107,7 @@ function contactItem(contact: Partial<z.infer<typeof Contact>> & { id: number })
     sourceId: String(contact.id),
     email: contact.email || null,
     name: contact.name || null,
-    appUserId: contact.identifier || null,
+    appUserId: contact.identifier === undefined ? UNKNOWN : contact.identifier || null,
     attributes: contact.phone_number ? { phone: contact.phone_number } : {},
     createdAt: seconds(contact.created_at),
   };

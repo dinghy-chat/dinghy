@@ -60,10 +60,5 @@ export function useReading(shown: boolean, delivered: bigint) {
       if (log.current) log.current.scrollTop = log.current.scrollHeight;
     });
   }
-  /** Stops following, so history that opens above the live thread stays in view. */
-  function hold() {
-    follows.current = false;
-    setFollowing(false);
-  }
-  return { log, following, seen, follow, hold };
+  return { log, following, seen, follow };
 }

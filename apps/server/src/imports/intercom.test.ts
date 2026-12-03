@@ -220,7 +220,7 @@ const routes = () =>
         },
       },
     ],
-    [`${API}/conversations/503?page=1&per_page=100`, thread(parts, null)],
+    [`${API}/conversations/503?page=1&per_page=99`, thread(parts, null)],
   ]);
 
 const readAll = (bring: ImportKind[], tool = fakeTool(routes())) =>
@@ -276,7 +276,7 @@ describe("the Intercom source", () => {
       `${API}/contacts?per_page=150`,
       `${API}/contacts?per_page=150&starting_after=WzE3MDAwMDAwMDBd`,
       `${API}/conversations?per_page=20`,
-      `${API}/conversations/503?page=1&per_page=100`,
+      `${API}/conversations/503?page=1&per_page=99`,
     ]);
     expect(items.filter((item) => item.kind === "contact").slice(0, 3)).toEqual([
       {
@@ -346,54 +346,50 @@ describe("the Intercom source", () => {
     ]);
   });
 
-  test("a thread opens to the widget only at its end, and only when no other customer ever showed", async () => {
-    const jo = "6762f1261bb69f9f2193bba7";
-    const alone = {
+  test("a thread's contacts come from its own read, which is newer than the list", async () => {
+    const moved = {
       ...conversation,
-      contacts: { type: "contact.list", contacts: conversation.contacts.contacts.slice(0, 1) },
+      contacts: {
+        type: "contact.list",
+        contacts: [{ type: "contact", id: "new-owner", external_id: "99", email: null }],
+      },
     };
-    const list = (one: unknown) => ({
-      json: { type: "conversation.list", conversations: [one], pages: { type: "pages", page: 1 } },
-    });
-    const byOther = part("8", {
-      author: { type: "lead", id: "removed-later", name: "Sam", email: null },
-      body: "<p>Me too</p>",
-      created_at: 1_700_000_800,
-    });
-    const readOf = async (one: unknown, pageOne: unknown[], pageTwo: unknown[] = []) => {
-      const second = `${API}/conversations/503?page=2&per_page=100`;
-      const tool = fakeTool(
-        new Map([
-          ...routes(),
-          [`${API}/conversations?per_page=20`, list(one)],
-          [
-            `${API}/conversations/503?page=1&per_page=100`,
-            thread(pageOne, pageTwo.length > 0 ? second : null),
-          ],
-          [second, thread(pageTwo, null)],
-        ]),
-      );
-      const { pages } = await readAll(["conversations"], tool);
-      const ends = pages.map((page) => page.filter((item) => item.kind === "threadRead"));
-      expect(ends.slice(0, -1).flat()).toEqual([]);
-      return ends.at(-1);
-    };
-    const sole = (soleContactSourceId: string | null) => [
-      { kind: "threadRead", conversationSourceId: "503", soleContactSourceId },
-    ];
-    expect(await readOf(alone, parts)).toEqual(sole(jo));
-    expect(await readOf(alone, parts, [part("9", { body: "<p>Later</p>" })])).toEqual(sole(jo));
-    expect(await readOf(conversation, parts)).toEqual(sole(null));
-    expect(await readOf({ ...conversation, contacts: null }, parts)).toEqual(sole(null));
-    expect(await readOf(alone, [byOther], parts)).toEqual(sole(null));
-    expect(await readOf(alone, [part("10", { part_type: "participant_removed" })])).toEqual(
-      sole(null),
+    const tool = fakeTool(
+      new Map([
+        ...routes(),
+        [
+          `${API}/conversations/503?page=1&per_page=99`,
+          { json: { ...thread(parts, null).json, ...moved } },
+        ],
+      ]),
     );
-    const startedByOther = {
-      ...alone,
-      source: { ...alone.source, author: { type: "user", id: "someone-else", name: null } },
-    };
-    expect(await readOf(startedByOther, parts)).toEqual(sole(null));
+    const { items } = await readAll(["conversations"], tool);
+    expect(items.find((item) => item.kind === "conversation")).toMatchObject({
+      contactSourceId: "new-owner",
+      participantSourceIds: [],
+    });
+    const contacts = items.flatMap((item) => (item.kind === "contact" ? [item] : []));
+    expect(contacts.map((one) => [one.sourceId, one.appUserId])).toEqual([["new-owner", "99"]]);
+  });
+
+  test("a redacted part comes as a removed message, without its text or files", async () => {
+    const redacted = part("3", {
+      redacted: true,
+      body: "<p>My card is 4242</p>",
+      attachments: [
+        { type: "upload", name: "card.png", url: "https://downloads.intercomcdn.com/c.png" },
+      ],
+    });
+    const tool = fakeTool(
+      new Map([
+        ...routes(),
+        [`${API}/conversations/503?page=1&per_page=99`, thread([redacted], null)],
+      ]),
+    );
+    const { items } = await readAll(["conversations"], tool);
+    expect(items.filter((item) => "sourceId" in item && item.sourceId === "503/3")).toEqual([
+      { kind: "removedMessage", sourceId: "503/3" },
+    ]);
   });
 
   test("a long thread comes in pages of at most 100 messages, following the parts' pages", async () => {
@@ -404,10 +400,10 @@ describe("the Intercom source", () => {
       new Map([
         ...routes(),
         [
-          `${API}/conversations/503?page=1&per_page=100`,
-          thread(long.slice(0, 100), `${API}/conversations/503?page=2&per_page=100`),
+          `${API}/conversations/503?page=1&per_page=99`,
+          thread(long.slice(0, 99), `${API}/conversations/503?page=2&per_page=99`),
         ],
-        [`${API}/conversations/503?page=2&per_page=100`, thread(long.slice(100), null)],
+        [`${API}/conversations/503?page=2&per_page=99`, thread(long.slice(99), null)],
       ]),
     );
     const { items, pages } = await readAll(["conversations"], tool);

@@ -429,7 +429,6 @@ const ExportFile = z.strictObject({
         labels: z.array(z.string().max(LABEL_NAME_MAX)),
         startedAt: date,
         endedAt: nullableDate,
-        visitorVisible: z.boolean().default(false),
       }),
     )
     .default([]),

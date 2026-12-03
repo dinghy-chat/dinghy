@@ -15,11 +15,8 @@ export interface Presence {
 }
 
 /** An image, or a file that only downloads. `size` is in bytes. */
-export type Attachment = {
-  url: string;
-  removed?: never;
-} & ( // An image from the team's earlier chat tool has no known size.
-  | { type: "image"; width?: number; height?: number }
+export type Attachment = { url: string; removed?: never } & (
+  | { type: "image"; width: number; height: number }
   | { type: "file"; name: string; size: number }
 );
 
@@ -60,36 +57,6 @@ export interface ChatMessage {
   /** That outbound message's buttons. Empty otherwise. */
   buttons: OutboundButton[];
   createdAt: string;
-}
-
-/** A file of a conversation from the team's earlier chat tool. A null name is an image. */
-interface EarlierFile {
-  name: string | null;
-  size: number;
-  url: string;
-}
-
-/** A conversation from the team's earlier chat tool, read-only. Its messages load on open. */
-export interface EarlierConversation {
-  id: string;
-  subject: string | null;
-  startedAt: string;
-}
-
-/** A page of an earlier conversation's messages. */
-export interface EarlierPage {
-  messages: EarlierMessage[];
-  /** The cursor of the rest of its messages, or null after the last. */
-  next: string | null;
-}
-
-/** A message of an earlier conversation. Its body is Markdown. */
-export interface EarlierMessage {
-  id: string;
-  side: "visitor" | "teammate" | "bot";
-  authorName: string | null;
-  body: string;
-  files: EarlierFile[];
 }
 
 /** An outbound message that waits to show, outside any conversation. */
@@ -269,15 +236,6 @@ export function createClient(
         method: "POST",
         body: JSON.stringify({ clientId, body, page: page(), replyToMessageId, ...answer }),
       }),
-    /** A signed-in visitor's conversations from the team's earlier chat tool, newest first. */
-    earlier: async (token: string) =>
-      (await call<{ conversations: EarlierConversation[] }>("earlier", token)).conversations,
-    /** A page of one earlier conversation's messages, the first or the one after a cursor. */
-    earlierPage: (token: string, conversationId: string, after: string | null) =>
-      call<EarlierPage>(
-        `earlier/${conversationId}${after === null ? "" : `?after=${encodeURIComponent(after)}`}`,
-        token,
-      ),
     waiting: async (token: string) =>
       (await call<{ outboundMessages: Waiting[] }>("outbound-messages", token)).outboundMessages,
     readOutbound: (token: string, id: string) =>

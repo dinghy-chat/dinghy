@@ -1,19 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  exists,
-  ilike,
-  inArray,
-  isNotNull,
-  isNull,
-  not,
-  or,
-  type SQL,
-  sql,
-} from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNull, not, or, type SQL, sql } from "drizzle-orm";
 import { SESSION } from "../api-security.ts";
 import type { App } from "../app.ts";
 import {
@@ -57,9 +43,9 @@ const isPosition = (text: string) => {
   return position >= POSITION_MIN && position <= POSITION_MAX;
 };
 /** `{position}:{id}` of the last message of a page: a Postgres bigint and a UUID. */
-export const ThreadCursor = z
+const ThreadCursor = z
   .string()
-  .regex(/^-?\d{1,19}:.{36}$/)
+  .regex(/^-?\d{1,19}:.{36}$/, { abort: true })
   .refine((cursor) => {
     const [position = "", id] = cursor.split(":");
     return isPosition(position) && z.uuid().safeParse(id).success;
@@ -338,26 +324,6 @@ async function deleteImportedContacts(
   contactIds: string[],
 ): Promise<number> {
   if (contactIds.length === 0) return 0;
-  await tx
-    .update(importedConversation)
-    .set({ visitorVisible: false })
-    .where(
-      and(
-        eq(importedConversation.workspaceId, workspaceId),
-        inArray(
-          importedConversation.id,
-          tx
-            .select({ id: importedParticipant.conversationId })
-            .from(importedParticipant)
-            .where(
-              and(
-                eq(importedParticipant.workspaceId, workspaceId),
-                inArray(importedParticipant.contactId, contactIds),
-              ),
-            ),
-        ),
-      ),
-    );
   const files = await tx
     .select({ storageKey: importedFile.storageKey })
     .from(importedFile)
@@ -461,25 +427,19 @@ export const SearchImportedSchema = z.array(ImportedConversationSchema).openapi(
 
 type FileUrl = (workspaceId: string, fileId: string) => string;
 
-interface ThreadQuery {
-  conversationId: string;
-  fileUrl: FileUrl | undefined;
-  /** Leaves notes out. */
-  publicOnly: boolean;
-  /** Its messages after this cursor. */
-  after?: string | undefined;
-  /** Passes only messages the reader may read, checked in the same statement that reads them. */
-  readable?: SQL | undefined;
-}
-
 const cursorOf = (one: { position: number; id: string }) => `${one.position}:${one.id}`;
 
 /**
  * A conversation's page of messages after the cursor, oldest first, with signed file URLs, and its
  * `next` cursor, or null after its last message.
  */
-async function threadPage(tx: Transaction, workspaceId: string, query: ThreadQuery) {
-  const { conversationId, fileUrl, publicOnly, after, readable } = query;
+async function threadPage(
+  tx: Transaction,
+  workspaceId: string,
+  conversationId: string,
+  after: string | undefined,
+  fileUrl: FileUrl | undefined,
+) {
   const [afterPosition, afterId] = after?.split(":") ?? [];
   const rows = await tx
     .select({
@@ -497,8 +457,6 @@ async function threadPage(tx: Transaction, workspaceId: string, query: ThreadQue
       and(
         eq(importedMessage.workspaceId, workspaceId),
         eq(importedMessage.conversationId, conversationId),
-        readable,
-        ...(publicOnly ? [eq(importedMessage.note, false)] : []),
         ...(afterPosition === undefined || afterId === undefined
           ? []
           : [
@@ -544,100 +502,6 @@ async function threadPage(tx: Transaction, workspaceId: string, query: ThreadQue
   return {
     messages,
     next: rows.length > THREAD_PAGE_SIZE && last !== undefined ? cursorOf(last) : null,
-  };
-}
-
-/**
- * The conversations a confirmed user ID may read in the widget: the tool said that person was its
- * only customer, and at least one message is public. An email never shows them.
- */
-function widgetVisible(tx: Transaction, workspaceId: string, userId: string) {
-  const owners = tx
-    .select({ id: importedContact.id })
-    .from(importedContact)
-    .where(
-      and(
-        eq(importedContact.workspaceId, workspaceId),
-        isNotNull(importedContact.appUserId),
-        eq(importedContact.appUserId, userId),
-      ),
-    );
-  const publicMessage = tx
-    .select({ id: importedMessage.id })
-    .from(importedMessage)
-    .where(
-      and(
-        eq(importedMessage.workspaceId, workspaceId),
-        eq(importedMessage.conversationId, importedConversation.id),
-        eq(importedMessage.note, false),
-      ),
-    );
-  return and(
-    eq(importedConversation.workspaceId, workspaceId),
-    eq(importedConversation.visitorVisible, true),
-    inArray(importedConversation.contactId, owners),
-    exists(publicMessage),
-  );
-}
-
-/** The widget's earlier conversations, newest first, without their messages. */
-export async function widgetHistory(tx: Transaction, workspaceId: string, userId: string) {
-  const conversations = await tx
-    .select({
-      id: importedConversation.id,
-      source: importedConversation.source,
-      subject: importedConversation.subject,
-      startedAt: importedConversation.startedAt,
-      endedAt: importedConversation.endedAt,
-    })
-    .from(importedConversation)
-    .where(widgetVisible(tx, workspaceId, userId))
-    .orderBy(desc(importedConversation.startedAt))
-    .limit(CONVERSATIONS_SHOWN);
-  return conversations.map((one) => ({
-    ...one,
-    startedAt: one.startedAt.toISOString(),
-    endedAt: one.endedAt?.toISOString() ?? null,
-  }));
-}
-
-/**
- * A page of public messages of one earlier conversation the widget may show, or null. The access
- * rule runs in the statement that reads the messages, so an import that hides the thread meanwhile
- * cannot leak them.
- */
-export async function widgetThread(
-  tx: Transaction,
-  workspaceId: string,
-  userId: string,
-  conversationId: string,
-  after: string | undefined,
-  fileUrl: FileUrl | undefined,
-) {
-  const readable = tx
-    .select({ id: importedConversation.id })
-    .from(importedConversation)
-    .where(
-      and(eq(importedConversation.id, conversationId), widgetVisible(tx, workspaceId, userId)),
-    );
-  const page = await threadPage(tx, workspaceId, {
-    conversationId,
-    fileUrl,
-    publicOnly: true,
-    after,
-    readable: inArray(importedMessage.conversationId, readable),
-  });
-  if (page.messages.length === 0 && (await readable).length === 0) return null;
-  return {
-    messages: page.messages.map(({ id, side, authorName, body, createdAt, files }) => ({
-      id,
-      side,
-      authorName,
-      body,
-      createdAt,
-      files,
-    })),
-    next: page.next,
   };
 }
 
@@ -756,12 +620,7 @@ export function registerHistoryRoutes(app: App, { db, live, uploads }: HistoryOp
           ),
         );
       if (row === undefined) return null;
-      const page = await threadPage(tx, id, {
-        conversationId: row.id,
-        fileUrl,
-        publicOnly: false,
-        after,
-      });
+      const page = await threadPage(tx, id, row.id, after, fileUrl);
       return { conversation: conversationView(row), ...page };
     });
     if (found === null) return c.json(NOT_FOUND, 404);

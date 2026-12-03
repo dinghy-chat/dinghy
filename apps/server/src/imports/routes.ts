@@ -95,7 +95,8 @@ const CheckBody = z.object({ source: Source, credential: Credential });
 const StartBody = CheckBody.extend({
   bring: z.array(Kind).min(1),
   appUserIdsConfirmed: z.boolean().default(false).openapi({
-    description: "The team confirmed that the tool's user IDs are its app's own.",
+    description:
+      "The team confirmed that the tool's user IDs are its app's own, so imported contacts also match contacts by user ID.",
   }),
 });
 const SOURCE_REFUSED = errorAnswer(

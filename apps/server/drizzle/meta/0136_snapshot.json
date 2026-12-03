@@ -1,6 +1,6 @@
 {
-  "id": "60eb5e16-3b9f-46c4-8079-bababbbb58f8",
-  "prevId": "55872d17-0aa3-4d18-b812-c3b4d168f26e",
+  "id": "ebddc70d-1c13-4fee-945f-74b673d696c4",
+  "prevId": "a1b99930-53b6-4da0-b13b-b57c8d55452e",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2997,6 +2997,96 @@
           "value": "\"import_job\".\"status\" = 'running' or \"import_job\".\"secret\" is null"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.import_staged_file": {
+      "name": "import_staged_file",
+      "schema": "",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "storage_key": {
+          "name": "storage_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "job_id": {
+          "name": "job_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "import_staged_file_job_idx": {
+          "name": "import_staged_file_job_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "job_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        },
+        "import_staged_file_created_idx": {
+          "name": "import_staged_file_created_idx",
+          "columns": [
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "with": {},
+          "method": "btree",
+          "concurrently": false
+        }
+      },
+      "foreignKeys": {
+        "import_staged_file_workspace_id_workspace_id_fk": {
+          "name": "import_staged_file_workspace_id_workspace_id_fk",
+          "tableFrom": "import_staged_file",
+          "columnsFrom": ["workspace_id"],
+          "tableTo": "workspace",
+          "columnsTo": ["id"],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {
+        "import_staged_file_workspace_id_storage_key_pk": {
+          "name": "import_staged_file_workspace_id_storage_key_pk",
+          "columns": ["workspace_id", "storage_key"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.imported_contact": {

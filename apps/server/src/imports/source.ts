@@ -8,6 +8,9 @@ import type { ImportKind, SkipReason, SourceCursor } from "./types.ts";
  */
 export const PAGE_MESSAGES_MAX = 100;
 
+/** A contact's app user ID that the tool does not report on this record, such as a Freshdesk ticket's requester. */
+export const UNKNOWN = Symbol("unknown");
+
 /** A file a message holds in the tool. The worker downloads it; an adapter never does. */
 export interface ImportedFileRef {
   /** Unique in the tool's account. Include the message's ID where the tool's are local to it. */
@@ -28,8 +31,11 @@ export type Imported =
       sourceId: string;
       email: string | null;
       name: string | null;
-      /** The team's own user ID for this person, kept only if the team confirms the IDs. */
-      appUserId: string | null;
+      /**
+       * The team's own user ID for this person, kept only if the team confirms the IDs. Null clears a
+       * stored one, and UNKNOWN keeps it.
+       */
+      appUserId: string | null | typeof UNKNOWN;
       attributes: Record<string, string>;
       createdAt: Date | null;
     }
@@ -62,13 +68,8 @@ export type Imported =
       createdAt: Date;
       files: ImportedFileRef[];
     }
-  /**
-   * The end of a thread the adapter read in full. Only then may its contact read it in the widget,
-   * and only when the tool showed that contact and no other customer on the whole thread: in its
-   * people and as every customer's message. Null when the tool showed another, or none. Never
-   * inferred.
-   */
-  | { kind: "threadRead"; conversationSourceId: string; soleContactSourceId: string | null }
+  /** A message whose content the tool removed, such as a redacted Intercom part. */
+  | { kind: "removedMessage"; sourceId: string }
   | { kind: "label"; name: string }
   | { kind: "savedReply"; shortcut: string; text: string }
   | {

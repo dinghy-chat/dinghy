@@ -2451,7 +2451,7 @@ Ask me before you change anything outside the install. Never ask for a secret or
   importFilesMany: "{count} files",
   importIdsQuestion: "Are these the user IDs from your app?",
   importIdsHint:
-    "Only a yes lets signed-in visitors see their old chats in the widget. Say no if the old tool made these IDs itself.",
+    "A yes also matches old chats to your contacts by these IDs, not only by email. Say no if the old tool made these IDs itself.",
   importIdsYes: "Yes, they are",
   importIdsNo: "No",
   importTeammatesHelp:

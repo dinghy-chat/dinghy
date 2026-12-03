@@ -60,7 +60,7 @@ You need to be an owner or admin of your Dinghy workspace.
 
 If you have a Tidio contact export, you can choose **A CSV file** and upload it instead. That option brings contacts only.
 
-Click **Check** to see what Dinghy finds. For a Tidio API import, choose contacts and conversations. Each contact gets one conversation with their messages and replies from operators and bots. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app.
+Click **Check** to see what Dinghy finds. For a Tidio API import, choose contacts and conversations. Each contact gets one conversation with their messages and replies from operators and bots. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app. Dinghy then also matches contacts by these IDs.
 
 Dinghy matches teammates by email. Use **Invite** for the others before you start.
 
@@ -68,7 +68,7 @@ Separate threads, notes and files stay in Tidio. Copy the saved replies and labe
 
 Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
 
-Open **Earlier conversations from Tidio** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Tidio** tag.
+Imported history is for your team. Open **Earlier conversations from Tidio** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Tidio** tag.
 
 Import about a week before you switch. On switch day, use **Import again** and enter the key again. Dinghy adds only what is new. If you imported a CSV, upload a fresh contact export instead.
 

@@ -59,13 +59,13 @@ You need to be an owner or admin of your Dinghy workspace.
 3. Enter your email and click **Send**. Download the ZIP from the email. [tawk.to export guide](https://help.tawk.to/article/exporting-messages)
 4. In **Settings > Import**, choose **tawk.to**. Upload the ZIP files or the JSON files inside them.
 
-Click **Check** to see what Dinghy finds. Choose contacts, conversations and labels. The export has no app user IDs. Old chats are available to operators only.
+Click **Check** to see what Dinghy finds. Choose contacts, conversations and labels. The export has no app user IDs, so Dinghy matches contacts by email.
 
 Keep tickets in tawk.to. Copy any shortcuts you need and set up business hours in Dinghy.
 
 Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
 
-Open **Earlier conversations from tawk.to** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From tawk.to** tag.
+Imported history is for your team. Open **Earlier conversations from tawk.to** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From tawk.to** tag.
 
 Import about a week before you switch. On switch day, export any new or updated chats and upload the new files with **Import again**. Dinghy adds only what is new.
 

@@ -58,7 +58,7 @@ You need to be an owner or admin of your Dinghy workspace.
 3. Open **Configure > Authentication** and copy the access token.
 4. In **Settings > Import**, choose **Intercom**. Enter the access token and your workspace ID. Find the ID after `/apps/` in the Intercom address.
 
-Click **Check** to see what Dinghy finds. Choose contacts, conversations and labels. Fin replies appear as bot messages. Operators can find a group thread under each participant. Group threads stay visible to operators only. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app.
+Click **Check** to see what Dinghy finds. Choose contacts, conversations and labels. Fin replies appear as bot messages. You can find a group thread under each participant. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app. Dinghy then also matches contacts by these IDs.
 
 Dinghy matches teammates by email. Use **Invite** for the others before you start.
 
@@ -66,9 +66,7 @@ Use **A CSV file** for macro replies or copy them by hand. Set your business hou
 
 Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
 
-Open **Earlier conversations from Intercom** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Intercom** tag.
-
-Signed-in visitors can see public messages from their own chats that had no other customer, if you confirmed their app user IDs. Their Dinghy sign-in token must use the same ID.
+Imported history is for your team. Open **Earlier conversations from Intercom** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Intercom** tag.
 
 Import about a week before you switch. On switch day, use **Import again** and enter the key again. Dinghy adds only what is new.
 
@@ -82,7 +80,7 @@ Yes. Choose **Intercom** in **Settings > Import** and enter your workspace ID an
 
 ### Will my visitors notice the switch?
 
-Visitors will see the Dinghy chat button and a new chat window. Signed-in visitors can see their own earlier conversations if you confirmed their app user IDs.
+Visitors will see the Dinghy chat button and a new chat window. Their earlier chats stay out of the new widget.
 
 ### Can I run both chats at once?
 

@@ -19,15 +19,17 @@ export interface ObjectStore {
 /** How long one call to the object store may wait for its answer. */
 const STORE_TIMEOUT_MS = 30_000;
 
+const temporaryOf = (path: string) => `${path}.tmp`;
+
 export function localStore(directory: string): ObjectStore {
   return {
     async put(key, bytes) {
       const path = join(directory, key);
       await mkdir(dirname(path), { recursive: true });
-      // Through a temporary name, so a crash cannot leave a partial image.
-      const temporary = `${path}.${process.pid}.tmp`;
-      await writeFile(temporary, bytes);
-      await rename(temporary, path);
+      // Through a temporary name, so a crash cannot leave a partial image. Every key is new, so
+      // no two puts share it.
+      await writeFile(temporaryOf(path), bytes);
+      await rename(temporaryOf(path), path);
     },
     async get(key) {
       try {
@@ -39,7 +41,10 @@ export function localStore(directory: string): ObjectStore {
       }
     },
     async delete(key) {
-      await rm(join(directory, key), { force: true });
+      const path = join(directory, key);
+      await rm(path, { force: true });
+      // A put that stopped before its rename left its bytes here.
+      await rm(temporaryOf(path), { force: true });
     },
   };
 }

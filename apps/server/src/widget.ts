@@ -29,7 +29,6 @@ import {
 } from "./contact-checks.ts";
 import {
   conversation,
-  IMPORTED_SIDES,
   OUTBOUND_SHOWS,
   VISITOR_KINDS,
   visitor,
@@ -43,7 +42,6 @@ import {
   errorAnswer,
   failure,
   INVALID,
-  jsonAnswer,
   NOT_FOUND,
   okContent,
   UPLOAD_ERRORS,
@@ -60,7 +58,6 @@ import {
   verifyHostToken,
   visitorAuthorId,
 } from "./identity.ts";
-import { ThreadCursor, widgetHistory, widgetThread } from "./imports/index.ts";
 import { Body, ClientId, Filename } from "./inputs.ts";
 import {
   PAGE_PATH_MAX,
@@ -634,79 +631,6 @@ const listMessagesRoute = createRoute({
     },
     ...WIDGET_TOKEN_ERRORS,
     ...INVALID,
-  },
-});
-
-const EarlierFile = z.object({
-  // Null for an image, which shows in place.
-  name: z.string().nullable(),
-  contentType: z.string(),
-  size: z.number().int(),
-  url: z.string(),
-});
-
-const EarlierMessage = z.object({
-  id: z.string(),
-  side: z.enum(IMPORTED_SIDES),
-  authorName: z.string().nullable(),
-  body: z.string(),
-  createdAt: z.string(),
-  files: z.array(EarlierFile),
-});
-const EarlierNext = z.string().nullable().openapi({
-  description: "Read the rest with `?after=`. Null after the last message.",
-});
-
-const earlierRoute = createRoute({
-  method: "get",
-  path: "/v1/widget/{key}/earlier",
-  security: VISITOR_TOKEN,
-  summary: "List a signed-in visitor's conversations from the team's earlier chat tool",
-  description:
-    "Only for a host token whose user ID equals an imported contact's user ID that the team confirmed, and only threads the old tool showed with that person alone. A thread with no public message is left out. Empty for any other token. Read a thread's messages with `earlier/{conversationId}`. It is history: no sound, no unread count and no stream.",
-  request: { params },
-  responses: {
-    200: jsonAnswer(
-      "Newest conversation first, at most 50, without their messages",
-      z
-        .object({
-          conversations: z.array(
-            z.object({
-              id: z.string(),
-              source: z.string(),
-              subject: z.string().nullable(),
-              startedAt: z.string(),
-              endedAt: z.string().nullable(),
-            }),
-          ),
-        })
-        .openapi("EarlierConversations"),
-    ),
-    ...WIDGET_TOKEN_ERRORS,
-  },
-});
-
-const earlierThreadRoute = createRoute({
-  method: "get",
-  path: "/v1/widget/{key}/earlier/{conversationId}",
-  security: VISITOR_TOKEN,
-  summary: "Read one conversation from the team's earlier chat tool",
-  description:
-    "Its public messages, never notes. The same rules as the list of earlier conversations. 404 for a thread it leaves out.",
-  request: {
-    params: params.extend({ conversationId: z.uuid() }),
-    query: z.object({
-      after: ThreadCursor.optional().openapi({ description: "The `next` of the page before." }),
-    }),
-  },
-  responses: {
-    200: jsonAnswer(
-      "Up to 200 public messages, oldest first",
-      z.object({ messages: z.array(EarlierMessage), next: EarlierNext }),
-    ),
-    ...WIDGET_TOKEN_ERRORS,
-    ...INVALID,
-    404: errorAnswer("not_found: no such earlier conversation for this visitor"),
   },
 });
 
@@ -1597,50 +1521,6 @@ export function registerWidgetRoutes(
         };
       },
     });
-  });
-
-  app.openapi(earlierRoute, async (c) => {
-    const found = c.get("workspace");
-    const identified = await identify(c);
-    if (identified === null) return c.json(UNAUTHORIZED, 401);
-    if (!identified.signedIn || identified.link) return c.json({ conversations: [] }, 200);
-    const conversations = await withWorkspace(db, found.id, async (tx) => {
-      const [person] = await tx
-        .select({ userId: visitor.userId })
-        .from(visitor)
-        .where(and(eq(visitor.workspaceId, found.id), eq(visitor.id, identified.visitorId)));
-      if (person?.userId == null) return [];
-      return widgetHistory(tx, found.id, person.userId);
-    });
-    return c.json({ conversations }, 200);
-  });
-
-  app.openapi(earlierThreadRoute, async (c) => {
-    const found = c.get("workspace");
-    const identified = await identify(c);
-    if (identified === null) return c.json(UNAUTHORIZED, 401);
-    const { conversationId } = c.req.valid("param");
-    const { after } = c.req.valid("query");
-    const page =
-      !identified.signedIn || identified.link
-        ? null
-        : await withWorkspace(db, found.id, async (tx) => {
-            const [person] = await tx
-              .select({ userId: visitor.userId })
-              .from(visitor)
-              .where(and(eq(visitor.workspaceId, found.id), eq(visitor.id, identified.visitorId)));
-            if (person?.userId == null) return null;
-            return widgetThread(
-              tx,
-              found.id,
-              person.userId,
-              conversationId,
-              after,
-              uploads?.importedUrl,
-            );
-          });
-    if (page === null) return c.json(NOT_FOUND, 404);
-    return c.json(page, 200);
   });
 
   app.openapi(listMessagesRoute, async (c) => {

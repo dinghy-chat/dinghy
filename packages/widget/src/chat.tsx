@@ -11,7 +11,6 @@ import {
 } from "./compose.ts";
 import { cleanContext } from "./context.ts";
 import { useDraft } from "./draft.ts";
-import { Earlier, useEarlier } from "./earlier.tsx";
 import "./globals.ts";
 import { type HoursState, hoursState, knownHours } from "./hours.ts";
 import { loadTexts, pickLocale } from "./locale.ts";
@@ -327,8 +326,7 @@ function Chat({
   // The panel waits for the saved look, so its words never change after it shows.
   const shown = open && saved !== undefined;
   const held = usePanelMotion(panel, shown, fullPage);
-  const { log, following, seen, follow, hold } = useReading(shown, delivered);
-  const earlier = useEarlier(client, token, shown && identity !== null && !fullPage);
+  const { log, following, seen, follow } = useReading(shown, delivered);
   // The chat's language is set before the saved look arrives.
   const hasLanguage = saved !== undefined;
 
@@ -999,16 +997,6 @@ function Chat({
       />
       <div class="log" tabIndex={-1} role="log" aria-live={loaded ? "polite" : "off"} ref={log}>
         <div class="history">
-          {earlier.conversations.length > 0 && (
-            <Earlier
-              conversations={earlier.conversations}
-              threads={earlier.threads}
-              onHold={hold}
-              onOpen={earlier.open}
-              onExpired={earlier.refresh}
-              onMore={earlier.more}
-            />
-          )}
           {lines.length === 0 && outbound.waiting.length === 0 && (
             <EmptyLog
               base={base}

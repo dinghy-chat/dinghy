@@ -57,13 +57,13 @@ You need to be an owner or admin of your Dinghy workspace.
 3. In **Settings > Import**, choose **Chatwoot**. Enter the access token and your instance address, starting with `https://`.
 4. Enter the account ID. It is the number after `/accounts/` in the Chatwoot address.
 
-Click **Check** to see what Dinghy finds. Choose contacts, conversations, labels and saved replies. Business hours and reports stay in Chatwoot. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app.
+Click **Check** to see what Dinghy finds. Choose contacts, conversations, labels and saved replies. Business hours and reports stay in Chatwoot. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app. Dinghy then also matches contacts by these IDs.
 
 Dinghy matches teammates by email. Use **Invite** for the others before you start.
 
 Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
 
-Open **Earlier conversations from Chatwoot** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Chatwoot** tag.
+Imported history is for your team. Open **Earlier conversations from Chatwoot** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Chatwoot** tag.
 
 Import about a week before you switch. On switch day, use **Import again** and enter the key again. Dinghy adds only what is new.
 

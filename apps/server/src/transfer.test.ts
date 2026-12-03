@@ -1421,7 +1421,6 @@ describe("history imported from another tool", () => {
         contactId: contact?.id ?? "",
         labels: ["vip"],
         startedAt: new Date("2024-05-01T10:00:00Z"),
-        visitorVisible: true,
       })
       .returning();
     const [reply] = await install.owner
@@ -1480,8 +1479,6 @@ describe("history imported from another tool", () => {
     expect(Buffer.from(await new Response(stored).arrayBuffer()).equals(pdf)).toBe(true);
     const [contact] = await target.owner.select().from(importedContact);
     expect(contact).toMatchObject({ email: "jo@example.com", appUserId: "u-1" });
-    const [thread] = await target.owner.select().from(importedConversation);
-    expect(thread?.visitorVisible).toBe(true);
     expect(job?.skipped).toEqual([{ name: "x".repeat(200), reason: "shortcut_invalid" }]);
   }, 30_000);
 

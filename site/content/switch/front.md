@@ -56,7 +56,7 @@ You need to be an owner or admin of your Dinghy workspace.
 2. Name the token. Give it read access to **Global resources** and **Shared resources**.
 3. Copy the token when Front shows it. In **Settings > Import**, choose **Front** and enter the API token.
 
-Click **Check** to see what Dinghy finds. Choose contacts, conversations, labels and saved replies. Rule and AI replies appear as bot messages. Conversations in inboxes the token cannot read stay in Front. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app.
+Click **Check** to see what Dinghy finds. Choose contacts, conversations, labels and saved replies. Rule and AI replies appear as bot messages. Conversations in inboxes the token cannot read stay in Front. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app. Dinghy then also matches contacts by these IDs.
 
 Dinghy matches teammates by email. Use **Invite** for the others before you start.
 
@@ -64,7 +64,7 @@ Set your business hours in Dinghy.
 
 Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
 
-Open **Earlier conversations from Front** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Front** tag.
+Imported history is for your team. Open **Earlier conversations from Front** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Front** tag.
 
 Import about a week before you switch. On switch day, use **Import again** and enter the key again. Dinghy adds only what is new.
 

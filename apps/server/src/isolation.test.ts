@@ -181,9 +181,8 @@ interface ImportedB {
   contactId: string;
   conversationId: string;
   fileUrl: string;
-  /** Visitor one's email, and an app user ID, which the other workspace's contact shares. */
+  /** Visitor one's email, which the other workspace's contact shares. */
   email: string;
-  userId: string;
   secret: string;
 }
 
@@ -221,7 +220,6 @@ async function importIn(
       subject: secret,
       labels: [],
       startedAt: new Date(),
-      visitorVisible: true,
     })
     .returning();
   const [said] = await owner
@@ -255,7 +253,6 @@ async function importIn(
     conversationId: conversation?.id ?? "",
     fileUrl: fileUrl(b.id, file?.id ?? ""),
     email,
-    userId,
     secret,
   };
 }
@@ -655,39 +652,6 @@ const IMPORT_ATTACKS: Record<string, Attack> = {
     await refusedInBoth(world, "GET", `/imported-conversations/${id}`, () =>
       owner.select().from(importedConversation).where(eq(importedConversation.id, id)),
     );
-  },
-  "GET /v1/widget/:key/earlier": async ({ widget, a, b, one, importB }) => {
-    const now = Math.floor(Date.now() / 1000);
-    const sameUser = await new SignJWT({ email: importB.email })
-      .setProtectedHeader({ alg: "HS256" })
-      .setAudience(a.publicKey)
-      .setSubject(importB.userId)
-      .setIssuedAt(now)
-      .setExpirationTime(now + 600)
-      .sign(new TextEncoder().encode(a.signingSecret));
-    for (const token of [sameUser, one.token]) {
-      const own = await widget(a.publicKey, "GET", "earlier", token, SITE_A);
-      expect(own.status).toBe(200);
-      expect(await own.json()).toEqual({ conversations: [] });
-    }
-    expect((await widget(b.publicKey, "GET", "earlier", sameUser, SITE_B)).status).toBe(401);
-  },
-  "GET /v1/widget/:key/earlier/:conversationId": async ({ widget, a, b, one, importB }) => {
-    const now = Math.floor(Date.now() / 1000);
-    const sameUser = await new SignJWT({ email: importB.email })
-      .setProtectedHeader({ alg: "HS256" })
-      .setAudience(a.publicKey)
-      .setSubject(importB.userId)
-      .setIssuedAt(now)
-      .setExpirationTime(now + 600)
-      .sign(new TextEncoder().encode(a.signingSecret));
-    const path = `earlier/${importB.conversationId}?after=0:${randomUUID()}`;
-    for (const token of [sameUser, one.token]) {
-      const own = await widget(a.publicKey, "GET", path, token, SITE_A);
-      expect(own.status).toBe(404);
-      expect(await own.text()).not.toContain(importB.conversationId);
-    }
-    expect((await widget(b.publicKey, "GET", path, sameUser, SITE_B)).status).toBe(401);
   },
   "GET /v1/imported-files/:workspaceId/:fileId": async ({ server, a, b, importB }) => {
     const signed = new URL(importB.fileUrl);

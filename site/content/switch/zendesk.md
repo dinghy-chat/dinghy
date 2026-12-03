@@ -56,7 +56,7 @@ You need to be an owner or admin of your Dinghy workspace.
 2. Click **Add API token**. Turn on token access first if Zendesk asks.
 3. In **Settings > Import**, choose **Zendesk**. Enter the API token, your subdomain and an admin’s email.
 
-Click **Check** to see what Dinghy finds. Choose contacts, conversations, labels and saved replies. Messaging chats without a ticket and Classic Chat history stay in Zendesk. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app.
+Click **Check** to see what Dinghy finds. Choose contacts, conversations, labels and saved replies. Messaging chats without a ticket and Classic Chat history stay in Zendesk. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app. Dinghy then also matches contacts by these IDs.
 
 Dinghy matches teammates by email. Use **Invite** for the others before you start.
 
@@ -64,7 +64,7 @@ Set your business hours in Dinghy.
 
 Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
 
-Open **Earlier conversations from Zendesk** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Zendesk** tag.
+Imported history is for your team. Open **Earlier conversations from Zendesk** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Zendesk** tag.
 
 Import about a week before you switch. On switch day, use **Import again** and enter the key again. Dinghy adds only what is new.
 

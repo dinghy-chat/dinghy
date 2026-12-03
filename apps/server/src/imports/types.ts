@@ -40,7 +40,7 @@ export interface ImportOptions {
   bring: ImportKind[];
   /** An old teammate's ID in the tool, and the member it matched by email when the import started. */
   teammates: Record<string, string>;
-  /** The team said the tool's user IDs are its app's, so a host token can show their history. */
+  /** The team said the tool's user IDs are its app's, so contacts also match by them. */
   appUserIdsConfirmed: boolean;
 }
 

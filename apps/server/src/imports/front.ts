@@ -2,7 +2,13 @@ import { z } from "@hono/zod-openapi";
 import { htmlText } from "../inbound-email.ts";
 import { shortcutOf } from "./csv.ts";
 import { fromSeconds, readAs } from "./read.ts";
-import { type Imported, type ImportHttp, type ImportSource, PAGE_MESSAGES_MAX } from "./source.ts";
+import {
+  type Imported,
+  type ImportHttp,
+  type ImportSource,
+  PAGE_MESSAGES_MAX,
+  UNKNOWN,
+} from "./source.ts";
 import type { ImportKind } from "./types.ts";
 
 const API = "https://api2.frontapp.com";
@@ -164,7 +170,7 @@ function conversationItems(conversation: Conversation, bring: ReadonlySet<Import
             sourceId: contactId,
             email: person.handle.includes("@") ? person.handle : null,
             name: person.name ?? null,
-            appUserId: null,
+            appUserId: UNKNOWN,
             attributes: {},
             createdAt: null,
           } satisfies Imported,

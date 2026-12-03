@@ -19,6 +19,14 @@ CREATE TABLE "import_job" (
 	CONSTRAINT "import_job_secret_while_running" CHECK ("import_job"."status" = 'running' or "import_job"."secret" is null)
 );
 --> statement-breakpoint
+CREATE TABLE "import_staged_file" (
+	"workspace_id" uuid NOT NULL,
+	"storage_key" text NOT NULL,
+	"job_id" uuid NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "import_staged_file_workspace_id_storage_key_pk" PRIMARY KEY("workspace_id","storage_key")
+);
+--> statement-breakpoint
 CREATE TABLE "imported_contact" (
 	"workspace_id" uuid NOT NULL,
 	"id" uuid DEFAULT gen_random_uuid() NOT NULL,
@@ -93,6 +101,7 @@ CREATE TABLE "imported_participant" (
 --> statement-breakpoint
 ALTER TABLE "import_job" ADD CONSTRAINT "import_job_workspace_id_workspace_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspace"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "import_job" ADD CONSTRAINT "import_job_created_by_fk" FOREIGN KEY ("workspace_id","created_by") REFERENCES "public"."workspace_member"("workspace_id","operator_id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "import_staged_file" ADD CONSTRAINT "import_staged_file_workspace_id_workspace_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspace"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "imported_contact" ADD CONSTRAINT "imported_contact_workspace_id_workspace_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspace"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "imported_conversation" ADD CONSTRAINT "imported_conversation_workspace_id_workspace_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspace"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "imported_conversation" ADD CONSTRAINT "imported_conversation_contact_fk" FOREIGN KEY ("workspace_id","contact_id") REFERENCES "public"."imported_contact"("workspace_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
@@ -106,6 +115,8 @@ ALTER TABLE "imported_participant" ADD CONSTRAINT "imported_participant_conversa
 ALTER TABLE "imported_participant" ADD CONSTRAINT "imported_participant_contact_fk" FOREIGN KEY ("workspace_id","contact_id") REFERENCES "public"."imported_contact"("workspace_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "import_job_running_key" ON "import_job" USING btree ("workspace_id") WHERE "import_job"."status" = 'running';--> statement-breakpoint
 CREATE INDEX "import_job_list_idx" ON "import_job" USING btree ("workspace_id","created_at");--> statement-breakpoint
+CREATE INDEX "import_staged_file_job_idx" ON "import_staged_file" USING btree ("workspace_id","job_id");--> statement-breakpoint
+CREATE INDEX "import_staged_file_created_idx" ON "import_staged_file" USING btree ("created_at");--> statement-breakpoint
 CREATE INDEX "imported_contact_created_idx" ON "imported_contact" USING btree ("workspace_id","created_at","id");--> statement-breakpoint
 CREATE INDEX "imported_contact_email_idx" ON "imported_contact" USING btree ("workspace_id",lower("email"));--> statement-breakpoint
 CREATE INDEX "imported_contact_app_user_idx" ON "imported_contact" USING btree ("workspace_id","app_user_id") WHERE "imported_contact"."app_user_id" is not null;--> statement-breakpoint

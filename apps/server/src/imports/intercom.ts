@@ -6,6 +6,7 @@ import {
   type ImportSource,
   PAGE_MESSAGES_MAX,
   SourceError,
+  type SourcePage,
 } from "./source.ts";
 import type { ImportKind } from "./types.ts";
 
@@ -14,6 +15,8 @@ const API = "https://api.intercom.io";
 const API_VERSION = "2.18";
 const CONTACTS_PER_PAGE = 150;
 const CONVERSATIONS_PER_PAGE = 20;
+/** A thread's first page also holds its opening message, so a page stays within PAGE_MESSAGES_MAX. */
+const PARTS_PER_PAGE = PAGE_MESSAGES_MAX - 1;
 const SAMPLE_IDS = 3;
 
 const IntercomCredential = z.object({
@@ -54,6 +57,7 @@ const Part = z.object({
   created_at: z.number(),
   author: Author.nullish(),
   attachments: z.array(Attachment).nullish(),
+  redacted: z.boolean().nullish(),
 });
 type Part = z.infer<typeof Part>;
 
@@ -68,6 +72,7 @@ const Conversation = z.object({
     body: z.string().nullish(),
     author: Author.nullish(),
     attachments: z.array(Attachment).nullish(),
+    redacted: z.boolean().nullish(),
   }),
   contacts: z
     .object({
@@ -84,11 +89,11 @@ const Conversation = z.object({
 });
 type Conversation = z.infer<typeof Conversation>;
 const Conversations = z.object({
-  conversations: z.array(Conversation),
+  conversations: z.array(z.object({ id: z.string() })),
   total_count: z.number().nullish(),
   pages: Pages,
 });
-const Thread = z.object({
+const Thread = Conversation.extend({
   conversation_parts: z.object({
     conversation_parts: z.array(Part),
     pages: z.object({ next: z.string().nullish() }).nullish(),
@@ -112,8 +117,6 @@ const after = (cursor: string | null) =>
 const VISITOR_AUTHORS = new Set(["user", "lead", "contact"]);
 /** The part types the customer saw. Any other, such as `note_and_unsnooze`, stays a note. */
 const PUBLIC_PARTS = new Set(["comment"]);
-/** Part types that show a thread had people come or go, so it was a group once. */
-const GROUP_PARTS = new Set(["participant_added", "participant_removed"]);
 
 /** Intercom's author types: people, admins, and Fin or other bots. A team stands for no one member. */
 function authorOf(author: z.infer<typeof Author> | null | undefined) {
@@ -132,9 +135,10 @@ function authorOf(author: z.infer<typeof Author> | null | undefined) {
 }
 
 function messageItem(conversationId: string, part: Part): Imported | null {
+  const sourceId = `${conversationId}/${part.id}`;
+  if (part.redacted) return { kind: "removedMessage", sourceId };
   const attachments = part.attachments ?? [];
   if (!part.body && attachments.length === 0) return null;
-  const sourceId = `${conversationId}/${part.id}`;
   return {
     kind: "message",
     sourceId,
@@ -163,6 +167,7 @@ function conversationItems(conversation: Conversation, bring: ReadonlySet<Import
     created_at: conversation.created_at,
     author: source.author,
     attachments: source.attachments,
+    redacted: source.redacted,
   });
   return [
     ...people.map(
@@ -194,33 +199,11 @@ function conversationItems(conversation: Conversation, bring: ReadonlySet<Import
   ];
 }
 
-/**
- * The thread's only customer as the list shows it: its one contact, who also wrote its first message
- * if a customer did. Null for any other thread.
- */
-function soleContactOf(conversation: Conversation): string | null {
-  const [only, ...others] = conversation.contacts?.contacts ?? [];
-  if (only === undefined || others.length > 0) return null;
-  const author = conversation.source.author;
-  return author != null && VISITOR_AUTHORS.has(author.type) && author.id !== only.id
-    ? null
-    : only.id;
-}
-
-/** A part that shows another customer on the thread than its sole contact. */
-const showsOthers = (part: Part, soleContact: string) =>
-  GROUP_PARTS.has(part.part_type) ||
-  (part.author != null && VISITOR_AUTHORS.has(part.author.type) && part.author.id !== soleContact);
-
 const ContactsAt = z.object({ stage: z.literal("contacts"), after: z.string().nullable() });
 const ConversationsAt = z.object({
   stage: z.literal("conversations"),
   after: z.string().nullable(),
   ids: z.array(z.string()),
-  /** Each listed thread's sole contact, or "" for none. */
-  soleContacts: z.array(z.string()),
-  /** The current thread showed another customer on a page before. */
-  isShared: z.boolean(),
   index: z.number().int().min(0),
   part: z.number().int().min(1),
   more: z.boolean(),
@@ -251,8 +234,6 @@ function stageAfter(stage: At["stage"] | null, bring: ReadonlySet<ImportKind>): 
       stage: "conversations",
       after: null,
       ids: [],
-      soleContacts: [],
-      isShared: false,
       index: 0,
       part: 1,
       more: true,
@@ -261,11 +242,15 @@ function stageAfter(stage: At["stage"] | null, bring: ReadonlySet<ImportKind>): 
   return null;
 }
 
+/**
+ * A page of conversation IDs, then each thread's pages. A thread's contacts and fields come from its
+ * own first page, which is newer than the list.
+ */
 async function conversationsPage(
   http: ImportHttp,
   at: ConversationsAt,
   bring: ReadonlySet<ImportKind>,
-) {
+): Promise<SourcePage> {
   if (at.ids.length === 0) {
     const list = await read(
       http,
@@ -274,42 +259,25 @@ async function conversationsPage(
     );
     const nextAfter = list.pages?.next?.starting_after ?? null;
     const ids = list.conversations.map((one) => one.id);
-    const soleContacts = list.conversations.map((one) => soleContactOf(one) ?? "");
-    const items = list.conversations.flatMap((one) => conversationItems(one, bring));
-    if (ids.length === 0) return { items, next: null };
-    return {
-      items,
-      next: { ...at, ids, soleContacts, after: nextAfter, more: nextAfter !== null },
-    };
+    if (ids.length === 0) return { items: [], next: null };
+    return { items: [], next: { ...at, ids, after: nextAfter, more: nextAfter !== null } };
   }
   const id = at.ids[at.index] ?? "";
-  const soleContact = at.soleContacts[at.index] || null;
   const thread = await read(
     http,
-    `/conversations/${encodeURIComponent(id)}?page=${at.part}&per_page=${PAGE_MESSAGES_MAX}`,
+    `/conversations/${encodeURIComponent(id)}?page=${at.part}&per_page=${PARTS_PER_PAGE}`,
     Thread,
   );
   const { conversation_parts: parts, pages } = thread.conversation_parts;
-  const messages = parts.flatMap((part) => messageItem(id, part) ?? []);
-  const isShared =
-    at.isShared || soleContact === null || parts.some((part) => showsOthers(part, soleContact));
-  if (pages?.next) return { items: messages, next: { ...at, isShared, part: at.part + 1 } };
-  const items: Imported[] = [
-    ...messages,
-    {
-      kind: "threadRead",
-      conversationSourceId: id,
-      soleContactSourceId: isShared ? null : soleContact,
-    },
+  const items = [
+    ...(at.part === 1 ? conversationItems(thread, bring) : []),
+    ...parts.flatMap((part) => messageItem(id, part) ?? []),
   ];
-  const nextThread = { isShared: false, part: 1 };
+  if (pages?.next) return { items, next: { ...at, part: at.part + 1 } };
   if (at.index + 1 < at.ids.length) {
-    return { items, next: { ...at, ...nextThread, index: at.index + 1 } };
+    return { items, next: { ...at, part: 1, index: at.index + 1 } };
   }
-  return {
-    items,
-    next: at.more ? { ...at, ...nextThread, ids: [], soleContacts: [], index: 0 } : null,
-  };
+  return { items, next: at.more ? { ...at, part: 1, ids: [], index: 0 } : null };
 }
 
 /**

@@ -1,7 +1,13 @@
 import { z } from "@hono/zod-openapi";
 import { htmlText } from "../inbound-email.ts";
 import { basicAuth, nextStage, readAs, shortcutOf, subdomainOf } from "./read.ts";
-import type { Imported, ImportHttp, ImportSource, SourcePage } from "./source.ts";
+import {
+  type Imported,
+  type ImportHttp,
+  type ImportSource,
+  type SourcePage,
+  UNKNOWN,
+} from "./source.ts";
 import type { SourceCursor } from "./types.ts";
 
 const PER_PAGE = 100;
@@ -102,13 +108,16 @@ const filesOf = (sourceId: string, attachments: Attachment[] | null | undefined)
     url: file.attachment_url,
   }));
 
-function contactItem(contact: Contact): Imported {
+function contactItem(
+  contact: Contact,
+  appUserId: string | null | typeof UNKNOWN = contact.unique_external_id ?? null,
+): Imported {
   return {
     kind: "contact",
     sourceId: String(contact.id),
     email: contact.email ?? null,
     name: contact.name ?? null,
-    appUserId: contact.unique_external_id ?? null,
+    appUserId,
     attributes: {},
     createdAt: contact.created_at ? new Date(contact.created_at) : null,
   };
@@ -119,7 +128,7 @@ function ticketItems(ticket: Ticket, withLabels: boolean): Imported[] {
   const labels = ticket.tags ?? [];
   return [
     ...(requester
-      ? [contactItem({ ...requester, unique_external_id: null, created_at: null })]
+      ? [contactItem({ ...requester, unique_external_id: null, created_at: null }, UNKNOWN)]
       : []),
     {
       kind: "conversation",
@@ -281,7 +290,7 @@ async function contactsPage(http: ImportHttp, base: string, page: number) {
     z.array(Contact),
   );
   const next = contacts.length === PER_PAGE ? { stage: "contacts", page: page + 1 } : null;
-  return { items: contacts.map(contactItem), next };
+  return { items: contacts.map((contact) => contactItem(contact)), next };
 }
 
 const firstOf = (stage: Stage | null): SourceCursor | null =>

@@ -73,7 +73,7 @@ You need to be an owner or admin of your Dinghy workspace.
 
 ### Run the import
 
-Click **Check** to see what Dinghy finds. For Freshdesk, choose contacts, conversations, labels and saved replies. Freshdesk bot replies appear as teammate replies. For Freshchat, choose contacts. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app.
+Click **Check** to see what Dinghy finds. For Freshdesk, choose contacts, conversations, labels and saved replies. Freshdesk bot replies appear as teammate replies. For Freshchat, choose contacts. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app. Dinghy then also matches contacts by these IDs.
 
 Dinghy matches teammates by email. Use **Invite** for the others before you start.
 
@@ -81,7 +81,7 @@ Set your business hours in Dinghy for either tool.
 
 Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
 
-Open **Earlier conversations from Freshdesk** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Freshdesk** or **From Freshchat** tag.
+Imported history is for your team. Open **Earlier conversations from Freshdesk** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Freshdesk** or **From Freshchat** tag.
 
 Import about a week before you switch. On switch day, use **Import again** and enter the key again. Dinghy adds only what is new.
 

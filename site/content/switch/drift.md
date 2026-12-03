@@ -58,7 +58,7 @@ You need to be an owner or admin of your Dinghy workspace.
 3. Under **Activate Your App**, click **Install App to Drift**. Copy the access token.
 4. In **Settings > Import**, choose **Drift**. Enter the access token.
 
-Click **Check** to see what Dinghy finds. Choose conversations and labels. Contacts come with their conversations. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app.
+Click **Check** to see what Dinghy finds. Choose conversations and labels. Contacts come with their conversations. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app. Dinghy then also matches contacts by these IDs.
 
 Dinghy matches teammates by email. Use **Invite** for the others before you start.
 
@@ -66,7 +66,7 @@ Copy the saved replies you need and set your business hours in Dinghy.
 
 Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
 
-Open **Earlier conversations from Drift** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Drift** tag.
+Imported history is for your team. Open **Earlier conversations from Drift** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Drift** tag.
 
 Import about a week before you switch if you still have access. Use **Import again** on switch day while you still have Drift access. Finish both imports before your access ends. Dinghy adds only what is new.
 

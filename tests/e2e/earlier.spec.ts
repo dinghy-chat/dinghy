@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { type Browser, expect, type Page, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import {
   importedContact,
   importedConversation,
@@ -7,8 +7,8 @@ import {
 } from "../../apps/server/src/db/schema.ts";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
 import { hostToken } from "../../apps/server/test/host-tokens.ts";
-import type { DinghyApi } from "../../packages/widget/src/shared.ts";
 import { say } from "./chat.ts";
+import { signedIn } from "./links.ts";
 
 const SNIPPET = '<script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>';
 const USER_ID = "imported-user";
@@ -16,12 +16,11 @@ const EMAIL = "anna@example.com";
 const SOURCE = { source: "crisp", sourceAccount: "website-1" };
 
 let server: Awaited<ReturnType<typeof startE2EServer>>;
-const annaId = randomUUID();
 
-/** One imported conversation of Anna's, with a public thread and a note that stays hidden. */
+/** One imported conversation of Anna's, with a note, matched to her by her confirmed user ID. */
 async function seedHistory() {
   const workspaceId = server.workspace.id;
-  const contactId = annaId;
+  const contactId = randomUUID();
   const conversationId = randomUUID();
   await server.owner.insert(importedContact).values({
     ...SOURCE,
@@ -40,7 +39,6 @@ async function seedHistory() {
     contactId,
     subject: "Order 42",
     startedAt: new Date("2025-02-03T10:00:00Z"),
-    visitorVisible: true,
     endedAt: new Date("2025-02-03T10:30:00Z"),
   });
   const messages = [
@@ -66,6 +64,7 @@ test.beforeAll(async () => {
   server = await startE2EServer({
     "/app": { html: `<!doctype html><title>App</title><h1>App</h1>${SNIPPET}` },
   });
+  await server.createOperator("owner@example.com");
   await seedHistory();
 });
 
@@ -73,134 +72,41 @@ test.afterAll(async () => {
   await server.stop();
 });
 
-/** The host page, signed in with this host token when there is one. */
-async function hostPage(browser: Browser, token: string | null): Promise<Page> {
-  const page = await (await browser.newContext()).newPage();
-  if (token !== null) {
-    await page.addInitScript((value) => {
-      (window as unknown as { Dinghy: unknown }).Dinghy = { q: [["identify", value]] };
-    }, token);
-  }
-  await page.goto(`${server.hostOrigin}/app`);
-  return page;
-}
-
-const openChat = (page: Page) => page.getByRole("button", { name: "Open chat" }).click();
-
-const earlierSection = (page: Page) => page.locator(".earlier");
-/** The page's requests for earlier conversations, from now on. */
-function earlierRequests(page: Page): string[] {
-  const urls: string[] = [];
-  page.on("request", (request) => {
-    if (new URL(request.url()).pathname.endsWith("/earlier")) urls.push(request.url());
-  });
-  return urls;
-}
-const earlierAnswer = (page: Page) =>
-  page.waitForResponse((response) => new URL(response.url()).pathname.endsWith("/earlier"));
-
-test("a signed-in visitor reads their earlier conversation, without its note", async ({
+test("a signed-in visitor never sees imported chats, and the operator sees them beside the chat", async ({
   browser,
 }) => {
   const token = await hostToken(server.workspace, USER_ID);
-  const page = await hostPage(browser, token);
-  const asked = earlierRequests(page);
-  const answered = earlierAnswer(page);
-  await openChat(page);
-  await answered;
-
-  const section = earlierSection(page);
-  await expect(section.getByText("Where is my order?")).toBeHidden();
-  await section.getByText("Earlier conversations").click();
-  const thread = page.waitForResponse((response) =>
-    new URL(response.url()).pathname.includes("/earlier/"),
-  );
-  await section.getByText("Order 42").click();
-  await thread;
-  await expect(section.locator(".msg.mine", { hasText: "Where is my order?" })).toBeVisible();
-  const reply = section.locator(".msg:not(.mine)", { hasText: "It ships today." });
-  await expect(reply.locator("strong")).toHaveText("today");
-  await expect(section.locator(".who", { hasText: "Maya" })).toBeVisible();
-  await expect(section.locator(".msg:not(.mine)", { hasText: "Anything else?" })).toBeVisible();
-  await expect(section.locator(".who", { hasText: "Helper" })).toBeVisible();
-  await expect(page.getByText("Refund if it is late")).toHaveCount(0);
-  expect(JSON.stringify(await (await answered).json())).not.toContain("Where is my order?");
-
-  const unread = await page.evaluate(
-    () => (window as unknown as { Dinghy: DinghyApi }).Dinghy.state.unread,
-  );
-  expect(unread).toBe(0);
+  const page = await (await browser.newContext()).newPage();
+  await page.addInitScript((value) => {
+    (window as unknown as { Dinghy: unknown }).Dinghy = { q: [["identify", value]] };
+  }, token);
+  const answers: string[] = [];
+  page.on("response", (response) => {
+    if (new URL(response.url()).pathname.startsWith("/v1/widget/")) {
+      answers.push(response.url());
+    }
+  });
+  await page.goto(`${server.hostOrigin}/app`);
+  await page.getByRole("button", { name: "Open chat" }).click();
   await say(page, "Hello again");
   await expect(page.locator(".history > .entry .msg.mine")).toHaveText(["Hello again"]);
-
-  await server.reply("Welcome back");
-  await expect(page.locator(".history > .entry .msg:not(.mine)")).toHaveText(["Welcome back"]);
-  await page.keyboard.press("Escape");
-  await openChat(page);
-  await expect(page.getByRole("textbox", { name: "Your message" })).toBeVisible();
-  expect(asked).toHaveLength(1);
-});
-
-test("a long earlier conversation shows its first 200 messages, then the rest on Show more", async ({
-  browser,
-}) => {
-  const workspaceId = server.workspace.id;
-  const conversationId = randomUUID();
-  await server.owner.insert(importedConversation).values({
-    ...SOURCE,
-    workspaceId,
-    id: conversationId,
-    sourceId: "session-long",
-    contactId: annaId,
-    subject: "Long chat",
-    startedAt: new Date("2024-01-01T10:00:00Z"),
-    visitorVisible: true,
-  });
-  await server.owner.insert(importedMessage).values(
-    Array.from({ length: 201 }, (_, index) => ({
-      ...SOURCE,
-      workspaceId,
-      sourceId: `long-${index}`,
-      conversationId,
-      position: index,
-      side: "visitor" as const,
-      body: `Line ${index}`,
-      createdAt: new Date(Date.UTC(2024, 0, 1, 10, 0, index)),
-    })),
+  await expect(page.getByText("Where is my order?")).toHaveCount(0);
+  expect(answers.filter((url) => url.includes("/earlier"))).toEqual([]);
+  const route = await page.request.get(
+    `${server.apiOrigin}/v1/widget/${server.workspace.publicKey}/earlier`,
+    { headers: { authorization: `Bearer ${token}`, origin: server.hostOrigin } },
   );
-  const page = await hostPage(browser, await hostToken(server.workspace, USER_ID));
-  const answered = earlierAnswer(page);
-  await openChat(page);
-  await answered;
-  const section = earlierSection(page);
-  await section.getByText("Earlier conversations").click();
-  const long = section.locator(".past", { hasText: "Long chat" });
-  await long.getByText("Long chat").click();
-  await expect(long.getByText("Line 199", { exact: true })).toBeVisible();
-  await expect(long.getByText("Line 200", { exact: true })).toHaveCount(0);
-  await long.getByRole("button", { name: "Show more" }).click();
-  await expect(long.getByText("Line 200", { exact: true })).toBeVisible();
-  await expect(long.getByRole("button", { name: "Show more" })).toHaveCount(0);
-});
+  expect(route.status()).toBe(404);
+  await page.context().close();
 
-test("an anonymous visitor never asks for earlier conversations", async ({ browser }) => {
-  const page = await hostPage(browser, null);
-  const asked = earlierRequests(page);
-  await openChat(page);
-  await say(page, "Hello");
-  await page.reload();
-  await expect(page.locator(".msg.mine", { hasText: "Hello" })).toBeVisible();
-  expect(asked).toEqual([]);
-  await expect(earlierSection(page)).toHaveCount(0);
-});
-
-test("a host token whose email alone matches sees no earlier conversations", async ({
-  browser,
-}) => {
-  const token = await hostToken(server.workspace, "another-user", { email: EMAIL });
-  const page = await hostPage(browser, token);
-  const answered = earlierAnswer(page);
-  await openChat(page);
-  expect(await (await answered).json()).toEqual({ conversations: [] });
-  await expect(earlierSection(page)).toHaveCount(0);
+  const operator = await signedIn(browser, server, "owner@example.com");
+  await operator.setViewportSize({ width: 1400, height: 900 });
+  await operator.getByRole("button", { name: /Hello again/ }).click();
+  const earlier = operator
+    .locator(".visitor-panel")
+    .getByRole("region", { name: "Earlier conversations from Crisp" });
+  await earlier.getByRole("button", { name: /Order 42/ }).click();
+  await expect(operator.getByText("Where is my order?")).toBeVisible();
+  await expect(operator.getByText("Refund if it is late")).toBeVisible();
+  await operator.context().close();
 });

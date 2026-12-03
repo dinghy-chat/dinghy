@@ -1,4 +1,4 @@
-import { and, eq, inArray, notExists, sql } from "drizzle-orm";
+import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import {
   LABEL_NAME_MAX,
   SAVED_REPLY_BODY_MAX,
@@ -17,7 +17,7 @@ import { htmlText } from "../inbound-email.ts";
 import { addLabel } from "../labels.ts";
 import type { Limits } from "../limits.ts";
 import { addSavedReply } from "../saved-replies.ts";
-import type { Imported, ImportedFileRef } from "./source.ts";
+import { type Imported, type ImportedFileRef, UNKNOWN } from "./source.ts";
 import type { ImportCounts, ImportOptions, Skipped } from "./types.ts";
 
 /** An imported message's text is cut here, ten times a live message's limit. */
@@ -52,7 +52,7 @@ export interface StagedFile {
 export interface Written {
   counts: ImportCounts;
   skipped: Skipped[];
-  /** Stored objects that no row kept, for the deletion queue. */
+  /** Stored objects that no row keeps, for the deletion queue. */
   unused: string[];
 }
 
@@ -79,8 +79,8 @@ const sourceIdsOf = (item: Imported): string[] => {
       return [item.sourceId, ...(item.contactSourceId ?? []), ...item.participantSourceIds];
     case "message":
       return [item.sourceId, item.conversationSourceId, ...item.files.map((file) => file.sourceId)];
-    case "threadRead":
-      return [item.conversationSourceId, ...(item.soleContactSourceId ?? [])];
+    case "removedMessage":
+      return [item.sourceId];
     default:
       return [];
   }
@@ -143,15 +143,37 @@ const keyOf = (scope: JobScope) => ({
   sourceAccount: scope.sourceAccount,
 });
 
-/** Contacts come in, or update their fields. Answers how many are new. */
+/**
+ * Contacts come in, or update their fields. A confirmed job writes the tool's app user ID as it
+ * comes, and keeps the stored one only where the tool does not report it. Answers how many are new.
+ */
 async function writeContacts(tx: Transaction, scope: JobScope, items: Of<"contact">[]) {
+  const known = lastById(items.filter((item) => item.appUserId !== UNKNOWN));
+  const knownIds = new Set(known.map((item) => item.sourceId));
+  const unknown = lastById(items.filter((item) => !knownIds.has(item.sourceId)));
+  const confirmed = scope.options.appUserIdsConfirmed;
+  return (
+    (await upsertContacts(tx, scope, known, confirmed ? sql`excluded.app_user_id` : sql`null`)) +
+    (await upsertContacts(tx, scope, unknown, confirmed ? importedContact.appUserId : sql`null`))
+  );
+}
+
+async function upsertContacts(
+  tx: Transaction,
+  scope: JobScope,
+  items: Of<"contact">[],
+  appUserId: SQL | typeof importedContact.appUserId,
+) {
   if (items.length === 0) return 0;
-  const rows = lastById(items).map((item) => ({
+  const rows = items.map((item) => ({
     ...keyOf(scope),
     sourceId: item.sourceId,
     email: clip(item.email, 320)?.toLowerCase() ?? null,
     name: clip(item.name, 200),
-    appUserId: scope.options.appUserIdsConfirmed ? clip(item.appUserId, 512) : null,
+    appUserId:
+      scope.options.appUserIdsConfirmed && item.appUserId !== UNKNOWN
+        ? clip(item.appUserId, 512)
+        : null,
     attributes: cappedAttributes(item.attributes),
     ...(item.createdAt !== null && { createdAt: item.createdAt }),
   }));
@@ -168,9 +190,7 @@ async function writeContacts(tx: Transaction, scope: JobScope, items: Of<"contac
       set: {
         email: sql`coalesce(excluded.email, ${importedContact.email})`,
         name: sql`coalesce(excluded.name, ${importedContact.name})`,
-        appUserId: scope.options.appUserIdsConfirmed
-          ? sql`coalesce(excluded.app_user_id, ${importedContact.appUserId})`
-          : sql`null`,
+        appUserId,
         attributes: sql`${importedContact.attributes} || excluded.attributes`,
       },
     })
@@ -178,10 +198,7 @@ async function writeContacts(tx: Transaction, scope: JobScope, items: Of<"contac
   return written.filter((row) => row.isNew).length;
 }
 
-/**
- * Conversations come in, or update their labels, end, contact and people. Each stays hidden from the
- * widget until its thread is read in full again. Answers how many are new.
- */
+/** Conversations come in, or update their labels, end, contact and people. Answers how many are new. */
 async function writeConversations(tx: Transaction, scope: JobScope, items: Of<"conversation">[]) {
   if (items.length === 0) return 0;
   const unique = lastById(items);
@@ -208,7 +225,6 @@ async function writeConversations(tx: Transaction, scope: JobScope, items: Of<"c
           labels: [...new Set(item.labels.map((name) => name.slice(0, LABEL_NAME_MAX)))],
           startedAt: item.startedAt,
           endedAt: item.endedAt,
-          visitorVisible: false,
         };
       }),
     )
@@ -224,7 +240,6 @@ async function writeConversations(tx: Transaction, scope: JobScope, items: Of<"c
         labels: sql`excluded.labels`,
         endedAt: sql`excluded.ended_at`,
         contactId: sql`excluded.contact_id`,
-        visitorVisible: sql`excluded.visitor_visible`,
       },
     })
     .returning({
@@ -256,37 +271,39 @@ async function writeConversations(tx: Transaction, scope: JobScope, items: Of<"c
   return written.filter((row) => row.isNew).length;
 }
 
-/** A thread read in full opens to its contact's widget when the tool showed no one else on it. */
-async function openReadThreads(tx: Transaction, scope: JobScope, items: Of<"threadRead">[]) {
-  const contacts = await idsOf(
-    tx,
-    importedContact,
-    scope,
-    items.flatMap((item) => item.soleContactSourceId ?? []),
-  );
-  for (const item of items) {
-    const contactId = contacts.get(item.soleContactSourceId ?? "");
-    if (contactId === undefined) continue;
-    const people = tx
-      .select({ id: importedParticipant.conversationId })
-      .from(importedParticipant)
-      .where(
-        and(
-          eq(importedParticipant.workspaceId, scope.workspaceId),
-          eq(importedParticipant.conversationId, importedConversation.id),
+/** A known message whose content the tool removed loses its text and files. */
+async function clearRemoved(
+  tx: Transaction,
+  scope: JobScope,
+  items: Of<"removedMessage">[],
+  out: Written,
+) {
+  if (items.length === 0) return;
+  const cleared = await tx
+    .update(importedMessage)
+    .set({ body: "" })
+    .where(
+      inScope(
+        importedMessage,
+        scope,
+        items.map((item) => item.sourceId),
+      ),
+    )
+    .returning({ id: importedMessage.id });
+  if (cleared.length === 0) return;
+  const files = await tx
+    .delete(importedFile)
+    .where(
+      and(
+        eq(importedFile.workspaceId, scope.workspaceId),
+        inArray(
+          importedFile.messageId,
+          cleared.map((row) => row.id),
         ),
-      );
-    await tx
-      .update(importedConversation)
-      .set({ visitorVisible: true })
-      .where(
-        and(
-          inScope(importedConversation, scope, [item.conversationSourceId]),
-          eq(importedConversation.contactId, contactId),
-          notExists(people),
-        ),
-      );
-  }
+      ),
+    )
+    .returning({ storageKey: importedFile.storageKey });
+  out.unused.push(...files.map((file) => file.storageKey));
 }
 
 const bodyText = (body: Of<"message">["body"]) =>
@@ -443,7 +460,7 @@ export async function writePage(
   if (contacts > 0) out.counts.contacts = contacts;
   if (conversations > 0) out.counts.conversations = conversations;
   if (messages.added > 0) out.counts.messages = messages.added;
-  await openReadThreads(tx, scope, ofKind(valid, "threadRead"));
+  await clearRemoved(tx, scope, ofKind(valid, "removedMessage"), out);
   await writeFiles(tx, scope, staged, messages.ids, limits, out);
   await writeSettings(tx, scope, valid, out);
   for (const { name, reason } of ofKind(valid, "skipped"))

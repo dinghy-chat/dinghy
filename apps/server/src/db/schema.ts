@@ -2482,9 +2482,6 @@ export const importedConversation = pgTable(
     labels: text("labels").array().notNull().default(sql`'{}'::text[]`),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
-    // The tool said the contact was its only customer, so a confirmed user ID may read it in the
-    // widget. Never inferred.
-    visitorVisible: boolean("visitor_visible").notNull().default(false),
   },
   (table) => [
     primaryKey({ columns: [table.workspaceId, table.id] }),

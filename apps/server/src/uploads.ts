@@ -636,8 +636,7 @@ export function registerUploadFiles(app: App, db: Database, uploads: Uploads, lo
     return serve(c, row);
   });
 
-  // An imported message's file. Only a reader of that message gets the URL: an operator, or a
-  // signed-in visitor for a file of a message that was public in the old tool.
+  // An imported message's file. Only an operator who reads that message gets the URL.
   app.get("/v1/imported-files/:workspaceId/:fileId", async (c) => {
     if (filesHost !== undefined && !onFilesHost(c.req.url)) return c.json(NOT_FOUND, 404);
     const found = signed(c, uploads.verifyImported, "fileId");
