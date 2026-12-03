@@ -26,6 +26,11 @@ import {
   conversationRead,
   emailStop,
   event,
+  importedContact,
+  importedConversation,
+  importedFile,
+  importedMessage,
+  importJob,
   label,
   message,
   operator,
@@ -1369,3 +1374,114 @@ test("the commands write and read a real file, and a failure leaves no whole-loo
   const bad = run(target.database, target.directory, "import", join(folder, "bad.tar"));
   expect(bad.status).toBe(1);
 }, 60_000);
+
+describe("history imported from another tool", () => {
+  const pdf = Buffer.from("%PDF-1.7\nOld receipt\n%%EOF\n");
+
+  /** A workspace mid-import: a running job with its sealed key, and a thread with a file. */
+  async function importing() {
+    const install = await freshInstall();
+    const space = await createWorkspace(install.db, "Imported", [SITE]);
+    const boss = await addPerson(install, space.id, "owner");
+    const agent = await addPerson(install, space.id, "member");
+    const scope = { workspaceId: space.id, source: "crisp", sourceAccount: "site-1" };
+    await install.owner.insert(importJob).values({
+      ...scope,
+      options: {
+        bring: ["conversations"],
+        teammates: { "op-1": agent.id },
+        appUserIdsConfirmed: true,
+      },
+      secret: Buffer.from("a sealed key"),
+      createdBy: boss.id,
+    });
+    const [contact] = await install.owner
+      .insert(importedContact)
+      .values({ ...scope, sourceId: "people:1", email: "jo@example.com", appUserId: "u-1" })
+      .returning();
+    const [thread] = await install.owner
+      .insert(importedConversation)
+      .values({
+        ...scope,
+        sourceId: "session_1",
+        contactId: contact?.id ?? "",
+        labels: ["vip"],
+        startedAt: new Date("2024-05-01T10:00:00Z"),
+      })
+      .returning();
+    const [reply] = await install.owner
+      .insert(importedMessage)
+      .values({
+        ...scope,
+        sourceId: "session_1/2",
+        conversationId: thread?.id ?? "",
+        position: 2,
+        side: "teammate",
+        operatorId: agent.id,
+        body: "Here is your receipt",
+        note: false,
+        createdAt: new Date("2024-05-01T10:02:00Z"),
+      })
+      .returning();
+    const storageKey = `${space.id}/import-${randomUUID()}`;
+    await install.store.put(storageKey, pdf, "application/octet-stream");
+    await install.owner.insert(importedFile).values({
+      ...scope,
+      sourceId: "session_1/2/file",
+      messageId: reply?.id ?? "",
+      name: "receipt.pdf",
+      contentType: "application/octet-stream",
+      byteSize: pdf.length,
+      storageKey,
+    });
+    return { install, space, agentEmail: agent.email };
+  }
+
+  test("comes along with its files and teammates, and a running import as cancelled with no key", async () => {
+    const { install, space, agentEmail } = await importing();
+    const bytes = await collect(exportArchive(install.db, install.store, space.id));
+    let json: { importJobs: Record<string, unknown>[] } | undefined;
+    for await (const entry of readTar(once(bytes))) {
+      if (entry.name === "export.json") json = JSON.parse(Buffer.from(entry.bytes).toString());
+    }
+    expect(json?.importJobs).toEqual([expect.objectContaining({ status: "cancelled" })]);
+    expect(json?.importJobs[0]).not.toHaveProperty("secret");
+    expect(bytes.includes(Buffer.from("a sealed key"))).toBe(false);
+
+    const target = await freshInstall();
+    expect((await importArchive(target.db, target.store, once(bytes))).uploads).toBe(1);
+    const [agent] = await target.owner
+      .select()
+      .from(operator)
+      .where(eq(operator.email, agentEmail));
+    const [job] = await target.owner.select().from(importJob);
+    expect(job).toMatchObject({ status: "cancelled", secret: null });
+    expect(job?.options.teammates).toEqual({ "op-1": agent?.id });
+    const [said] = await target.owner.select().from(importedMessage);
+    expect(said).toMatchObject({ body: "Here is your receipt", operatorId: agent?.id });
+    const [file] = await target.owner.select().from(importedFile);
+    expect(file?.storageKey.startsWith(`${space.id}/`)).toBe(true);
+    const stored = await target.store.get(file?.storageKey ?? "");
+    expect(Buffer.from(await new Response(stored).arrayBuffer()).equals(pdf)).toBe(true);
+    const [contact] = await target.owner.select().from(importedContact);
+    expect(contact).toMatchObject({ email: "jo@example.com", appUserId: "u-1" });
+  }, 30_000);
+
+  test("an archive from before imports, with none of their keys, still imports", async () => {
+    const old = await edited((data) => {
+      for (const key of [
+        "importJobs",
+        "importedContacts",
+        "importedConversations",
+        "importedParticipants",
+        "importedFiles",
+        "importedMessages",
+      ]) {
+        delete data[key];
+      }
+    });
+    const target = await freshInstall();
+    expect((await importArchive(target.db, target.store, once(old))).conversations).toBe(1);
+    expect(await target.owner.select().from(importedContact)).toEqual([]);
+  }, 30_000);
+});

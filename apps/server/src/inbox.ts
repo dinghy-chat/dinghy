@@ -39,6 +39,7 @@ import {
   ROLE_WRITE_ERRORS,
   UPLOAD_ERRORS,
 } from "./errors.ts";
+import { SearchImportedSchema, searchImported } from "./imports/index.ts";
 import { Body, ClientId, Filename, Mentions } from "./inputs.ts";
 import { PageContextSchema, visitorPages } from "./journey.ts";
 import { type Limits, STREAM_LIMIT, STREAM_RETRY_SECONDS } from "./limits.ts";
@@ -755,6 +756,9 @@ const FoundConversation = Conversation.extend({
   matchCount: z.number().int(),
 }).openapi("FoundConversation");
 
+/** Search shows at most this many imported conversations, under their own heading. */
+const IMPORTED_FOUND_MAX = 20;
+
 const searchRoute = createRoute({
   method: "get",
   path: `${PREFIX}/{workspaceId}/conversations/search`,
@@ -772,7 +776,10 @@ const searchRoute = createRoute({
       description: "At most 50 conversations",
       content: {
         "application/json": {
-          schema: z.object({ conversations: z.array(FoundConversation) }),
+          schema: z.object({
+            conversations: z.array(FoundConversation),
+            imported: SearchImportedSchema,
+          }),
         },
       },
     },
@@ -1386,11 +1393,12 @@ export function createInbox({
 
     /** `operatorId` reads which conversations are unread, and is null for an API key. */
     async search(workspaceId: string, operatorId: string | null, q: string) {
-      const { rows, pictures } = await withWorkspace(db, workspaceId, async (tx) => {
+      const { rows, pictures, imported } = await withWorkspace(db, workspaceId, async (tx) => {
         const found = await searchConversations(tx, workspaceId, operatorId, q, 50);
         return {
           rows: found,
           pictures: await welcomePictures(tx, workspaceId, found, founderPicture),
+          imported: await searchImported(tx, workspaceId, q, IMPORTED_FOUND_MAX),
         };
       });
       return {
@@ -1398,6 +1406,7 @@ export function createInbox({
           ...listedView(row, pictures.get(row.id) ?? null),
           matchCount: row.matchCount,
         })),
+        imported,
       };
     },
 

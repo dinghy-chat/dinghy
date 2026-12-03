@@ -133,10 +133,18 @@ export function endpointProblem(url: URL, policy: WebhookPolicy): string | null 
 }
 
 /** A literal address connects without a lookup, so it is checked from the URL. */
-export function hasPrivateLiteral(url: URL): boolean {
+function hasPrivateLiteral(url: URL): boolean {
   const host = url.hostname.replace(/^\[|\]$/g, "");
   return isIP(host) !== 0 && isPrivateAddress(host);
 }
+
+/** An address a fetch may open: web only, no port or login, and no private literal. */
+export const mayFetch = (url: URL) =>
+  (url.protocol === "http:" || url.protocol === "https:") &&
+  url.port === "" &&
+  url.username === "" &&
+  url.password === "" &&
+  !hasPrivateLiteral(url);
 
 /** Resolves a name the way a request would, and refuses it if any address it gives is private. */
 export function guardedLookup(policy: WebhookPolicy): LookupFunction {

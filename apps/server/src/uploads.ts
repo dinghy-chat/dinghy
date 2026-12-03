@@ -5,7 +5,7 @@ import type { Context } from "hono";
 import type { Logger } from "pino";
 import sharp, { type OutputInfo, type Sharp } from "sharp";
 import type { App } from "./app.ts";
-import { attachment } from "./db/schema.ts";
+import { attachment, importedFile } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
 import { failure, NOT_FOUND, safeErrorFields } from "./errors.ts";
 import {
@@ -57,6 +57,8 @@ const READ_PROGRESS_BYTES = 64 * 1024;
 const READ_TOTAL_MS = 5 * MINUTE_MS;
 const URL_LIFETIME_SECONDS = 15 * 60;
 const URL_BUCKET_SECONDS = 5 * 60;
+/** Its own key, so an attachment's signature never opens an imported file, or the reverse. */
+const IMPORTED_PURPOSE = "imported-file-url";
 
 // Decoding is the expensive part, and images take turns, so one thread per image is enough.
 sharp.concurrency(1);
@@ -227,6 +229,9 @@ export interface Uploads {
   ): Promise<{ result: T } | { refused: Refusal }>;
   url(workspaceId: string, attachmentId: string): string;
   verify(workspaceId: string, attachmentId: string, expires: string, signature: string): boolean;
+  /** As `url`, for a file an import brought, which its own route serves with its own key. */
+  importedUrl(workspaceId: string, fileId: string): string;
+  verifyImported(workspaceId: string, fileId: string, expires: string, signature: string): boolean;
   /** Signs a link preview, so a reply can carry it back unchanged. */
   signPreview(value: string): string;
   verifyPreview(value: string, signature: string): boolean;
@@ -265,8 +270,12 @@ export function createUploads({
 
   const hmac = (purpose: string, value: string) =>
     createHmac("sha256", `dinghy-${purpose}:${secret}`).update(value).digest("base64url");
-  const sign = (workspaceId: string, attachmentId: string, expires: string) =>
-    hmac("image-url", `${workspaceId}/${attachmentId}/${expires}`);
+  const sign = (
+    workspaceId: string,
+    attachmentId: string,
+    expires: string,
+    purpose = "image-url",
+  ) => hmac(purpose, `${workspaceId}/${attachmentId}/${expires}`);
   const matches = (expected: string, signature: string) => {
     const given = Buffer.from(signature);
     return expected.length === given.length && timingSafeEqual(Buffer.from(expected), given);
@@ -323,6 +332,26 @@ export function createUploads({
     if (result === null) return { refused: "storage_full" };
     if (!result.created) await discard();
     return { result };
+  };
+
+  const signedUrl = (path: string, purpose: string, workspaceId: string, id: string) => {
+    // The same for URL_BUCKET_SECONDS, so the browser's cache serves an image it already has.
+    // Each URL still lives at least URL_LIFETIME_SECONDS from when it is handed out.
+    const bucket = Math.floor(now() / 1000 / URL_BUCKET_SECONDS) * URL_BUCKET_SECONDS;
+    const expires = String(bucket + URL_BUCKET_SECONDS + URL_LIFETIME_SECONDS);
+    const signature = sign(workspaceId, id, expires, purpose);
+    const base = filesOrigin ?? publicUrl.replace(/\/$/, "");
+    return `${base}/v1/${path}/${workspaceId}/${id}?expires=${expires}&signature=${signature}`;
+  };
+  const verifySigned = (
+    purpose: string,
+    workspaceId: string,
+    id: string,
+    expires: string,
+    signature: string,
+  ) => {
+    if (!/^\d{1,12}$/.test(expires) || Number(expires) < now() / 1000) return false;
+    return matches(sign(workspaceId, id, expires, purpose), signature);
   };
 
   /** Checks and stores the bytes, then hands them to `commit`, as `receive` says. */
@@ -387,19 +416,13 @@ export function createUploads({
         else bufferedByWorkspace.delete(workspaceId);
       }
     },
-    url(workspaceId, attachmentId) {
-      // The same for URL_BUCKET_SECONDS, so the browser's cache serves an image it already has.
-      // Each URL still lives at least URL_LIFETIME_SECONDS from when it is handed out.
-      const bucket = Math.floor(now() / 1000 / URL_BUCKET_SECONDS) * URL_BUCKET_SECONDS;
-      const expires = String(bucket + URL_BUCKET_SECONDS + URL_LIFETIME_SECONDS);
-      const signature = sign(workspaceId, attachmentId, expires);
-      const base = filesOrigin ?? publicUrl.replace(/\/$/, "");
-      return `${base}/v1/files/${workspaceId}/${attachmentId}?expires=${expires}&signature=${signature}`;
-    },
-    verify(workspaceId, attachmentId, expires, signature) {
-      if (!/^\d{1,12}$/.test(expires) || Number(expires) < now() / 1000) return false;
-      return matches(sign(workspaceId, attachmentId, expires), signature);
-    },
+    url: (workspaceId, attachmentId) => signedUrl("files", "image-url", workspaceId, attachmentId),
+    verify: (workspaceId, attachmentId, expires, signature) =>
+      verifySigned("image-url", workspaceId, attachmentId, expires, signature),
+    importedUrl: (workspaceId, fileId) =>
+      signedUrl("imported-files", IMPORTED_PURPOSE, workspaceId, fileId),
+    verifyImported: (workspaceId, fileId, expires, signature) =>
+      verifySigned(IMPORTED_PURPOSE, workspaceId, fileId, expires, signature),
     signPreview: (value) => hmac("link-preview", value),
     verifyPreview: (value, signature) => matches(hmac("link-preview", value), signature),
   };
@@ -470,7 +493,8 @@ export function refuseUpload(c: Context, refusal: Refusal) {
 }
 
 /** The routes that the image origin serves: uploads, and the logos and pictures of public-images.ts. */
-const FILES_HOST_PATH = /^\/v1\/(files\/[^/]+\/[^/]+|widget\/[^/]+\/logo|pictures\/[^/]+)$/;
+const FILES_HOST_PATH =
+  /^\/v1\/((imported-)?files\/[^/]+\/[^/]+|widget\/[^/]+\/logo|pictures\/[^/]+)$/;
 
 /** The only types the route shows in place. An HTML or SVG body never goes out, whatever is stored. */
 const SERVED_TYPES = new Set<string>(Object.values(OUTPUT));
@@ -541,33 +565,15 @@ export function registerUploadFiles(app: App, db: Database, uploads: Uploads, lo
   }
   // The apps read a file to save it. The signed URL is the only key, and no cookie goes along. Every
   // answer has it, a 404 too, so a page on another origin can tell an expired URL from a failure.
-  app.use("/v1/files/*", async (c, next) => {
-    await next();
-    c.res.headers.set("access-control-allow-origin", "*");
-  });
-  app.get("/v1/files/:workspaceId/:attachmentId", async (c) => {
-    if (filesHost !== undefined && !onFilesHost(c.req.url)) return c.json(NOT_FOUND, 404);
-    const { workspaceId, attachmentId } = c.req.param();
-    const expires = c.req.query("expires") ?? "";
-    const signature = c.req.query("signature") ?? "";
-    if (
-      !uuid.safeParse(workspaceId).success ||
-      !uuid.safeParse(attachmentId).success ||
-      !uploads.verify(workspaceId, attachmentId, expires, signature)
-    ) {
-      return c.json(NOT_FOUND, 404);
-    }
-    const [row] = await withWorkspace(db, workspaceId, (tx) =>
-      tx
-        .select({
-          storageKey: attachment.storageKey,
-          contentType: attachment.contentType,
-          byteSize: attachment.byteSize,
-          filename: attachment.filename,
-        })
-        .from(attachment)
-        .where(and(eq(attachment.workspaceId, workspaceId), eq(attachment.id, attachmentId))),
-    );
+  for (const path of ["/v1/files/*", "/v1/imported-files/*"]) {
+    app.use(path, async (c, next) => {
+      await next();
+      c.res.headers.set("access-control-allow-origin", "*");
+    });
+  }
+
+  /** Sends a stored object: an image in place, any other file as a download. */
+  const serve = async (c: Context, row: StoredObject | undefined) => {
     if (row === undefined) return c.json(NOT_FOUND, 404);
     const shown =
       row.filename !== null
@@ -596,5 +602,65 @@ export function registerUploadFiles(app: App, db: Database, uploads: Uploads, lo
     if (contents === undefined) return c.json(STORE_FAILED, 503);
     if (contents === null) return c.json(NOT_FOUND, 404);
     return c.body(contents, 200, headers);
+  };
+
+  /** The route's IDs and signature, or null when they do not check. */
+  const signed = (c: Context, verify: Uploads["verify"], idParam: string) => {
+    const workspaceId = c.req.param("workspaceId") ?? "";
+    const id = c.req.param(idParam) ?? "";
+    const expires = c.req.query("expires") ?? "";
+    const signature = c.req.query("signature") ?? "";
+    const valid =
+      uuid.safeParse(workspaceId).success &&
+      uuid.safeParse(id).success &&
+      verify(workspaceId, id, expires, signature);
+    return valid ? { workspaceId, id } : null;
+  };
+
+  app.get("/v1/files/:workspaceId/:attachmentId", async (c) => {
+    if (filesHost !== undefined && !onFilesHost(c.req.url)) return c.json(NOT_FOUND, 404);
+    const found = signed(c, uploads.verify, "attachmentId");
+    if (found === null) return c.json(NOT_FOUND, 404);
+    const { workspaceId, id } = found;
+    const [row] = await withWorkspace(db, workspaceId, (tx) =>
+      tx
+        .select({
+          storageKey: attachment.storageKey,
+          contentType: attachment.contentType,
+          byteSize: attachment.byteSize,
+          filename: attachment.filename,
+        })
+        .from(attachment)
+        .where(and(eq(attachment.workspaceId, workspaceId), eq(attachment.id, id))),
+    );
+    return serve(c, row);
   });
+
+  // An imported message's file. Only a reader of that message gets the URL: an operator, or a
+  // signed-in visitor for a file of a message that was public in the old tool.
+  app.get("/v1/imported-files/:workspaceId/:fileId", async (c) => {
+    if (filesHost !== undefined && !onFilesHost(c.req.url)) return c.json(NOT_FOUND, 404);
+    const found = signed(c, uploads.verifyImported, "fileId");
+    if (found === null) return c.json(NOT_FOUND, 404);
+    const { workspaceId, id } = found;
+    const [row] = await withWorkspace(db, workspaceId, (tx) =>
+      tx
+        .select({
+          storageKey: importedFile.storageKey,
+          contentType: importedFile.contentType,
+          byteSize: importedFile.byteSize,
+          filename: importedFile.name,
+        })
+        .from(importedFile)
+        .where(and(eq(importedFile.workspaceId, workspaceId), eq(importedFile.id, id))),
+    );
+    return serve(c, row);
+  });
+}
+
+interface StoredObject {
+  storageKey: string;
+  contentType: string;
+  byteSize: number;
+  filename: string | null;
 }

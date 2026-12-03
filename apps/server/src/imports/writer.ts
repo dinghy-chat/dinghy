@@ -1,0 +1,344 @@
+import { and, eq, inArray, sql } from "drizzle-orm";
+import {
+  LABEL_NAME_MAX,
+  SAVED_REPLY_BODY_MAX,
+  SAVED_REPLY_SHORTCUT,
+} from "../../../../packages/widget/src/shared.ts";
+import { BusinessHoursSchema, saveBusinessHoursUnlessSet } from "../business-hours.ts";
+import {
+  importedContact,
+  importedConversation,
+  importedFile,
+  importedMessage,
+  importedParticipant,
+} from "../db/schema.ts";
+import type { Transaction } from "../db/tenant.ts";
+import { htmlText } from "../inbound-email.ts";
+import { addLabel } from "../labels.ts";
+import type { Limits } from "../limits.ts";
+import { addSavedReply } from "../saved-replies.ts";
+import type { Imported, ImportedFileRef } from "./source.ts";
+import type { ImportCounts, ImportOptions, Skipped } from "./types.ts";
+
+/** An imported message's text is cut here, ten times a live message's limit. */
+const BODY_MAX = 100_000;
+const TEXT_MAX = 1000;
+
+/** Which tool and account a job reads, which scope every source ID. */
+export interface JobScope {
+  workspaceId: string;
+  source: string;
+  sourceAccount: string;
+  options: ImportOptions;
+}
+
+/** A file the worker downloaded, checked and stored before the write. */
+export interface StagedFile {
+  ref: ImportedFileRef;
+  messageSourceId: string;
+  storageKey: string;
+  contentType: string;
+  byteSize: number;
+  /** The cleaned file name. An image has none. */
+  name: string | null;
+}
+
+export interface Written {
+  counts: ImportCounts;
+  skipped: Skipped[];
+  /** Stored objects that no row kept, for the deletion queue. */
+  unused: string[];
+}
+
+type Of<K extends Imported["kind"]> = Extract<Imported, { kind: K }>;
+const ofKind = <K extends Imported["kind"]>(items: Imported[], kind: K) =>
+  items.filter((item): item is Of<K> => item.kind === kind);
+
+/** The last item for each source ID, so one statement never touches a row twice. */
+const lastById = <T extends { sourceId: string }>(rows: T[]) => [
+  ...new Map(rows.map((row) => [row.sourceId, row])).values(),
+];
+
+const clip = (text: string | null, max = TEXT_MAX) =>
+  text === null || text.trim() === "" ? null : text.trim().slice(0, max);
+
+const inScope = (
+  table: typeof importedContact | typeof importedConversation | typeof importedMessage,
+  scope: JobScope,
+  sourceIds: string[],
+) =>
+  and(
+    eq(table.workspaceId, scope.workspaceId),
+    eq(table.source, scope.source),
+    eq(table.sourceAccount, scope.sourceAccount),
+    inArray(table.sourceId, sourceIds),
+  );
+
+/** The archive IDs of these source IDs, from earlier pages or this one. */
+async function idsOf(
+  tx: Transaction,
+  table: typeof importedContact | typeof importedConversation,
+  scope: JobScope,
+  sourceIds: string[],
+): Promise<Map<string, string>> {
+  if (sourceIds.length === 0) return new Map();
+  const rows = await tx
+    .select({ id: table.id, sourceId: table.sourceId })
+    .from(table)
+    .where(inScope(table, scope, [...new Set(sourceIds)]));
+  return new Map(rows.map((row) => [row.sourceId, row.id]));
+}
+
+const keyOf = (scope: JobScope) => ({
+  workspaceId: scope.workspaceId,
+  source: scope.source,
+  sourceAccount: scope.sourceAccount,
+});
+
+/** Contacts come in, or update their fields. Answers how many are new. */
+async function writeContacts(tx: Transaction, scope: JobScope, items: Of<"contact">[]) {
+  if (items.length === 0) return 0;
+  const rows = lastById(items).map((item) => ({
+    ...keyOf(scope),
+    sourceId: item.sourceId,
+    email: clip(item.email, 320)?.toLowerCase() ?? null,
+    name: clip(item.name, 200),
+    appUserId: scope.options.appUserIdsConfirmed ? clip(item.appUserId, 512) : null,
+    attributes: item.attributes,
+    ...(item.createdAt !== null && { createdAt: item.createdAt }),
+  }));
+  const written = await tx
+    .insert(importedContact)
+    .values(rows)
+    .onConflictDoUpdate({
+      target: [
+        importedContact.workspaceId,
+        importedContact.source,
+        importedContact.sourceAccount,
+        importedContact.sourceId,
+      ],
+      set: {
+        email: sql`coalesce(excluded.email, ${importedContact.email})`,
+        name: sql`coalesce(excluded.name, ${importedContact.name})`,
+        appUserId: sql`coalesce(excluded.app_user_id, ${importedContact.appUserId})`,
+        attributes: sql`${importedContact.attributes} || excluded.attributes`,
+      },
+    })
+    .returning({ isNew: sql<boolean>`xmax = 0` });
+  return written.filter((row) => row.isNew).length;
+}
+
+/** Conversations come in, or update their labels and end. Answers how many are new. */
+async function writeConversations(tx: Transaction, scope: JobScope, items: Of<"conversation">[]) {
+  if (items.length === 0) return 0;
+  const unique = lastById(items);
+  const contacts = await idsOf(
+    tx,
+    importedContact,
+    scope,
+    unique.flatMap((item) => [
+      ...(item.contactSourceId === null ? [] : [item.contactSourceId]),
+      ...item.participantSourceIds,
+    ]),
+  );
+  const written = await tx
+    .insert(importedConversation)
+    .values(
+      unique.map((item) => ({
+        ...keyOf(scope),
+        sourceId: item.sourceId,
+        contactId:
+          item.contactSourceId === null ? null : (contacts.get(item.contactSourceId) ?? null),
+        subject: clip(item.subject),
+        labels: [...new Set(item.labels.map((name) => name.slice(0, LABEL_NAME_MAX)))],
+        startedAt: item.startedAt,
+        endedAt: item.endedAt,
+      })),
+    )
+    .onConflictDoUpdate({
+      target: [
+        importedConversation.workspaceId,
+        importedConversation.source,
+        importedConversation.sourceAccount,
+        importedConversation.sourceId,
+      ],
+      set: {
+        subject: sql`coalesce(excluded.subject, ${importedConversation.subject})`,
+        labels: sql`excluded.labels`,
+        endedAt: sql`excluded.ended_at`,
+      },
+    })
+    .returning({
+      id: importedConversation.id,
+      sourceId: importedConversation.sourceId,
+      isNew: sql<boolean>`xmax = 0`,
+    });
+  const ids = new Map(written.map((row) => [row.sourceId, row.id]));
+  const participants = unique.flatMap((item) =>
+    item.participantSourceIds.flatMap((sourceId) => {
+      const contactId = contacts.get(sourceId);
+      const conversationId = ids.get(item.sourceId);
+      return contactId === undefined || conversationId === undefined
+        ? []
+        : [{ workspaceId: scope.workspaceId, conversationId, contactId }];
+    }),
+  );
+  if (participants.length > 0) {
+    await tx.insert(importedParticipant).values(participants).onConflictDoNothing();
+  }
+  return written.filter((row) => row.isNew).length;
+}
+
+const bodyText = (body: Of<"message">["body"]) =>
+  ("html" in body ? htmlText(body.html) : body.text).trim().slice(0, BODY_MAX);
+
+/** New messages come in, and a known one is skipped. Answers the new ones' IDs by source ID. */
+async function writeMessages(tx: Transaction, scope: JobScope, items: Of<"message">[]) {
+  const conversations = await idsOf(
+    tx,
+    importedConversation,
+    scope,
+    items.map((item) => item.conversationSourceId),
+  );
+  const rows = items.flatMap((item) => {
+    const conversationId = conversations.get(item.conversationSourceId);
+    const body = bodyText(item.body);
+    if (conversationId === undefined || (body === "" && item.files.length === 0)) return [];
+    const member =
+      item.teammateSourceId === null ? undefined : scope.options.teammates[item.teammateSourceId];
+    return [
+      {
+        ...keyOf(scope),
+        sourceId: item.sourceId,
+        conversationId,
+        position: item.position,
+        side: item.side,
+        authorName: clip(item.authorName, 200),
+        operatorId: member ?? null,
+        body,
+        note: item.note,
+        createdAt: item.createdAt,
+      },
+    ];
+  });
+  if (rows.length === 0) return new Map<string, string>();
+  const written = await tx
+    .insert(importedMessage)
+    .values(rows)
+    .onConflictDoNothing()
+    .returning({ id: importedMessage.id, sourceId: importedMessage.sourceId });
+  return new Map(written.map((row) => [row.sourceId, row.id]));
+}
+
+/**
+ * The files of the new messages, each within the storage limit, which counts the ones before it in
+ * this transaction. The others' objects go back to the caller to delete.
+ */
+async function writeFiles(
+  tx: Transaction,
+  scope: JobScope,
+  staged: StagedFile[],
+  messages: Map<string, string>,
+  limits: Limits,
+  out: Written,
+) {
+  for (const file of staged) {
+    const messageId = messages.get(file.messageSourceId);
+    if (messageId === undefined) {
+      out.unused.push(file.storageKey);
+      continue;
+    }
+    if (!(await limits.mayStore(tx, scope.workspaceId, file.byteSize))) {
+      out.unused.push(file.storageKey);
+      out.skipped.push({ name: file.ref.name, reason: "storage_full" });
+      continue;
+    }
+    const kept = await tx
+      .insert(importedFile)
+      .values({
+        ...keyOf(scope),
+        sourceId: file.ref.sourceId,
+        messageId,
+        name: file.name,
+        contentType: file.contentType,
+        byteSize: file.byteSize,
+        storageKey: file.storageKey,
+      })
+      .onConflictDoNothing()
+      .returning({ id: importedFile.id });
+    if (kept.length === 0) out.unused.push(file.storageKey);
+    else out.counts.files = (out.counts.files ?? 0) + 1;
+  }
+}
+
+/** Labels, saved replies and business hours go to their real tables, through their own checks. */
+async function writeSettings(tx: Transaction, scope: JobScope, items: Imported[], out: Written) {
+  const { workspaceId } = scope;
+  for (const name of new Set(ofKind(items, "label").map((item) => item.name.trim()))) {
+    if (name === "") continue;
+    const added = await addLabel(tx, workspaceId, { name: name.slice(0, LABEL_NAME_MAX) });
+    if (!("error" in added)) out.counts.labels = (out.counts.labels ?? 0) + 1;
+    else if (added.error.code === "label_limit") out.skipped.push({ name, reason: "label_limit" });
+  }
+  for (const { shortcut, text } of ofKind(items, "savedReply")) {
+    const body = text.trim().slice(0, SAVED_REPLY_BODY_MAX);
+    if (!SAVED_REPLY_SHORTCUT.test(shortcut) || body === "") {
+      out.skipped.push({ name: shortcut, reason: "shortcut_invalid" });
+      continue;
+    }
+    const added = await addSavedReply(tx, workspaceId, { shortcut, body });
+    if (!("error" in added)) {
+      out.counts.savedReplies = (out.counts.savedReplies ?? 0) + 1;
+    } else {
+      const reason =
+        added.error.code === "saved_reply_limit" ? "saved_reply_limit" : "shortcut_taken";
+      out.skipped.push({ name: shortcut, reason });
+    }
+  }
+  for (const { timeZone, week } of ofKind(items, "businessHours")) {
+    const hours = BusinessHoursSchema.safeParse({ enabled: true, timeZone, week });
+    if (hours.success && (await saveBusinessHoursUnlessSet(tx, workspaceId, hours.data))) {
+      out.counts.businessHours = 1;
+    } else {
+      out.skipped.push({ name: timeZone, reason: "hours_set" });
+    }
+  }
+}
+
+/**
+ * Writes one page in the caller's transaction. It writes no conversation, message, visitor or event
+ * row, so nothing live sees the import. A rerun skips every row it wrote before.
+ */
+export async function writePage(
+  tx: Transaction,
+  scope: JobScope,
+  items: Imported[],
+  staged: StagedFile[],
+  limits: Limits,
+): Promise<Written> {
+  const out: Written = { counts: {}, skipped: [], unused: [] };
+  const contacts = await writeContacts(tx, scope, ofKind(items, "contact"));
+  const conversations = await writeConversations(tx, scope, ofKind(items, "conversation"));
+  const messages = await writeMessages(tx, scope, ofKind(items, "message"));
+  if (contacts > 0) out.counts.contacts = contacts;
+  if (conversations > 0) out.counts.conversations = conversations;
+  if (messages.size > 0) out.counts.messages = messages.size;
+  await writeFiles(tx, scope, staged, messages, limits, out);
+  await writeSettings(tx, scope, items, out);
+  for (const { name, reason } of ofKind(items, "skipped")) out.skipped.push({ name, reason });
+  return out;
+}
+
+/** The source IDs of these messages that are in already, whose files need no download. */
+export async function knownMessages(
+  tx: Transaction,
+  scope: JobScope,
+  sourceIds: string[],
+): Promise<Set<string>> {
+  if (sourceIds.length === 0) return new Set();
+  const rows = await tx
+    .select({ sourceId: importedMessage.sourceId })
+    .from(importedMessage)
+    .where(inScope(importedMessage, scope, sourceIds));
+  return new Set(rows.map((row) => row.sourceId));
+}

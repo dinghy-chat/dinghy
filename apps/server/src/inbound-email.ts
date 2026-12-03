@@ -153,7 +153,7 @@ const LINE_TAGS = /^(br|\/(p|div|li|tr|table|blockquote|h[1-6]))$/;
  * walks the HTML once with indexOf, because anyone can send it, and a regular expression over a
  * tag that never closes can take quadratic time.
  */
-function htmlText(html: string): string {
+export function htmlText(html: string): string {
   const lower = html.toLowerCase();
   let text = "";
   let at = 0;

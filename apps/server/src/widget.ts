@@ -29,6 +29,7 @@ import {
 } from "./contact-checks.ts";
 import {
   conversation,
+  IMPORTED_SIDES,
   OUTBOUND_SHOWS,
   VISITOR_KINDS,
   visitor,
@@ -42,6 +43,7 @@ import {
   errorAnswer,
   failure,
   INVALID,
+  jsonAnswer,
   NOT_FOUND,
   okContent,
   UPLOAD_ERRORS,
@@ -58,6 +60,7 @@ import {
   verifyHostToken,
   visitorAuthorId,
 } from "./identity.ts";
+import { widgetHistory } from "./imports/index.ts";
 import { Body, ClientId, Filename } from "./inputs.ts";
 import {
   PAGE_PATH_MAX,
@@ -631,6 +634,53 @@ const listMessagesRoute = createRoute({
     },
     ...WIDGET_TOKEN_ERRORS,
     ...INVALID,
+  },
+});
+
+const EarlierFile = z.object({
+  // Null for an image, which shows in place.
+  name: z.string().nullable(),
+  contentType: z.string(),
+  size: z.number().int(),
+  url: z.string(),
+});
+
+const earlierRoute = createRoute({
+  method: "get",
+  path: "/v1/widget/{key}/earlier",
+  security: VISITOR_TOKEN,
+  summary: "List a signed-in visitor's conversations from the team's earlier chat tool",
+  description:
+    "Only for a host token whose user ID equals an imported contact's user ID that the team confirmed, and only threads with that person alone. Public messages only, never notes. Empty for any other token. It is history: no sound, no unread count and no stream.",
+  request: { params },
+  responses: {
+    200: jsonAnswer(
+      "Newest conversation first, each with its messages oldest first",
+      z
+        .object({
+          conversations: z.array(
+            z.object({
+              id: z.string(),
+              source: z.string(),
+              subject: z.string().nullable(),
+              startedAt: z.string(),
+              endedAt: z.string().nullable(),
+              messages: z.array(
+                z.object({
+                  id: z.string(),
+                  side: z.enum(IMPORTED_SIDES),
+                  authorName: z.string().nullable(),
+                  body: z.string(),
+                  createdAt: z.string(),
+                  files: z.array(EarlierFile),
+                }),
+              ),
+            }),
+          ),
+        })
+        .openapi("EarlierConversations"),
+    ),
+    ...WIDGET_TOKEN_ERRORS,
   },
 });
 
@@ -1521,6 +1571,22 @@ export function registerWidgetRoutes(
         };
       },
     });
+  });
+
+  app.openapi(earlierRoute, async (c) => {
+    const found = c.get("workspace");
+    const identified = await identify(c);
+    if (identified === null) return c.json(UNAUTHORIZED, 401);
+    if (!identified.signedIn || identified.link) return c.json({ conversations: [] }, 200);
+    const conversations = await withWorkspace(db, found.id, async (tx) => {
+      const [person] = await tx
+        .select({ userId: visitor.userId })
+        .from(visitor)
+        .where(and(eq(visitor.workspaceId, found.id), eq(visitor.id, identified.visitorId)));
+      if (person?.userId == null) return [];
+      return widgetHistory(tx, found.id, person.userId, uploads?.importedUrl);
+    });
+    return c.json({ conversations }, 200);
   });
 
   app.openapi(listMessagesRoute, async (c) => {

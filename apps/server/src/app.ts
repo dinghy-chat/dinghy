@@ -33,6 +33,7 @@ import { safeErrorFields, UNAUTHORIZED } from "./errors.ts";
 import { type CountryOf, NO_COUNTRIES } from "./geo.ts";
 import { registerGetStartedRoutes } from "./get-started.ts";
 import { registerHandlingRoutes } from "./handling.ts";
+import { registerHistoryRoutes, registerImportRoutes, type Transport } from "./imports/index.ts";
 import { createEmailIntake, type InboundEmail, registerInboundEmail } from "./inbound-email.ts";
 import { createInbox, registerInboxRoutes } from "./inbox.ts";
 import { registerKeyEvents } from "./key-events.ts";
@@ -151,6 +152,8 @@ export interface AppOptions {
   fetchClientDocument?: FetchClientDocument;
   /** Where link previews connect. Tests point it at their own pages, which are private. */
   linkPreviewNetwork?: PreviewNetwork;
+  /** Where an import's Check connects. Tests replace it, because the tools are on the internet. */
+  importTransport?: Transport;
 }
 
 export interface AppEnv {
@@ -275,6 +278,7 @@ export function createApp({
   countryOf = NO_COUNTRIES,
   fetchClientDocument: fetchDocument = fetchClientDocument,
   linkPreviewNetwork,
+  importTransport,
 }: AppOptions): App {
   const app: App = new OpenAPIHono({
     defaultHook: (result, c) => {
@@ -607,6 +611,13 @@ export function createApp({
     registerModerationRoutes(app, db, live);
     registerContactRoutes(app, { db, live, visitorPresence, founderPicture });
     registerContactFieldRoutes(app, { db });
+    registerImportRoutes(app, {
+      db,
+      authSecret: auth.options.secret,
+      rateLimit,
+      transport: importTransport,
+    });
+    registerHistoryRoutes(app, { db, live, uploads });
     registerOutboundRoutes(app, { outbound, rateLimit });
     registerCampaignRoutes(app, { campaigns, rateLimit });
     registerTrackRoute(app, { tracking, rateLimit });

@@ -126,6 +126,20 @@ export async function saveBusinessHours(
     .onConflictDoUpdate({ target: businessHours.workspaceId, set: hours });
 }
 
+/** Saves the hours only when the workspace has none. True when it saved them. */
+export async function saveBusinessHoursUnlessSet(
+  tx: Transaction,
+  workspaceId: string,
+  hours: SavedHours,
+): Promise<boolean> {
+  const saved = await tx
+    .insert(businessHours)
+    .values({ workspaceId, ...hours })
+    .onConflictDoNothing({ target: businessHours.workspaceId })
+    .returning({ workspaceId: businessHours.workspaceId });
+  return saved.length > 0;
+}
+
 /**
  * Settings > Business hours. Every member reads them, and only an owner, an admin or a Setup key
  * changes them. The widget reads them with its appearance, so a save reaches sites as the

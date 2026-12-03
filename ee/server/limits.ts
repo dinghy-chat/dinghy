@@ -2,7 +2,12 @@
 import { and, count, eq, gt, isNull, sql, sum } from "drizzle-orm";
 import type { Redis } from "iovalkey";
 import type { Logger } from "pino";
-import { attachment, invite, workspaceMember } from "../../apps/server/src/db/schema.ts";
+import {
+  attachment,
+  importedFile,
+  invite,
+  workspaceMember,
+} from "../../apps/server/src/db/schema.ts";
 import type { Transaction } from "../../apps/server/src/db/tenant.ts";
 import type { Limits, StreamKind } from "../../apps/server/src/limits.ts";
 import { createSlots } from "../../apps/server/src/rate-limit.ts";
@@ -62,12 +67,17 @@ export async function seatsTaken(tx: Transaction, workspaceId: string): Promise<
   return (await memberCount(tx, workspaceId)) + (pending?.n ?? 0);
 }
 
+/** The chat's images and files, and the ones an import brought from another tool. */
 async function storedBytes(tx: Transaction, workspaceId: string): Promise<number> {
-  const [row] = await tx
+  const [chat] = await tx
     .select({ bytes: sum(attachment.byteSize) })
     .from(attachment)
     .where(eq(attachment.workspaceId, workspaceId));
-  return Number(row?.bytes ?? 0);
+  const [imported] = await tx
+    .select({ bytes: sum(importedFile.byteSize) })
+    .from(importedFile)
+    .where(eq(importedFile.workspaceId, workspaceId));
+  return Number(chat?.bytes ?? 0) + Number(imported?.bytes ?? 0);
 }
 
 export function createLimits(

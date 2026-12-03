@@ -1,7 +1,7 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { message, storageDeletion } from "../../apps/server/src/db/schema.ts";
-import { type Database, withWorkspace } from "../../apps/server/src/db/tenant.ts";
+import { type Database, type Transaction, withWorkspace } from "../../apps/server/src/db/tenant.ts";
 
 /** The cloud keeps images and files this long. Text stays while the subscription is active. */
 const RETENTION_MONTHS = 12;
@@ -30,6 +30,9 @@ export async function removeOldUploads(db: Database, now = new Date()): Promise<
   );
   let removed = 0;
   for (const { workspace_id: workspaceId } of found.rows) {
+    removed += await withWorkspace(db, workspaceId, (tx) =>
+      removeOldImported(tx, workspaceId, cutoff),
+    );
     removed += await withWorkspace(db, workspaceId, async (tx) => {
       const claimed = await tx.execute<{ message_id: string; storage_key: string }>(sql`
         DELETE FROM attachment
@@ -64,4 +67,27 @@ export async function removeOldUploads(db: Database, now = new Date()): Promise<
     });
   }
   return removed;
+}
+
+/**
+ * Removes imported files older than 12 months after their import. The imported message keeps its
+ * text, and the history shows it without the file.
+ */
+async function removeOldImported(tx: Transaction, workspaceId: string, cutoff: Date) {
+  const claimed = await tx.execute<{ storage_key: string }>(sql`
+    DELETE FROM imported_file
+    WHERE workspace_id = ${workspaceId} AND id IN (
+      SELECT id FROM imported_file
+      WHERE workspace_id = ${workspaceId} AND created_at < ${cutoff.toISOString()}
+      ORDER BY created_at
+      LIMIT ${BATCH}
+      FOR UPDATE SKIP LOCKED
+    )
+    RETURNING storage_key`);
+  if (claimed.rows.length > 0) {
+    await tx
+      .insert(storageDeletion)
+      .values(claimed.rows.map((row) => ({ workspaceId, storageKey: row.storage_key })));
+  }
+  return claimed.rows.length;
 }

@@ -25,6 +25,7 @@ import {
   WRONG_ORIGIN,
 } from "./errors.ts";
 import { emailAddressHash } from "./identity.ts";
+import { IMPORT_BODY_MAX_BYTES } from "./imports/index.ts";
 import { signInMail, signupMail } from "./letter.ts";
 import { SENT_PREVIEW_MAX_BYTES } from "./link-preview.ts";
 import { createLinkLimit, createNativeEmailCodeLimit, tooManyAttempts } from "./login-limit.ts";
@@ -190,6 +191,8 @@ const BEFORE_SECOND_STEP = new Set([
 const PUBLIC_IMAGE_PATH = /\/(logo|picture)$/;
 /** A reply, whose body may carry a link's card on top of its text. */
 const REPLY_PATH = /\/conversations\/[^/]+\/messages$/;
+/** An import's files travel in its body. */
+const IMPORT_PATH = /\/workspaces\/[^/]+\/imports(\/check)?$/;
 const SMALL_BODY_BYTES = 64 * 1024;
 const TEST_PATHS = ["/v1/operator/push-test", "/v1/operator/telegram/test"];
 const TESTS_PER_MINUTE = 5;
@@ -441,6 +444,7 @@ export function registerOperatorRoutes(
   app.on(["GET", "POST"], "/v1/auth/*", (c) => auth.handler(c.req.raw));
 
   const smallBody = bodyLimit({ maxSize: SMALL_BODY_BYTES });
+  const importBody = bodyLimit({ maxSize: IMPORT_BODY_MAX_BYTES });
   const replyBody = bodyLimit({ maxSize: SMALL_BODY_BYTES + SENT_PREVIEW_MAX_BYTES });
   const imageBody = bodyLimit({
     maxSize: PUBLIC_IMAGE_MAX_BYTES,
@@ -450,6 +454,7 @@ export function registerOperatorRoutes(
     "/v1/operator/*",
     (c, next) => {
       if (c.req.path.endsWith("/uploads")) return next();
+      if (c.req.method === "POST" && IMPORT_PATH.test(c.req.path)) return importBody(c, next);
       if (c.req.method === "POST" && REPLY_PATH.test(c.req.path)) return replyBody(c, next);
       return (PUBLIC_IMAGE_PATH.test(c.req.path) ? imageBody : smallBody)(c, next);
     },
