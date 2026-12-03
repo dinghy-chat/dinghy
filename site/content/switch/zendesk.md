@@ -52,9 +52,9 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 
 Dinghy can't import Zendesk conversations today.
 
-For Messaging, use the Ticket Comments API to retrieve transcripts. For a large export, first get ticket IDs through an incremental export. The transcript appears as a system update without a separate author ID for each message. [Zendesk Messaging export guide](https://support.zendesk.com/hc/en-us/articles/7513261399706-How-to-export-messaging-ticket-comments-with-author-information)
+For Messaging, use the Conversation Log API to get the message history for each ticket. The Ticket Comments API can miss chats when nobody added the transcript as a public reply. For a large export, first get ticket IDs through an incremental export. [Conversation Log API](https://developer.zendesk.com/api-reference/ticketing/tickets/conversation_log/)
 
-For classic Chat, use **History > Actions > Export chat transcripts**. Agents can email individual text transcripts. Admins can export them in bulk. The chat details CSV leaves out the transcript. On Lite, History covers the past 30 days. [Zendesk Chat history guide](https://support.zendesk.com/hc/en-us/articles/4408893866778-Reviewing-and-exporting-past-chats-in-History)
+If you have a standalone Zendesk Chat account, use **History > Actions > Export chat transcripts**. Agents can email individual text transcripts. Admins can export them in bulk. The chat details CSV leaves out the transcript. On Lite, History covers the past 30 days. For other classic Chat accounts, open the ticket linked to the chat to see its history. [Zendesk Chat history guide](https://support.zendesk.com/hc/en-us/articles/4408893866778-Reviewing-and-exporting-past-chats-in-History)
 
 If you still have access, keep it for a few weeks after the switch. Use your old inbox to finish open chats.
 

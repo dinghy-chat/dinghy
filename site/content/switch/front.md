@@ -36,7 +36,7 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 1. **Find the Front widget code.** Open your Front Chat channel. Find **Widget code snippet** on its **Installation** tab. If you use Resolve, look in **Deploy** in the Resolve channel settings. [Front installation guide](https://help.front.com/en/articles/2049)
 2. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
 3. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
-4. **Replace the widget.** Remove the Front Chat snippet from your site. Look for the script and the call to `FrontChat('init', ...)`. Paste the Dinghy tag where the old snippet was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
+4. **Replace the widget.** If you use Front Chat, remove its script and the call to `FrontChat('init', ...)`. If you use Resolve, remove its boot script (`companion.frontapp.com/assets/boot.bundle.js`). If you use a custom Resolve launcher, also remove the call to `FrontCompanion.init()` and disconnect the button from `FrontCompanion.show()`. [Resolve SDK reference](https://dev.frontapp.com/docs/autopilot-resolve-sdk-reference) Paste the Dinghy tag where the old script was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
 5. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget.
 
 ## Recreate your setup

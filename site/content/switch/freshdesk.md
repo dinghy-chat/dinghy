@@ -1,22 +1,22 @@
 ---
 title: How to switch from Freshdesk to Dinghy | Dinghy
 nav: Freshdesk
-description: Replace the Freshchat widget you use with Freshdesk. Save transcripts, copy canned responses and test Dinghy on your site.
+description: Switch from Freshchat or Freshdesk Omni live chat to Dinghy. Keep your Freshdesk help articles and ticket forms if you use them.
 date: 2026-12-03
 updated: 2026-12-03
 order: 9
-card: Replace the Freshchat widget
+card: Switch Freshchat or Freshdesk Omni chat
 ---
 
 # Switch from Freshdesk to Dinghy
 
-If you use Freshchat with Freshdesk, you can switch the website widget and keep answering existing tickets in Freshdesk.
+If you use Freshchat or Freshdesk Omni, you can switch your website chat and keep answering existing tickets in Freshdesk.
 
 ## What moves and what doesn't
 
 | What you use | What happens when you switch |
 | --- | --- |
-| Chat on your site | Replace the widget. New chats go to your Dinghy inbox. |
+| Chat on your site | New chats go to your Dinghy inbox. You can keep the Freshdesk widget for help articles and ticket forms. |
 | Contacts | Dinghy has no contact-list importer. It adds contacts as people chat or your site identifies them. |
 | Old conversations | Dinghy can't import them. Save a copy for reference. |
 | Saved replies or canned responses | Copy the text of the replies you want to keep. |
@@ -27,17 +27,17 @@ If you use Freshchat with Freshdesk, you can switch the website widget and keep 
 
 ## Before you start
 
-Confirm that the chat on your site is Freshchat. This guide switches your website chat. You can keep Freshdesk for tickets.
+Check whether your site uses Freshchat or the Freshdesk Omni web widget. The Omni widget can show help articles and ticket forms alongside live chat.
 
 Set up your Dinghy workspace. Make sure you can edit and publish your website. If you have a test site, try Dinghy there first.
 
 ## Step by step
 
-1. **Find the Freshchat widget code.** In Freshchat, go to **Admin settings > Channels > Web chat**. Find the **Embed code** for your widget. [Freshchat installation guide](https://crmsupport.freshworks.com/support/solutions/articles/50000004353-embed-the-freshchat-widget-on-your-website)
+1. **Find your widget code.** In Freshchat, go to **Admin settings > Channels > Web chat**. Find the **Embed code** for your widget. [Freshchat installation guide](https://crmsupport.freshworks.com/support/solutions/articles/50000004353-embed-the-freshchat-widget-on-your-website) In Freshdesk Omni, go to **Admin > Channels > Web Chat > Widgets**. Click **Configure** next to your widget and open **Deploy code**. [Freshdesk widget guide](https://support.freshdesk.com/support/solutions/articles/50000011578-create-widgets)
 2. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
 3. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
-4. **Replace the widget.** Remove the Freshchat widget code. If an integration loads the widget, turn it off there. Paste the Dinghy tag where the old snippet was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
-5. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget.
+4. **Switch your website chat.** If you want to keep the Freshdesk Omni widget for articles or forms, open its **Content** tab. Turn off **Live Chat** and click **Save**. Leave **Knowledge Base** and **Web Forms** enabled if you use them. Keep the widget code on your site. If you want to remove the old widget entirely, remove its code or turn off the integration that loads it. Follow the [install guide for your platform](/guides/) to add the Dinghy tag. Publish your changes.
+5. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget. If you kept the Freshdesk widget, check that its articles or forms still work.
 
 ## Recreate your setup
 
