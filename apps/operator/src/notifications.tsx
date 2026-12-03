@@ -1,12 +1,23 @@
 /** @jsxImportSource react */
 import { useEffect, useState } from "react";
-import { deleteDevice, saveDevice, testPush, type WorkspaceApi } from "./api.ts";
+import {
+  connectTelegram,
+  deleteDevice,
+  disconnectTelegram,
+  getTelegram,
+  saveDevice,
+  type TelegramPairing,
+  testPush,
+  type WorkspaceApi,
+} from "./api.ts";
 import { useLoad } from "./load.ts";
 import { navigate } from "./nav.ts";
 import { setSoundOn, soundOn } from "./sound.ts";
 import { type TextId, t } from "./text.ts";
 import { toast } from "./toast.tsx";
 import { ErrorNote, failureText, Loading, Page, PageRow } from "./ui.tsx";
+
+const TELEGRAM_POLL_MS = 2000;
 
 const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window;
 
@@ -124,6 +135,97 @@ function PushRow({ pushKey }: { pushKey: string | null }) {
   );
 }
 
+/** Alerts in the operator's own Telegram chat, for every workspace: connect it, test it, or not. */
+function TelegramRow() {
+  const status = useLoad(() => getTelegram(), []);
+  const [pairing, setPairing] = useState<TelegramPairing | null>(null);
+  const [note, setNote] = useState<TextId | null>(null);
+  const { setData } = status;
+
+  // The bot learns the code, not the app, so the app asks until the chat shows up or the code expires.
+  useEffect(() => {
+    if (pairing === null) return;
+    const check = async () => {
+      if (Date.now() >= Date.parse(pairing.expiresAt)) {
+        setPairing(null);
+        setNote("telegramExpired");
+        return;
+      }
+      const next = await getTelegram().catch(() => null);
+      if (next === null || next.chat === null) return;
+      setData(next);
+      setPairing(null);
+    };
+    const timer = setInterval(() => void check(), TELEGRAM_POLL_MS);
+    return () => clearInterval(timer);
+  }, [pairing, setData]);
+
+  const connect = async () => {
+    setNote(null);
+    try {
+      setPairing(await connectTelegram());
+    } catch {
+      setNote("telegramFailed");
+    }
+  };
+
+  const sendTest = async () => {
+    setNote(null);
+    const result = await testPush().catch(() => null);
+    if (result !== null && result.sent > 0) toast("telegramTestSent");
+    else setNote("pushTestFailed");
+  };
+
+  const disconnect = async () => {
+    setNote(null);
+    try {
+      await disconnectTelegram();
+      setData({ chat: null });
+    } catch {
+      setNote("actionFailed");
+    }
+  };
+
+  const chat = status.data?.chat ?? null;
+  return (
+    <PageRow title={t("telegramTitle")} help={t("telegramHelp")}>
+      {status.data === null ? null : chat !== null ? (
+        <>
+          <p className="note">{t("telegramConnected", { name: chat.name })}</p>
+          <div className="actions">
+            <button type="button" className="pill dark" onClick={() => void sendTest()}>
+              {t("pushTest")}
+            </button>
+            <button type="button" className="pill" onClick={() => void disconnect()}>
+              {t("telegramDisconnect")}
+            </button>
+          </div>
+        </>
+      ) : pairing !== null ? (
+        <>
+          <p className="note" role="status">
+            {t("telegramWaiting")}
+          </p>
+          <p className="hint">{t("telegramWaitingHint")}</p>
+          <div className="actions">
+            <a className="pill dark" href={pairing.url} target="_blank" rel="noopener noreferrer">
+              {t("telegramOpen")}
+            </a>
+            <button type="button" className="pill" onClick={() => setPairing(null)}>
+              {t("cancel")}
+            </button>
+          </div>
+        </>
+      ) : (
+        <button type="button" className="pill dark" onClick={() => void connect()}>
+          {t("telegramConnect")}
+        </button>
+      )}
+      <ErrorNote text={note ?? status.failure} />
+    </PageRow>
+  );
+}
+
 /** Notifications: browser notifications for every workspace, email for this one, and sound. */
 export function NotificationsPage({ api }: { api: WorkspaceApi }) {
   const alerts = useLoad(() => api.alerts(), [api]);
@@ -147,6 +249,7 @@ export function NotificationsPage({ api }: { api: WorkspaceApi }) {
       ) : (
         <>
           <PushRow pushKey={settings.pushKey} />
+          {settings.telegramAvailable && <TelegramRow />}
           <PageRow
             title={t("email")}
             help={t(settings.emailAvailable ? "emailAlertsHelp" : "emailUnavailable")}

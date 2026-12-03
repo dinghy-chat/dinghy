@@ -673,7 +673,19 @@ export type WebhookTest =
 export interface AlertSettings {
   email: boolean;
   pushKey: string | null;
+  telegramAvailable: boolean;
   emailAvailable: boolean;
+}
+
+/** The operator's Telegram chat for alerts, or null with none. */
+export interface TelegramStatus {
+  chat: { name: string } | null;
+}
+
+/** The link that opens the bot with a pairing code, which works once until `expiresAt`. */
+export interface TelegramPairing {
+  url: string;
+  expiresAt: string;
 }
 
 export interface BillingState {
@@ -917,6 +929,10 @@ export const denyApp = (request: string) =>
   post<{ redirectTo: string }>("/v1/operator/oauth/deny", { request });
 
 export const testPush = () => post<{ sent: number; failed: number }>("/v1/operator/push-test", {});
+export const getTelegram = () => call<TelegramStatus>("/v1/operator/telegram");
+export const connectTelegram = () => post<TelegramPairing>("/v1/operator/telegram", {});
+export const disconnectTelegram = () =>
+  call<{ ok: true }>("/v1/operator/telegram", { method: "DELETE" });
 
 export function workspaceApi(workspaceId: string) {
   const base = `/v1/operator/workspaces/${workspaceId}`;

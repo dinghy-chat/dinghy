@@ -27,6 +27,7 @@ import { createPush } from "./push.ts";
 import { createRateLimit } from "./rate-limit.ts";
 import { mailboxSweep } from "./shipmail-inbound.ts";
 import { storeFromConfig } from "./storage.ts";
+import { createTelegramBot } from "./telegram-bot.ts";
 import { createUploads } from "./uploads.ts";
 import { startWorker } from "./worker.ts";
 
@@ -69,6 +70,10 @@ const pushKeys = pushKeysFromConfig(config);
 const cloud = cloudFromConfig(config);
 const push = pushKeys === undefined ? undefined : createPush(pushKeys);
 const nativePush = createNativePush(nativePushFromConfig(config));
+const telegram =
+  config.TELEGRAM_ALERT_BOT_TOKEN === undefined
+    ? undefined
+    : createTelegramBot({ token: config.TELEGRAM_ALERT_BOT_TOKEN, publicUrl: config.PUBLIC_URL });
 const webhooks = { allowPrivate: config.WEBHOOK_ALLOW_PRIVATE };
 const inboundEmail = inboundEmailFromConfig(config);
 const uploadsFor = () =>
@@ -116,6 +121,7 @@ if (role === "web" || role === "all") {
     alerts: {
       push,
       nativePush,
+      telegram,
       emailAvailable: mailer !== undefined,
       secret: config.AUTH_SECRET,
     },
@@ -189,6 +195,7 @@ if (role === "worker" || role === "all") {
     logger,
     push,
     nativePush,
+    telegram,
     // Its own connections, so the web side's emails never queue in front of an alert, whose time
     // starts when it gets a connection.
     mailer: smtp === undefined ? undefined : createMailer(smtp.url, smtp.from),

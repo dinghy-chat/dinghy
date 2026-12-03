@@ -66,6 +66,8 @@ import { createSetup, registerSetupRoutes } from "./setup.ts";
 import { registerShipmailInbound } from "./shipmail-inbound.ts";
 import { DEFAULT_STREAM, type StreamOptions } from "./stream.ts";
 import { type Role, registerTeamRoutes } from "./team.ts";
+import type { TelegramBot } from "./telegram-bot.ts";
+import { registerTelegramRoutes } from "./telegram-routes.ts";
 import { createTestVisitors, registerTestVisitorRoutes } from "./test-visitors.ts";
 import { MINUTE_MS } from "./time.ts";
 import { createTracking, registerTrackRoute } from "./track.ts";
@@ -112,6 +114,7 @@ export interface AppOptions {
   alerts?: {
     push?: Push | undefined;
     nativePush?: NativePush | undefined;
+    telegram?: TelegramBot | undefined;
     emailAvailable: boolean;
     secret: string;
   };
@@ -626,13 +629,14 @@ export function createApp({
     registerWidgetSettingsRoutes(app, db, urls, live);
     registerBusinessHoursRoutes(app, db, live);
     if (alerts !== undefined) {
+      const { push, nativePush, telegram } = alerts;
       registerAlertRoutes(app, {
         db,
         logger,
-        push: alerts.push,
-        nativePush: alerts.nativePush,
+        senders: { push, nativePush, telegram },
         emailAvailable: alerts.emailAvailable,
       });
+      registerTelegramRoutes(app, { db, logger, rateLimit, bot: telegram });
       registerEmailStop(app, db, alerts.secret, rateLimit);
     }
     registerWorkspaceDelete(app, {

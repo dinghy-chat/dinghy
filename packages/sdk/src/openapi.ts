@@ -7775,6 +7775,8 @@ export interface components {
           | "storage_full"
           | "suspended"
           | "team_changed"
+          | "telegram_failed"
+          | "telegram_unavailable"
           | "too_large"
           | "too_many_attempts"
           | "too_many_pixels"
@@ -9467,7 +9469,13 @@ export interface components {
       email: boolean;
       pushKey: string | null;
       nativePushProviders: ("apns" | "fcm")[];
+      telegramAvailable: boolean;
       emailAvailable: boolean;
+    };
+    TelegramStatus: {
+      chat: {
+        name: string;
+      } | null;
     };
   };
   responses: never;

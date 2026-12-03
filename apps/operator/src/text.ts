@@ -1024,6 +1024,16 @@ const en = {
     "This browser cannot show notifications here. On an iPhone, add this app to the Home Screen and open it from there.",
   pushNote: "A phone can delay or drop a notification, so do not rely on one for urgent work.",
   emailAlerts: "Email me about new messages",
+  telegramTitle: "Telegram",
+  telegramConnect: "Connect Telegram",
+  telegramOpen: "Open Telegram",
+  telegramWaiting: "Waiting for Telegram…",
+  telegramWaitingHint: "Open the link and press Start in the chat. The link works for 10 minutes.",
+  telegramConnected: "Alerts go to {name} in Telegram.",
+  telegramDisconnect: "Disconnect",
+  telegramTestSent: "The test was sent. It should appear in Telegram in a few seconds.",
+  telegramExpired: "The link expired. Connect Telegram again.",
+  telegramFailed: "Dinghy could not reach Telegram. Try again in a moment.",
   soundTitle: "Sound",
   soundHelp:
     "Play a sound when a visitor writes and you are not viewing that conversation. This setting applies only to this browser.",
@@ -1424,6 +1434,8 @@ Ask me before you change anything outside the install. Never ask for a secret or
     "Dinghy retries unsuccessful deliveries for about a day. The receiving app may receive the same event more than once.",
   pushHelp:
     "Get notifications in this browser for visitors' messages across your workspaces. Turn them on separately in each browser you use.",
+  telegramHelp:
+    "Get alerts for visitors' messages and mentions in your own Telegram chat, across your workspaces.",
   emailAlertsHelp:
     "Get email notifications for visitors' messages in this workspace. Dinghy groups messages from the same conversation to reduce emails.",
   soundNote:

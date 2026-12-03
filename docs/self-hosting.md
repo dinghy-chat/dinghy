@@ -85,6 +85,7 @@ All settings go in `.env`, next to `compose.yaml`. After a change, run `docker c
 | `SMTP_URL`, `MAIL_FROM` | A mail server, such as `smtp://user:password@mail.example.com:587`. Sign-in links, operator alerts by email and replies to visitors who left all need it. Without one, `chat sign-in-link` makes the sign-in links |
 | `APNS_TEAM_ID`, `APNS_KEY_ID`, `APNS_PRIVATE_KEY`, `APNS_BUNDLE_ID`, `APNS_ENVIRONMENT` | Sends alerts directly to the native iOS operator app. Set the first four together. `APNS_ENVIRONMENT` is `production` by default, or `sandbox` for a development build. Optional |
 | `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY` | Sends alerts directly to the native Android operator app through Firebase Cloud Messaging. Set all three together. Optional |
+| `TELEGRAM_ALERT_BOT_TOKEN` | Lets each operator get alerts in their own Telegram chat. Optional. See below |
 | `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Keeps images and files in a bucket, not on this disk |
 | `BACKUP_S3_ENDPOINT`, `BACKUP_S3_REGION`, `BACKUP_S3_BUCKET`, `BACKUP_S3_ACCESS_KEY_ID`, `BACKUP_S3_SECRET_ACCESS_KEY` | An encrypted copy of each backup in another place |
 | `BACKUP_HEARTBEAT_URL` | An address that `chat backup` pings after each backup that worked, such as a [healthchecks.io](https://healthchecks.io) check, so a monitor tells you when a night has none. Optional |
@@ -100,6 +101,15 @@ All settings go in `.env`, next to `compose.yaml`. After a change, run `docker c
 | `HTTP_PORT`, `HTTPS_PORT` | The ports Caddy listens on with the `tls` profile, 80 and 443 by default. Certificates need those two ports from the internet, so change these only when something in front forwards them here |
 
 Without a mail server, Dinghy still works. Operators sign in with a link that you make for them, with `docker compose exec app chat sign-in-link <email>`, and the sign-in page tells them to ask you. Inviting someone shows you a link instead of emailing it. Someone new who opens it signs in at once, and nothing checks their email, so send each invite link only to the person it is for.
+
+### Telegram alerts
+
+Operators can get their alerts in Telegram, as they do on a browser or a phone. Each operator connects their own chat, and nobody else reads it. To turn it on:
+
+1. In Telegram, open [@BotFather](https://t.me/BotFather), send `/newbot` and follow the steps. It gives you a token.
+2. Set `TELEGRAM_ALERT_BOT_TOKEN` to that token in `.env`, and run `docker compose up -d --wait`.
+
+Telegram must reach `PUBLIC_URL` over `https`, so this needs a domain. Use this bot only for Dinghy: Dinghy points the bot's webhook at itself when an operator first connects a chat.
 
 ### A separate origin for uploads
 

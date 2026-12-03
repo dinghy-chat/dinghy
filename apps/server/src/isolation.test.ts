@@ -41,6 +41,7 @@ import {
   pageView,
   pushSubscription,
   savedReply,
+  telegramChat,
   twoFactorRemoval,
   verification,
   visitor,
@@ -57,6 +58,7 @@ import { createReplyAddress } from "./inbound-email.ts";
 import { appendMessage } from "./messages.ts";
 import { createPush } from "./push.ts";
 import { localStore } from "./storage.ts";
+import { createTelegramBot } from "./telegram-bot.ts";
 import { createUploads } from "./uploads.ts";
 import { emailStopUrl } from "./visitor-email.ts";
 import { signature } from "./webhooks.ts";
@@ -1783,6 +1785,57 @@ const ATTACKS: Record<string, Attack> = {
     // Only Anna's devices, and Bea has one.
     expect(pushed.length - before).toBe(mine.length);
   },
+  "GET /v1/operator/telegram": async ({ operator: as, anna, bea }) => {
+    await owner
+      .insert(telegramChat)
+      .values({ operatorId: bea.id, chatId: "1", chatName: "Bea's chat" })
+      .onConflictDoNothing();
+    const response = await as(anna, "GET", "/v1/operator/telegram");
+    expect(await response.json()).toEqual({ chat: null });
+  },
+  "POST /v1/operator/telegram": async ({ operator: as, anna, bea }) => {
+    await owner
+      .insert(telegramChat)
+      .values({ operatorId: bea.id, chatId: "1", chatName: "Bea's chat" })
+      .onConflictDoNothing();
+    const before = await owner
+      .select()
+      .from(telegramChat)
+      .where(eq(telegramChat.operatorId, bea.id));
+    expect((await as(anna, "POST", "/v1/operator/telegram", {})).status).toBe(200);
+    expect(
+      await owner.select().from(telegramChat).where(eq(telegramChat.operatorId, bea.id)),
+    ).toEqual(before);
+  },
+  "DELETE /v1/operator/telegram": async ({ operator: as, anna, bea }) => {
+    await owner
+      .insert(telegramChat)
+      .values({ operatorId: bea.id, chatId: "1", chatName: "Bea's chat" })
+      .onConflictDoNothing();
+    expect((await as(anna, "DELETE", "/v1/operator/telegram")).status).toBe(200);
+    expect(
+      await owner.select().from(telegramChat).where(eq(telegramChat.operatorId, bea.id)),
+    ).toHaveLength(1);
+  },
+  "POST /v1/telegram/webhook": async ({ server, bea }) => {
+    const before = await owner
+      .select()
+      .from(telegramChat)
+      .where(eq(telegramChat.operatorId, bea.id));
+    // Without Telegram's secret, nobody can bind a chat, whatever code they send.
+    const response = await server.request("/v1/telegram/webhook", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-telegram-bot-api-secret-token": "guess" },
+      body: JSON.stringify({
+        update_id: 1,
+        message: { text: "/start guessed-code", chat: { id: 666, type: "private" } },
+      }),
+    });
+    expect(response.status).toBe(401);
+    expect(
+      await owner.select().from(telegramChat).where(eq(telegramChat.operatorId, bea.id)),
+    ).toEqual(before);
+  },
   "POST /v1/invites/preview": async ({ server, inviteB, a, b, bea }) => {
     // A row in the other workspace whose token names this one, so the hash alone would match it.
     const token = `${a.id}.${randomUUID()}`;
@@ -2637,6 +2690,14 @@ async function setupToolsStayHome({ withKey, setupA, other, hookB, a, b }: World
 }
 
 const pushed: string[] = [];
+/** A bot whose Telegram answers every call, so the routes run without the network. */
+const telegramBot = () =>
+  createTelegramBot({
+    token: "123:isolation",
+    publicUrl: PUBLIC_URL,
+    request: (async () =>
+      Response.json({ ok: true, result: { username: "dinghy_bot" } })) as typeof fetch,
+  });
 const signer = createUploads({
   store: localStore(tmpdir()),
   secret: AUTH_SECRET,
@@ -2657,6 +2718,7 @@ async function buildWorld(db: Database): Promise<World> {
           return "sent";
         },
       },
+      telegram: telegramBot(),
       emailAvailable: true,
       secret: AUTH_SECRET,
     },
@@ -3047,7 +3109,7 @@ describe("the list of routes", () => {
   test("every route in the router has an attack, and every attack has a route", async () => {
     const db = database.connect("app", 1).db;
     const server = createApp({
-      alerts: { emailAvailable: true, secret: AUTH_SECRET },
+      alerts: { telegram: telegramBot(), emailAvailable: true, secret: AUTH_SECRET },
       auth: createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL }),
       db,
       uploads: createUploads({

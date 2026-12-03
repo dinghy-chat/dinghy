@@ -440,14 +440,7 @@ describe("web push", () => {
       },
     };
 
-    const result = sendToOperator(
-      app,
-      undefined,
-      anna,
-      testPayload(randomUUID()),
-      undefined,
-      nativePush,
-    );
+    const result = sendToOperator(app, { nativePush }, anna, testPayload(randomUUID()));
     await until(() => started, "the native send to start");
     await owner
       .update(nativePushDevice)
@@ -1949,6 +1942,7 @@ describe("the routes", () => {
       email: false,
       pushKey: keys.publicKey,
       nativePushProviders: ["apns", "fcm"],
+      telegramAvailable: false,
       emailAvailable: true,
     });
     const changed = await request("PATCH", path, { email: true });

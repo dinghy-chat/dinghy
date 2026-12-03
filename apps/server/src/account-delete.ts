@@ -16,6 +16,7 @@ import {
   operatorTwoFactor,
   pushSubscription,
   session,
+  telegramChat,
   twoFactorRemoval,
   verification,
   workspace,
@@ -312,6 +313,7 @@ async function deleteAccount(
       await tx.delete(session).where(eq(session.userId, operatorId));
       await tx.delete(account).where(eq(account.userId, operatorId));
       await tx.delete(pushSubscription).where(eq(pushSubscription.operatorId, operatorId));
+      await tx.delete(telegramChat).where(eq(telegramChat.operatorId, operatorId));
       await tx.delete(operatorPicture).where(eq(operatorPicture.operatorId, operatorId));
       // Sign-in and join links name the email, so a link sent before cannot make a new account.
       await tx.delete(verification).where(
@@ -442,6 +444,7 @@ export function registerAccountDelete(
       await tx.update(operator).set({ twoFactorOn: false }).where(eq(operator.id, operatorId));
       await tx.delete(session).where(eq(session.userId, operatorId));
       await tx.delete(pushSubscription).where(eq(pushSubscription.operatorId, operatorId));
+      await tx.delete(telegramChat).where(eq(telegramChat.operatorId, operatorId));
       await markReviewDeleted(tx, email);
       return true;
     });

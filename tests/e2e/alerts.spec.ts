@@ -77,6 +77,28 @@ test("an operator turns on notifications and receives a test, and sign-out ends 
   await context.close();
 });
 
+test("an operator connects Telegram, sends a test there and disconnects", async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await signInOn(page, server, "anna@example.com");
+  await openSettings(page, "Notifications");
+  await page.getByRole("button", { name: "Connect Telegram" }).click();
+  await expect(page.getByText("Waiting for Telegram…")).toBeVisible();
+  const link = await page.getByRole("link", { name: "Open Telegram" }).getAttribute("href");
+  const code = new URL(link ?? "").searchParams.get("start") ?? "";
+  await server.telegramStart(code);
+  await expect(page.getByText("Alerts go to Anna in Telegram.")).toBeVisible();
+
+  const before = server.telegramMessages().length;
+  await page.getByRole("button", { name: "Send a test" }).click();
+  await expect(page.getByRole("status")).toContainText("It should appear in Telegram");
+  expect(server.telegramMessages().length).toBe(before + 1);
+
+  await page.getByRole("button", { name: "Disconnect" }).click();
+  await expect(page.getByRole("button", { name: "Connect Telegram" })).toBeVisible();
+  await context.close();
+});
+
 test("the service worker registers from the root under the page's CSP", async ({ browser }) => {
   const context = await browser.newContext();
   const page = await context.newPage();

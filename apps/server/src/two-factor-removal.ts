@@ -550,7 +550,7 @@ export function removalWorkerStep({
     if (push !== undefined) {
       const payload = { title: text.pushTitle, body: text.pushBody, tag: "two-factor-removal" };
       // An extra channel: its failure does not hold the warning back.
-      await sendToOperator(db, push, row.operatorId, { ...payload, url: "/" }).catch(
+      await sendToOperator(db, { push }, row.operatorId, { ...payload, url: "/" }).catch(
         (err: unknown) => logger.warn(safeErrorFields(err), "could not push a removal warning"),
       );
     }

@@ -123,6 +123,7 @@ Every member can read campaigns and send a test to themselves. Only owners and a
 Open **Settings > Notifications**. These settings affect only you, and each one has its own scope.
 
 - **Browser notifications** sends a push notification when a visitor writes, and when a teammate mentions you in a note. It is set per browser, and covers every workspace you are in. Turn it on in each browser you use. Select **Turn on**, then **Send a test** to see if it works. A private window usually cannot turn this on.
+- **Telegram** sends the same alerts to your own Telegram chat, for every workspace you are in. It shows only when your server has a Telegram bot. Select **Connect Telegram**, then **Open Telegram**, and press **Start** in the chat. The link works for 10 minutes. Select **Disconnect** to stop.
 - **Email me about new messages** is set per workspace, so turn it on in each workspace where you want emails. It needs a mail server on your Dinghy install. A burst of messages in one conversation sends one email. A note that mentions you sends its own email each time.
 - **Play a sound for new messages** is set per browser. It plays a short chime when a visitor writes in a conversation you don't have open, or while the app's window is in the background. It is on unless you turn it off. The browser plays it only after your first click or key press in the app. A tab you are not on holds no live connection, so it stays silent: turn on notifications for that.
 

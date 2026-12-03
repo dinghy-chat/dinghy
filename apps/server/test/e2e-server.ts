@@ -45,6 +45,7 @@ import { createPush } from "../src/push.ts";
 import { rollUpHours } from "../src/site-hours.ts";
 import { localStore } from "../src/storage.ts";
 import { setSuspended, signalSuspension } from "../src/suspension.ts";
+import { createTelegramBot } from "../src/telegram-bot.ts";
 import { HOUR_MS, MINUTE_MS } from "../src/time.ts";
 import { createUploads } from "../src/uploads.ts";
 import { createWorkspace } from "../src/workspaces.ts";
@@ -136,6 +137,17 @@ export async function startE2EServer(
     pushed.push(url);
     return new Response(null, { status: 201 });
   }) as typeof fetch);
+  // Telegram's Bot API, in its place: every call works, and the test reads what was sent.
+  const telegramCalls: { method: string; body: Record<string, unknown> }[] = [];
+  const telegram = createTelegramBot({
+    token: "123:e2e",
+    publicUrl: apiOrigin,
+    request: (async (url: string, init?: RequestInit) => {
+      const method = url.split("/").at(-1) ?? "";
+      telegramCalls.push({ method, body: JSON.parse(String(init?.body ?? "{}")) });
+      return Response.json({ ok: true, result: { username: "dinghy_e2e_bot" } });
+    }) as typeof fetch,
+  });
   let workspace = { id: "", publicKey: "", signingSecret: "" };
   const host = http.createServer((req, res) => {
     const page = hostPages[new URL(req.url ?? "/", "http://x").pathname];
@@ -158,7 +170,7 @@ export async function startE2EServer(
     cloud: typeof cloud === "function" ? await cloud({ db, owner }) : cloud,
     // Every browser here shares one address, and sends more than any person does.
     limitScale: 1000,
-    alerts: { push, emailAvailable, secret: AUTH_SECRET },
+    alerts: { push, telegram, emailAvailable, secret: AUTH_SECRET },
     auth,
     mailer: mail ? mailer : undefined,
     db,
@@ -195,6 +207,27 @@ export async function startE2EServer(
 
   return {
     pushed,
+    /** The alerts the bot sent to Telegram chats. */
+    telegramMessages: () => telegramCalls.filter((call) => call.method === "sendMessage"),
+    /** Sends `/start <code>` from a private chat to the webhook, as Telegram does. */
+    async telegramStart(code: string) {
+      const secret = telegramCalls.find((call) => call.method === "setWebhook")?.body.secret_token;
+      const response = await fetch(`${apiOrigin}/v1/telegram/webhook`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-telegram-bot-api-secret-token": String(secret),
+        },
+        body: JSON.stringify({
+          update_id: 1,
+          message: {
+            text: `/start ${code}`,
+            chat: { id: 4242, type: "private", first_name: "Anna" },
+          },
+        }),
+      });
+      if (!response.ok) throw new Error(`The webhook answered ${response.status}`);
+    },
     /** Expires every image URL handed out so far, as a tab left open for an hour finds. */
     expireUploadUrls() {
       imageClockMs += 60 * 60_000;

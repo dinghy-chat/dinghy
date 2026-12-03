@@ -22,6 +22,14 @@ export interface Update {
 /** Newest first. Add a new entry at the top, in the pull request that makes the change. */
 export const UPDATES: Update[] = [
   {
+    id: "telegram-alerts",
+    date: "2026-12-03",
+    kind: "feature",
+    title: "Alerts in Telegram",
+    text: "Get visitors' messages and mentions in your own Telegram chat. Open Settings, then Notifications, and select Connect Telegram. Each message has a button that opens the conversation.",
+    docs: "operator-guide#get-alerts",
+  },
+  {
     id: "find-in-conversation",
     date: "2026-11-29",
     kind: "feature",
