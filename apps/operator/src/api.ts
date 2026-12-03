@@ -416,12 +416,24 @@ export interface ContactDetail extends Contact {
 }
 
 export type { CountKind, ImportKind, SkipReason };
-/** A tool Dinghy imports from: Crisp, or a CSV file from any tool. */
-export type ImportSourceId = "crisp" | "intercom" | "help-scout" | "front" | "drift" | "csv";
-export type ImportSourceId = "crisp" | "zendesk" | "freshdesk" | "freshchat" | "gorgias" | "csv";
-export type ImportSourceId = "crisp" | "livechat" | "chatwoot" | "papercups" | "tidio" | "csv";
 /** A tool Dinghy imports from, or a CSV file from any tool. */
-export type ImportSourceId = "crisp" | "tawkto" | "olark" | "csv";
+export type ImportSourceId =
+  | "crisp"
+  | "intercom"
+  | "help-scout"
+  | "front"
+  | "drift"
+  | "zendesk"
+  | "freshdesk"
+  | "freshchat"
+  | "gorgias"
+  | "livechat"
+  | "chatwoot"
+  | "papercups"
+  | "tidio"
+  | "tawkto"
+  | "olark"
+  | "csv";
 
 /** One import from another tool: its progress while it runs, then its summary. */
 export interface ImportJob {

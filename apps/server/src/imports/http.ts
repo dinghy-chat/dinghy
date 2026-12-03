@@ -34,14 +34,18 @@ export interface WireAnswer {
   read(maxBytes: number): Promise<Uint8Array | null>;
 }
 
-/** Sends one request, with no redirect: a GET, or a POST of `form`. Tests replace it to see what each hop carries. */
+/** A POST's body and its content type. */
+export interface Payload {
+  type: "application/json" | "application/x-www-form-urlencoded";
+  data: string;
+}
+
+/** Sends one request, with no redirect: a GET, or a POST of `payload`. Tests replace it to see what each hop carries. */
 export type Transport = (
   url: URL,
   headers: Record<string, string>,
   signal: AbortSignal,
-  form?: string,
-  /** A JSON body makes it a POST. */
-  payload?: string,
+  payload?: Payload,
 ) => Promise<WireAnswer>;
 
 async function readUpTo(response: IncomingMessage, maxBytes: number) {
@@ -62,18 +66,13 @@ async function readUpTo(response: IncomingMessage, maxBytes: number) {
 const header = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
 
 /** Node's client, with every address the name resolves to checked as a webhook's are. */
-export const nodeTransport: Transport = (url, headers, signal, form) => {
-  const send = url.protocol === "https:" ? httpsRequest : httpRequest;
-  const formHeaders =
-    form === undefined ? {} : { "content-type": "application/x-www-form-urlencoded" };
 export const nodeTransport: Transport = (url, headers, signal, payload) => {
   const send = url.protocol === "https:" ? httpsRequest : httpRequest;
-  const posts = payload === undefined ? {} : { "content-type": "application/json" };
+  const payloadHeaders = payload === undefined ? {} : { "content-type": payload.type };
   return new Promise((resolve, reject) => {
     send(
       url,
       {
-        method: form === undefined ? "GET" : "POST",
         method: payload === undefined ? "GET" : "POST",
         lookup: guardedLookup(PUBLIC_ONLY),
         signal,
@@ -82,10 +81,9 @@ export const nodeTransport: Transport = (url, headers, signal, payload) => {
         headers: {
           "user-agent": USER_AGENT,
           "accept-encoding": "identity",
-          ...formHeaders,
+          ...payloadHeaders,
           ...headers,
         },
-        headers: { "user-agent": USER_AGENT, "accept-encoding": "identity", ...posts, ...headers },
       },
       (response) =>
         resolve({
@@ -96,8 +94,7 @@ export const nodeTransport: Transport = (url, headers, signal, payload) => {
         }),
     )
       .on("error", reject)
-      .end(form);
-      .end(payload);
+      .end(payload?.data);
   });
 };
 
@@ -146,7 +143,8 @@ interface HttpOptions {
  * The client adapters and the worker use. Every hop passes link-preview's address check, and its
  * name must resolve to public addresses only. The credential goes only to the tool's own API origin
  * over https, so a file on another host, or a redirect away, never gets it. A 429 or a Retry-After
- * throws RetryLater. A form, which carries a secret of its own, goes only over https and follows no
+ * throws RetryLater. A POST follows no redirect. A form, which carries a secret of its own, goes only
+ * over https and never gets the stored credential.
  * redirect.
  */
 export function createImportHttp({
@@ -158,21 +156,21 @@ export function createImportHttp({
   const credentialFor = (url: URL) =>
     api !== null && url.protocol === "https:" && url.origin === api.origin ? api.headers : null;
 
-  const get = async (start: string, maxBytes: number, needsCredential: boolean, form?: string) => {
   const get = async (
     start: string,
     maxBytes: number,
     needsCredential: boolean,
-    payload?: string,
+    payload?: Payload,
   ) => {
+    const form = payload?.type === "application/x-www-form-urlencoded";
     if (!URL.canParse(start)) throw new SourceError("The tool gave an address that is not valid.");
     let url = new URL(start);
     for (let redirects = 0; ; redirects += 1) {
       if (!mayFetch(url)) throw new SourceError(`Dinghy does not connect to ${url.host}.`);
-      if (form !== undefined && url.protocol !== "https:") {
+      if (form && url.protocol !== "https:") {
         throw new SourceError(`The key goes to ${url.host} only over https.`);
       }
-      const credential = form === undefined ? credentialFor(url) : null;
+      const credential = form ? null : credentialFor(url);
       if (needsCredential && credential === null) {
         throw new SourceError(`The key goes only to ${api?.origin ?? "the tool"} over https.`);
       }
@@ -180,7 +178,6 @@ export function createImportHttp({
         url,
         credential ?? {},
         AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        form,
         payload,
       );
       if (WAIT_STATUSES.has(answer.status)) {
@@ -190,7 +187,6 @@ export function createImportHttp({
       }
       if (answer.status >= 300 && answer.status < 400 && answer.location !== undefined) {
         if (
-          form !== undefined ||
           payload !== undefined ||
           redirects === MAX_REDIRECTS ||
           !URL.canParse(answer.location, url)
@@ -219,22 +215,22 @@ export function createImportHttp({
   };
 
   return {
-    json: async (url) => parse(await get(url, JSON_MAX_BYTES, true)),
+    json: async (url, body) =>
+      parse(
+        await get(
+          url,
+          JSON_MAX_BYTES,
+          true,
+          body === undefined ? undefined : { type: "application/json", data: JSON.stringify(body) },
+        ),
+      ),
     form: async (url, fields) =>
-      parse(await get(url, JSON_MAX_BYTES, false, new URLSearchParams(fields).toString())),
-    async json(url, body) {
-      const bytes = await get(
-        url,
-        JSON_MAX_BYTES,
-        true,
-        body === undefined ? undefined : JSON.stringify(body),
-      );
-      try {
-        return JSON.parse(Buffer.from(bytes).toString("utf8")) as unknown;
-      } catch {
-        throw new SourceError("The tool's answer is not JSON.");
-      }
-    },
+      parse(
+        await get(url, JSON_MAX_BYTES, false, {
+          type: "application/x-www-form-urlencoded",
+          data: new URLSearchParams(fields).toString(),
+        }),
+      ),
     file: (url, maxBytes) => get(url, maxBytes, false),
   };
 }

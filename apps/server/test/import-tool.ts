@@ -15,8 +15,9 @@ export interface ToolAnswer {
 interface SeenRequest {
   url: string;
   headers: Record<string, string>;
-  /** The body of a POST. */
+  /** The body of a form POST. */
   form?: string;
+  /** The body of a JSON POST. */
   body?: string;
 }
 
@@ -24,21 +25,21 @@ export type ToolRoutes = Map<string, ToolAnswer | (() => ToolAnswer | Promise<To
 
 /**
  * A tool on the internet, for tests: each URL answers from `routes`, which a test may change
- * between runs, or from a function called at the request. A POST's route is the URL, a space and
- * its JSON body. An unknown route answers 404.
+ * between runs, or from a function called at the request. A JSON POST's route is the URL, a space
+ * and its body; a form POST's route is the URL. An unknown route answers 404.
  */
 export function fakeTool(routes: ToolRoutes) {
   const seen: SeenRequest[] = [];
-  const transport: Transport = async (url, headers, _signal, form) => {
-    seen.push({ url: url.toString(), headers, ...(form === undefined ? {} : { form }) });
-    const route = routes.get(url.toString());
   const transport: Transport = async (url, headers, _signal, payload) => {
+    const json = payload?.type === "application/json" ? payload.data : undefined;
+    const form = payload?.type === "application/x-www-form-urlencoded" ? payload.data : undefined;
     seen.push({
       url: url.toString(),
       headers,
-      ...(payload === undefined ? {} : { body: payload }),
+      ...(form === undefined ? {} : { form }),
+      ...(json === undefined ? {} : { body: json }),
     });
-    const route = routes.get(payload === undefined ? url.toString() : `${url} ${payload}`);
+    const route = routes.get(json === undefined ? url.toString() : `${url} ${json}`);
     const answer = typeof route === "function" ? await route() : (route ?? { status: 404 });
     const body =
       answer.bytes ??

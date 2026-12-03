@@ -161,6 +161,9 @@ export const IMPORT_TOOLS: ImportTool[] = [
       { kind: "text", key: "domain", label: "importGorgiasDomain", isSecret: false },
       { kind: "text", key: "email", label: "importGorgiasEmail", isSecret: false },
       { kind: "text", key: "apiKey", label: "importGorgiasKey", isSecret: true },
+    ],
+  },
+  {
     id: "livechat",
     name: "importLivechat",
     inSentence: "importLivechatInSentence",
@@ -215,6 +218,9 @@ export const IMPORT_TOOLS: ImportTool[] = [
     fields: [
       { kind: "text", key: "clientId", label: "importTidioClientId", isSecret: false },
       { kind: "text", key: "clientSecret", label: "importTidioClientSecret", isSecret: true },
+    ],
+  },
+  {
     id: "tawkto",
     name: "importTawkto",
     inSentence: "importTawktoInSentence",

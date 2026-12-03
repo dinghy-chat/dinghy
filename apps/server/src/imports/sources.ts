@@ -2,18 +2,19 @@ import { chatwootSource } from "./chatwoot.ts";
 import { crispSource } from "./crisp.ts";
 import { csvSource } from "./csv.ts";
 import { driftSource } from "./drift.ts";
-import { frontSource } from "./front.ts";
-import { helpScoutSource } from "./helpscout.ts";
-import { intercomSource } from "./intercom.ts";
 import { freshchatSource } from "./freshchat.ts";
 import { freshdeskSource } from "./freshdesk.ts";
+import { frontSource } from "./front.ts";
 import { gorgiasSource } from "./gorgias.ts";
-import type { ImportSource } from "./source.ts";
-import { zendeskSource } from "./zendesk.ts";
+import { helpScoutSource } from "./helpscout.ts";
+import { intercomSource } from "./intercom.ts";
 import { livechatSource } from "./livechat.ts";
+import { olarkSource } from "./olark.ts";
 import { papercupsSource } from "./papercups.ts";
-import type { ImportSource } from "./source.ts";
+import { tawktoSource } from "./tawkto.ts";
 import { tidioSource } from "./tidio.ts";
+import { zendeskSource } from "./zendesk.ts";
+import type { ImportSource } from "./source.ts";
 
 /** The tools Dinghy imports from, by the ID that jobs and routes use. */
 const SOURCES = {
@@ -31,13 +32,9 @@ const SOURCES = {
   chatwoot: chatwootSource,
   papercups: papercupsSource,
   tidio: tidioSource,
+  tawkto: tawktoSource,
+  olark: olarkSource,
 };
-import { olarkSource } from "./olark.ts";
-import type { ImportSource } from "./source.ts";
-import { tawktoSource } from "./tawkto.ts";
-
-/** The tools Dinghy imports from, by the ID that jobs and routes use. */
-const SOURCES = { csv: csvSource, crisp: crispSource, tawkto: tawktoSource, olark: olarkSource };
 
 export const SOURCE_IDS = [
   "csv",

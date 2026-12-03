@@ -43,21 +43,11 @@ const IMPORT_RUNNING = failure("import_running", "An import is running. Cancel i
 
 const Source = z.enum(SOURCE_IDS).openapi({
   description:
-    "The tool: `crisp`, `zendesk`, `freshdesk`, `freshchat`, `gorgias`, or `csv` for a file from any tool.",
+    "The tool: `crisp`, `intercom`, `help-scout`, `front`, `drift`, `zendesk`, `freshdesk`, `freshchat`, `gorgias`, `livechat`, `chatwoot`, `papercups`, `tidio`, `tawkto`, `olark`, or `csv` for a file from any tool.",
 });
 const Credential = z.record(z.string(), z.string().max(CSV_MAX_CHARS)).openapi({
   description:
-    "The tool's key, as the Import page asks for it. `crisp`: `websiteId`, `identifier` and `key`. `zendesk`: `subdomain`, `email` and `token`. `freshdesk`: `domain` and `apiKey`. `freshchat`: `apiUrl` and `token`. `gorgias`: `domain`, `email` and `apiKey`. `csv`: `contacts` and `savedReplies`, each a file's text. Never returned, and deleted when the import ends.",
-    "The tool: `crisp`, `livechat`, `chatwoot`, `papercups`, `tidio`, or `csv` for a file from any tool.",
-});
-const Credential = z.record(z.string(), z.string().max(CSV_MAX_CHARS)).openapi({
-  description:
-    "The tool's key, as the Import page asks for it. `crisp`: `websiteId`, `identifier` and `key`. `livechat`: `accountId` and `token`. `chatwoot`: `instanceUrl`, `accountId` and `token`. `papercups`: `instanceUrl` and `apiKey`. `tidio`: `clientId` and `clientSecret`. `csv`: `contacts` and `savedReplies`, each a file's text. Never returned, and deleted when the import ends.",
-  description: "The tool: `crisp`, `tawkto`, `olark`, or `csv` for a file from any tool.",
-});
-const Credential = z.record(z.string(), z.string().max(CSV_MAX_CHARS)).openapi({
-  description:
-    "The tool's key, as the Import page asks for it. `crisp`: `websiteId`, `identifier` and `key`. `csv`: `contacts` and `savedReplies`, each a file's text. `tawkto`: `exports`, the Inbox export ZIP files in base64, one per line. `olark`: `transcripts`, the transcript report CSV's text. Never returned, and deleted when the import ends.",
+    "The tool's key, as the Import page asks for it. `crisp`: `websiteId`, `identifier` and `key`. `intercom`: `workspaceId` and `token`. `help-scout`: `appId` and `appSecret`. `front`: `token`. `drift`: `token`. `zendesk`: `subdomain`, `email` and `token`. `freshdesk`: `domain` and `apiKey`. `freshchat`: `apiUrl` and `token`. `gorgias`: `domain`, `email` and `apiKey`. `livechat`: `accountId` and `token`. `chatwoot`: `instanceUrl`, `accountId` and `token`. `papercups`: `instanceUrl` and `apiKey`. `tidio`: `clientId` and `clientSecret`. `tawkto`: `exports`, the Inbox export ZIP files in base64, one per line. `olark`: `transcripts`, the transcript report CSV's text. `csv`: `contacts` and `savedReplies`, each a file's text. Never returned, and deleted when the import ends.",
 });
 const Kind = z.enum(IMPORT_KINDS);
 
