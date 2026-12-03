@@ -199,6 +199,9 @@ function SignedInApp({
   const threadRequest = useRef(0);
   const routeRequest = useRef(0);
   const pushRequest = useRef(0);
+  // The waiting counts: the last request sent, and the newest one whose answer shows.
+  const countsRequest = useRef(0);
+  const countsShown = useRef(0);
   const threadTarget = useRef<{ scope: string; conversationId: string } | null>(null);
 
   const handleFailure = useCallback(
@@ -251,9 +254,12 @@ function SignedInApp({
         setHasInbox(true);
         if (account.workspaces.length > 1) {
           // The other workspaces have no stream here, so their counts load with the list.
+          const countsId = ++countsRequest.current;
           void api.waitingByWorkspace().then(
             (counts) => {
-              if (scopeRef.current === requestScope && inboxRequest.current === request) {
+              // An older answer still shows if no newer one arrived, even when a newer one failed.
+              if (scopeRef.current === requestScope && countsId > countsShown.current) {
+                countsShown.current = countsId;
                 setWaitingBy(counts);
               }
             },
