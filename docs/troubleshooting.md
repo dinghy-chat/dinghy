@@ -37,6 +37,8 @@ curl https://chat.example.com/readyz
 
 **The chat says "Connection lost. Trying again..." and replies never appear.** Check that the page is not served from the same address as Dinghy. The chat must be on another origin.
 
+**The chat widget does not load for visitors in Russia.** Try the same page with a VPN. If the widget loads with it, set up a proxy on a subdomain the affected visitors can reach, as in [the nginx setup that worked for one customer](https://dinghy.chat/blog/live-chat-blocked-in-russia).
+
 **A signed-in user sees "Not sent. Select to try again".** Check the token fields in [the table](add-to-your-site.md#show-who-is-chatting). The usual causes are a wrong `aud`, `iat` and `exp` more than 24 hours apart, or a secret that was replaced in **Settings > Install**.
 
 **A visitor's image or file fails.** An image must be PNG, JPEG or WebP, under 5 MB and under 16 megapixels. A file must be one of [the allowed types](add-to-your-site.md#what-visitors-can-do), up to 10 MB, and visitors can send files only while **Visitors can send files** is on in **Settings > Appearance**. Under heavy load, the server also refuses uploads for a short time. [The measurements](measurements.md) have the numbers.
