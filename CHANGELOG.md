@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.68.0] - 2026-12-03
+
 ### Added
 
 - In the mobile app, an operator with several workspaces selects the workspace name at the top of the Inbox to switch workspaces. A red dot on the workspace logo shows that chats wait in another workspace, and the list shows how many chats wait in each one.
@@ -981,7 +983,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.67.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.68.0...HEAD
+[0.68.0]: https://github.com/dinghy-chat/dinghy/compare/v0.67.0...v0.68.0
 [0.67.0]: https://github.com/dinghy-chat/dinghy/compare/v0.66.0...v0.67.0
 [0.66.0]: https://github.com/dinghy-chat/dinghy/compare/v0.65.0...v0.66.0
 [0.65.0]: https://github.com/dinghy-chat/dinghy/compare/v0.64.0...v0.65.0
