@@ -26,7 +26,7 @@ const app = (options: Partial<AppOptions> = {}) =>
   });
 
 describe("app links", () => {
-  test("the app claims only conversation links, on iOS and Android", async () => {
+  test("the app claims only its own path, on iOS and Android", async () => {
     const apple = await app().request("/.well-known/apple-app-site-association");
     expect(apple.status).toBe(200);
     expect(apple.headers.get("content-type")).toContain("application/json");
@@ -35,7 +35,7 @@ describe("app links", () => {
         details: [
           {
             appIDs: ["46DR2RY722.chat.dinghy.operator"],
-            components: [{ "/": "/", "?": { conversation: "?*" } }],
+            components: [{ "/": "/open" }],
           },
         ],
       },
@@ -45,6 +45,14 @@ describe("app links", () => {
     expect(await android.json()).toMatchObject([
       { target: { namespace: "android_app", package_name: "chat.dinghy.operator" } },
     ]);
+  });
+
+  test("without the app, the link opens the same page of the web app", async () => {
+    const query = "?workspace=a&conversation=b";
+    const response = await app().request(`/open${query}`);
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(`/${query}`);
+    expect((await app().request("/open")).headers.get("location")).toBe("/");
   });
 });
 

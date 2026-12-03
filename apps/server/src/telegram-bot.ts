@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
+import { appLink } from "./app-links.ts";
 import { type PushPayload, type PushResult, sendSignal } from "./push.ts";
 import { telegramAlertHtml } from "./telegram-message.ts";
 
@@ -36,7 +37,7 @@ const alertMessage = (chatId: string, payload: PushPayload, publicUrl: string) =
   parse_mode: "HTML",
   link_preview_options: { is_disabled: true },
   reply_markup: {
-    inline_keyboard: [[{ text: text.open, url: new URL(payload.url, publicUrl).href }]],
+    inline_keyboard: [[{ text: text.open, url: appLink(payload.url, publicUrl) }]],
   },
 });
 

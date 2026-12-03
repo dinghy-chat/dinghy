@@ -40,7 +40,7 @@ import {
   type PushRegistration,
   type PushStatus,
   registerForPush,
-  routeFromUrl,
+  routeFromLink,
 } from "./src/notifications";
 import { SignInScreen } from "./src/sign-in-screen";
 import { TabBarInsetContext } from "./src/tab-bar-inset";
@@ -86,12 +86,17 @@ void SplashScreen.preventAutoHideAsync().catch(() => undefined);
 
 function SignedInApp({
   session: initialSession,
+  link,
+  onLinkOpened,
   onSignedOut,
   palette,
   theme,
   onTheme,
 }: {
   session: Session;
+  /** A link that the app claims, such as a Telegram alert's button, to open once. */
+  link: string | null;
+  onLinkOpened(): void;
   onSignedOut(): void;
   palette: Palette;
   theme: ThemePreference;
@@ -594,25 +599,21 @@ function SignedInApp({
   }, [openRoute, session.workspace.id]);
 
   useEffect(() => {
-    // A conversation link to this server, such as a Telegram alert's button, opens like an alert.
-    const openLink = (link?: string | null) => {
-      const route = routeFromUrl(link ?? undefined, session.origin);
-      if (route.conversationId) void openRoute(route);
-    };
     if (!consumedColdStart.current) {
       consumedColdStart.current = true;
       void coldStartRoute().then((route) => {
         if (route) void openRoute(route);
       });
-      void Linking.getInitialURL().then(openLink);
     }
-    const links = Linking.addEventListener("url", ({ url }) => openLink(url));
-    const stopRoutes = listenForNotificationRoutes((route) => void openRoute(route));
-    return () => {
-      links.remove();
-      stopRoutes();
-    };
-  }, [openRoute, session.origin]);
+    return listenForNotificationRoutes((route) => void openRoute(route));
+  }, [openRoute]);
+
+  useEffect(() => {
+    if (link === null) return;
+    onLinkOpened();
+    const route = routeFromLink(link, session.origin);
+    if (route.conversationId) void openRoute(route);
+  }, [link, onLinkOpened, openRoute, session.origin]);
 
   const deliver = useCallback(
     async (reply: PendingReply) => {
@@ -1099,6 +1100,8 @@ function AppContent() {
   const systemTheme = useColorScheme();
   const [theme, setTheme] = useState<ThemePreference | undefined>(undefined);
   const [session, setSession] = useState<Session | null | undefined>(undefined);
+  // A link that the app claims waits here while the operator signs in.
+  const [link, setLink] = useState<string | null>(null);
   const isNight = displayTheme(session != null, theme ?? "system", systemTheme) === "dark";
   const palette = isNight ? night : day;
   // Native alerts, action sheets and keyboards follow the app's theme, not the phone's.
@@ -1133,6 +1136,13 @@ function AppContent() {
       active = false;
     };
   }, []);
+  useEffect(() => {
+    void Linking.getInitialURL().then((url) => {
+      if (url) setLink(url);
+    });
+    const subscription = Linking.addEventListener("url", ({ url }) => setLink(url));
+    return () => subscription.remove();
+  }, []);
   const isReady =
     theme !== undefined && session !== undefined && (fontsLoaded || fontError !== null);
   useEffect(() => {
@@ -1152,6 +1162,8 @@ function AppContent() {
       ) : (
         <SignedInApp
           key={`${session.origin}-${session.workspace.id}-${session.operator.id}`}
+          link={link}
+          onLinkOpened={() => setLink(null)}
           onSignedOut={() => setSession(null)}
           onTheme={(next) => {
             setTheme(next);

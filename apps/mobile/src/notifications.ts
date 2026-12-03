@@ -30,18 +30,28 @@ function routeFromResponse(response: Notifications.NotificationResponse): Notifi
   return route;
 }
 
-/** The conversation in a link to `origin`. A relative link, as in an alert, needs no origin. */
-export function routeFromUrl(url?: string, origin = "https://dinghy.invalid"): NotificationRoute {
+function routeFromUrl(url?: string): NotificationRoute {
   if (!url) return {};
   try {
-    const parsed = new URL(url, origin);
-    if (parsed.origin !== origin || parsed.pathname !== "/") return {};
+    const parsed = new URL(url, "https://dinghy.invalid");
+    if (parsed.origin !== "https://dinghy.invalid" || parsed.pathname !== "/") return {};
     const route: NotificationRoute = {};
     const workspaceId = safeId(parsed.searchParams.get("workspace"));
     const conversationId = safeId(parsed.searchParams.get("conversation"));
     if (workspaceId) route.workspaceId = workspaceId;
     if (conversationId) route.conversationId = conversationId;
     return route;
+  } catch {
+    return {};
+  }
+}
+
+/** The page in a link that the app claims, such as a Telegram alert's button. See app.config.js. */
+export function routeFromLink(link: string, origin: string): NotificationRoute {
+  try {
+    const parsed = new URL(link);
+    if (parsed.origin !== origin || parsed.pathname !== "/open") return {};
+    return routeFromUrl(`/${parsed.search}`);
   } catch {
     return {};
   }

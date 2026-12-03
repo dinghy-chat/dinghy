@@ -7,7 +7,7 @@ module.exports = {
   userInterfaceStyle: "automatic",
   ios: {
     buildNumber: "19",
-    // A conversation link on Dinghy Cloud, such as a Telegram alert's button, opens the app.
+    // A link under /open on Dinghy Cloud, such as a Telegram alert's button, opens the app.
     associatedDomains: ["applinks:app.dinghy.chat"],
     config: { usesNonExemptEncryption: false },
     // The share sheet's Save Image adds a chat image to Photos.
@@ -27,12 +27,12 @@ module.exports = {
     package: "chat.dinghy.operator",
     // Google Play refuses a bundle whose versionCode is not above every one it has.
     versionCode: 3,
-    // Android cannot match the query, so the app claims every link to the root page.
+    // Only links under /open, which the server keeps for the app. See app-links.ts.
     intentFilters: [
       {
         action: "VIEW",
         autoVerify: true,
-        data: [{ scheme: "https", host: "app.dinghy.chat", path: "/" }],
+        data: [{ scheme: "https", host: "app.dinghy.chat", path: "/open" }],
         category: ["BROWSABLE", "DEFAULT"],
       },
     ],

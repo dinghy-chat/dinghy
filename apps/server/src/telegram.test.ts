@@ -348,7 +348,7 @@ describe("delivery", () => {
           [
             {
               text: "Open the conversation",
-              url: `${PUBLIC_URL}/?workspace=${space.id}&conversation=${written.message.conversationId}`,
+              url: `${PUBLIC_URL}/open?workspace=${space.id}&conversation=${written.message.conversationId}`,
             },
           ],
         ],
