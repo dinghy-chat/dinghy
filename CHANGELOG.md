@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.67.0] - 2026-12-03
+
 ### Changed
 
 - A Telegram alert now says who wrote and where they are. It names the visitor, shows their email, country and page, and carries up to 1000 characters of the message. A handoff and a mention name the visitor too.
@@ -975,7 +977,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.66.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.67.0...HEAD
+[0.67.0]: https://github.com/dinghy-chat/dinghy/compare/v0.66.0...v0.67.0
 [0.66.0]: https://github.com/dinghy-chat/dinghy/compare/v0.65.0...v0.66.0
 [0.65.0]: https://github.com/dinghy-chat/dinghy/compare/v0.64.0...v0.65.0
 [0.64.0]: https://github.com/dinghy-chat/dinghy/compare/v0.63.0...v0.64.0
