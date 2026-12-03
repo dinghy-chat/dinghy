@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.69.0] - 2026-12-03
+
 ### Changed
 
 - A Telegram alert shows the message right after the visitor's name, so a phone's notification preview shows the words. The visitor's email, country and page move to the end.
@@ -987,7 +989,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.68.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.69.0...HEAD
+[0.69.0]: https://github.com/dinghy-chat/dinghy/compare/v0.68.0...v0.69.0
 [0.68.0]: https://github.com/dinghy-chat/dinghy/compare/v0.67.0...v0.68.0
 [0.67.0]: https://github.com/dinghy-chat/dinghy/compare/v0.66.0...v0.67.0
 [0.66.0]: https://github.com/dinghy-chat/dinghy/compare/v0.65.0...v0.66.0
