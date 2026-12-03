@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { type PushPayload, type PushResult, sendSignal } from "./push.ts";
+import { telegramAlertHtml } from "./telegram-message.ts";
 
 /** One bot per install, from @BotFather, whose operators connect their own chats for alerts. */
 export interface TelegramBot {
@@ -31,7 +32,8 @@ const webhookSecret = (token: string) =>
 
 const alertMessage = (chatId: string, payload: PushPayload, publicUrl: string) => ({
   chat_id: chatId,
-  text: `${payload.title}\n${payload.body}`,
+  text: telegramAlertHtml(payload),
+  parse_mode: "HTML",
   link_preview_options: { is_disabled: true },
   reply_markup: {
     inline_keyboard: [[{ text: text.open, url: new URL(payload.url, publicUrl).href }]],

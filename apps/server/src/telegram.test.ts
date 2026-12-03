@@ -103,11 +103,13 @@ const chatOf = async () =>
 const pairingOf = async () =>
   (await owner.select().from(telegramPairing).where(eq(telegramPairing.operatorId, operatorId)))[0];
 
-async function visitorWrites(body: string) {
+type Seeded = Partial<Pick<typeof visitor.$inferInsert, "name" | "email" | "country" | "lastPage">>;
+
+async function visitorWrites(body: string, seeded: Seeded = {}) {
   const visitorId = randomUUID();
   await owner
     .insert(visitor)
-    .values({ workspaceId: space.id, id: visitorId, tokenHash: randomUUID() });
+    .values({ workspaceId: space.id, id: visitorId, tokenHash: randomUUID(), ...seeded });
   return withWorkspace(appDb, space.id, (tx) =>
     appendMessage(tx, space.id, { kind: "visitor", visitorId }, { clientId: randomUUID(), body }),
   );
@@ -318,9 +320,14 @@ describe("pairing", () => {
 });
 
 describe("delivery", () => {
-  test("a visitor message alerts a Telegram-only operator in plain text with a button", async () => {
+  test("a visitor message alerts a Telegram-only operator in HTML with a button", async () => {
     await pair();
-    const written = await visitorWrites("<b>Help</b> *please*");
+    const written = await visitorWrites("<b>Help</b> *please*", {
+      name: "Anna Lee",
+      email: "anna@acme.com",
+      country: "FR",
+      lastPage: "https://app.example.com/pricing",
+    });
     runWorker();
     await until(
       async () => (await deliveries()).some((row) => row.outcome === "sent"),
@@ -329,10 +336,12 @@ describe("delivery", () => {
     const sent = calls.filter((call) => call.method === "sendMessage");
     expect(sent).toHaveLength(1);
     const body = sent[0]?.body ?? {};
-    expect(body).not.toHaveProperty("parse_mode");
     expect(body).toMatchObject({
       chat_id: "4242",
-      text: "Acme\n<b>Help</b> *please*",
+      text:
+        "<b>Anna Lee</b> · Acme\nanna@acme.com · France · /pricing\n\n" +
+        "&lt;b&gt;Help&lt;/b&gt; *please*",
+      parse_mode: "HTML",
       link_preview_options: { is_disabled: true },
       reply_markup: {
         inline_keyboard: [
