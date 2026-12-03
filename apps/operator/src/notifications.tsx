@@ -143,18 +143,30 @@ function TelegramRow() {
   const [pairing, setPairing] = useState<TelegramPairing | null>(null);
   const [note, setNote] = useState<TextId | null>(null);
   const { setData } = status;
-  // Each click takes a number, so a status that an older click read cannot replace a newer one.
-  const lastAction = useRef(0);
-  const startAction = () => ++lastAction.current;
-  const showLatest = async (action: number) => {
+  // One action at a time, each through its status refresh, so no answer can overtake another.
+  const [isBusy, setBusy] = useState(false);
+  const busy = useRef(false);
+  const run = async (action: () => Promise<void>) => {
+    if (busy.current) return;
+    busy.current = true;
+    setBusy(true);
+    setNote(null);
+    try {
+      await action();
+    } finally {
+      busy.current = false;
+      setBusy(false);
+    }
+  };
+  const refresh = async () => {
     const next = await getTelegram().catch(() => null);
-    if (next !== null && action === lastAction.current) setData(next);
+    if (next !== null) setData(next);
   };
 
   // The bot learns the code, not the app, so the app asks until the chat shows up or the code expires.
   useEffect(() => {
     if (pairing === null) return;
-    // A poll that answers after the wait ended, such as after Disconnect, changes nothing.
+    // A poll that answers after the wait ended, such as after Cancel, changes nothing.
     let isWaiting = true;
     const check = async () => {
       if (Date.now() >= Date.parse(pairing.expiresAt)) {
@@ -163,7 +175,7 @@ function TelegramRow() {
         return;
       }
       const next = await getTelegram().catch(() => null);
-      if (!isWaiting || next === null || next.chat === null) return;
+      if (!isWaiting || busy.current || next === null || next.chat === null) return;
       setData(next);
       setPairing(null);
     };
@@ -174,54 +186,50 @@ function TelegramRow() {
     };
   }, [pairing, setData]);
 
-  const connect = async () => {
-    setNote(null);
-    try {
-      setPairing(await connectTelegram());
-    } catch {
-      setNote("telegramFailed");
-    }
-  };
+  const connect = () =>
+    run(async () => {
+      try {
+        setPairing(await connectTelegram());
+      } catch {
+        setNote("telegramFailed");
+      }
+    });
 
-  const sendTest = async () => {
-    const action = startAction();
-    setNote(null);
-    const result = await testTelegram().catch(() => null);
-    if (result !== null && result.sent > 0) {
-      toast("telegramTestSent");
-      return;
-    }
-    setNote("pushTestFailed");
-    // A chat that blocked the bot was just disconnected, so show what the server holds now.
-    await showLatest(action);
-  };
+  const sendTest = () =>
+    run(async () => {
+      const result = await testTelegram().catch(() => null);
+      if (result !== null && result.sent > 0) {
+        toast("telegramTestSent");
+        return;
+      }
+      setNote("pushTestFailed");
+      // A chat that blocked the bot was just disconnected, so show what the server holds now.
+      await refresh();
+    });
 
   // The link would still connect a chat that presses Start later, so the server forgets it first.
-  // The link stays on screen until then, so a new Connect cannot overtake the cancel.
-  const cancel = async () => {
-    const action = startAction();
-    setNote(null);
-    try {
-      await cancelTelegramPairing();
-    } catch {
-      setNote("actionFailed");
-      return;
-    }
-    setPairing(null);
-    // The chat may have connected just before the cancel.
-    await showLatest(action);
-  };
+  const cancel = () =>
+    run(async () => {
+      try {
+        await cancelTelegramPairing();
+      } catch {
+        setNote("actionFailed");
+        return;
+      }
+      setPairing(null);
+      // The chat may have connected just before the cancel.
+      await refresh();
+    });
 
-  const disconnect = async () => {
-    startAction();
-    setNote(null);
-    try {
-      await disconnectTelegram();
-      setData({ chat: null });
-    } catch {
-      setNote("actionFailed");
-    }
-  };
+  const disconnect = () =>
+    run(async () => {
+      try {
+        await disconnectTelegram();
+        setData({ chat: null });
+      } catch {
+        setNote("actionFailed");
+      }
+    });
 
   const chat = status.data?.chat ?? null;
   return (
@@ -230,10 +238,20 @@ function TelegramRow() {
         <>
           <p className="note">{t("telegramConnected", { name: chat.name })}</p>
           <div className="actions">
-            <button type="button" className="pill dark" onClick={() => void sendTest()}>
+            <button
+              type="button"
+              className="pill dark"
+              disabled={isBusy}
+              onClick={() => void sendTest()}
+            >
               {t("pushTest")}
             </button>
-            <button type="button" className="pill" onClick={() => void disconnect()}>
+            <button
+              type="button"
+              className="pill"
+              disabled={isBusy}
+              onClick={() => void disconnect()}
+            >
               {t("telegramDisconnect")}
             </button>
           </div>
@@ -248,13 +266,18 @@ function TelegramRow() {
             <a className="pill dark" href={pairing.url} target="_blank" rel="noopener noreferrer">
               {t("telegramOpen")}
             </a>
-            <button type="button" className="pill" onClick={() => void cancel()}>
+            <button type="button" className="pill" disabled={isBusy} onClick={() => void cancel()}>
               {t("cancel")}
             </button>
           </div>
         </>
       ) : (
-        <button type="button" className="pill dark" onClick={() => void connect()}>
+        <button
+          type="button"
+          className="pill dark"
+          disabled={isBusy}
+          onClick={() => void connect()}
+        >
           {t("telegramConnect")}
         </button>
       )}
