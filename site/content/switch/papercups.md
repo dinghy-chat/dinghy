@@ -35,7 +35,7 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 
 1. **If you still have the Papercups widget, find its code.** Look for `window.Papercups.config` and the `widget.js` script in your site code. If you used React, look for the Papercups `ChatWidget` component. [Papercups installation guide](https://github.com/papercups-io/chat-widget)
 2. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
-3. **Add your site to Allowed sites.** Add each address where people use chat, including the test site if you have one. Add both the bare domain and the `www` address if visitors use both.
+3. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
 4. **Replace the widget.** Remove the Papercups script and its configuration, or remove the React component from your shared layout. Paste the Dinghy tag where the old snippet was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
 5. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget.
 

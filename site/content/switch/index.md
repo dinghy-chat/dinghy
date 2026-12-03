@@ -14,11 +14,11 @@ You can replace your website chat with one tag. Your new chats go to the Dinghy 
 ## How to switch
 
 1. Set up Dinghy and copy your tag from **Settings > Install**.
-2. In **Allowed sites**, add each address where you want chat. Add both the bare domain and the `www` address if visitors use both.
+2. In **Allowed sites**, add your site's address with no path, like `https://www.example.com`. Add both `https://example.com` and `https://www.example.com` if visitors use both.
 3. Remove your old chat snippet and paste the Dinghy tag in its place. If an app or plugin added your old widget, turn off that widget and follow the [install guide for your platform](/guides/).
 4. Open your site in a private window and send a test message. Reply from the Dinghy inbox and check that the reply reaches the widget.
 5. Keep access to your old account for a few weeks, if you can. Use it to finish open chats and save the records you need.
 
 ## Find your old chat tool
 
-<!-- pages 1-14 -->
+<!-- pages -->

@@ -35,7 +35,7 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 
 1. **Find the Help Scout widget code.** Find the Beacon installation code under **Tools > Beacons > your Beacon > Edit Beacon > Installation**. [Help Scout installation guide](https://docs.helpscout.com/article/1356-add-beacon-to-your-website-or-app)
 2. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
-3. **Add your site to Allowed sites.** Add each address where people use chat, including the test site if you have one. Add both the bare domain and the `www` address if visitors use both.
+3. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
 4. **Replace the widget.** Remove the Beacon snippet if you only used it for chat. If you still need Beacon, [turn off Chat in Beacon's contact settings](https://docs.helpscout.com/article/1233-manage-beacon-contact-settings) and add Dinghy to the same pages. Paste the Dinghy tag where the old snippet was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
 5. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget.
 

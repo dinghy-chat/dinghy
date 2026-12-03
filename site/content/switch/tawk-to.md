@@ -35,7 +35,7 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 
 1. **Find the tawk.to widget code.** Select your property in tawk.to. Find **Widget Code** under **Administration > Channels > Chat Widget**. [tawk.to installation guide](https://help.tawk.to/article/where-can-i-find-the-property-and-widget-id)
 2. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
-3. **Add your site to Allowed sites.** Add each address where people use chat, including the test site if you have one. Add both the bare domain and the `www` address if visitors use both.
+3. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
 4. **Replace the widget.** Remove the tawk.to embed code. If a WordPress plugin or Google Tag Manager installed it, turn off that widget there. Paste the Dinghy tag where the old snippet was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
 5. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget.
 

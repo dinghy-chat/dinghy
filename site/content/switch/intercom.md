@@ -35,7 +35,7 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 
 1. **Find the Intercom widget code.** Go to **Settings > Channels > Messenger Live Chat > Overview**. On the **Website** card, select **Install on website**. If your workspace still uses the [older setup](https://www.intercom.com/help/en/articles/167-install-intercom-for-visitors-and-leads-on-web), go to **Settings > Channels > Messenger > Install**. [Intercom installation guide](https://www.intercom.com/help/en/articles/16946116-new-messenger-install-experience-on-your-website)
 2. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
-3. **Add your site to Allowed sites.** Add each address where people use chat, including the test site if you have one. Add both the bare domain and the `www` address if visitors use both.
+3. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
 4. **Replace the widget.** Remove the Messenger snippet. If your app starts Messenger through an SDK, remove that setup and its calls too. Paste the Dinghy tag where the old snippet was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
 5. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget.
 

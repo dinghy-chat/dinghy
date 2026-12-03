@@ -35,7 +35,7 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 
 1. **Find the Zendesk widget code.** For Messaging, go to **Admin Center > Channels > Messaging and social > Messaging**. Open your **Web Widget** and find its code under **Installation**. [Zendesk installation guide](https://support.zendesk.com/hc/en-us/articles/4500748175258-Installing-the-Web-Widget-for-messaging)
 2. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
-3. **Add your site to Allowed sites.** Add each address where people use chat, including the test site if you have one. Add both the bare domain and the `www` address if visitors use both.
+3. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
 4. **Replace the widget.** If you use [Web Widget (Classic)](https://support.zendesk.com/hc/en-us/articles/4408821673242-Adding-Web-Widget-Classic-to-your-website-or-help-center), remove its code instead. Remove the widget script from every page you want to switch. Paste the Dinghy tag where the old snippet was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
 5. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget.
 
