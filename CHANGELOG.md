@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.73.0] - 2026-12-03
+
 ### Added
 
 - **Settings > Import** brings contacts, past conversations with their notes and files, saved replies, labels and business hours from another chat tool. Crisp takes a website token. Intercom, Help Scout, Front, Drift, Zendesk, Freshdesk, Freshchat (contacts only), Gorgias, LiveChat, Chatwoot, Papercups and Tidio take their API keys or tokens. tawk.to takes its Inbox export files, and Olark (contacts only) its transcript report. CSV files work for any tool. The import runs in the worker, in a loop of its own, and Import again adds only what is new. The history stays apart from the live inbox and is for your team only. It shows read-only beside the chat, on the contact page, in Contacts and in search. Visitors never see it. Long threads load 200 messages at a time. New routes under `/v1/operator/workspaces/{workspaceId}/imports`, `/imported-contacts` and `/imported-conversations`, and `/v1/imported-files/`. On Dinghy Cloud, imported files count toward storage and go after 12 months. Exports carry the imported history.
@@ -1015,7 +1017,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.72.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.73.0...HEAD
+[0.73.0]: https://github.com/dinghy-chat/dinghy/compare/v0.72.0...v0.73.0
 [0.72.0]: https://github.com/dinghy-chat/dinghy/compare/v0.71.0...v0.72.0
 [0.71.0]: https://github.com/dinghy-chat/dinghy/compare/v0.70.0...v0.71.0
 [0.70.0]: https://github.com/dinghy-chat/dinghy/compare/v0.69.0...v0.70.0
