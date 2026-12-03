@@ -1,7 +1,7 @@
 ---
 title: How to switch from Tidio to Dinghy | Dinghy
 nav: Tidio
-description: Import contacts and message history from Tidio, then replace the widget with Dinghy.
+description: Import contacts and message history from Tidio Plus or Premium. Then replace the widget with Dinghy.
 date: 2026-12-03
 updated: 2026-12-03
 order: 4
@@ -21,7 +21,7 @@ You can switch whether you installed Tidio with a script, an app or a plugin.
 | Old conversations | Import one conversation per contact with Tidio Plus or Premium. Separate threads, notes and files stay in Tidio. |
 | Saved replies or canned responses | Add the replies you need by hand in **Settings > Saved replies**. |
 | Labels | Create the labels you need by hand. |
-| Operators | Dinghy matches teammates by email. Invite teammates who do not have a Dinghy account. |
+| Operators | Dinghy matches teammates by email. Invite teammates who have yet to join your workspace. |
 | Business hours | Set your hours and time zone in **Settings > Business hours**. |
 | Signed-in users | Set up identity with a token your server signs for Dinghy. |
 | Bots or AI | Set up your bot or AI again if you need it. |
@@ -52,19 +52,27 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 
 ## Import your history
 
-If you are a workspace owner or admin, open **Settings > Import**.
+You need to be an owner or admin of your Dinghy workspace.
 
 1. In Tidio, open **Settings > Developer > OpenAPI** as an owner or admin. You need Tidio Plus or Premium.
 2. Click **Generate API Key**.
 3. In **Settings > Import**, choose **Tidio**. Enter the client ID and client secret.
 
-Click **Check** to see what Dinghy finds. Choose contacts and conversations. Each contact gets one conversation with their messages and replies from operators and bots. To bring contacts from an export, choose **A CSV file**. That option brings contacts only from the contact file. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app. Dinghy matches teammates by email. Use **Invite** for the others before you start.
+If you have a Tidio contact export, you can choose **A CSV file** and upload it instead. That option brings contacts only.
+
+Click **Check** to see what Dinghy finds. For a Tidio API import, choose contacts and conversations. Each contact gets one conversation with their messages and replies from operators and bots. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app.
+
+Dinghy matches teammates by email. Use **Invite** for the others before you start.
+
+Separate threads, notes and files stay in Tidio. Copy the saved replies and labels you need. Set your business hours in Dinghy.
 
 Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
 
-Open **Earlier conversations from Tidio** beside a chat or on the contact page. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Tidio** tag. Signed-in visitors can see public messages from their own one-person chats if you confirmed their app user IDs. Their Dinghy sign-in token must use the same ID.
+Open **Earlier conversations from Tidio** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Tidio** tag.
 
-Import about a week before you switch. On switch day, use **Import again** and enter the key again. Dinghy adds only what is new. If you used a contact CSV, upload a fresh contacts file on switch day.
+Signed-in visitors can see public messages from their own one-person chats if you confirmed their app user IDs. Their Dinghy sign-in token must use the same ID.
+
+Import about a week before you switch. On switch day, use **Import again** and enter the key again. Dinghy adds only what is new. If you imported a CSV, upload a fresh contact export instead.
 
 If you can, keep your old inbox open for a few weeks to finish open chats.
 

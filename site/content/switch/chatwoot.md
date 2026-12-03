@@ -18,10 +18,10 @@ Switch website chat one inbox at a time. Your team can keep using Chatwoot for i
 | --- | --- |
 | Chat on your site | Replace the widget. New chats go to your Dinghy inbox. |
 | Contacts | Import contacts and any app user IDs stored as contact identifiers. |
-| Old conversations | Import conversations in any status, with private notes, email messages, files and bot messages. |
+| Old conversations | Import conversations in any status, with private notes, email messages, files, bot messages and automation messages. |
 | Saved replies or canned responses | Import canned responses as saved replies. |
 | Labels | Import Chatwoot labels. |
-| Operators | Dinghy matches teammates by email. Invite teammates who do not have a Dinghy account. |
+| Operators | Dinghy matches teammates by email. Invite teammates who have yet to join your workspace. |
 | Business hours | Set your hours and time zone in **Settings > Business hours**. |
 | Signed-in users | Set up identity with a token your server signs for Dinghy. |
 | Bots or AI | Set up your bot or AI again if you need it. |
@@ -50,18 +50,22 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 
 ## Import your history
 
-If you are a workspace owner or admin, open **Settings > Import**.
+You need to be an owner or admin of your Dinghy workspace.
 
 1. Sign in to Chatwoot as an administrator. The import can read only what your account can see.
 2. Click your avatar at the bottom left and open **Profile Settings**. Copy the token under **Access Token**.
 3. In **Settings > Import**, choose **Chatwoot**. Enter the access token and your instance address, starting with `https://`.
 4. Enter the account ID. It is the number after `/accounts/` in the Chatwoot address.
 
-Click **Check** to see what Dinghy finds. Choose contacts, conversations, labels and saved replies. Business hours and reports stay in Chatwoot. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app. Dinghy matches teammates by email. Use **Invite** for the others before you start.
+Click **Check** to see what Dinghy finds. Choose contacts, conversations, labels and saved replies. Business hours and reports stay in Chatwoot. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app.
+
+Dinghy matches teammates by email. Use **Invite** for the others before you start.
 
 Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
 
-Open **Earlier conversations from Chatwoot** beside a chat or on the contact page. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Chatwoot** tag. Signed-in visitors can see public messages from their own one-person chats if you confirmed their app user IDs. Their Dinghy sign-in token must use the same ID.
+Open **Earlier conversations from Chatwoot** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Chatwoot** tag.
+
+Signed-in visitors can see public messages from their own one-person chats if you confirmed their app user IDs. Their Dinghy sign-in token must use the same ID.
 
 Import about a week before you switch. On switch day, use **Import again** and enter the key again. Dinghy adds only what is new.
 

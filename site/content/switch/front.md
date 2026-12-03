@@ -21,7 +21,7 @@ Switch the widget that sends new chats to Front. Import the old conversations yo
 | Old conversations | Import conversations and files from inboxes the token can read. Comments come in as notes. |
 | Saved replies or canned responses | Import message templates as saved replies. |
 | Labels | Import Front tags as labels. |
-| Operators | Dinghy matches teammates by email. Invite teammates who do not have a Dinghy account. |
+| Operators | Dinghy matches teammates by email. Invite teammates who have yet to join your workspace. |
 | Business hours | Set your hours and time zone in **Settings > Business hours**. |
 | Signed-in users | Set up identity with a token your server signs for Dinghy. |
 | Bots or AI | Set up your bot or AI again if you need it. |
@@ -38,7 +38,7 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 2. **Find the Front widget code.** Open your Front Chat channel. Find **Widget code snippet** on its **Installation** tab. If you use Resolve, look in **Deploy** in the Resolve channel settings. [Front installation guide](https://help.front.com/en/articles/2049)
 3. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
 4. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
-5. **Replace the widget.** If you use Front Chat, remove its script and the call to `FrontChat('init', ...)`. If you use Resolve, remove its boot script (`companion.frontapp.com/assets/boot.bundle.js`). If your app calls `FrontCompanion`, remove those calls even if you use the built-in launcher. Remove calls to `FrontCompanion.init()` and `FrontCompanion.show()` wherever your app uses them. [Resolve SDK reference](https://dev.frontapp.com/docs/autopilot-resolve-sdk-reference) Paste the Dinghy tag where the old script was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
+5. **Replace the widget.** If you use Front Chat, remove its script and the call to `FrontChat('init', ...)`. If you use Resolve, remove its boot script (`companion.frontapp.com/assets/boot.bundle.js`). Remove any `FrontCompanion` calls from your app, including `FrontCompanion.init()` and `FrontCompanion.show()`. Do this even if you use the built-in launcher. [Resolve SDK reference](https://dev.frontapp.com/docs/autopilot-resolve-sdk-reference) Paste the Dinghy tag where the old script was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
 6. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget.
 7. On switch day, use **Import again** to bring what is new.
 
@@ -50,17 +50,23 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 
 ## Import your history
 
-If you are a workspace owner or admin, open **Settings > Import**.
+You need to be an owner or admin of your Dinghy workspace.
 
 1. In Front, open **Settings > Developers > API Tokens** and click **Create API token**.
 2. Name the token. Give it read access to **Global resources** and **Shared resources**.
 3. Copy the token when Front shows it. In **Settings > Import**, choose **Front** and enter the API token.
 
-Click **Check** to see what Dinghy finds. Choose contacts, conversations, labels and saved replies. Rule and AI replies appear as bot messages. Conversations in inboxes the token cannot read stay in Front. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app. Dinghy matches teammates by email. Use **Invite** for the others before you start.
+Click **Check** to see what Dinghy finds. Choose contacts, conversations, labels and saved replies. Rule and AI replies appear as bot messages. Conversations in inboxes the token cannot read stay in Front. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app.
+
+Dinghy matches teammates by email. Use **Invite** for the others before you start.
+
+Set your business hours in Dinghy.
 
 Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
 
-Open **Earlier conversations from Front** beside a chat or on the contact page. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Front** tag. Signed-in visitors can see public messages from their own one-person chats if you confirmed their app user IDs. Their Dinghy sign-in token must use the same ID.
+Open **Earlier conversations from Front** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Front** tag.
+
+Signed-in visitors can see public messages from their own one-person chats if you confirmed their app user IDs. Their Dinghy sign-in token must use the same ID.
 
 Import about a week before you switch. On switch day, use **Import again** and enter the key again. Dinghy adds only what is new.
 

@@ -53,16 +53,18 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 
 ## Import your history
 
-If you are a workspace owner or admin, open **Settings > Import**.
+You need to be an owner or admin of your Dinghy workspace.
 
-1. In Olark, go to **Reporting > Export Transcripts** and download the CSV. [Olark transcript guide](https://www.olark.com/help/view-transcripts)
+1. As an Olark admin, go to **Reporting > Export Transcripts**. Download the CSV. [Olark transcript guide](https://www.olark.com/help/view-transcripts)
 2. In **Settings > Import**, choose **Olark**. Upload the transcript report CSV.
 
 Click **Check** to see what Dinghy finds. Choose contacts. Dinghy skips visitors without an email. The report leaves out message text and user IDs from your app. Save any chat text you need from Olark’s **Transcripts** page.
 
+Copy any shortcuts and labels you need. Set your business hours in Dinghy.
+
 Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
 
-Find the contacts in **Contacts** under the **From Olark** filter.
+In **Contacts**, choose **Imported, not visited yet**. Contacts from the transcript report have a **From Olark** tag.
 
 Import about a week before you switch. On switch day, export another report and upload it with **Import again**. Dinghy adds only what is new.
 

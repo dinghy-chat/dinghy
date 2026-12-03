@@ -21,7 +21,7 @@ You can replace chat on your site and keep Beacon for Docs or your contact form.
 | Old conversations | Import conversations with their threads, notes and files. |
 | Saved replies or canned responses | Import saved replies from every inbox the app can read. |
 | Labels | Import Help Scout tags as labels. |
-| Operators | Dinghy matches teammates by email. Invite teammates who do not have a Dinghy account. |
+| Operators | Dinghy matches teammates by email. Invite teammates who have yet to join your workspace. |
 | Business hours | Set your hours and time zone in **Settings > Business hours**. |
 | Signed-in users | Set up identity with a token your server signs for Dinghy. |
 | Bots or AI | Set up your bot or AI again if you need it. |
@@ -50,18 +50,22 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 
 ## Import your history
 
-If you are a workspace owner or admin, open **Settings > Import**.
+You need to be an owner or admin of your Dinghy workspace.
 
 1. Sign in to Help Scout as a user who can see every inbox and the customer list.
 2. Open **Your Profile > My Apps** and click **Create My App**.
 3. Name the app. Enter `https://dinghy.chat` as the redirect URL.
 4. In **Settings > Import**, choose **Help Scout**. Enter the App ID and App Secret.
 
-Click **Check** to see what Dinghy finds. Choose contacts, conversations, labels and saved replies. Help Scout stores no user IDs from your app. Operators can find old chats by the contact’s email. Dinghy matches teammates by email. Use **Invite** for the others before you start.
+Click **Check** to see what Dinghy finds. Choose contacts, conversations, labels and saved replies. Help Scout stores no user IDs from your app. Operators can find old chats by the contact’s email.
+
+Dinghy matches teammates by email. Use **Invite** for the others before you start.
+
+Set your office hours in Dinghy.
 
 Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
 
-Open **Earlier conversations from Help Scout** beside a chat or on the contact page. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Help Scout** tag.
+Open **Earlier conversations from Help Scout** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Help Scout** tag.
 
 Import about a week before you switch. On switch day, use **Import again** and enter the key again. Dinghy adds only what is new.
 

@@ -21,7 +21,7 @@ If Drift is still on your site, replace it before your access ends. If you've al
 | Old conversations | Import conversations, private notes and files while you still have access to Drift. |
 | Saved replies or canned responses | Add the replies you need by hand in **Settings > Saved replies**. |
 | Labels | Import Drift tags as labels. |
-| Operators | Dinghy matches teammates by email. Invite teammates who do not have a Dinghy account. |
+| Operators | Dinghy matches teammates by email. Invite teammates who have yet to join your workspace. |
 | Business hours | Set your hours and time zone in **Settings > Business hours**. |
 | Signed-in users | Set up identity with a token your server signs for Dinghy. |
 | Bots or AI | Set up your bot or AI again if you need it. |
@@ -51,18 +51,24 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 
 ## Import your history
 
-If you are a workspace owner or admin, open **Settings > Import**.
+You need to be an owner or admin of your Dinghy workspace.
 
 1. At [dev.drift.com](https://dev.drift.com), click **Build Your App** and name it.
 2. Open **OAuth & Permissions**. Select `conversation_read`, `contact_read` and `user_read`.
 3. Under **Activate Your App**, click **Install App to Drift**. Copy the access token.
 4. In **Settings > Import**, choose **Drift**. Enter the access token.
 
-Click **Check** to see what Dinghy finds. Choose conversations and labels. Contacts come with their conversations. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app. Dinghy matches teammates by email. Use **Invite** for the others before you start.
+Click **Check** to see what Dinghy finds. Choose conversations and labels. Contacts come with their conversations. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app.
+
+Dinghy matches teammates by email. Use **Invite** for the others before you start.
+
+Copy the saved replies you need and set your business hours in Dinghy.
 
 Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
 
-Open **Earlier conversations from Drift** beside a chat or on the contact page. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Drift** tag. Signed-in visitors can see public messages from their own one-person chats if you confirmed their app user IDs. Their Dinghy sign-in token must use the same ID.
+Open **Earlier conversations from Drift** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Drift** tag.
+
+Signed-in visitors can see public messages from their own one-person chats if you confirmed their app user IDs. Their Dinghy sign-in token must use the same ID.
 
 Import about a week before you switch if you still have access. Use **Import again** on switch day while you still have Drift access. Finish both imports before your access ends. Dinghy adds only what is new.
 

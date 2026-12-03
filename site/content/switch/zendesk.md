@@ -21,7 +21,7 @@ Check whether your site uses Messaging or classic Chat before you look for the w
 | Old conversations | Import tickets with comments, private notes, files, bot messages and Messaging transcripts on those tickets. |
 | Saved replies or canned responses | Import active macros as saved replies. |
 | Labels | Import the 100 most used ticket tags as labels. |
-| Operators | Dinghy matches teammates by email. Invite teammates who do not have a Dinghy account. |
+| Operators | Dinghy matches teammates by email. Invite teammates who have yet to join your workspace. |
 | Business hours | Set your hours and time zone in **Settings > Business hours**. |
 | Signed-in users | Set up identity with a token your server signs for Dinghy. |
 | Bots or AI | Set up your bot or AI again if you need it. |
@@ -50,17 +50,23 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 
 ## Import your history
 
-If you are a workspace owner or admin, open **Settings > Import**.
+You need to be an owner or admin of your Dinghy workspace.
 
 1. In Zendesk, open **Admin Center > Apps and integrations > APIs > API tokens**.
 2. Click **Add API token**. Turn on token access first if Zendesk asks.
 3. In **Settings > Import**, choose **Zendesk**. Enter the API token, your subdomain and an admin’s email.
 
-Click **Check** to see what Dinghy finds. Choose contacts, conversations, labels and saved replies. Messaging chats without a ticket and Classic Chat history stay in Zendesk. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app. Dinghy matches teammates by email. Use **Invite** for the others before you start.
+Click **Check** to see what Dinghy finds. Choose contacts, conversations, labels and saved replies. Messaging chats without a ticket and Classic Chat history stay in Zendesk. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app.
+
+Dinghy matches teammates by email. Use **Invite** for the others before you start.
+
+Set your business hours in Dinghy.
 
 Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
 
-Open **Earlier conversations from Zendesk** beside a chat or on the contact page. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Zendesk** tag. Signed-in visitors can see public messages from their own one-person chats if you confirmed their app user IDs. Their Dinghy sign-in token must use the same ID.
+Open **Earlier conversations from Zendesk** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Zendesk** tag.
+
+Signed-in visitors can see public messages from their own one-person chats if you confirmed their app user IDs. Their Dinghy sign-in token must use the same ID.
 
 Import about a week before you switch. On switch day, use **Import again** and enter the key again. Dinghy adds only what is new.
 

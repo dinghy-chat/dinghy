@@ -52,7 +52,7 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 
 ## Import your history
 
-If you are a workspace owner or admin, open **Settings > Import**.
+You need to be an owner or admin of your Dinghy workspace.
 
 1. In tawk.to, go to **Inbox > Chats**. Select the chats you want to bring.
 2. Click **Export**. Export up to 50 at a time.
@@ -61,9 +61,11 @@ If you are a workspace owner or admin, open **Settings > Import**.
 
 Click **Check** to see what Dinghy finds. Choose contacts, conversations and labels. The export has no app user IDs. Old chats are available to operators only.
 
+Keep tickets in tawk.to. Copy any shortcuts you need and set up business hours in Dinghy.
+
 Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
 
-Open **Earlier conversations from tawk.to** beside a chat or on the contact page. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From tawk.to** tag.
+Open **Earlier conversations from tawk.to** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From tawk.to** tag.
 
 Import about a week before you switch. On switch day, export any new or updated chats and upload the new files with **Import again**. Dinghy adds only what is new.
 

@@ -21,7 +21,7 @@ Switch the chat widget on your store. Your team can finish old chat tickets in G
 | Old conversations | Import tickets with messages, internal notes, files and bot messages. |
 | Saved replies or canned responses | Import macros as saved replies. |
 | Labels | Import Gorgias tags as labels. |
-| Operators | Dinghy matches teammates by email. Invite teammates who do not have a Dinghy account. |
+| Operators | Dinghy matches teammates by email. Invite teammates who have yet to join your workspace. |
 | Business hours | Set your hours and time zone in **Settings > Business hours**. |
 | Signed-in users | Set up identity with a token your server signs for Dinghy. |
 | Bots or AI | Set up your bot or AI again if you need it. |
@@ -50,17 +50,23 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 
 ## Import your history
 
-If you are a workspace owner or admin, open **Settings > Import**.
+You need to be an owner or admin of your Dinghy workspace.
 
 1. In Gorgias, click the settings icon at the bottom left and open **Account > REST API**.
 2. Under **API Access & Credentials**, click **Create API Key** if you have no key.
 3. In **Settings > Import**, choose **Gorgias**. Enter the base API URL, username and API key.
 
-Click **Check** to see what Dinghy finds. Choose contacts, conversations, labels and saved replies. Rule replies and messages from bot users appear as bot messages. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app. Dinghy matches teammates by email. Use **Invite** for the others before you start.
+Click **Check** to see what Dinghy finds. Choose contacts, conversations, labels and saved replies. Rule replies and messages from bot users appear as bot messages. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app.
+
+Dinghy matches teammates by email. Use **Invite** for the others before you start.
+
+Set your business hours in Dinghy.
 
 Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
 
-Open **Earlier conversations from Gorgias** beside a chat or on the contact page. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Gorgias** tag. Signed-in visitors can see public messages from their own one-person chats if you confirmed their app user IDs. Their Dinghy sign-in token must use the same ID.
+Open **Earlier conversations from Gorgias** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Gorgias** tag.
+
+Signed-in visitors can see public messages from their own one-person chats if you confirmed their app user IDs. Their Dinghy sign-in token must use the same ID.
 
 Import about a week before you switch. On switch day, use **Import again** and enter the key again. Dinghy adds only what is new.
 

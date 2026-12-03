@@ -21,7 +21,7 @@ If you use Freshchat or Freshdesk Omni, you can switch your website chat and kee
 | Old conversations | Import Freshdesk tickets with their descriptions, replies, private notes and files. Freshchat conversations stay in Freshchat. |
 | Saved replies or canned responses | Import Freshdesk canned responses as saved replies. Copy any Freshchat replies you need by hand. |
 | Labels | Import Freshdesk ticket tags as labels. Create any Freshchat labels you need by hand. |
-| Operators | Dinghy matches teammates by email. Invite teammates who do not have a Dinghy account. |
+| Operators | Dinghy matches teammates by email. Invite teammates who have yet to join your workspace. |
 | Business hours | Set your hours and time zone in **Settings > Business hours**. |
 | Signed-in users | Set up identity with a token your server signs for Dinghy. |
 | Bots or AI | Set up your bot or AI again if you need it. |
@@ -38,13 +38,17 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 2. **Find your widget code.** In Freshchat, go to **Admin settings > Channels > Web chat**. Find the **Embed code** for your widget. [Freshchat installation guide](https://crmsupport.freshworks.com/support/solutions/articles/50000004353-embed-the-freshchat-widget-on-your-website) In Freshdesk Omni, go to **Admin > Channels > Web Chat > Widgets**. Click **Configure** next to your widget and open **Deploy code**. [Freshdesk widget guide](https://support.freshdesk.com/support/solutions/articles/50000011578-create-widgets)
 3. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
 4. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
-5. **Switch your website chat.** If you keep the Omni widget and other sites still use its live chat, clone the widget first. Use the clone only on pages you are switching. In the retained widget’s **Content** tab, turn off **Live Chat** and click **Save**. Leave **Knowledge Base** and **Web Forms** enabled if you use them. Put the Omni and Dinghy buttons in opposite corners. Test both launchers before you publish. [Freshdesk widget settings](https://support.freshdesk.com/support/solutions/articles/50000011578-create-widgets#Manage-widget) If you want to remove the old widget entirely, remove its code or turn off the integration that loads it. Follow the [install guide for your platform](/guides/) to add the Dinghy tag. Publish your changes.
+5. **Switch your website chat.** If you keep the Omni widget for articles or forms, check where else it runs. If other sites share the widget and still need chat, clone the widget first. Use the clone only on pages you are switching. On the clone, open **Content**, turn off **Live Chat** and click **Save**. If the widget is already exclusive to these pages, make the change on that widget. Leave **Knowledge Base** and **Web Forms** enabled if you use them.
+
+   Put the Omni and Dinghy buttons in opposite corners so they do not overlap. Test both launchers before you publish. [Freshdesk widget settings](https://support.freshdesk.com/support/solutions/articles/50000011578-create-widgets#Manage-widget)
+
+   If you want to remove the old widget entirely, remove its code or turn off the integration that loads it. Follow the [install guide for your platform](/guides/) to add the Dinghy tag. Publish your changes.
 6. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget. If you kept the Freshdesk widget, check that its articles or forms still work.
 7. On switch day, use **Import again** to bring what is new.
 
 ## Recreate your setup
 
-- If you use Freshchat, copy canned responses into **Settings > Saved replies**.
+- If you use Freshchat, copy any canned responses you need into **Settings > Saved replies**.
 - Create any labels you need from Freshchat in **Settings > Labels**.
 - Enter your business hours in **Settings > Business hours**. Check the time zone.
 - If your site has logins, [set up signed-in users](/docs/add-to-your-site#show-who-is-chatting). Use the user ID from your own app when your server signs the token.
@@ -52,7 +56,7 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 
 ## Import your history
 
-If you are a workspace owner or admin, open **Settings > Import**.
+You need to be an owner or admin of your Dinghy workspace.
 
 ### Freshdesk tickets
 
@@ -69,11 +73,17 @@ If you are a workspace owner or admin, open **Settings > Import**.
 
 ### Run the import
 
-Click **Check** to see what Dinghy finds. For Freshdesk, choose contacts, conversations, labels and saved replies. Freshdesk bot replies appear as teammate replies. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app. Dinghy matches teammates by email. Use **Invite** for the others before you start.
+Click **Check** to see what Dinghy finds. For Freshdesk, choose contacts, conversations, labels and saved replies. Freshdesk bot replies appear as teammate replies. For Freshchat, choose contacts. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app.
+
+Dinghy matches teammates by email. Use **Invite** for the others before you start.
+
+Set your business hours in Dinghy for either tool.
 
 Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
 
-Open **Earlier conversations from Freshdesk** beside a chat or on the contact page. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Freshdesk** or **From Freshchat** tag. Signed-in visitors can see public messages from their own one-person chats if you confirmed their app user IDs. Their Dinghy sign-in token must use the same ID.
+Open **Earlier conversations from Freshdesk** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Freshdesk** or **From Freshchat** tag.
+
+Signed-in visitors can see public messages from their own Freshdesk ticket history if you confirmed their app user IDs. Their Dinghy sign-in token must use the same ID.
 
 Import about a week before you switch. On switch day, use **Import again** and enter the key again. Dinghy adds only what is new.
 

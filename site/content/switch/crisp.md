@@ -21,7 +21,7 @@ Switch the chatbox on your site and keep Crisp open while your team finishes its
 | Old conversations | Import conversations, messages, notes and files. |
 | Saved replies or canned responses | Import your shortcut export through **A CSV file**, or copy shortcuts by hand. |
 | Labels | Import Crisp segments as labels. |
-| Operators | Dinghy matches teammates by email. Invite teammates who do not have a Dinghy account. |
+| Operators | Dinghy matches teammates by email. Invite teammates who have yet to join your workspace. |
 | Business hours | Set your hours and time zone in **Settings > Business hours**. |
 | Signed-in users | Set up identity with a token your server signs for Dinghy. |
 | Bots or AI | Set up your bot or AI again if you need it. |
@@ -51,17 +51,21 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 
 ## Import your history
 
-If you are a workspace owner or admin, open **Settings > Import**.
+You need to be an owner or admin of your Dinghy workspace.
 
 1. In Crisp, open **Settings > Workspace Settings > Advanced configuration**.
 2. Under **API Token**, click **Generate Token**.
 3. In **Settings > Import**, choose **Crisp**. Enter the Website ID, token identifier and token key.
 
-Click **Check** to see what Dinghy finds. Choose contacts, conversations and labels. Crisp stores no user IDs from your app, so the old chats are available to operators only. Dinghy matches teammates by email. Use **Invite** for the others before you start.
+Click **Check** to see what Dinghy finds. Choose contacts, conversations and labels. Crisp stores no user IDs from your app, so the old chats are available to operators only.
+
+Dinghy matches teammates by email. Use **Invite** for the others before you start.
+
+For shortcuts, choose **A CSV file**. Set your business hours in Dinghy.
 
 Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
 
-Open **Earlier conversations from Crisp** beside a chat or on the contact page. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Crisp** tag.
+Open **Earlier conversations from Crisp** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Crisp** tag.
 
 Import about a week before you switch. On switch day, use **Import again** and enter the key again. Dinghy adds only what is new.
 

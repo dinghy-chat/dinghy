@@ -21,7 +21,7 @@ Switch the chat on your website first. If you also use Intercom for other suppor
 | Old conversations | Import conversations, including group threads, notes, files and bot messages. |
 | Saved replies or canned responses | Add the replies you need by hand in **Settings > Saved replies**. |
 | Labels | Import Intercom tags as labels. |
-| Operators | Dinghy matches teammates by email. Invite teammates who do not have a Dinghy account. |
+| Operators | Dinghy matches teammates by email. Invite teammates who have yet to join your workspace. |
 | Business hours | Set your hours and time zone in **Settings > Business hours**. |
 | Signed-in users | Set up identity with a token your server signs for Dinghy. |
 | Bots or AI | Set up your bot or AI again if you need it. |
@@ -51,18 +51,24 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 
 ## Import your history
 
-If you are a workspace owner or admin, open **Settings > Import**.
+You need to be an owner or admin of your Dinghy workspace.
 
 1. In Intercom, open **Settings > Integrations > Developer Hub** and click **New app**.
 2. Name the app and pick your workspace. Click **Create app**.
 3. Open **Configure > Authentication** and copy the access token.
 4. In **Settings > Import**, choose **Intercom**. Enter the access token and your workspace ID. Find the ID after `/apps/` in the Intercom address.
 
-Click **Check** to see what Dinghy finds. Choose contacts, conversations and labels. Fin replies appear as bot messages. Operators can find a group thread under each participant. Group threads stay visible to operators only. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app. Dinghy matches teammates by email. Use **Invite** for the others before you start.
+Click **Check** to see what Dinghy finds. Choose contacts, conversations and labels. Fin replies appear as bot messages. Operators can find a group thread under each participant. Group threads stay visible to operators only. If Dinghy shows sample app user IDs, confirm them only if they match the IDs from your app.
+
+Dinghy matches teammates by email. Use **Invite** for the others before you start.
+
+Use **A CSV file** for macro replies or copy them by hand. Set your business hours in Dinghy.
 
 Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
 
-Open **Earlier conversations from Intercom** beside a chat or on the contact page. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Intercom** tag. Signed-in visitors can see public messages from their own one-person chats if you confirmed their app user IDs. Their Dinghy sign-in token must use the same ID.
+Open **Earlier conversations from Intercom** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Intercom** tag.
+
+Signed-in visitors can see public messages from their own one-person chats if you confirmed their app user IDs. Their Dinghy sign-in token must use the same ID.
 
 Import about a week before you switch. On switch day, use **Import again** and enter the key again. Dinghy adds only what is new.
 

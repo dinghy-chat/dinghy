@@ -15,7 +15,7 @@ Use **Settings > Import** to bring data from your old chat tool before you repla
 
 1. Set up your Dinghy workspace.
 2. About a week before you switch, ask a workspace owner or admin to open **Settings > Import**. Pick your tool and enter the key or upload the export file the page asks for.
-3. Click **Check** to see what Dinghy finds. Choose what to bring and click **Start import**. You can follow the progress or click **Cancel import**. Read the summary when the import ends.
+3. Click **Check** to see what Dinghy finds. Choose what to bring. Click **Start import**. You can follow the progress or click **Cancel import**. Read the summary when the import ends.
 4. Open **Settings > Install** and copy your tag. In **Allowed sites**, add your site's address with no path, like `https://www.example.com`. Add both `https://example.com` and `https://www.example.com` if visitors use both.
 5. Remove your old chat snippet and paste the Dinghy tag in its place. If an app or plugin added your old widget, turn it off. Follow the [install guide for your platform](/guides/).
 6. Open your site in a private window and send a test message. Reply from the Dinghy inbox. Check that the reply reaches the widget.
@@ -25,13 +25,13 @@ If you can, keep your old inbox open for a few weeks to finish open chats.
 
 ## What you can bring
 
-The options depend on your tool. You can also choose **A CSV file** for any tool. Use `email`, `name` and `user_id` for contacts, and `shortcut` and `text` for saved replies. The CSV option brings contacts and saved replies only.
+The options depend on your tool. You can also choose **A CSV file** for any tool. For contacts, use the columns `email`, `name` and `user_id`. For saved replies, use `shortcut` and `text`. The CSV option brings contacts and saved replies only.
 
 Dinghy matches teammates by email when your tool provides it. Use **Invite** for the others before you start. Dinghy sends nothing to customers during an import.
 
 ## Where your history appears
 
-Open **Earlier conversations from** your tool beside a chat or on the contact page. Imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with a tag such as **From Crisp**.
+Look for a heading such as **Earlier conversations from Crisp** beside the chat or on the contact page. Imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with a tag such as **From Crisp**.
 
 Signed-in visitors can see public messages from their own one-person chats if you confirmed their app user IDs during the import. Their Dinghy sign-in token must use the same ID.
 
