@@ -87,8 +87,9 @@ export function createAuth({ db, secret, baseURL }: AuthOptions) {
         // A copy of the database must not hold links that still work.
         storeToken: "hashed",
         // Opening a link for an email with no account creates one, so only the server's own code
-        // may deliver such a link: cloud signup, to the email that asked. The sign-in route never
-        // sends an unknown email a link.
+        // may deliver such a link, to the email that asked. Only the cloud does: its signup page and
+        // its sign-in page both send an unknown email the signup link. A self-hosted server never
+        // sends one.
         disableSignUp: false,
         sendMagicLink: async (link) => {
           const deliver = delivery.getStore();

@@ -30,8 +30,8 @@ async function openCheckout(workspaceId: string): Promise<void> {
 }
 
 /**
- * Cloud signup's first step: the email. Its link signs in, to a new account or the one the email
- * already has, and the onboarding then names the operator and the workspace.
+ * Cloud signup's first step: the email. A new email's link creates the account, and the onboarding
+ * then names the operator and the workspace. An email with an account gets a sign-in link instead.
  */
 export function Signup({ early }: { early: boolean }) {
   const [email, setEmail] = useState("");

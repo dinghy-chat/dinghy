@@ -31,7 +31,12 @@ import {
 import { type Live, OPERATORS } from "../../apps/server/src/live.ts";
 import { createLinkLimit, tooManyAttempts } from "../../apps/server/src/login-limit.ts";
 import type { Mailer } from "../../apps/server/src/mailer.ts";
-import { limitByIp, type RateLimit, tooManyRequests } from "../../apps/server/src/rate-limit.ts";
+import {
+  limitByIp,
+  type RateLimit,
+  SIGNUP_LINKS,
+  tooManyRequests,
+} from "../../apps/server/src/rate-limit.ts";
 import {
   insertWorkspace,
   type NewWorkspace,
@@ -85,8 +90,9 @@ const signupRoute = createRoute({
   responses: {
     200: {
       description:
-        "Check the email: this answer is the same whether or not the email has an account. The " +
-        "link signs in, and the account adds a workspace next, at POST /v1/operator/workspaces",
+        "Check the email: this answer is the same whether or not the email has an account. A new " +
+        "email's link creates the account, which adds its workspace next, at " +
+        "POST /v1/operator/workspaces. An email with an account gets the sign-in link",
       content: { "application/json": { schema: z.object({ ok: z.literal(true) }) } },
     },
     403: errorAnswer("Another site sent this"),
@@ -225,7 +231,8 @@ export function registerSignup(
     await mailer.send(email, mail.subject, mail.body, { html: mail.html });
   };
 
-  app.use("/v1/signup", limitByIp(rateLimit, "signup", 10, 3600));
+  const { name, max, seconds } = SIGNUP_LINKS;
+  app.use("/v1/signup", limitByIp(rateLimit, name, max, seconds));
   app.use("/v1/signup", bodyLimit({ maxSize: 8 * 1024 }));
 
   app.openapi(signupRoute, async (c) => {

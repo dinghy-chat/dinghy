@@ -119,6 +119,14 @@ async function linkSignup(server: App, email: string, known = false) {
   return openSignInLink(server, await linkFor(email, subject));
 }
 
+/** Asks for a link on the sign-in page, from an address of its own, as `askSignup` does. */
+const askSignIn = (server: App, email: string, from = newIp()) =>
+  server.request("/v1/auth/sign-in/magic-link", {
+    method: "POST",
+    headers: { origin: ORIGIN, "x-forwarded-for": from, "content-type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
+
 const request = (
   server: App,
   method: string,
@@ -512,6 +520,26 @@ describe("early signup", () => {
     expect((await askSignup(broken, `early-${randomUUID()}@example.com`)).status).toBe(200);
   });
 
+  test("the sign-in page's signup links count in the signup page's limit", async () => {
+    const strict = createApp({
+      auth,
+      db,
+      logger,
+      mailer,
+      valkey,
+      trustedProxyHops: 1,
+      cloud: { signup: "early" },
+      checks: { postgres: ok, valkey: ok },
+    });
+    const from = newIp();
+    const emails = Array.from({ length: 10 }, () => `counted-${randomUUID()}@example.com`);
+    for (const email of emails) expect((await askSignIn(strict, email, from)).status).toBe(200);
+    // Each link goes out after the answer, and counts when it does.
+    for (const email of emails) await linkFor(email, "Finish signing up for Dinghy");
+    const over = await askSignup(strict, `over-${randomUUID()}@example.com`, from);
+    expect(over.status).toBe(429);
+  });
+
   test("keeps the signup limit per address", async () => {
     const strict = createApp({
       auth,
@@ -576,8 +604,7 @@ describe("signup by link", () => {
 
   test("an unknown email on the sign-in page gets the signup link, and no account before it", async () => {
     const email = `lost-${randomUUID()}@example.com`;
-    const asked = await request(early, "POST", "/v1/auth/sign-in/magic-link", { body: { email } });
-    expect(asked.status).toBe(200);
+    expect((await askSignIn(early, email)).status).toBe(200);
     const link = await linkFor(email, "Finish signing up for Dinghy");
     expect(link.startsWith(`${ORIGIN}/link?for=signup&token=`)).toBe(true);
     expect(await operatorRow(email)).toBeUndefined();

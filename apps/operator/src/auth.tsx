@@ -213,7 +213,10 @@ export function LinkPage({ purpose, token }: { purpose: string; token: string })
         return;
       }
       await redeemSignInLink(token);
-      navigate(takeReturn() ?? "/");
+      // Read in every case, since reading also clears it. A new account sets up its workspace
+      // first, even when it asked for the link from a page that would return elsewhere.
+      const back = takeReturn();
+      navigate(kind === "signup" ? "/" : (back ?? "/"));
     } catch (failure) {
       setBusy(false);
       setError(failureText(failure, { 400: "linkInvalid", 404: "inviteInvalid" }));

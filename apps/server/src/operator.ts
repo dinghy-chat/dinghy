@@ -33,7 +33,7 @@ import { WORKSPACE_PREFIX } from "./member.ts";
 import { countWaiting } from "./messages.ts";
 import { type AppReview, registerNativeAuthRoutes } from "./native-auth.ts";
 import type { ImageUrls } from "./public-images.ts";
-import { type RateLimit, tooManyRequests } from "./rate-limit.ts";
+import { type RateLimit, SIGNUP_LINKS, tooManyRequests } from "./rate-limit.ts";
 import { type TwoFactorCodeChecker, type TwoFactorState, twoFactorStateOf } from "./two-factor.ts";
 import { waitingRemoval } from "./two-factor-removal.ts";
 import {
@@ -263,6 +263,8 @@ export function registerOperatorRoutes(
       // Only where anyone may sign up, which already mails any address. A self-hosted server mails
       // only its operators, so nobody can make it write to strangers.
       if (!signup) return;
+      const { name, max, seconds } = SIGNUP_LINKS;
+      if ((await rateLimit.hit(name, ip, max, seconds)) !== null) return;
       const mail = signupMail(await signInLink(auth, email, "signup", "email"));
       await mailer.send(email, mail.subject, mail.body, { html: mail.html });
       audit(logger, "sign_in.no_account", { account: emailAddressHash(email).slice(0, 16), ip });
