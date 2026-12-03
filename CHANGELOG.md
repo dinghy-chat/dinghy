@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.65.0] - 2026-12-03
+
 ### Changed
 
 - On Dinghy Cloud, both **Get started** and **Sign in** send one email with one link, whichever page you use. An email with an account gets the usual sign-in link, which opens the inbox. Before, **Get started** sent it a note about a signup attempt, and its link opened the workspace setup. An email with no account gets the signup link from either page. Before, **Sign in** sent it a note that pointed to the signup page.
@@ -963,7 +965,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.64.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.65.0...HEAD
+[0.65.0]: https://github.com/dinghy-chat/dinghy/compare/v0.64.0...v0.65.0
 [0.64.0]: https://github.com/dinghy-chat/dinghy/compare/v0.63.0...v0.64.0
 [0.63.0]: https://github.com/dinghy-chat/dinghy/compare/v0.62.1...v0.63.0
 [0.62.1]: https://github.com/dinghy-chat/dinghy/compare/v0.62.0...v0.62.1
