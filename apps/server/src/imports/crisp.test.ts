@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { fakeTool, type ToolAnswer } from "../../test/import-tool.ts";
+import { fakeTool, readAllPages, type ToolAnswer } from "../../test/import-tool.ts";
 import { crispSource } from "./crisp.ts";
-import { createImportHttp } from "./http.ts";
-import { type Imported, RetryLater, SourceError } from "./source.ts";
-import type { ImportKind, SourceCursor } from "./types.ts";
+import { sourceHttp } from "./http.ts";
+import { RetryLater, SourceError } from "./source.ts";
+import type { ImportKind } from "./types.ts";
 
 const WEBSITE = "8c842203-7ed8-4e29-a608-7cf78a7d2fcc";
 const SITE = `https://api.crisp.chat/v1/website/${WEBSITE}`;
@@ -141,24 +141,13 @@ const routes = () =>
     [`${SITE}/conversation/session_aa/messages?timestamp_before=1700000001000`, ok([])],
   ]);
 
-/** Every page from the start, as the worker reads them, with the URLs each one read. */
-async function readAll(bring: ImportKind[], tool = fakeTool(routes())) {
-  const http = createImportHttp({ api: crispSource.api(credential), transport: tool.transport });
-  const items: Imported[] = [];
-  let cursor: SourceCursor | null = null;
-  for (let pages = 0; pages < 20; pages += 1) {
-    const page = await crispSource.page({ cursor, credential, bring: new Set(bring), http });
-    items.push(...page.items);
-    if (page.next === null) return { items, seen: tool.seen.map((one) => one.url) };
-    cursor = page.next;
-  }
-  throw new Error("The import did not end");
-}
+const readAll = (bring: ImportKind[], tool = fakeTool(routes())) =>
+  readAllPages(crispSource, credential, bring, tool);
 
 describe("the Crisp source", () => {
   test("Check reads the operators, the people count and a sample, with the website tier", async () => {
     const tool = fakeTool(routes());
-    const http = createImportHttp({ api: crispSource.api(credential), transport: tool.transport });
+    const http = await sourceHttp(crispSource, credential, tool.transport);
     const preview = await crispSource.check(crispSource.credential.parse(credential), http);
     expect(preview).toEqual({
       counts: { contacts: 1, conversations: 1, labels: 2 },
@@ -183,7 +172,7 @@ describe("the Crisp source", () => {
         ],
       ]),
     );
-    const http = createImportHttp({ api: crispSource.api(credential), transport: tool.transport });
+    const http = await sourceHttp(crispSource, credential, tool.transport);
     const refused = crispSource.check(credential, http);
     await expect(refused).rejects.toBeInstanceOf(SourceError);
     await expect(refused).rejects.toThrow("api.crisp.chat answered 401: invalid_session");

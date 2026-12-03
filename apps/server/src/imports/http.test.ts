@@ -60,6 +60,27 @@ describe("the import's HTTP client", () => {
     await expect(http.file("http://localhost/", 10)).rejects.toThrow();
   });
 
+  test("a form goes over https only, with no API credential, and follows no redirect", async () => {
+    const { transport, seen } = tool([
+      ["https://api.tool.test/token", { json: { access_token: "t" } }],
+      ["https://api.tool.test/moved", { status: 307, location: "https://evil.test/token" }],
+    ]);
+    const http = createImportHttp({ api: API, transport });
+    expect(await http.form("https://api.tool.test/token", { secret: "s&1" })).toEqual({
+      access_token: "t",
+    });
+    await expect(http.form("https://api.tool.test/moved", { secret: "s" })).rejects.toBeInstanceOf(
+      SourceError,
+    );
+    await expect(http.form("http://api.tool.test/token", { secret: "s" })).rejects.toBeInstanceOf(
+      SourceError,
+    );
+    expect(seen).toEqual([
+      { url: "https://api.tool.test/token", headers: {}, form: "secret=s%261" },
+      { url: "https://api.tool.test/moved", headers: {}, form: "secret=s" },
+    ]);
+  });
+
   test("a 429 waits for Retry-After, and a 503 waits only when it says how long", async () => {
     const now = Date.parse("2026-12-01T10:00:00Z");
     const { transport } = tool([

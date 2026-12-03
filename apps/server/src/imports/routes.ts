@@ -20,7 +20,7 @@ import { OPEN_WHILE_CLOSED, WORKSPACE_PREFIX, workspaceParams } from "../member.
 import { type RateLimit, tooManyRequests } from "../rate-limit.ts";
 import { allowed } from "../team.ts";
 import { CSV_MAX_CHARS } from "./csv.ts";
-import { createImportHttp, type Transport } from "./http.ts";
+import { sourceHttp, type Transport } from "./http.ts";
 import { endedJob } from "./runner.ts";
 import { sealCredential } from "./secret.ts";
 import {
@@ -229,8 +229,8 @@ async function checkSource(
       status: 400,
     };
   }
-  const http = createImportHttp({ api: source.api(parsed.data), transport });
   try {
+    const http = await sourceHttp(source, parsed.data, transport);
     const preview = await source.check(parsed.data, http);
     const emails = preview.teammates.flatMap((one) => one.email?.toLowerCase() ?? []);
     const members = await membersByEmail(db, workspaceId, emails);

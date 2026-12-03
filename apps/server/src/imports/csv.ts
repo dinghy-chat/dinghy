@@ -115,7 +115,7 @@ function contactItem({ record, extra }: Row, line: number): Imported {
 }
 
 /** `/Refund policy` becomes `refund-policy`, as the composer's shortcuts are written. */
-const shortcutOf = (raw: string) =>
+export const shortcutOf = (raw: string) =>
   raw
     .trim()
     .replace(/^[/!#]+/, "")

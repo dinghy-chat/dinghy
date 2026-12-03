@@ -98,6 +98,12 @@ export interface ImportHttp {
   json(url: string): Promise<unknown>;
 }
 
+/** A POST of a form, for a tool whose key must first be traded for a token. */
+export interface TokenHttp {
+  /** Sends `fields` to `url` over https, with no credential, and answers the parsed JSON. */
+  form(url: string, fields: Record<string, string>): Promise<unknown>;
+}
+
 /** Where the credential goes, and how. Only this origin, over https, ever gets the headers. */
 export interface SourceApi {
   origin: string;
@@ -113,8 +119,11 @@ export interface ImportSource<Credential> {
   credential: z.ZodType<Credential>;
   /** The account in the tool, such as Crisp's website ID, which scopes every source ID. */
   account(credential: Credential): string;
-  /** The tool's API, or null for a file, which needs no network. */
-  api(credential: Credential): SourceApi | null;
+  /**
+   * The tool's API, or null for a file, which needs no network. A tool whose key is traded for a
+   * token does that here, once per page, with `http`.
+   */
+  api(credential: Credential, http: TokenHttp): SourceApi | null | Promise<SourceApi | null>;
   /** Reads a sample to confirm access. Throws SourceError when the tool refuses. */
   check(credential: Credential, http: ImportHttp): Promise<Preview>;
   /**

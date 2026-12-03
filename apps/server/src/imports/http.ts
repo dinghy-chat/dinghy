@@ -2,7 +2,14 @@ import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { MINUTE_MS } from "../time.ts";
 import { guardedLookup, mayFetch, PUBLIC_ONLY } from "../webhooks.ts";
-import { type ImportHttp, RetryLater, type SourceApi, SourceError } from "./source.ts";
+import {
+  type ImportHttp,
+  type ImportSource,
+  RetryLater,
+  type SourceApi,
+  SourceError,
+  type TokenHttp,
+} from "./source.ts";
 
 const MAX_REDIRECTS = 3;
 const REQUEST_TIMEOUT_MS = 30_000;
@@ -27,11 +34,12 @@ export interface WireAnswer {
   read(maxBytes: number): Promise<Uint8Array | null>;
 }
 
-/** Sends one request, with no redirect. Tests replace it to see what each hop carries. */
+/** Sends one request, with no redirect: a GET, or a POST of `form`. Tests replace it to see what each hop carries. */
 export type Transport = (
   url: URL,
   headers: Record<string, string>,
   signal: AbortSignal,
+  form?: string,
 ) => Promise<WireAnswer>;
 
 async function readUpTo(response: IncomingMessage, maxBytes: number) {
@@ -52,17 +60,25 @@ async function readUpTo(response: IncomingMessage, maxBytes: number) {
 const header = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
 
 /** Node's client, with every address the name resolves to checked as a webhook's are. */
-export const nodeTransport: Transport = (url, headers, signal) => {
+export const nodeTransport: Transport = (url, headers, signal, form) => {
   const send = url.protocol === "https:" ? httpsRequest : httpRequest;
+  const formHeaders =
+    form === undefined ? {} : { "content-type": "application/x-www-form-urlencoded" };
   return new Promise((resolve, reject) => {
     send(
       url,
       {
+        method: form === undefined ? "GET" : "POST",
         lookup: guardedLookup(PUBLIC_ONLY),
         signal,
         // A pooled socket skips `lookup`.
         agent: false,
-        headers: { "user-agent": USER_AGENT, "accept-encoding": "identity", ...headers },
+        headers: {
+          "user-agent": USER_AGENT,
+          "accept-encoding": "identity",
+          ...formHeaders,
+          ...headers,
+        },
       },
       (response) =>
         resolve({
@@ -73,7 +89,7 @@ export const nodeTransport: Transport = (url, headers, signal) => {
         }),
     )
       .on("error", reject)
-      .end();
+      .end(form);
   });
 };
 
@@ -114,22 +130,27 @@ interface HttpOptions {
  * The client adapters and the worker use. Every hop passes link-preview's address check, and its
  * name must resolve to public addresses only. The credential goes only to the tool's own API origin
  * over https, so a file on another host, or a redirect away, never gets it. A 429 or a Retry-After
- * throws RetryLater.
+ * throws RetryLater. A form, which carries a secret of its own, goes only over https and follows no
+ * redirect.
  */
 export function createImportHttp({
   api,
   transport = nodeTransport,
   now = Date.now,
-}: HttpOptions): ImportHttp & { file(url: string, maxBytes: number): Promise<Uint8Array> } {
+}: HttpOptions): ImportHttp &
+  TokenHttp & { file(url: string, maxBytes: number): Promise<Uint8Array> } {
   const credentialFor = (url: URL) =>
     api !== null && url.protocol === "https:" && url.origin === api.origin ? api.headers : null;
 
-  const get = async (start: string, maxBytes: number, needsCredential: boolean) => {
+  const get = async (start: string, maxBytes: number, needsCredential: boolean, form?: string) => {
     if (!URL.canParse(start)) throw new SourceError("The tool gave an address that is not valid.");
     let url = new URL(start);
     for (let redirects = 0; ; redirects += 1) {
       if (!mayFetch(url)) throw new SourceError(`Dinghy does not connect to ${url.host}.`);
-      const credential = credentialFor(url);
+      if (form !== undefined && url.protocol !== "https:") {
+        throw new SourceError(`The key goes to ${url.host} only over https.`);
+      }
+      const credential = form === undefined ? credentialFor(url) : null;
       if (needsCredential && credential === null) {
         throw new SourceError(`The key goes only to ${api?.origin ?? "the tool"} over https.`);
       }
@@ -137,6 +158,7 @@ export function createImportHttp({
         url,
         credential ?? {},
         AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        form,
       );
       if (WAIT_STATUSES.has(answer.status)) {
         if (answer.status !== 503 || answer.retryAfter !== undefined) {
@@ -144,7 +166,11 @@ export function createImportHttp({
         }
       }
       if (answer.status >= 300 && answer.status < 400 && answer.location !== undefined) {
-        if (redirects === MAX_REDIRECTS || !URL.canParse(answer.location, url)) {
+        if (
+          form !== undefined ||
+          redirects === MAX_REDIRECTS ||
+          !URL.canParse(answer.location, url)
+        ) {
           throw new SourceError(`${url.host} redirected too many times.`);
         }
         url = new URL(answer.location, url);
@@ -160,15 +186,28 @@ export function createImportHttp({
     }
   };
 
+  const parse = (bytes: Uint8Array) => {
+    try {
+      return JSON.parse(Buffer.from(bytes).toString("utf8")) as unknown;
+    } catch {
+      throw new SourceError("The tool's answer is not JSON.");
+    }
+  };
+
   return {
-    async json(url) {
-      const bytes = await get(url, JSON_MAX_BYTES, true);
-      try {
-        return JSON.parse(Buffer.from(bytes).toString("utf8")) as unknown;
-      } catch {
-        throw new SourceError("The tool's answer is not JSON.");
-      }
-    },
+    json: async (url) => parse(await get(url, JSON_MAX_BYTES, true)),
+    form: async (url, fields) =>
+      parse(await get(url, JSON_MAX_BYTES, false, new URLSearchParams(fields).toString())),
     file: (url, maxBytes) => get(url, maxBytes, false),
   };
+}
+
+/** The client for one source's page or Check, after any token trade its `api` needs. */
+export async function sourceHttp<Credential>(
+  source: ImportSource<Credential>,
+  credential: Credential,
+  transport: Transport | undefined,
+) {
+  const api = await source.api(credential, createImportHttp({ api: null, transport }));
+  return createImportHttp({ api, transport });
 }

@@ -14,7 +14,7 @@ import type { Limits } from "../limits.ts";
 import type { ObjectStore } from "../storage.ts";
 import { MINUTE_MS } from "../time.ts";
 import { imageFormat, MAX_BYTES, MAX_FILE_BYTES, processImage } from "../uploads.ts";
-import { createImportHttp, type Transport } from "./http.ts";
+import { sourceHttp, type Transport } from "./http.ts";
 import { openCredential } from "./secret.ts";
 import { type Imported, RetryLater, SourceError, type SourcePage } from "./source.ts";
 import { sourceOf } from "./sources.ts";
@@ -312,9 +312,9 @@ async function runImportPage(
     );
     return true;
   }
-  const http = createImportHttp({ api: source.api(credential.data), transport: runner.transport });
   const staged: StagedFile[] = [];
   try {
+    const http = await sourceHttp(source, credential.data, runner.transport);
     const page = await source.page({
       cursor: job.cursor.at ?? null,
       credential: credential.data,

@@ -19011,7 +19011,7 @@
                 "properties": {
                   "source": {
                     "type": "string",
-                    "enum": ["csv", "crisp"],
+                    "enum": ["csv", "crisp", "intercom", "help-scout", "front", "drift"],
                     "description": "The tool: `crisp`, or `csv` for a file from any tool."
                   },
                   "credential": {
@@ -19189,7 +19189,7 @@
                 "properties": {
                   "source": {
                     "type": "string",
-                    "enum": ["csv", "crisp"],
+                    "enum": ["csv", "crisp", "intercom", "help-scout", "front", "drift"],
                     "description": "The tool: `crisp`, or `csv` for a file from any tool."
                   },
                   "credential": {

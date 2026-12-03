@@ -2219,6 +2219,59 @@ Ask me before you change anything outside the install. Never ask for a secret or
   importCrispWebsiteId: "Website ID",
   importCrispIdentifier: "Token identifier",
   importCrispKey: "Token key",
+  importIntercom: "Intercom",
+  importIntercomInSentence: "Intercom",
+  importFromIntercom: "From Intercom",
+  importIntercomBrings:
+    "Brings contacts with their user IDs, conversations with their notes and files, and tags as labels.",
+  importIntercomCannot:
+    "Intercom’s API has no macros or office hours. Bring your macros with A CSV file.",
+  importIntercomStep1:
+    "In Intercom, open Settings > Integrations > Developer Hub and click New app.",
+  importIntercomStep2: "Name the app, pick your workspace and click Create app.",
+  importIntercomStep3: "Open Configure > Authentication and copy the access token.",
+  importIntercomStep4:
+    "Your workspace ID is in Intercom’s address, after /apps/. Copy it and the token into the boxes below.",
+  importIntercomWorkspaceId: "Workspace ID",
+  importIntercomToken: "Access token",
+  importHelpScout: "Help Scout",
+  importHelpScoutInSentence: "Help Scout",
+  importFromHelpScout: "From Help Scout",
+  importHelpScoutBrings:
+    "Brings customers, conversations with their notes and files, tags as labels, and saved replies from every inbox.",
+  importHelpScoutCannot:
+    "Help Scout keeps no user IDs from your app, so old chats show to operators by email only. Its API has no office hours.",
+  importHelpScoutStep1:
+    "Sign in to Help Scout as a user who sees every inbox and the customer list.",
+  importHelpScoutStep2: "Open Your Profile > My Apps and click Create My App.",
+  importHelpScoutStep3: "Name the app. For the redirect URL, enter https://dinghy.chat.",
+  importHelpScoutStep4: "Copy the App ID and the App Secret into the boxes below.",
+  importHelpScoutAppId: "App ID",
+  importHelpScoutAppSecret: "App Secret",
+  importFront: "Front",
+  importFrontInSentence: "Front",
+  importFromFront: "From Front",
+  importFrontBrings:
+    "Brings contacts, conversations with their files, comments as notes, tags as labels, and message templates as saved replies.",
+  importFrontCannot:
+    "Front’s API has no business hours. A conversation comes only if the token can read its inbox.",
+  importFrontStep1: "In Front, open Settings > Developers > API Tokens and click Create API token.",
+  importFrontStep2: "Name it, and give it read access to Global resources and Shared resources.",
+  importFrontStep3: "Copy the token into the box below. Front shows it only once.",
+  importFrontToken: "API token",
+  importDrift: "Drift",
+  importDriftInSentence: "Drift",
+  importFromDrift: "From Drift",
+  importDriftBrings:
+    "Brings conversations with their private notes and files, each person with their user ID, and tags as labels.",
+  importDriftCannot:
+    "Drift shuts down on January 31, 2027. Its API has no list of people who never chatted, no saved replies and no hours.",
+  importDriftStep1: "At dev.drift.com, click Build Your App and name it.",
+  importDriftStep2:
+    "Open OAuth & Permissions and tick conversation_read, contact_read and user_read.",
+  importDriftStep3:
+    "Under Activate Your App, click Install App to Drift. Copy the access token into the box below.",
+  importDriftToken: "Access token",
   importCsv: "A CSV file",
   importCsvInSentence: "a CSV file",
   importFromCsv: "From a CSV file",

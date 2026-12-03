@@ -1,4 +1,6 @@
-import type { Transport, WireAnswer } from "../src/imports/http.ts";
+import { sourceHttp, type Transport, type WireAnswer } from "../src/imports/http.ts";
+import type { Imported, ImportSource } from "../src/imports/source.ts";
+import type { ImportKind, SourceCursor } from "../src/imports/types.ts";
 
 /** One answer a fake tool gives: a JSON body, raw bytes, or a status with headers. */
 export interface ToolAnswer {
@@ -13,6 +15,8 @@ export interface ToolAnswer {
 interface SeenRequest {
   url: string;
   headers: Record<string, string>;
+  /** The body of a POST. */
+  form?: string;
 }
 
 export type ToolRoutes = Map<string, ToolAnswer | (() => ToolAnswer | Promise<ToolAnswer>)>;
@@ -23,8 +27,8 @@ export type ToolRoutes = Map<string, ToolAnswer | (() => ToolAnswer | Promise<To
  */
 export function fakeTool(routes: ToolRoutes) {
   const seen: SeenRequest[] = [];
-  const transport: Transport = async (url, headers) => {
-    seen.push({ url: url.toString(), headers });
+  const transport: Transport = async (url, headers, _signal, form) => {
+    seen.push({ url: url.toString(), headers, ...(form === undefined ? {} : { form }) });
     const route = routes.get(url.toString());
     const answer = typeof route === "function" ? await route() : (route ?? { status: 404 });
     const body =
@@ -40,3 +44,28 @@ export function fakeTool(routes: ToolRoutes) {
   };
   return { transport, seen };
 }
+
+/** Every page of `source` from the start, as the worker reads them, with the URLs each one read. */
+export async function readAllPages<Credential>(
+  source: ImportSource<Credential>,
+  credential: Credential,
+  bring: ImportKind[],
+  tool: ReturnType<typeof fakeTool>,
+) {
+  const http = await sourceHttp(source, credential, tool.transport);
+  const items: Imported[] = [];
+  const pages: Imported[][] = [];
+  let cursor: SourceCursor | null = null;
+  for (let count = 0; count < 50; count += 1) {
+    const page = await source.page({ cursor, credential, bring: new Set(bring), http });
+    items.push(...page.items);
+    pages.push(page.items);
+    if (page.next === null) return { items, pages, seen: tool.seen.map((one) => one.url) };
+    cursor = page.next;
+  }
+  throw new Error("The import did not end");
+}
+
+/** The messages among what a source read. */
+export const messagesOf = (items: Imported[]) =>
+  items.flatMap((item) => (item.kind === "message" ? [item] : []));

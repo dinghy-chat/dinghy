@@ -278,6 +278,10 @@ The hours repeat every week. For a holiday, change that week's ranges and the aw
 **Settings > Import** brings your contacts and past conversations from another chat tool, for owners and admins. Pick the tool, follow its steps to get a key, and select **Check**: Dinghy reads a sample and shows about how much it will bring. Choose what to bring, then start. The import runs in the background, so you can leave the page, and live chat goes on as usual. **Cancel** stops it, and what came in stays. The summary lists what came in and what was left out, and why.
 
 - **Crisp** brings contacts, conversations with their notes and files, and segments as labels. Its API has no saved replies, so export your shortcuts from Crisp and bring them with **A CSV file**.
+- **Intercom** brings contacts with their user IDs, conversations with their notes and files, and tags as labels. It asks for the workspace ID from Intercom's address and an access token from a Developer Hub app. Its API has no macros or office hours.
+- **Help Scout** brings customers, conversations with their notes and files, tags as labels, and saved replies from every inbox. It asks for the App ID and App Secret of an app under **Your Profile > My Apps**. Help Scout keeps no user IDs from your app.
+- **Front** brings contacts, conversations with their files, comments as notes, tags as labels, and message templates as saved replies. It asks for an API token with read access. Its API has no business hours.
+- **Drift** brings conversations with their private notes and files, each person with their user ID, and tags as labels. Its API lists only people who chatted. Drift shuts down on January 31, 2027.
 - **A CSV file** works for any tool: a contacts file with `email`, `name` and `user_id` columns, where every other column becomes an attribute, and a saved replies file with `shortcut` and `text` columns.
 
 A teammate from the old tool shows as the member with the same email. Invite the others first, so their replies keep their names. Dinghy deletes the key when the import ends, so **Import again** asks for it again, and brings only what is new.
