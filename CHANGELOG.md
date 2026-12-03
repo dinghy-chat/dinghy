@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- A Telegram alert shows the message right after the visitor's name, so a phone's notification preview shows the words. The visitor's email, country and page move to the end.
+
 ## [0.68.0] - 2026-12-03
 
 ### Added

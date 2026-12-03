@@ -339,8 +339,8 @@ describe("delivery", () => {
     expect(body).toMatchObject({
       chat_id: "4242",
       text:
-        "<b>Anna Lee</b> · Acme\nanna@acme.com · France · /pricing\n\n" +
-        "&lt;b&gt;Help&lt;/b&gt; *please*",
+        "<b>Anna Lee</b> · Acme\n&lt;b&gt;Help&lt;/b&gt; *please*\n\n" +
+        "anna@acme.com · France · /pricing",
       parse_mode: "HTML",
       link_preview_options: { is_disabled: true },
       reply_markup: {
