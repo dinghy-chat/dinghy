@@ -6,7 +6,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Changed
 
-- A Telegram alert shows the visitor's words as a quote and the facts about the visitor in italics, so the email, country and page no longer read as part of the message.
+- A Telegram alert shows the visitor's words as a quote, so the email, country and page under it no longer read as part of the message.
 
 ## [0.70.0] - 2026-12-03
 

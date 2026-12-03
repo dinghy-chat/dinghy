@@ -26,15 +26,15 @@ const html = (visitor: AlertVisitor, said: AlertSaid = hello, title = "Shipmail"
 };
 
 describe("a visitor message", () => {
-  test("names the visitor, then quotes the words, then who and where in italics", () => {
+  test("names the visitor, then quotes the words, then who and where", () => {
     expect(html(anna)).toBe(
-      "<b>Anna Lee</b> · Shipmail\n<blockquote>Hi, is the yearly plan cheaper?</blockquote>\n<i>anna@acme.com · France · /pricing</i>",
+      "<b>Anna Lee</b> · Shipmail\n<blockquote>Hi, is the yearly plan cheaper?</blockquote>\nanna@acme.com · France · /pricing",
     );
   });
 
   test("an anonymous visitor with only a country", () => {
     expect(html({ ...nobody, country: "DE" })).toBe(
-      "<b>A visitor</b> · Shipmail\n<blockquote>Hi, is the yearly plan cheaper?</blockquote>\n<i>Germany</i>",
+      "<b>A visitor</b> · Shipmail\n<blockquote>Hi, is the yearly plan cheaper?</blockquote>\nGermany",
     );
   });
 
@@ -81,34 +81,34 @@ describe("a visitor message", () => {
       html({ ...nobody, page })
         .split("\n")
         .at(-1),
-    ).toBe("<i>/docs/setup</i>");
+    ).toBe("/docs/setup");
     expect(
       html({ ...nobody, page: "/pricing?plan=year" })
         .split("\n")
         .at(-1),
-    ).toBe("<i>/pricing</i>");
+    ).toBe("/pricing");
     const deep = `https://acme.com/${"a".repeat(PAGE_PATH_CHARACTERS)}`;
     expect(
       html({ ...nobody, page: deep })
         .split("\n")
         .at(-1),
-    ).toBe(`<i>/${"a".repeat(PAGE_PATH_CHARACTERS - 1)}…</i>`);
+    ).toBe(`/${"a".repeat(PAGE_PATH_CHARACTERS - 1)}…`);
   });
 });
 
 test("a handoff names the bot, then its note, then the visitor", () => {
   expect(html(anna, { kind: "handoff", note: "Wants a refund." })).toBe(
-    "<b>Bot handoff</b> · Shipmail\n<blockquote>Wants a refund.</blockquote>\n<i>Anna Lee · anna@acme.com · France · /pricing</i>",
+    "<b>Bot handoff</b> · Shipmail\n<blockquote>Wants a refund.</blockquote>\nAnna Lee · anna@acme.com · France · /pricing",
   );
   expect(html(nobody, { kind: "handoff", note: "Wants a refund." })).toBe(
-    "<b>Bot handoff</b> · Shipmail\n<blockquote>Wants a refund.</blockquote>\n<i>A visitor</i>",
+    "<b>Bot handoff</b> · Shipmail\n<blockquote>Wants a refund.</blockquote>\nA visitor",
   );
 });
 
 test("a mention names its author, then the note, then the visitor", () => {
   const said: AlertSaid = { kind: "mention", note: "@Anna can you refund it?", by: "Ben" };
   expect(html({ ...nobody, email: "anna@acme.com" }, said)).toBe(
-    "<b>Ben mentioned you</b> · Shipmail\n<blockquote>@Anna can you refund it?</blockquote>\n<i>anna@acme.com</i>",
+    "<b>Ben mentioned you</b> · Shipmail\n<blockquote>@Anna can you refund it?</blockquote>\nanna@acme.com",
   );
 });
 
@@ -134,9 +134,7 @@ test("no value becomes a tag or a link", () => {
   const by: AlertSaid = { kind: "mention", note: "<i>n</i>", by: "<b>Mallory</b>" };
   const shown = html(visitor, said, "Acme <Co> & Sons") + html(visitor, by);
   const tags = shown.match(/<\/?[a-z]+[^>]*>/g) ?? [];
-  expect(new Set(tags)).toEqual(
-    new Set(["<b>", "</b>", "<blockquote>", "</blockquote>", "<i>", "</i>"]),
-  );
+  expect(new Set(tags)).toEqual(new Set(["<b>", "</b>", "<blockquote>", "</blockquote>"]));
   expect(shown).toContain(
     "&lt;b&gt;Eve&lt;/b&gt; &amp; &lt;a href=&quot;https://evil.example&quot;&gt;co&lt;/a&gt;",
   );
