@@ -37,6 +37,22 @@ describe("the import's HTTP client", () => {
     expect(seen.map((one) => one.url)).toEqual(["https://api.tool.test/v1/move"]);
   });
 
+  test("a POST sends its JSON body to the API, and a redirect of it is refused", async () => {
+    const { transport, seen } = tool([
+      ['https://api.tool.test/v1/list {"limit":2}', { json: { ok: true } }],
+      ['https://api.tool.test/v1/move {"limit":2}', { status: 307, location: "/v1/list" }],
+    ]);
+    const http = createImportHttp({ api: API, transport });
+    expect(await http.json("https://api.tool.test/v1/list", { limit: 2 })).toEqual({ ok: true });
+    await expect(http.json("https://api.tool.test/v1/move", { limit: 2 })).rejects.toBeInstanceOf(
+      SourceError,
+    );
+    expect(seen.map((one) => [one.url, one.body, one.headers.authorization])).toEqual([
+      ["https://api.tool.test/v1/list", '{"limit":2}', "Basic secret"],
+      ["https://api.tool.test/v1/move", '{"limit":2}', "Basic secret"],
+    ]);
+  });
+
   test("private addresses, ports and logins in an address are refused on every hop", async () => {
     const { transport, seen } = tool([
       ["https://files.tool.test/x", { status: 302, location: "http://169.254.169.254/latest" }],
@@ -75,6 +91,33 @@ describe("the import's HTTP client", () => {
     expect((crisp as RetryLater).at.toISOString()).toBe("2026-12-01T10:01:00.000Z");
     await expect(http.json("https://api.tool.test/down")).rejects.toThrow(
       "api.tool.test answered 503: Maintenance",
+    );
+  });
+
+  test("an error shows the tool's words, also when it nests them", async () => {
+    const { transport } = tool([
+      [
+        "https://api.tool.test/a",
+        { status: 401, json: { error: { type: "authentication", message: "Invalid token" } } },
+      ],
+      [
+        "https://api.tool.test/b",
+        { status: 403, json: { errors: [{ code: "forbidden", message: "Upgrade to Plus" }] } },
+      ],
+      [
+        "https://api.tool.test/c",
+        { status: 400, json: { error: true, reason: "invalid_session" } },
+      ],
+    ]);
+    const http = createImportHttp({ api: API, transport });
+    await expect(http.json("https://api.tool.test/a")).rejects.toThrow(
+      "api.tool.test answered 401: Invalid token",
+    );
+    await expect(http.json("https://api.tool.test/b")).rejects.toThrow(
+      "api.tool.test answered 403: Upgrade to Plus",
+    );
+    await expect(http.json("https://api.tool.test/c")).rejects.toThrow(
+      "api.tool.test answered 400: invalid_session",
     );
   });
 

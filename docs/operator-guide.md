@@ -278,6 +278,10 @@ The hours repeat every week. For a holiday, change that week's ranges and the aw
 **Settings > Import** brings your contacts and past conversations from another chat tool, for owners and admins. Pick the tool, follow its steps to get a key, and select **Check**: Dinghy reads a sample and shows about how much it will bring. Choose what to bring, then start. The import runs in the background, so you can leave the page, and live chat goes on as usual. **Cancel** stops it, and what came in stays. The summary lists what came in and what was left out, and why.
 
 - **Crisp** brings contacts, conversations with their notes and files, and segments as labels. Its API has no saved replies, so export your shortcuts from Crisp and bring them with **A CSV file**.
+- **LiveChat** brings archived chats with their internal messages and files, the customers in them, tags as labels and canned responses as saved replies, with a personal access token from the Text Developer Console. A canned response's first tag becomes its shortcut. Customers who never chatted stay in LiveChat.
+- **Chatwoot** brings contacts with their identifiers, conversations with their private notes and files, labels and canned responses, from Chatwoot Cloud or your own instance. Use an administrator's access token, so it sees every inbox.
+- **Papercups** brings customers with their external IDs, conversations with their notes, bot messages and files, and tags as labels, from your instance with an API key. Archived conversations stay out.
+- **Tidio** brings contacts with their distinct IDs, and each contact's messages as one conversation, on the Plus and Premium plans. Its API has no notes, files, tags or saved replies.
 - **A CSV file** works for any tool: a contacts file with `email`, `name` and `user_id` columns, where every other column becomes an attribute, and a saved replies file with `shortcut` and `text` columns.
 
 A teammate from the old tool shows as the member with the same email. Invite the others first, so their replies keep their names. Dinghy deletes the key when the import ends, so **Import again** asks for it again, and brings only what is new.

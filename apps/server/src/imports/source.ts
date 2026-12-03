@@ -94,8 +94,8 @@ export interface SourcePage {
 
 /** The only way an adapter reaches the network. See http.ts for its rules. */
 export interface ImportHttp {
-  /** A GET to the tool's API, with the credential, as parsed JSON. */
-  json(url: string): Promise<unknown>;
+  /** A GET to the tool's API, or a POST of `body` as JSON, with the credential, as parsed JSON. */
+  json(url: string, body?: unknown): Promise<unknown>;
 }
 
 /** Where the credential goes, and how. Only this origin, over https, ever gets the headers. */

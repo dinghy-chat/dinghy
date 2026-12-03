@@ -32,6 +32,8 @@ export type Transport = (
   url: URL,
   headers: Record<string, string>,
   signal: AbortSignal,
+  /** A JSON body makes it a POST. */
+  payload?: string,
 ) => Promise<WireAnswer>;
 
 async function readUpTo(response: IncomingMessage, maxBytes: number) {
@@ -52,17 +54,19 @@ async function readUpTo(response: IncomingMessage, maxBytes: number) {
 const header = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
 
 /** Node's client, with every address the name resolves to checked as a webhook's are. */
-export const nodeTransport: Transport = (url, headers, signal) => {
+export const nodeTransport: Transport = (url, headers, signal, payload) => {
   const send = url.protocol === "https:" ? httpsRequest : httpRequest;
+  const posts = payload === undefined ? {} : { "content-type": "application/json" };
   return new Promise((resolve, reject) => {
     send(
       url,
       {
+        method: payload === undefined ? "GET" : "POST",
         lookup: guardedLookup(PUBLIC_ONLY),
         signal,
         // A pooled socket skips `lookup`.
         agent: false,
-        headers: { "user-agent": USER_AGENT, "accept-encoding": "identity", ...headers },
+        headers: { "user-agent": USER_AGENT, "accept-encoding": "identity", ...posts, ...headers },
       },
       (response) =>
         resolve({
@@ -73,7 +77,7 @@ export const nodeTransport: Transport = (url, headers, signal) => {
         }),
     )
       .on("error", reject)
-      .end();
+      .end(payload);
   });
 };
 
@@ -90,18 +94,26 @@ export function retryTime(retryAfter: string | undefined, now: number): Date {
   return new Date(now + Math.min(Math.max(wait, 0), MAX_WAIT_MS));
 }
 
+/** The words under a known key, one level down too, as in `{ error: { message } }` or `{ errors: [{ message }] }`. */
+function wordsIn(value: unknown, depth: number): string | null {
+  if (typeof value === "string") return value === "" ? null : value.slice(0, 200);
+  if (Array.isArray(value)) return depth > 0 ? wordsIn(value[0], depth - 1) : null;
+  if (typeof value !== "object" || value === null || depth === 0) return null;
+  for (const key of ["message", "reason", "error", "errors", "description"]) {
+    const words = wordsIn((value as Record<string, unknown>)[key], depth - 1);
+    if (words !== null) return words;
+  }
+  return null;
+}
+
 /** The tool's own words from an error answer, when it gives any. */
 function toolMessage(bytes: Uint8Array | null): string | null {
   if (bytes === null) return null;
   try {
-    const parsed: unknown = JSON.parse(Buffer.from(bytes).toString("utf8"));
-    if (typeof parsed !== "object" || parsed === null) return null;
-    for (const key of ["message", "reason", "error", "description"]) {
-      const value = (parsed as Record<string, unknown>)[key];
-      if (typeof value === "string" && value !== "") return value.slice(0, 200);
-    }
-  } catch {}
-  return null;
+    return wordsIn(JSON.parse(Buffer.from(bytes).toString("utf8")), 3);
+  } catch {
+    return null;
+  }
 }
 
 interface HttpOptions {
@@ -124,7 +136,12 @@ export function createImportHttp({
   const credentialFor = (url: URL) =>
     api !== null && url.protocol === "https:" && url.origin === api.origin ? api.headers : null;
 
-  const get = async (start: string, maxBytes: number, needsCredential: boolean) => {
+  const get = async (
+    start: string,
+    maxBytes: number,
+    needsCredential: boolean,
+    payload?: string,
+  ) => {
     if (!URL.canParse(start)) throw new SourceError("The tool gave an address that is not valid.");
     let url = new URL(start);
     for (let redirects = 0; ; redirects += 1) {
@@ -137,6 +154,7 @@ export function createImportHttp({
         url,
         credential ?? {},
         AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        payload,
       );
       if (WAIT_STATUSES.has(answer.status)) {
         if (answer.status !== 503 || answer.retryAfter !== undefined) {
@@ -144,7 +162,11 @@ export function createImportHttp({
         }
       }
       if (answer.status >= 300 && answer.status < 400 && answer.location !== undefined) {
-        if (redirects === MAX_REDIRECTS || !URL.canParse(answer.location, url)) {
+        if (
+          payload !== undefined ||
+          redirects === MAX_REDIRECTS ||
+          !URL.canParse(answer.location, url)
+        ) {
           throw new SourceError(`${url.host} redirected too many times.`);
         }
         url = new URL(answer.location, url);
@@ -161,8 +183,13 @@ export function createImportHttp({
   };
 
   return {
-    async json(url) {
-      const bytes = await get(url, JSON_MAX_BYTES, true);
+    async json(url, body) {
+      const bytes = await get(
+        url,
+        JSON_MAX_BYTES,
+        true,
+        body === undefined ? undefined : JSON.stringify(body),
+      );
       try {
         return JSON.parse(Buffer.from(bytes).toString("utf8")) as unknown;
       } catch {

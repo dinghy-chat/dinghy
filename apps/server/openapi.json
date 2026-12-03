@@ -19011,8 +19011,8 @@
                 "properties": {
                   "source": {
                     "type": "string",
-                    "enum": ["csv", "crisp"],
-                    "description": "The tool: `crisp`, or `csv` for a file from any tool."
+                    "enum": ["csv", "crisp", "livechat", "chatwoot", "papercups", "tidio"],
+                    "description": "The tool: `crisp`, `livechat`, `chatwoot`, `papercups`, `tidio`, or `csv` for a file from any tool."
                   },
                   "credential": {
                     "type": "object",
@@ -19020,7 +19020,7 @@
                       "type": "string",
                       "maxLength": 5000000
                     },
-                    "description": "The tool's key, as the Import page asks for it. `crisp`: `websiteId`, `identifier` and `key`. `csv`: `contacts` and `savedReplies`, each a file's text. Never returned, and deleted when the import ends."
+                    "description": "The tool's key, as the Import page asks for it. `crisp`: `websiteId`, `identifier` and `key`. `livechat`: `accountId` and `token`. `chatwoot`: `instanceUrl`, `accountId` and `token`. `papercups`: `instanceUrl` and `apiKey`. `tidio`: `clientId` and `clientSecret`. `csv`: `contacts` and `savedReplies`, each a file's text. Never returned, and deleted when the import ends."
                   },
                   "bring": {
                     "type": "array",
@@ -19189,8 +19189,8 @@
                 "properties": {
                   "source": {
                     "type": "string",
-                    "enum": ["csv", "crisp"],
-                    "description": "The tool: `crisp`, or `csv` for a file from any tool."
+                    "enum": ["csv", "crisp", "livechat", "chatwoot", "papercups", "tidio"],
+                    "description": "The tool: `crisp`, `livechat`, `chatwoot`, `papercups`, `tidio`, or `csv` for a file from any tool."
                   },
                   "credential": {
                     "type": "object",
@@ -19198,7 +19198,7 @@
                       "type": "string",
                       "maxLength": 5000000
                     },
-                    "description": "The tool's key, as the Import page asks for it. `crisp`: `websiteId`, `identifier` and `key`. `csv`: `contacts` and `savedReplies`, each a file's text. Never returned, and deleted when the import ends."
+                    "description": "The tool's key, as the Import page asks for it. `crisp`: `websiteId`, `identifier` and `key`. `livechat`: `accountId` and `token`. `chatwoot`: `instanceUrl`, `accountId` and `token`. `papercups`: `instanceUrl` and `apiKey`. `tidio`: `clientId` and `clientSecret`. `csv`: `contacts` and `savedReplies`, each a file's text. Never returned, and deleted when the import ends."
                   }
                 },
                 "required": ["source", "credential"]

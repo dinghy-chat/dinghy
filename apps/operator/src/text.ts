@@ -2219,6 +2219,60 @@ Ask me before you change anything outside the install. Never ask for a secret or
   importCrispWebsiteId: "Website ID",
   importCrispIdentifier: "Token identifier",
   importCrispKey: "Token key",
+  importInstanceUrl: "Address of your instance, starting with https://",
+  importLivechat: "LiveChat",
+  importLivechatInSentence: "LiveChat",
+  importFromLivechat: "From LiveChat",
+  importLivechatBrings:
+    "Brings archived chats with their internal messages and files, the customers in them, tags as labels and canned responses as saved replies.",
+  importLivechatCannot:
+    "Cannot bring customers who never chatted, your app’s user IDs or business hours. A canned response without a tag stays out, since its first tag becomes the shortcut.",
+  importLivechatStep1:
+    "Open the Text Developer Console, then Settings > Authorization > Personal Access Tokens.",
+  importLivechatStep2:
+    "Click Create token. Tick the read scopes for chats, agents, bots, tags and canned responses.",
+  importLivechatStep3: "Copy the account ID and the token into the boxes below.",
+  importLivechatAccountId: "Account ID",
+  importLivechatToken: "Personal access token",
+  importChatwoot: "Chatwoot",
+  importChatwootInSentence: "Chatwoot",
+  importFromChatwoot: "From Chatwoot",
+  importChatwootBrings:
+    "Brings contacts with their identifiers, conversations with their private notes and files, labels and canned responses.",
+  importChatwootCannot:
+    "Cannot bring business hours or reports. Dinghy reads only what your token’s agent can see.",
+  importChatwootStep1:
+    "In Chatwoot, click your avatar at the bottom left and open Profile Settings.",
+  importChatwootStep2:
+    "Under Access Token, copy the token. Sign in as an administrator so it sees every inbox.",
+  importChatwootStep3:
+    "Copy your instance’s address and the account ID, the number after /accounts/ in the address bar, into the boxes below.",
+  importChatwootAccountId: "Account ID",
+  importChatwootToken: "Access token",
+  importPapercups: "Papercups",
+  importPapercupsInSentence: "Papercups",
+  importFromPapercups: "From Papercups",
+  importPapercupsBrings:
+    "Brings customers with their external IDs, conversations with their notes, bot messages and files, and tags as labels.",
+  importPapercupsCannot:
+    "Cannot bring archived conversations, saved replies or business hours: Papercups’ API has none of them.",
+  importPapercupsStep1: "In Papercups, open Integrations from the menu on the left.",
+  importPapercupsStep2: "At the bottom of the page, click Generate new API key.",
+  importPapercupsStep3: "Copy your instance’s address and the key into the boxes below.",
+  importPapercupsApiKey: "API key",
+  importTidio: "Tidio",
+  importTidioInSentence: "Tidio",
+  importFromTidio: "From Tidio",
+  importTidioBrings:
+    "Brings contacts with their distinct IDs, and each contact’s messages with your operators and bots as one conversation.",
+  importTidioCannot:
+    "Tidio’s API needs the Plus or Premium plan. It has no separate threads, notes, files, tags, saved replies or business hours, so those stay in Tidio.",
+  importTidioStep1:
+    "In Tidio, open Settings > Developer > OpenAPI. Only the owner or an admin sees it.",
+  importTidioStep2: "Click Generate API Key.",
+  importTidioStep3: "Copy the client ID and the client secret into the boxes below.",
+  importTidioClientId: "Client ID",
+  importTidioClientSecret: "Client secret",
   importCsv: "A CSV file",
   importCsvInSentence: "a CSV file",
   importFromCsv: "From a CSV file",

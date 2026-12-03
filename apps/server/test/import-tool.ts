@@ -9,23 +9,29 @@ export interface ToolAnswer {
   retryAfter?: string;
 }
 
-/** A request the fake tool saw, with the headers it carried. */
+/** A request the fake tool saw, with the headers and the POST body it carried. */
 interface SeenRequest {
   url: string;
   headers: Record<string, string>;
+  body?: string;
 }
 
 export type ToolRoutes = Map<string, ToolAnswer | (() => ToolAnswer | Promise<ToolAnswer>)>;
 
 /**
  * A tool on the internet, for tests: each URL answers from `routes`, which a test may change
- * between runs, or from a function called at the request. An unknown URL answers 404.
+ * between runs, or from a function called at the request. A POST's route is the URL, a space and
+ * its JSON body. An unknown route answers 404.
  */
 export function fakeTool(routes: ToolRoutes) {
   const seen: SeenRequest[] = [];
-  const transport: Transport = async (url, headers) => {
-    seen.push({ url: url.toString(), headers });
-    const route = routes.get(url.toString());
+  const transport: Transport = async (url, headers, _signal, payload) => {
+    seen.push({
+      url: url.toString(),
+      headers,
+      ...(payload === undefined ? {} : { body: payload }),
+    });
+    const route = routes.get(payload === undefined ? url.toString() : `${url} ${payload}`);
     const answer = typeof route === "function" ? await route() : (route ?? { status: 404 });
     const body =
       answer.bytes ??
