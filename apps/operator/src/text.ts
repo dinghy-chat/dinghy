@@ -1028,7 +1028,8 @@ const en = {
   telegramConnect: "Connect Telegram",
   telegramOpen: "Open Telegram",
   telegramWaiting: "Waiting for Telegram…",
-  telegramWaitingHint: "Open the link and press Start in the chat. The link works for 10 minutes.",
+  telegramWaitingHint:
+    "Press Start in the Telegram chat that opened. If none opened, select Open Telegram. The link works for 10 minutes.",
   telegramConnected: "Alerts go to {name} in Telegram.",
   telegramDisconnect: "Disconnect",
   telegramTestSent: "The test was sent. It should appear in Telegram in a few seconds.",
