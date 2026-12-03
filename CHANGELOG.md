@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- A Telegram alert now says who wrote and where they are. It names the visitor, shows their email, country and page, and carries up to 1000 characters of the message. A handoff and a mention name the visitor too.
+
 ## [0.66.0] - 2026-12-03
 
 ### Changed

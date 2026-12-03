@@ -15,7 +15,28 @@ export interface PushPayload {
   /** Present for a conversation alert. Native apps use these fields for a cold start or tap. */
   workspaceId?: string;
   conversationId?: string;
+  /** What a chat app shows of a conversation alert. Web and native push never send it. */
+  details?: AlertDetails;
 }
+
+/** The visitor of an alert's conversation. */
+export interface AlertVisitor {
+  name: string | null;
+  email: string | null;
+  /** ISO 3166-1 alpha-2. */
+  country: string | null;
+  /** The visitor's latest page, else the conversation's first, as origin and path. */
+  page: string | null;
+  isTest: boolean;
+}
+
+/** What an operator's alert is about, with its words in full. */
+export type AlertSaid =
+  | { kind: "message"; text: string; isAttachment: boolean }
+  | { kind: "handoff"; note: string }
+  | { kind: "mention"; note: string; by: string };
+
+export type AlertDetails = AlertSaid & { visitor: AlertVisitor };
 
 export interface PushKeys {
   publicKey: string;

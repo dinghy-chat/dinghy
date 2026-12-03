@@ -45,6 +45,7 @@ import {
   conversationVisitor,
   filename,
   isChat,
+  joinVisitor,
   mayGoByEmail,
   messageAuthors,
   messageColumns,
@@ -55,7 +56,7 @@ import {
 import type { NativePush } from "./native-push.ts";
 import { pruneOutboundBodies } from "./outbound.ts";
 import { imageUrls } from "./public-images.ts";
-import type { Push, PushPayload } from "./push.ts";
+import type { AlertSaid, AlertVisitor, Push, PushPayload } from "./push.ts";
 import { retryDelayMs } from "./retry.ts";
 import { pruneSiteHours } from "./site-hours.ts";
 import type { TelegramBot } from "./telegram-bot.ts";
@@ -194,7 +195,12 @@ export async function sendToOperator(
           .select({ chatId: telegramChat.chatId })
           .from(telegramChat)
           .where(eq(telegramChat.operatorId, operatorId));
-  const { workspaceId: _workspaceId, conversationId: _conversationId, ...webPayload } = payload;
+  const { details: _details, ...devicePayload } = payload;
+  const {
+    workspaceId: _workspaceId,
+    conversationId: _conversationId,
+    ...webPayload
+  } = devicePayload;
   const results = await Promise.all([
     ...webTargets.map(async (target) => {
       const result = await push?.send(target, webPayload, signal);
@@ -204,7 +210,7 @@ export async function sendToOperator(
       return result ?? "failed";
     }),
     ...nativeTargets.map(async ({ native_push_device: target }) => {
-      const result = await nativePush?.send(target, payload, signal);
+      const result = await nativePush?.send(target, devicePayload, signal);
       if (result === "gone") {
         await db
           .delete(nativePushDevice)
@@ -749,16 +755,19 @@ export function planDelivery(
     }
     const threadUrl = new URL(threadPath(workspaceId, conversationId), publicUrl).href;
     const handoff = await handoffNote(tx, workspaceId, row.eventSeq);
-    if (handoff !== null) return operatorPlan(tx, row, from, { handoff }, threadUrl);
+    if (handoff !== null) {
+      return operatorPlan(tx, row, from, { kind: "handoff", note: handoff }, threadUrl);
+    }
     // A message deleted while its alert waited has nothing to alert about.
     if (written.deletedAt !== null) return null;
     if (row.channel === "mention_push" || row.channel === "mention_email") {
       const names = await authorNames(tx, workspaceId, [written]);
       const author = written.authorOperatorId ?? written.authorApiKeyId;
       const by = (author === null ? undefined : names.get(author)) ?? text.someone;
-      return operatorPlan(tx, row, from, { mention: written.body ?? "", by }, threadUrl);
+      const note = written.body ?? "";
+      return operatorPlan(tx, row, from, { kind: "mention", note, by }, threadUrl);
     }
-    return operatorPlan(tx, row, from, { body: messageText(written, text) }, threadUrl);
+    return operatorPlan(tx, row, from, messageSaid(written), threadUrl);
   });
 }
 
@@ -1009,14 +1018,38 @@ async function handoffNote(tx: Transaction, workspaceId: string, eventSeq: strin
   return row?.body ?? null;
 }
 
-/** What an operator's alert says: a message's words, a handoff's note, or a note that mentions them. */
-type AlertText = { body: string } | { handoff: string } | { mention: string; by: string };
+/** A message's words in an operator's alert. An image or a file has a line in its place. */
+const messageSaid = (said: Pick<Written, "body" | "kind" | "filename">): AlertSaid => ({
+  kind: "message",
+  text: messageText(said, text),
+  isAttachment: said.kind === "file" || said.body === null,
+});
 
 /** A push's text: what was said, and who mentioned the operator in a note. */
-function pushBody(said: AlertText): string {
-  if ("handoff" in said) return said.handoff;
-  if ("mention" in said) return text.mentionPush(said.by, said.mention);
-  return said.body;
+function pushBody(said: AlertSaid): string {
+  if (said.kind === "handoff") return said.note;
+  if (said.kind === "mention") return text.mentionPush(said.by, said.note);
+  return said.text;
+}
+
+/** The conversation's visitor, as a chat app's alert shows them. */
+async function alertVisitor(
+  tx: Transaction,
+  workspaceId: string,
+  conversationId: string,
+): Promise<AlertVisitor | undefined> {
+  const [found] = await tx
+    .select({
+      name: visitor.name,
+      email: visitor.email,
+      country: visitor.country,
+      page: sql<string | null>`coalesce(${visitor.lastPage}, ${conversation.startedPage})`,
+      isTest: visitor.isTest,
+    })
+    .from(conversation)
+    .innerJoin(visitor, joinVisitor())
+    .where(and(eq(conversation.workspaceId, workspaceId), eq(conversation.id, conversationId)));
+  return found;
 }
 
 /** An email's subject, the line above what was said, and what was said. */
@@ -1024,27 +1057,27 @@ async function emailWords(
   tx: Transaction,
   { workspaceId, conversationId }: ClaimedDelivery,
   placeName: string,
-  said: AlertText,
+  said: AlertSaid,
 ) {
-  if ("handoff" in said) {
+  if (said.kind === "handoff") {
     return {
       subject: text.handoffSubject(placeName),
       wrote: text.handoffWrote(placeName),
-      body: said.handoff,
+      body: said.note,
     };
   }
-  if ("mention" in said) {
+  if (said.kind === "mention") {
     return {
       subject: text.mentionSubject(said.by, placeName),
       wrote: text.mentionWrote(said.by, placeName),
-      body: said.mention,
+      body: said.note,
     };
   }
   const visitorEmail = (await conversationVisitor(tx, workspaceId, conversationId))?.email;
   return {
     subject: text.operatorSubject(placeName),
     wrote: text.operatorWrote(visitorEmail ?? text.visitor, placeName),
-    body: said.body,
+    body: said.text,
   };
 }
 
@@ -1053,7 +1086,7 @@ async function operatorPlan(
   tx: Transaction,
   row: ClaimedDelivery,
   place: Place,
-  said: AlertText,
+  said: AlertSaid,
   threadUrl: string,
 ): Promise<AlertPlan | null> {
   const placeName = place.name;
@@ -1078,6 +1111,7 @@ async function operatorPlan(
     );
   if (member === undefined) return null;
   if (row.channel === "push" || row.channel === "mention_push") {
+    const alerted = await alertVisitor(tx, workspaceId, conversationId);
     return {
       channel: "push",
       operatorId,
@@ -1088,6 +1122,7 @@ async function operatorPlan(
         url: threadPath(workspaceId, conversationId),
         workspaceId,
         conversationId,
+        ...(alerted === undefined ? {} : { details: { ...said, visitor: alerted } }),
       },
     };
   }

@@ -345,6 +345,7 @@ describe("web push", () => {
       conversationId: written.message.conversationId,
       url: `/?workspace=${space.id}&conversation=${written.message.conversationId}`,
     });
+    expect(payload).not.toHaveProperty("details");
     await until(async () => (await deliveries())[0]?.outcome === "sent", "the delivery");
   });
 
