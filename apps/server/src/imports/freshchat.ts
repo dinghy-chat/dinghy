@@ -17,14 +17,14 @@ const FreshchatCredential = z.object({
   apiUrl: z
     .string()
     .trim()
-    .transform((input, context) => {
-      const url = URL.canParse(input) ? new URL(input) : null;
-      if (url?.protocol !== "https:" || url.port !== "" || !HOSTS.test(url.hostname)) {
-        context.addIssue({ code: "custom", message: "Use the https API URL Freshchat shows." });
-        return z.NEVER;
-      }
-      return url.origin;
-    }),
+    .refine(
+      (input) => {
+        const url = URL.canParse(input) ? new URL(input) : null;
+        return url?.protocol === "https:" && url.port === "" && HOSTS.test(url.hostname);
+      },
+      { message: "Use the https API URL Freshchat shows." },
+    )
+    .transform((input) => new URL(input).origin),
   token: z.string().trim().min(1).max(4000),
 });
 type FreshchatCredential = z.infer<typeof FreshchatCredential>;
