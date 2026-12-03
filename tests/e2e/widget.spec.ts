@@ -1,5 +1,6 @@
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
+import type { DinghyApi } from "../../packages/widget/src/shared.ts";
 
 const SNIPPET = '<script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>';
 const PLAIN = `<!doctype html><title>Host</title><h1>Host</h1>${SNIPPET}`;
@@ -1070,11 +1071,26 @@ test("reconnecting retries a network failure once and leaves a refusal alone", a
   await page.goto(`${server.hostOrigin}/plain`);
   await sendMessage(page, "Start a chat");
   const ids: string[] = [];
+  const firstAnswer = Promise.withResolvers<void>();
+  await page.evaluate(() => {
+    const { Dinghy } = window as Window & { Dinghy: DinghyApi };
+    Dinghy.on("message:sent", ({ body }) => {
+      document.body.dataset.lastSent = body ?? "";
+    });
+  });
   let refused = false;
-  await page.route("**/messages", (route) => {
+  await page.route("**/messages", async (route) => {
     ids.push(route.request().postDataJSON().clientId);
-    if (refused) return route.fulfill({ status: 403, json: { error: { code: "blocked" } } });
-    return ids.length === 1 ? route.abort() : route.continue();
+    if (refused)
+      return route.fulfill({
+        status: 403,
+        headers: { "access-control-allow-origin": server.hostOrigin },
+        json: { error: { code: "blocked" } },
+      });
+    if (ids.length === 1) return route.abort();
+    const response = await route.fetch();
+    await firstAnswer.promise;
+    return route.fulfill({ response });
   });
   await input(page).fill("Try after reconnect");
   await input(page).press("Enter");
@@ -1086,7 +1102,14 @@ test("reconnecting retries a network failure once and leaves a refusal alone", a
   refused = true;
   await input(page).fill("Refused");
   await input(page).press("Enter");
-  await expect(page.getByText("You cannot send messages in this chat.")).toBeVisible();
+  const notice = page.getByText("You cannot send messages in this chat.");
+  try {
+    await expect(notice).toBeVisible();
+  } finally {
+    firstAnswer.resolve();
+  }
+  await expect(page.locator("body")).toHaveAttribute("data-last-sent", "Try after reconnect");
+  await expect(notice).toBeVisible();
   await page.evaluate(() => dispatchEvent(new Event("online")));
   await expect(page.getByRole("button", { name: "Not sent" })).toBeVisible();
   expect(ids).toHaveLength(3);

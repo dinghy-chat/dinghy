@@ -221,6 +221,7 @@ function Chat({
   // The quote the next message carries. It shows at once, and the server's copy replaces it.
   const [quoting, setQuoting] = useState<Quote | null>(null);
   const [lost, setLost] = useState(false);
+  const deliveryOrder = useRef({ started: 0, answered: 0 });
   const [problem, setProblem] = useState<string | null>(null);
   const [files, setFiles] = useState<StagedFile[]>([]);
   const [uploading, setUploading] = useState<string | null>(null);
@@ -678,6 +679,13 @@ function Chat({
     { id: lineId, body, quote, button }: Pick<Line, "id" | "body" | "quote" | "button">,
     file?: File,
   ) => {
+    const order = ++deliveryOrder.current.started;
+    // A slow answer from an earlier send cannot change the newer permission notice.
+    const permissionResult = (problem: string | null) => {
+      if (order < deliveryOrder.current.answered) return;
+      deliveryOrder.current.answered = order;
+      setProblem(problem);
+    };
     retries.current.delete(lineId);
     if (!file) markLine(lineId, "sending");
     const answer = outbound.answer(button);
@@ -707,18 +715,14 @@ function Chat({
       if (sent.conversationStarted) emit(context, "conversation:started", undefined);
       setOpenConversation(true);
       setChatted(true);
-      // A send that worked means a block was lifted, or the site was allowed again. Another warning,
-      // such as an image that was too large, is about something else and stays.
-      setProblem((current) =>
-        current === t("blocked") || current === t("notHere") ? null : current,
-      );
+      permissionResult(null);
       setLines((current) => merge(current, sent));
     } catch (error) {
       if (!alive.current) return;
       // A block, or a site the workspace no longer serves: its allowed sites changed, or the
       // workspace became read-only or suspended during this visit.
       if (error instanceof ApiError && error.status === 403) {
-        setProblem(t(error.code === "origin_not_allowed" ? "notHere" : "blocked"));
+        permissionResult(t(error.code === "origin_not_allowed" ? "notHere" : "blocked"));
       }
       throw error;
     }
