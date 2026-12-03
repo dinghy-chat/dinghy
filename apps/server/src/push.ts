@@ -39,6 +39,7 @@ export const sendSignal = (stopping?: AbortSignal): AbortSignal => {
   const timeout = AbortSignal.timeout(SEND_TIMEOUT_MS);
   return stopping === undefined ? timeout : AbortSignal.any([stopping, timeout]);
 };
+
 // A phone that is off for a day still gets the alert when it returns.
 const TTL_SECONDS = 86_400;
 
