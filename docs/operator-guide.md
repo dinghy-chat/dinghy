@@ -273,6 +273,19 @@ The hours repeat every week. For a holiday, change that week's ranges and the aw
 
 **Settings > Labels** lists the workspace's labels, for owners and admins. **New label** asks for a **Name**, up to 40 characters, and a **Color**, one of eight. **Edit** renames or recolors one, and **Delete** takes it off every conversation that has it. No two labels share a name, whatever the case, so "Billing" and "billing" are one label. Anyone on the team adds new labels from a conversation too, with **L**.
 
+### Import from another chat tool
+
+**Settings > Import** brings your contacts and past conversations from another chat tool, for owners and admins. Pick the tool, follow its steps to get a key, and select **Check**: Dinghy reads a sample and shows about how much it will bring. Choose what to bring, then start. The import runs in the background, so you can leave the page, and live chat goes on as usual. **Cancel** stops it, and what came in stays. The summary lists what came in and what was left out, and why.
+
+- **Crisp** brings contacts, conversations with their notes and files, and segments as labels. Its API has no saved replies, so export your shortcuts from Crisp and bring them with **A CSV file**.
+- **A CSV file** works for any tool: a contacts file with `email`, `name` and `user_id` columns, where every other column becomes an attribute, and a saved replies file with `shortcut` and `text` columns.
+
+A teammate from the old tool shows as the member with the same email. Invite the others first, so their replies keep their names. Dinghy deletes the key when the import ends, so **Import again** asks for it again, and brings only what is new.
+
+Earlier conversations show under **Earlier conversations from** the tool's name, in the conversation's side panel and on the contact page, for a contact with the same email. They open read-only. **Contacts** lists the imported people who have not chatted yet, and deleting a contact deletes the imported contacts that match it. Search shows imported conversations under their own heading.
+
+If your tool's user IDs are the ones your app signs in for [signed-in users](add-to-your-site.md#show-who-is-chatting), answer yes when Check asks. Then a signed-in visitor sees their own earlier conversations in the widget, without notes. Visitors who are not signed in never see them.
+
 **Settings > Workspace** is for owners and admins. It has these sections:
 
 - **Workspace name**: owners and admins change it here, and the sidebar shows the new name at once.

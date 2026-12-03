@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- **Settings > Import** brings contacts, past conversations with their notes and files, saved replies, labels and business hours from another chat tool: from Crisp with a website token, or from CSV files for any tool. The import runs in the worker, in a loop of its own, and Import again adds only what is new. The history stays apart from the live inbox: it shows read-only in the side panel, on the contact page, in Contacts and in search, and a signed-in visitor whose user ID the team confirmed sees their own earlier conversations in the widget. New routes under `/v1/operator/workspaces/{workspaceId}/imports`, `/imported-contacts` and `/imported-conversations`, `GET /v1/widget/{key}/earlier` and `/v1/imported-files/`. On Dinghy Cloud, imported files count toward storage and go after 12 months. Exports carry the imported history.
+
 ## [0.72.0] - 2026-12-03
 
 ### Changed

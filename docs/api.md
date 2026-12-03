@@ -480,6 +480,31 @@ A save checks the definition, and answers 400 `invalid_request` with one line fo
 
 `POST /track` takes `{ visitor, name, properties?, occurredAt?, id? }`. `visitor` creates or updates the contact as a send's does. `name` is up to 64 letters, digits, `_`, `.`, `:` and `-`. `properties`, up to 4 KB of JSON, fill an `event` campaign's text and are never stored. `id`, up to 100 characters, counts a repeat once. It answers `{ visitorId, counted }`, with `counted` false for a repeat. Each contact keeps one row per name with its count and its first and last time, which conditions read as `events.<name>.count` and `events.<name>.lastAt`. A member's session answers 403 `forbidden`, an unknown visitor `id` answers 404, and each key may track 600 events a minute, apart from its 300 requests.
 
+## Imports from another chat tool
+
+An owner or admin brings contacts, past conversations, saved replies, labels and business hours from another chat tool into a workspace. These routes are under `/v1/operator/workspaces/{workspaceId}`, for owners and admins with a session. API keys cannot call them.
+
+| Route | What it does |
+|---|---|
+| `GET /imports` | The workspace's 20 newest imports, as `{ imports }` |
+| `POST /imports/check` | `{ "source", "credential" }` reads a sample from the tool and answers `{ counts, sampleAppUserIds, teammates }`. `counts` are estimates, and null means unknown until the import runs. Each teammate has the `operatorId` of the member with the same email, or null. A workspace may check 60 times an hour, starts included |
+| `POST /imports` | `{ "source", "credential", "bring", "appUserIdsConfirmed" }` starts an import, which runs in the worker. It answers 201 with the import, and 409 `import_running` while another one runs |
+| `GET /imports/{importId}` | One import: `status` (`running`, `done`, `failed` or `cancelled`), `counts` of what it added, `skipped` (up to 200 `{ name, reason }`), `error`, and `retryAt` while the tool asked it to wait |
+| `POST /imports/{importId}/cancel` | Stops a running import. What it already wrote stays |
+| `GET /contacts/{visitorId}/imported` | The imported contacts that match a contact, by the same email or by a confirmed user ID, with their conversations, newest first, as `{ contacts, conversations }` |
+| `GET /imported-contacts` | The imported contacts that match no contact yet, newest first, with `q`, `before` and `limit`, as `{ contacts, next }` |
+| `GET /imported-contacts/{importedContactId}` | One imported contact with its conversations |
+| `DELETE /imported-contacts/{importedContactId}` | Deletes an imported contact with its conversations and files |
+| `GET /imported-conversations/{importedConversationId}` | One imported conversation with its messages, oldest first, notes included. It is read-only |
+
+`source` is `csv` or `crisp`. A `csv` credential is `{ contacts?, savedReplies? }`, the text of each file, up to 5,000,000 characters each. A contacts file has `email`, `name` and `user_id` columns, and every other column becomes an attribute. A saved replies file has `shortcut` and `text` columns. A `crisp` credential is `{ websiteId, identifier, key }`, a website token from Crisp. `bring` lists what to import: `contacts`, `conversations`, `savedReplies`, `labels` and `businessHours`. A check or a start that the tool refuses answers 422 `source_refused`, with the tool's own words in its message.
+
+Dinghy encrypts the credential while the import runs, and deletes it when the import ends, whatever the outcome. No route returns it. Starting the same tool again with its key adds only what is new, because each imported row keeps its ID from the tool. An import never writes visitors, messages or events: the history stays apart from the live inbox, and sends no alert, webhook or event.
+
+A user ID from the tool is kept only when `appUserIdsConfirmed` is true, which says that the tool's user IDs are the ones your app signs in [host tokens](add-to-your-site.md#show-who-is-chatting). Then a visitor signed in with that user ID sees their earlier conversations in the widget, through `GET /v1/widget/{key}/earlier`. It answers `{ conversations }` with only the public messages of conversations with that person alone, and an empty list for any other token: a visitor who is not signed in, a chat link, or a host token that only shares an email. Deleting a contact also deletes the imported contacts that match it.
+
+An imported file's `url` is signed, as an attachment's is, under `/v1/imported-files/`. On Dinghy Cloud, imported files count toward the workspace's storage, and go 12 months after their import. A file that does not fit is left out with the reason `storage_full`.
+
 ## Install and test visitors
 
 These routes help a person or a Full access key put the widget on a site. They are under `/v1/operator/workspaces/{workspaceId}`, and owners, admins and Full access keys can call them.
