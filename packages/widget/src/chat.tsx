@@ -944,9 +944,11 @@ function Chat({
       )}
     </EmailSlot>
   );
-  const emailAt = lines.findIndex((line) => line.fromVisitor);
+  const fromVisitor = lines.map((line) => line.fromVisitor);
+  const emailAt = fromVisitor.indexOf(true);
   // A message's buttons show until the visitor writes after it, or dismisses it.
-  const answeredAt = lines.map((line) => line.fromVisitor).lastIndexOf(true);
+  const answeredAt = fromVisitor.lastIndexOf(true);
+  const waiting = outbound.waiting.map((one) => ({ one, line: waitingLine(one) }));
   const lineChoices = (line: Line, index: number) => {
     const one = line.outbound;
     if (one === undefined || index < answeredAt || outbound.isHidden(one.id)) return null;
@@ -996,50 +998,48 @@ function Chat({
               greeting={say("empty")}
             />
           )}
-          {lines.map((line, index) => (
-            <div
-              class={
-                line.fromVisitor !== lines[index - 1]?.fromVisitor || startsRun(lines, index)
-                  ? "entry turn"
-                  : "entry"
-              }
-              key={line.id}
-              data-seq={line.seq?.toString()}
-            >
-              <ChatLine
-                line={line}
-                showAuthor={startsRun(lines, index)}
-                onView={() => setViewing(line.id)}
-                onUploadError={refreshUploads}
-                onRetry={() => sendText(line)}
-                onReply={
-                  line.fromVisitor ||
-                  line.note ||
-                  line.gone ||
-                  line.seq === null ||
-                  !openConversation
-                    ? undefined
-                    : () => {
-                        if (sendingFiles.current) return;
-                        cancelFileRetry();
-                        setQuoting(quoteOfReply(line));
-                        input.current?.focus();
-                      }
-                }
-              />
-              {lineChoices(line, index)}
-              {index === emailAt && emailInLog}
-            </div>
-          ))}
+          {lines.map((line, index) => {
+            const previous = lines[index - 1];
+            const showAuthor = startsRun(line, previous);
+            const newTurn = line.fromVisitor !== previous?.fromVisitor || showAuthor;
+            return (
+              <div
+                class={newTurn ? "entry turn" : "entry"}
+                key={line.id}
+                data-seq={line.seq?.toString()}
+              >
+                <ChatLine
+                  line={line}
+                  showAuthor={showAuthor}
+                  onView={() => setViewing(line.id)}
+                  onUploadError={refreshUploads}
+                  onRetry={() => sendText(line)}
+                  onReply={
+                    line.fromVisitor ||
+                    line.note ||
+                    line.gone ||
+                    line.seq === null ||
+                    !openConversation
+                      ? undefined
+                      : () => {
+                          if (sendingFiles.current) return;
+                          cancelFileRetry();
+                          setQuoting(quoteOfReply(line));
+                          input.current?.focus();
+                        }
+                  }
+                />
+                {lineChoices(line, index)}
+                {index === emailAt && emailInLog}
+              </div>
+            );
+          })}
           {emailAt === -1 && emailInLog}
-          {outbound.waiting.map((one, index) => (
+          {waiting.map(({ one, line }, index) => (
             <Fragment key={one.id}>
               <ChatLine
-                line={waitingLine(one)}
-                showAuthor={startsRun(
-                  [...lines, ...outbound.waiting.map(waitingLine)],
-                  lines.length + index,
-                )}
+                line={line}
+                showAuthor={startsRun(line, waiting[index - 1]?.line ?? lines.at(-1))}
                 onView={() => {}}
                 onUploadError={refreshUploads}
                 onRetry={() => {}}

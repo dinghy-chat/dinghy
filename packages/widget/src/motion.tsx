@@ -1,3 +1,4 @@
+/** @jsxImportSource preact */
 import type { ComponentChildren, RefObject } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 

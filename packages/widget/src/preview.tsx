@@ -166,7 +166,7 @@ function OpenPreview({ appearance, sample, outbound }: PreviewProps) {
               <div class="entry turn" key={line.id}>
                 <ChatLine
                   line={line}
-                  showAuthor={startsRun(lines, index)}
+                  showAuthor={startsRun(line, lines[index - 1])}
                   onView={ignore}
                   onUploadError={ignore}
                   onRetry={ignore}

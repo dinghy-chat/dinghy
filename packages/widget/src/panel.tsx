@@ -235,10 +235,8 @@ export const sayer =
   };
 
 /** Whether this line is a reply that follows the visitor or another author, so it names who. */
-export function startsRun(lines: Line[], index: number): boolean {
-  const author = lines[index]?.author ?? null;
-  const before = lines[index - 1]?.author ?? null;
-  return author !== null && author.id !== before?.id;
+export function startsRun(line: Line, previous: Line | undefined): boolean {
+  return line.author !== null && line.author.id !== previous?.author?.id;
 }
 
 /** Whether the panel shows the email form and the message box. */

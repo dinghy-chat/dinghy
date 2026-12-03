@@ -9,12 +9,16 @@ export function useReading(shown: boolean, delivered: bigint) {
   const [seen, setSeen] = useState(0n);
 
   useLayoutEffect(() => {
+    if (!shown) {
+      follows.current = true;
+      setFollowing(true);
+      return;
+    }
     const element = log.current;
-    if (!shown || !element) return;
+    if (!element) return;
     const history = element.firstElementChild;
     if (!history) return;
-    function measure() {
-      if (!element || !history) return;
+    const measure = () => {
       const bottom = element.getBoundingClientRect().bottom;
       const entries = history.querySelectorAll<HTMLElement>("[data-seq]");
       let low = 0;
@@ -26,18 +30,17 @@ export function useReading(shown: boolean, delivered: bigint) {
       }
       const seq = BigInt(entries[low - 1]?.dataset.seq ?? 0);
       setSeen(seq < delivered ? seq : delivered);
-    }
-    function layout() {
-      if (follows.current && element) element.scrollTop = element.scrollHeight;
+    };
+    const layout = () => {
+      if (follows.current) element.scrollTop = element.scrollHeight;
       measure();
-    }
-    function scroll() {
-      if (!element) return;
+    };
+    const scroll = () => {
       follows.current =
         element.scrollHeight - element.clientHeight - element.scrollTop <= FOLLOW_DISTANCE_PX;
       setFollowing(follows.current);
       measure();
-    }
+    };
     layout();
     const observer = new ResizeObserver(layout);
     observer.observe(element);
@@ -49,11 +52,5 @@ export function useReading(shown: boolean, delivered: bigint) {
     };
   }, [shown, delivered]);
 
-  useLayoutEffect(() => {
-    if (!shown) {
-      follows.current = true;
-      setFollowing(true);
-    }
-  }, [shown]);
   return { log, following, seen };
 }
