@@ -50,7 +50,9 @@ test("tests run against the real Postgres and Valkey: only the mobile app mocks 
 });
 
 test("a TODO or FIXME names its issue, such as TODO(#123)", () => {
-  const files = tracked(...SOURCE, "*.css", "*.sh", "*.yml", "*.yaml");
+  const files = tracked(...SOURCE, "*.css", "*.sh", "*.yml", "*.yaml").filter(
+    (file) => file !== "tests/repository-rules.test.ts",
+  );
   expect(matches(files, /\b(?:TODO|FIXME|XXX)\b(?!\(#\d+\))/)).toEqual([]);
 });
 
