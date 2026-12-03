@@ -56,12 +56,14 @@ function alertLines({ visitor, ...said }: AlertDetails): [string, string, string
 
 /**
  * An alert as Telegram's HTML: the bold line and the words first, because a phone's preview shows
- * only the first lines, then what is known of the visitor. Every value that is not a fixed string
- * is escaped.
+ * only the first lines, then what is known of the visitor. The words are a quote and the facts are
+ * in italics, so the facts never read as part of the message. Every value that is not a fixed
+ * string is escaped.
  */
 export function telegramAlertHtml({ title, details }: PushPayload): string {
   if (details === undefined) return `<b>${escapeHtml(title)}</b>\n${text.testWorks}`;
   const [heading, about, words] = alertLines(details);
   const first = `<b>${escapeHtml(heading)}</b>${SEPARATOR}${escapeHtml(title)}`;
-  return about === "" ? `${first}\n${words}` : `${first}\n${words}\n\n${about}`;
+  const quoted = `${first}\n<blockquote>${words}</blockquote>`;
+  return about === "" ? quoted : `${quoted}\n<i>${about}</i>`;
 }
