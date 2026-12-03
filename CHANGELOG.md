@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.64.0] - 2026-12-03
+
 ### Added
 
 - Operators can get their alerts in their own Telegram chat. In **Settings > Notifications**, **Connect Telegram** opens the bot, and the chat then gets visitors' messages, handoffs and mentions, with a button that opens the conversation. A self-hosted server turns it on with a bot from @BotFather in the new `TELEGRAM_ALERT_BOT_TOKEN` setting.
@@ -956,7 +958,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.63.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.64.0...HEAD
+[0.64.0]: https://github.com/dinghy-chat/dinghy/compare/v0.63.0...v0.64.0
 [0.63.0]: https://github.com/dinghy-chat/dinghy/compare/v0.62.1...v0.63.0
 [0.62.1]: https://github.com/dinghy-chat/dinghy/compare/v0.62.0...v0.62.1
 [0.62.0]: https://github.com/dinghy-chat/dinghy/compare/v0.61.0...v0.62.0
