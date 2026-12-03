@@ -69,3 +69,7 @@ test("the widget has no runtime dependency", () => {
   const widget = JSON.parse(readFileSync("packages/widget/package.json", "utf8"));
   expect(widget.dependencies ?? {}).toEqual({});
 });
+
+test("the maintainers' private notes stay out of this repository", () => {
+  expect(tracked("CLAUDE.local.md", "docs/plans", "ops")).toEqual([]);
+});
