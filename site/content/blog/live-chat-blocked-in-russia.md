@@ -35,8 +35,11 @@ The idea is a server that visitors in Russia can reach, which passes the widget'
 
 1. Pick a server that the affected visitors can reach. If your site is hosted in Russia, its server works.
 2. Point a subdomain, such as `chat.yoursite.ru`, at that server.
-3. Install a TLS certificate for that name.
-4. Add this to nginx. Change the certificate paths to yours. On Debian and Ubuntu, the CA bundle is at the path shown.
+3. Add one of the configs below, for nginx or Caddy.
+
+### With nginx
+
+Install a TLS certificate for the subdomain, then add this to nginx. Change the certificate paths to yours. On Debian and Ubuntu, the CA bundle is at the path shown.
 
 ```nginx
 server {
@@ -68,7 +71,31 @@ server {
 
 The proxy passes only the widget's paths. `client_max_body_size` lets visitors upload files up to Dinghy's 10 MB limit. The chat stays open on one long response, and Dinghy sends a ping on it every 25 seconds, so a 120-second `proxy_read_timeout` is enough. [How Dinghy keeps live chat open](/blog/sse-behind-cloudflare) explains the stream.
 
-Then, in your widget tag, change only the host in `src` to your subdomain. Keep `/widget/loader.js`, your `data-key` and the other attributes:
+### With Caddy
+
+Caddy gets the TLS certificate for the subdomain by itself:
+
+```
+chat.yoursite.ru {
+	@widget path /widget/* /v1/widget/*
+	handle @widget {
+		reverse_proxy https://app.dinghy.chat {
+			header_up Host app.dinghy.chat
+		}
+	}
+	respond 404
+}
+```
+
+Caddy streams the chat without buffering and sets no upload size limit, so this is all it needs. We tested it with Caddy 2.10: the chat stayed open for over two minutes and the pings came through.
+
+### With a CDN in Russia
+
+If you have no server in Russia, a CDN with servers there can do the same job. Yandex Cloud CDN and Selectel CDN are two. Point it at `app.dinghy.chat` and turn caching off. We have not tested one, so check that the chat stays open for a few minutes and that replies arrive.
+
+### Then change the widget tag
+
+In your widget tag, change only the host in `src` to your subdomain. Keep `/widget/loader.js`, your `data-key` and the other attributes:
 
 ```html
 <script src="https://chat.yoursite.ru/widget/loader.js" data-key="wk_your_public_key" async></script>
