@@ -4,8 +4,8 @@ import { expect, test } from "vitest";
 
 // Rules that AGENTS.md used to state in prose. Each check names the rule in its failure.
 const tracked = (...patterns: string[]) =>
-  execFileSync("git", ["ls-files", "--", ...patterns], { encoding: "utf8" })
-    .split("\n")
+  execFileSync("git", ["ls-files", "-z", "--", ...patterns], { encoding: "utf8" })
+    .split("\0")
     .filter((file) => file !== "" && existsSync(file));
 
 /** Each line that matches, as `path:line: text`, or as `path:line` when `quote` is false. */
@@ -65,7 +65,7 @@ test("a TODO or FIXME names its issue, such as TODO(#123)", () => {
 
 test("no secret has a default or an example value", () => {
   const name = "[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PRIVATE_KEY|ACCESS_KEY|API_KEY)[A-Z0-9_]*";
-  const credentials = "[a-z][a-z0-9+.-]*://[^/@\\s:$]+:[^/@\\s$]+@";
+  const credentials = "[\"']?[a-z][a-z0-9+.-]*://[^/@\\s$]+@";
   const example = new RegExp(`^(?:# *)?(?:${name}=.|[A-Z0-9_]+=${credentials})`);
   expect(matches(["settings.example"], example, false)).toEqual([]);
   const defaulted = new RegExp(`\\$\\{(?:${name}:?-[^}]|[A-Z0-9_]+:?-${credentials})`);
