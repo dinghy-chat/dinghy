@@ -238,6 +238,31 @@ describe("the Crisp source", () => {
     expect(items.some((item) => item.kind === "contact" && item.attributes.company)).toBe(false);
   });
 
+  test("a message Crisp's Free plan hid, sent as x's, stays out and clears an earlier copy", async () => {
+    const tool = fakeTool(
+      new Map([
+        ...routes(),
+        [
+          `${SITE}/conversation/session_aa/messages`,
+          ok([
+            message({ content: "xxxxx x xxxx xxx", timestamp: 1_700_000_001_000, fingerprint: 11 }),
+            message({ content: "Thanks, xx works", timestamp: 1_700_000_002_000, fingerprint: 12 }),
+          ]),
+        ],
+      ]),
+    );
+    const { items } = await readAll(["conversations"], tool);
+    expect(items.filter((item) => item.kind === "removedMessage")).toEqual([
+      { kind: "removedMessage", sourceId: "session_aa/11" },
+    ]);
+    expect(items.filter((item) => item.kind === "message").map((item) => item.sourceId)).toEqual([
+      "session_aa/12",
+    ]);
+    expect(items.filter((item) => item.kind === "skipped")).toEqual([
+      { kind: "skipped", name: "Messages older than 30 days", reason: "hidden_by_tool" },
+    ]);
+  });
+
   test("a long thread comes in pages of at most 100 messages, each read before the last", async () => {
     const long = Array.from({ length: 150 }, (_, index) =>
       message({ content: `m${index}`, timestamp: 1_000 + index, fingerprint: index }),

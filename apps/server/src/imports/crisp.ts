@@ -149,11 +149,26 @@ const FILE_TYPES = new Set(["file", "animation", "audio"]);
 /** The message types the visitor saw. Any other, such as `note`, stays a note. */
 const PUBLIC_TYPES = new Set(["text", "file", "animation", "audio", "picker", "field", "carousel"]);
 
+/**
+ * Crisp's Free plan hides messages older than 30 days. Its API sends such a message with each letter
+ * turned into an "x", which is not the visitor's text.
+ */
+const isHidden = (text: string) => /^x[x\s]*$/.test(text.trim());
+
+/** What the summary lists once for the messages Crisp hid. */
+const HIDDEN: Imported = {
+  kind: "skipped",
+  name: "Messages older than 30 days",
+  reason: "hidden_by_tool",
+};
+
 function messageItem(sessionId: string, message: CrispMessage): Imported | null {
   const sourceId = `${sessionId}/${message.fingerprint}`;
   const file = FILE_TYPES.has(message.type) ? FileContent.safeParse(message.content) : null;
   const text = file === null ? messageText(message) : "";
   if (message.type === "event" || text === null || file?.success === false) return null;
+  // A hidden message also clears the copy of it that an earlier import saved.
+  if (isHidden(text)) return { kind: "removedMessage", sourceId };
   const isBot = message.from === "operator" && (message.origin ?? "").startsWith("urn:");
   return {
     kind: "message",
@@ -218,6 +233,7 @@ async function conversationsPage(
     .slice(0, PAGE_MESSAGES_MAX);
   const oldest = newest.at(-1)?.timestamp;
   const items = newest.flatMap((message) => messageItem(sessionId, message) ?? []);
+  if (items.some((item) => item.kind === "removedMessage")) items.push(HIDDEN);
   if (oldest !== undefined) return { items, next: { ...at, before: oldest } };
   if (at.index + 1 < at.sessions.length)
     return { items, next: { ...at, index: at.index + 1, before: null } };

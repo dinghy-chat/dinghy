@@ -598,6 +598,37 @@ describe("who sees imported history", () => {
     expect((await rowsOf(space.id)).contacts).toBe(0);
   });
 
+  test("a message the tool removed or hid is not shown, and a thread with none left is not listed", async () => {
+    const { space, call } = await team();
+    const email = `jo-${randomUUID()}@example.com`;
+    const seeded = await seedHistory(space.id, { email, appUserId: null });
+    const started = await visitorStarts(app, space.publicKey, "Hi again");
+    await owner.update(visitor).set({ email }).where(eq(visitor.id, started.visitorId));
+    const emptied = (body: string) =>
+      owner
+        .update(importedMessage)
+        .set({ body: "" })
+        .where(and(eq(importedMessage.workspaceId, space.id), eq(importedMessage.body, body)));
+    const listed = async () =>
+      (
+        (await (await call("GET", `/contacts/${started.visitorId}/imported`)).json()) as {
+          conversations: { id: string; messageCount: number }[];
+        }
+      ).conversations;
+
+    await emptied("Secret note");
+    expect(await listed()).toEqual([
+      expect.objectContaining({ id: seeded.conversationId, messageCount: 1 }),
+    ]);
+    const thread = (await (
+      await call("GET", `/imported-conversations/${seeded.conversationId}`)
+    ).json()) as { messages: { body: string }[] };
+    expect(thread.messages.map((one) => one.body)).toEqual(["Old refund question"]);
+
+    await emptied("Old refund question");
+    expect(await listed()).toEqual([]);
+  });
+
   test("an imported file downloads through its signed address only", async () => {
     const { space, email, start, call } = await team();
     crisp(email);

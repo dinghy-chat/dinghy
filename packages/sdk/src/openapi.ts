@@ -8625,7 +8625,8 @@ export interface components {
           | "no_identity"
           | "file_unavailable"
           | "file_not_allowed"
-          | "storage_full";
+          | "storage_full"
+          | "hidden_by_tool";
       }[];
       /** @description Why it failed: `workspace_closed`, `key_unreadable`, `write_failed`, or the tool's own message. */
       error: string | null;

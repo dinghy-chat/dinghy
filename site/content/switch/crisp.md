@@ -59,6 +59,8 @@ You need to be an owner or admin of your Dinghy workspace.
 
 Click **Check** to see what Dinghy finds. Choose contacts, conversations and labels. Crisp stores no user IDs from your app, so Dinghy matches contacts by email.
 
+On the Free plan, Crisp hides messages older than 30 days. Its API sends each one with every letter changed to "x". Dinghy leaves those messages out and lists them in the summary. Crisp's paid plans keep the full history.
+
 Dinghy matches teammates by email. Use **Invite** for the others before you start.
 
 For shortcuts, choose **A CSV file**. Set your business hours in Dinghy.

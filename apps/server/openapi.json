@@ -2787,7 +2787,8 @@
                     "no_identity",
                     "file_unavailable",
                     "file_not_allowed",
-                    "storage_full"
+                    "storage_full",
+                    "hidden_by_tool"
                   ]
                 }
               },

@@ -231,6 +231,11 @@ async function checkedFile(bytes: Uint8Array, name: string) {
   return allowed === null ? null : { data: bytes, contentType: FILE_TYPE, name: allowed };
 }
 
+/** One row for each name and reason, so a reason a tool repeats on every page is listed once. */
+const uniqueSkips = (rows: Skipped[]) => [
+  ...new Map(rows.map((row) => [`${row.reason}\n${row.name}`, row])).values(),
+];
+
 type Download = (url: string, maxBytes: number) => Promise<Uint8Array>;
 
 /**
@@ -341,7 +346,10 @@ async function commitPage(
     }
     const written = await writePage(tx, job, page.items, staged, runner.limits);
     await queueDeletions(tx, workspaceId, written.unused);
-    const skipped = [...row.skipped, ...fileSkips, ...written.skipped].slice(0, SKIPPED_MAX);
+    const skipped = uniqueSkips([...row.skipped, ...fileSkips, ...written.skipped]).slice(
+      0,
+      SKIPPED_MAX,
+    );
     await tx
       .update(importJob)
       .set({

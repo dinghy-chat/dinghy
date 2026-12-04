@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- An import from Crisp now leaves out the messages that Crisp's Free plan hides after 30 days. Crisp's API sends them with every letter changed to "x", and Dinghy imported that text. Import again clears the copies an earlier import saved, and the summary lists them once. A message a tool removed or hid no longer shows as an empty line, and an imported conversation with no message left is not listed.
+
 ## [0.73.0] - 2026-12-03
 
 ### Added
