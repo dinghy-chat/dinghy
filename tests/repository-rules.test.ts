@@ -65,7 +65,7 @@ test("a TODO or FIXME names its issue, such as TODO(#123)", () => {
 
 test("no secret has a default or an example value", () => {
   const name = "[A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|PRIVATE_KEY|ACCESS_KEY|API_KEY)[A-Z0-9_]*";
-  const credentials = "[\"']?[a-z][a-z0-9+.-]*://[^/@\\s$]+@";
+  const credentials = "[\"']?[a-z][a-z0-9+.-]*://[^/?#@\\s$]+@";
   const example = new RegExp(`^(?:# *)?(?:${name}=.|[A-Z0-9_]+=${credentials})`);
   expect(matches(["settings.example"], example, false)).toEqual([]);
   const defaulted = new RegExp(`\\$\\{(?:${name}:?-[^}]|[A-Z0-9_]+:?-${credentials})`);
