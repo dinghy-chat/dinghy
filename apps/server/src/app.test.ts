@@ -206,7 +206,10 @@ describe("/v1", () => {
 
   test("the committed OpenAPI spec is up to date", async () => {
     const committed = readFileSync(new URL("../openapi.json", import.meta.url), "utf8");
-    expect(JSON.parse(committed)).toEqual(await openApiDocument());
+    expect(
+      JSON.parse(committed),
+      "Run bun run openapi:generate, then bun x biome format --write apps/server/openapi.json",
+    ).toEqual(await openApiDocument());
   });
 
   test("the OpenAPI spec lists the answers that the middleware gives", async () => {

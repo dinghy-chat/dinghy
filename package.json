@@ -21,7 +21,7 @@
     "seed": "node apps/server/scripts/seed.ts",
     "dev:services": "docker compose -f compose.dev.yaml up -d --wait",
     "db:generate": "cd apps/server && bun x drizzle-kit generate",
-    "db:check": "cd apps/server && bun x drizzle-kit generate && git diff --exit-code --quiet -- drizzle && test -z \"$(git status --porcelain -- drizzle)\"",
+    "db:check": "cd apps/server && bun x drizzle-kit generate && { git diff --exit-code --quiet -- drizzle && test -z \"$(git status --porcelain -- drizzle)\" || { echo 'The schema changed without a migration. Run bun run db:generate and commit apps/server/drizzle.' >&2; exit 1; }; }",
     "docs:build": "node site/build-docs.ts",
     "og:build": "node site/build-og.ts",
     "openapi:generate": "node apps/server/scripts/openapi.ts",
