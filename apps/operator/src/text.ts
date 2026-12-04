@@ -2212,7 +2212,7 @@ Ask me before you change anything outside the install. Never ask for a secret or
   importCrispBrings:
     "Brings contacts, conversations with their notes and files, and labels from Crisp’s segments.",
   importCrispCannot:
-    "Crisp’s API has no saved replies. Export your Crisp shortcuts, then bring them with A CSV file.",
+    "Crisp’s API has no saved replies. Export your Crisp shortcuts, then bring them with A CSV file. Crisp’s Free plan hides messages older than 30 days, so they stay in Crisp.",
   importCrispStep1: "In Crisp, open Settings > Workspace Settings > Advanced configuration.",
   importCrispStep2: "Under API Token, click Generate Token.",
   importCrispStep3: "Copy the website ID, the token identifier and the key into the boxes below.",
@@ -2483,6 +2483,7 @@ Ask me before you change anything outside the install. Never ask for a secret or
   importSkipFileUnavailable: "The tool could not send this file.",
   importSkipFileNotAllowed: "Dinghy does not take this type of file.",
   importSkipStorageFull: "The workspace’s storage is full.",
+  importSkipHiddenByTool: "The tool hides them on your plan, so they stayed there.",
   importErrorWorkspaceClosed: "The workspace closed, so the import stopped.",
   importErrorKeyUnreadable: "Dinghy could not read the key. Import again and enter it again.",
   importErrorWriteFailed: "Dinghy could not save what came in. Import again to go on.",

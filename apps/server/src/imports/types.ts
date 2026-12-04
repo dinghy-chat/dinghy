@@ -24,6 +24,7 @@ export const SKIP_REASONS = [
   "file_unavailable",
   "file_not_allowed",
   "storage_full",
+  "hidden_by_tool",
 ] as const;
 export type SkipReason = (typeof SKIP_REASONS)[number];
 

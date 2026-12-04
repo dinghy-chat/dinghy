@@ -244,6 +244,18 @@ async function matchedContacts(tx: Transaction, workspaceId: string, visitorId: 
     .orderBy(desc(importedContact.createdAt));
 }
 
+/**
+ * A message the tool removed or hid keeps no text, and one with no file left shows nothing. SQL for
+ * a message row aliased `m`.
+ */
+const SHOWN = sql.raw(`(m.body <> '' or exists (select 1 from imported_file f
+  where f.workspace_id = m.workspace_id and f.message_id = m.id))`);
+
+/** The conversation has a message to show. */
+const hasShownMessage = (workspaceId: string) =>
+  sql`exists (select 1 from ${importedMessage} m where m.workspace_id = ${workspaceId}
+    and m.conversation_id = ${importedConversation.id} and ${SHOWN})`;
+
 const conversationColumns = (workspaceId: string) => ({
   id: importedConversation.id,
   source: importedConversation.source,
@@ -254,7 +266,8 @@ const conversationColumns = (workspaceId: string) => ({
   contactName: importedContact.name,
   contactEmail: importedContact.email,
   messageCount: sql<number>`(select count(*)::int from ${importedMessage} m
-    where m.workspace_id = ${workspaceId} and m.conversation_id = ${importedConversation.id})`,
+    where m.workspace_id = ${workspaceId} and m.conversation_id = ${importedConversation.id}
+      and ${SHOWN})`,
   preview: sql<string | null>`(select left(m.body, ${PREVIEW_MAX}) from ${importedMessage} m
     where m.workspace_id = ${workspaceId} and m.conversation_id = ${importedConversation.id}
       and not m.note and m.body <> ''
@@ -300,6 +313,7 @@ async function conversationsOf(tx: Transaction, workspaceId: string, contactIds:
           inArray(importedConversation.contactId, contactIds),
           inArray(importedConversation.id, joined),
         ),
+        hasShownMessage(workspaceId),
       ),
     )
     .orderBy(desc(importedConversation.startedAt))
@@ -413,6 +427,7 @@ export async function searchImported(
           ilike(importedContact.name, pattern),
           ilike(importedContact.email, pattern),
         ),
+        hasShownMessage(workspaceId),
       ),
     )
     .orderBy(desc(importedConversation.startedAt))
@@ -457,6 +472,9 @@ async function threadPage(
       and(
         eq(importedMessage.workspaceId, workspaceId),
         eq(importedMessage.conversationId, conversationId),
+        sql`(${importedMessage.body} <> '' or exists (select 1 from ${importedFile} f
+          where f.workspace_id = ${importedMessage.workspaceId}
+            and f.message_id = ${importedMessage.id}))`,
         ...(afterPosition === undefined || afterId === undefined
           ? []
           : [
