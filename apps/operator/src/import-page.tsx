@@ -184,12 +184,14 @@ function KeyForm({
   );
 }
 
+const AND_LIST = new Intl.ListFormat(undefined, { type: "conjunction" });
+
+/** What Check found, such as "Found 100 contacts and 1 teammate. Dinghy counts conversations as it imports them." */
 function estimates(offered: ImportKind[], preview: ImportPreview) {
-  const counts = offered.map((kind) => {
+  const unknown = offered.filter((kind) => preview.counts[kind] == null);
+  const counts = offered.flatMap((kind) => {
     const count = preview.counts[kind];
-    return count === null || count === undefined
-      ? t("importCountUnknown", { kind: t(KIND_TEXT[kind]) })
-      : countText(kind, count);
+    return count == null ? [] : [countText(kind, count)];
   });
   const teammates = preview.teammates.length;
   if (teammates > 0) {
@@ -199,7 +201,14 @@ function estimates(offered: ImportKind[], preview: ImportPreview) {
       }),
     );
   }
-  return counts.join(", ");
+  const found = counts.length > 0 ? t("importFound", { list: AND_LIST.format(counts) }) : "";
+  const later =
+    unknown.length > 0
+      ? t("importCountedLater", {
+          kinds: AND_LIST.format(unknown.map((kind) => t(KIND_TEXT[kind]).toLowerCase())),
+        })
+      : "";
+  return [found, later].filter(Boolean).join(" ");
 }
 
 function KindPicker({
@@ -362,7 +371,7 @@ function ImportOptions({
   return (
     <div className="stack">
       <h3>{t(tool.name)}</h3>
-      <p>{t("importFound", { list: estimates(offered, preview) })}</p>
+      <p>{estimates(offered, preview)}</p>
       <KindPicker offered={offered} bring={bring} onChange={setBring} />
       {preview.sampleAppUserIds.length > 0 && (
         <UserIdQuestion
