@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.73.1] - 2026-12-04
+
 ### Fixed
 
 - An import from Crisp now leaves out the messages that Crisp's Free plan hides after 30 days. Crisp's API sends them with every letter changed to "x", and Dinghy imported that text. Import again clears the copies an earlier import saved, and the summary lists them once. A message a tool removed or hid no longer shows as an empty line, and an imported conversation with no message left is not listed.
@@ -1021,7 +1023,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.73.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.73.1...HEAD
+[0.73.1]: https://github.com/dinghy-chat/dinghy/compare/v0.73.0...v0.73.1
 [0.73.0]: https://github.com/dinghy-chat/dinghy/compare/v0.72.0...v0.73.0
 [0.72.0]: https://github.com/dinghy-chat/dinghy/compare/v0.71.0...v0.72.0
 [0.71.0]: https://github.com/dinghy-chat/dinghy/compare/v0.70.0...v0.71.0
