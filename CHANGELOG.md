@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- Check in **Settings > Import** says what it found in a sentence, such as "Found 100 contacts and 1 teammate. Dinghy counts conversations as it imports them."
+
 ## [0.73.1] - 2026-12-04
 
 ### Fixed

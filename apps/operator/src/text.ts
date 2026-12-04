@@ -2426,7 +2426,7 @@ Ask me before you change anything outside the install. Never ask for a secret or
   importRunning: "An import is running. Cancel it or wait for it to end.",
   importFileTooBig: "This file is too big. Split it into files under 5 MB.",
   importFound: "Found {list}.",
-  importCountUnknown: "{kind}: counted as it runs",
+  importCountedLater: "Dinghy counts {kinds} as it imports them.",
   importTeammatesOne: "{count} teammate",
   importTeammatesMany: "{count} teammates",
   importBring: "What to bring",
