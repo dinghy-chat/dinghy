@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.75.0] - 2026-12-05
+
 ### Changed
 
 - The sound for a new message is a short rising chord of three notes, in place of the two-note chime. The widget and the operator app both play it.
@@ -1038,7 +1040,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.74.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.75.0...HEAD
+[0.75.0]: https://github.com/dinghy-chat/dinghy/compare/v0.74.0...v0.75.0
 [0.74.0]: https://github.com/dinghy-chat/dinghy/compare/v0.73.1...v0.74.0
 [0.73.1]: https://github.com/dinghy-chat/dinghy/compare/v0.73.0...v0.73.1
 [0.73.0]: https://github.com/dinghy-chat/dinghy/compare/v0.72.0...v0.73.0
