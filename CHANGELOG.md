@@ -7,7 +7,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 ### Changed
 
 - The sound for a new message is a short rising chord of three notes, in place of the two-note chime. The widget and the operator app both play it.
-- In the operator app, an image or a file you attach, paste or drop waits above the reply box until you press Send, so you can add words or remove it first. It goes before the words, and a note never carries it.
+- In the operator app, an image or a file you attach, paste or drop waits above the reply box until you press Send, so you can add words or remove it first. It goes before the words, and a note never carries it. A bot's edited suggestion sent with a file goes as your own reply.
 
 ### Fixed
 

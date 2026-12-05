@@ -286,8 +286,7 @@ export function Thread({
   // does, as in a conversation that closed meanwhile.
   const [editedDraft, setEditingDraft] = useState<SuggestedReply | null>(null);
   const editingDraft = mode === "reply" ? editedDraft : null;
-  // A bot's draft goes as it is sent now, with no files: they wait for the operator's own reply.
-  const uploadsOn = !readOnly && !suspended && mode === "reply" && editingDraft === null;
+  const uploadsOn = !readOnly && !suspended && mode === "reply";
   const stageFiles = (files: Iterable<File>) => {
     // Once, before the loop, so a good file cannot erase the warning about the one before it.
     setProblem(null);
@@ -357,7 +356,9 @@ export function Thread({
   /** Who wrote a line, as this thread names them. */
   const authorOf = (line: Line) => (line.fromVisitor ? visitorName : replyAuthor(line, meId));
   const send = (body: string, picked: ReadonlyMap<string, string>) => {
-    if (editingDraft !== null) {
+    // A note never carries the files: they would reach the visitor.
+    const files = uploadsOn ? staged.map((one) => one.file) : [];
+    if (editingDraft !== null && files.length === 0) {
       // The composer emptied itself, so a failure puts the text back. A draft replaced or discarded
       // meanwhile lets go of it, and the next Send sends the text as the operator's own reply.
       return void suggestions.send(editingDraft, body).then((outcome) => {
@@ -367,10 +368,13 @@ export function Thread({
         if (outcome === "gone") setProblem("draftGone");
       });
     }
-    // A note never carries the files: they would reach the visitor.
-    const files = uploadsOn ? staged.map((one) => one.file) : [];
     if (uploadsOn) setStaged(() => []);
     setProblem(null);
+    // With files, an edited draft goes as the operator's own reply, after them, in place of the draft.
+    if (editingDraft !== null) {
+      setEditingDraft(null);
+      void suggestions.discard(editingDraft);
+    }
     // Only words carry the quote, so files sent alone leave it in the box.
     if (body === "") return void thread.send(files, null);
     void thread.send(files, {

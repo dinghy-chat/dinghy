@@ -257,7 +257,7 @@ export function useThreadLines({
    * Sends the staged files, then the reply or the note that only the team sees, which alerts the
    * members it mentions. Each line shows at once, so the log keeps its height when the server
    * confirms it. One at a time, so the visitor gets them in the order the operator sees them: after
-   * a failure, the rest wait for Retry. True when every line went.
+   * a failure, the rest wait for Retry.
    */
   const send = async (files: File[], text: OutgoingText | null) => {
     const lines: Line[] = files.map((file) => ({
@@ -278,9 +278,8 @@ export function useThreadLines({
         lines.slice(index + 1).map((rest) => rest.id),
         "failed",
       );
-      return false;
+      return;
     }
-    return true;
   };
 
   /** Puts a line the server sent back in its place. */
