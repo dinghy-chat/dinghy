@@ -27,6 +27,7 @@ import { failureText } from "./ui.tsx";
 /** The words of a send, which go after its files. */
 interface OutgoingText {
   body: string;
+  quote: Quote | null;
   isNote: boolean;
   mentions: string[];
   preview: LinkPreview | null;
@@ -191,10 +192,14 @@ export function useThreadLines({
     reloadAll();
   };
 
-  const deliver = async ({ id, body, file, preview, replyTo, kind, mentions }: Line) => {
+  const mark = (ids: string[], status: Line["status"]) =>
     setLines((current) =>
-      current.map((line) => (line.id === id ? { ...line, status: "sending" } : line)),
+      current.map((line) => (ids.includes(line.id) ? { ...line, status } : line)),
     );
+
+  /** Sends a line and says whether the server took it. */
+  const deliver = async ({ id, body, file, preview, replyTo, kind, mentions }: Line) => {
+    mark([id], "sending");
     const replyToId = replyTo?.id ?? undefined;
     try {
       const sent =
@@ -203,19 +208,19 @@ export function useThreadLines({
           : await api.replyUpload(conversationId, id, file, replyToId);
       setLines((current) => merge(current, sent));
       onChanged();
+      return true;
     } catch (error) {
       if (file !== undefined && error instanceof ApiError && REFUSED.includes(error.status)) {
         setProblem(
           error.code === "storage_full" ? "storageFull" : refusalProblem(error.code, file),
         );
         setLines((current) => current.filter((line) => line.id !== id));
-        return;
+        return false;
       }
       if (error instanceof ApiError && error.code === "invalid_reply_to")
         setProblem("quoteInvalid");
-      setLines((current) =>
-        current.map((line) => (line.id === id ? { ...line, status: "failed" } : line)),
-      );
+      mark([id], "failed");
+      return false;
     }
   };
 
@@ -251,22 +256,31 @@ export function useThreadLines({
   /**
    * Sends the staged files, then the reply or the note that only the team sees, which alerts the
    * members it mentions. Each line shows at once, so the log keeps its height when the server
-   * confirms it. One at a time, so the visitor gets them in the order the operator sees them.
+   * confirms it. One at a time, so the visitor gets them in the order the operator sees them: after
+   * a failure, the rest wait for Retry. True when every line went.
    */
-  const send = async (files: File[], quote: Quote | null, text: OutgoingText | null) => {
-    const lines: Line[] = files.map((file, index) => ({
-      ...pending("", text === null && index === 0 ? quote : null, isImage(file) ? "image" : "file"),
+  const send = async (files: File[], text: OutgoingText | null) => {
+    const lines: Line[] = files.map((file) => ({
+      ...pending("", null, isImage(file) ? "image" : "file"),
       file,
     }));
     if (text !== null) {
-      const { body, isNote, mentions, preview } = text;
+      const { body, quote, isNote, mentions, preview } = text;
       lines.push({
         ...pending(body, quote, isNote ? "note" : "text", mentions),
         ...(preview !== null && { preview, link: previewCard(preview) }),
       });
     }
     setLines((current) => [...current, ...lines]);
-    for (const line of lines) await deliver(line);
+    for (const [index, line] of lines.entries()) {
+      if (await deliver(line)) continue;
+      mark(
+        lines.slice(index + 1).map((rest) => rest.id),
+        "failed",
+      );
+      return false;
+    }
+    return true;
   };
 
   /** Puts a line the server sent back in its place. */

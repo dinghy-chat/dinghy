@@ -27,11 +27,13 @@ import { useDeviceSync } from "./notifications.tsx";
 import { Settings, type SettingsPage, settingsAddress, settingsInAddress } from "./settings.tsx";
 import { NEXT_ROW_KEY, ShortcutsDialog, useShortcuts } from "./shortcuts.tsx";
 import { Sidebar, type View } from "./sidebar.tsx";
+import type { StagedFile } from "./staged-files.tsx";
 import { t } from "./text.ts";
 import { Thread } from "./thread.tsx";
 import { VisitorsPage } from "./visitors.tsx";
 
 /** The views with an address of their own besides the Inbox and Settings, as `/contacts`. */
+const NO_FILES: StagedFile[] = [];
 const PAGES = ["contacts", "visitors", "analytics", "campaigns"] as const;
 /** The views that show one item at `/<view>/<id>`: a contact, or a campaign. */
 const ITEM_PAGES: ReadonlySet<View> = new Set(["contacts", "campaigns"]);
@@ -149,6 +151,8 @@ export function Inbox({
   useDeviceSync();
   const [filter, setFilter] = useState(filterInAddress);
   const [drafts, setDraft] = useDrafts(me.id, workspaceId);
+  // Files cannot go in stored drafts, so they stay in memory, by conversation.
+  const [staged, setStaged] = useState<Record<string, StagedFile[]>>({});
   // A notification opens the app on its conversation.
   const [selected, setSelected] = useState(() => linkedConversation(workspaceId));
   const { view, setView, settingsPage, setSettingsPage, itemId, setItemId } = useViews(setFilter);
@@ -469,6 +473,13 @@ export function Inbox({
                   meId={me.id}
                   draft={drafts[selected] ?? NO_DRAFT}
                   setDraft={(draft) => setDraft(selected, draft)}
+                  staged={staged[selected] ?? NO_FILES}
+                  setStaged={(update) =>
+                    setStaged((current) => ({
+                      ...current,
+                      [selected]: update(current[selected] ?? NO_FILES),
+                    }))
+                  }
                   members={members}
                   labels={labels}
                   onLabelAdded={data.reloadLabels}

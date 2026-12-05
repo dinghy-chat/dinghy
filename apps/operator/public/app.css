@@ -9526,7 +9526,11 @@ button.quote:hover {
   color: var(--mute);
   font: 650 13px / 1.3 var(--body);
 }
-/* A file that waits above the message box until the operator presses Send. */
+/* The files that wait above the message box until the operator presses Send. Many scroll. */
+.staged-files {
+  max-height: min(180px, 30vh);
+  overflow-y: auto;
+}
 .staged-file {
   display: flex;
   align-items: center;

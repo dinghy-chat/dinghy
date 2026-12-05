@@ -105,6 +105,8 @@ export function Thread({
   suspended,
   draft,
   setDraft,
+  staged,
+  setStaged,
   receiptsVersion,
   rewriteVersion,
   savedReplies,
@@ -127,6 +129,12 @@ export function Thread({
   /** The operator's unsent reply or note here. The inbox keeps it, so it outlives this thread. */
   draft: Draft;
   setDraft(draft: Draft): void;
+  /**
+   * The files the next reply sends. They wait for Send, so the operator can add words to them, and
+   * stay with the draft while another conversation is open.
+   */
+  staged: StagedFile[];
+  setStaged(update: (current: StagedFile[]) => StagedFile[]): void;
   members: Member[];
   labels: Label[];
   /** The operator added a label to the team from the picker. */
@@ -275,8 +283,6 @@ export function Thread({
   const mode: ComposeMode = closed || draft.isNote ? "note" : "reply";
   const uploadsOn = !readOnly && !suspended && mode === "reply";
   const [dropping, setDropping] = useState(false);
-  // The files the next reply sends. They wait for Send, so the operator can add words to them.
-  const [staged, setStaged] = useState<StagedFile[]>([]);
   const stageFiles = (files: Iterable<File>) => {
     // Once, before the loop, so a good file cannot erase the warning about the one before it.
     setProblem(null);
@@ -352,31 +358,32 @@ export function Thread({
   const send = (body: string, picked: ReadonlyMap<string, string>) => {
     // A note never carries the files: they would reach the visitor.
     const files = uploadsOn ? staged.map((one) => one.file) : [];
-    if (uploadsOn) setStaged([]);
+    if (uploadsOn) setStaged(() => []);
     if (editingDraft !== null && body !== "") {
-      void thread.send(files, null, null);
+      const chosen = editingDraft;
       // The composer emptied itself, so a failure puts the text back. A draft replaced or discarded
-      // meanwhile lets go of it, and the next Send sends the text as the operator's own reply.
-      return void suggestions.send(editingDraft, body).then((outcome) => {
-        if (outcome !== "failed") setEditingDraft(null);
-        if (outcome === "sent") return;
-        setDraft({ text: body, isNote: false });
-        if (outcome === "gone") setProblem("draftGone");
-      });
+      // meanwhile lets go of it, and the next Send sends the text as the operator's own reply. The
+      // files go first, and the draft waits for them.
+      return void thread
+        .send(files, null)
+        .then((sent) => (sent ? suggestions.send(chosen, body) : "failed"))
+        .then((outcome) => {
+          if (outcome !== "failed") setEditingDraft(null);
+          if (outcome === "sent") return;
+          setDraft({ text: body, isNote: false });
+          if (outcome === "gone") setProblem("draftGone");
+        });
     }
     setProblem(null);
-    void thread.send(
-      files,
-      quoting === null ? null : quoteOf(quoting, quoting.authorName ?? authorOf(quoting)),
-      body === ""
-        ? null
-        : {
-            body,
-            isNote: mode === "note",
-            mentions: mode === "note" ? mentionsIn(body, members, picked) : [],
-            preview: linkPreview.card,
-          },
-    );
+    // Only words carry the quote, so files sent alone leave it in the box.
+    if (body === "") return void thread.send(files, null);
+    void thread.send(files, {
+      body,
+      quote: quoting === null ? null : quoteOf(quoting, quoting.authorName ?? authorOf(quoting)),
+      isNote: mode === "note",
+      mentions: mode === "note" ? mentionsIn(body, members, picked) : [],
+      preview: linkPreview.card,
+    });
     setQuoting(null);
   };
   const editDraft = (chosen: SuggestedReply) => {

@@ -24,22 +24,27 @@ export function StagedFiles({
   files: StagedFile[];
   onRemove(id: string): void;
 }) {
-  return files.map(({ id, file }) => {
-    const remove = t("removeFile", { name: file.name });
-    return (
-      <div className="staged-file" key={id}>
-        {isImage(file) ? <Thumbnail file={file} /> : <Icon name="clip" size={18} />}
-        <span>{file.name}</span>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={remove}
-          title={remove}
-          onClick={() => onRemove(id)}
-        >
-          <Icon name="close" size={16} />
-        </button>
-      </div>
-    );
-  });
+  if (files.length === 0) return null;
+  return (
+    <div className="staged-files">
+      {files.map(({ id, file }) => {
+        const remove = t("removeFile", { name: file.name });
+        return (
+          <div className="staged-file" key={id}>
+            {isImage(file) ? <Thumbnail file={file} /> : <Icon name="clip" size={18} />}
+            <span>{file.name}</span>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={remove}
+              title={remove}
+              onClick={() => onRemove(id)}
+            >
+              <Icon name="close" size={16} />
+            </button>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
