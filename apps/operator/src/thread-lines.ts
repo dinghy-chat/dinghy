@@ -6,7 +6,6 @@ import {
   REFRESH_LIMIT_MS,
   REFUSED,
   refusalProblem,
-  uploadProblem,
 } from "../../../packages/widget/src/compose.ts";
 import {
   ApiError,
@@ -24,6 +23,15 @@ import { type LinkCard, type LinkPreview, previewCard } from "./link-preview.ts"
 import { useLatestLoad } from "./load.ts";
 import type { TextId } from "./text.ts";
 import { failureText } from "./ui.tsx";
+
+/** The words of a send, which go after its files. */
+interface OutgoingText {
+  body: string;
+  quote: Quote | null;
+  isNote: boolean;
+  mentions: string[];
+  preview: LinkPreview | null;
+}
 
 interface LineFields {
   id: string;
@@ -184,10 +192,14 @@ export function useThreadLines({
     reloadAll();
   };
 
-  const deliver = async ({ id, body, file, preview, replyTo, kind, mentions }: Line) => {
+  const mark = (ids: string[], status: Line["status"]) =>
     setLines((current) =>
-      current.map((line) => (line.id === id ? { ...line, status: "sending" } : line)),
+      current.map((line) => (ids.includes(line.id) ? { ...line, status } : line)),
     );
+
+  /** Sends a line and says whether the server took it. */
+  const deliver = async ({ id, body, file, preview, replyTo, kind, mentions }: Line) => {
+    mark([id], "sending");
     const replyToId = replyTo?.id ?? undefined;
     try {
       const sent =
@@ -196,19 +208,19 @@ export function useThreadLines({
           : await api.replyUpload(conversationId, id, file, replyToId);
       setLines((current) => merge(current, sent));
       onChanged();
+      return true;
     } catch (error) {
       if (file !== undefined && error instanceof ApiError && REFUSED.includes(error.status)) {
         setProblem(
           error.code === "storage_full" ? "storageFull" : refusalProblem(error.code, file),
         );
         setLines((current) => current.filter((line) => line.id !== id));
-        return;
+        return false;
       }
       if (error instanceof ApiError && error.code === "invalid_reply_to")
         setProblem("quoteInvalid");
-      setLines((current) =>
-        current.map((line) => (line.id === id ? { ...line, status: "failed" } : line)),
-      );
+      mark([id], "failed");
+      return false;
     }
   };
 
@@ -242,36 +254,31 @@ export function useThreadLines({
   });
 
   /**
-   * Sends a reply, or a note that only the team sees, which alerts the members it mentions. A
-   * reply's card shows at once, so the log keeps its height when the server confirms it.
+   * Sends the staged files, then the reply or the note that only the team sees, which alerts the
+   * members it mentions. Each line shows at once, so the log keeps its height when the server
+   * confirms it. One at a time, so the visitor gets them in the order the operator sees them: after
+   * a failure, the rest wait for Retry.
    */
-  const sendText = (
-    body: string,
-    quote: Quote | null,
-    isNote: boolean,
-    mentions: string[],
-    preview: LinkPreview | null,
-  ) => {
-    const line: Line = {
-      ...pending(body, quote, isNote ? "note" : "text", mentions),
-      ...(preview !== null && { preview, link: previewCard(preview) }),
-    };
-    setLines((current) => [...current, line]);
-    void deliver(line);
-  };
-
-  const sendFiles = (files: Iterable<File>) => {
-    // Once, before the loop, so a good file cannot erase the warning about the one before it.
-    setProblem(null);
-    for (const file of files) {
-      const problem = uploadProblem(file, true);
-      if (problem !== null) {
-        setProblem(problem);
-        continue;
-      }
-      const line = { ...pending("", null, isImage(file) ? "image" : "file"), file };
-      setLines((current) => [...current, line]);
-      void deliver(line);
+  const send = async (files: File[], text: OutgoingText | null) => {
+    const lines: Line[] = files.map((file) => ({
+      ...pending("", null, isImage(file) ? "image" : "file"),
+      file,
+    }));
+    if (text !== null) {
+      const { body, quote, isNote, mentions, preview } = text;
+      lines.push({
+        ...pending(body, quote, isNote ? "note" : "text", mentions),
+        ...(preview !== null && { preview, link: previewCard(preview) }),
+      });
+    }
+    setLines((current) => [...current, ...lines]);
+    for (const [index, line] of lines.entries()) {
+      if (await deliver(line)) continue;
+      mark(
+        lines.slice(index + 1).map((rest) => rest.id),
+        "failed",
+      );
+      return;
     }
   };
 
@@ -290,8 +297,7 @@ export function useThreadLines({
     loadFailure,
     refreshUploads,
     retry: (line: Line) => void deliver(line),
-    sendText,
-    sendFiles,
+    send,
     keep,
   };
 }

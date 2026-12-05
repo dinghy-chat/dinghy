@@ -31,13 +31,20 @@ export function useReading(shown: boolean, delivered: bigint) {
       const seq = BigInt(entries[low - 1]?.dataset.seq ?? 0);
       setSeen(seq < delivered ? seq : delivered);
     };
+    // Content that grows after a scroll to the bottom, such as an animated card, also leaves a gap
+    // under the view. Only a scroll up from the last position stops following.
+    let lastTop = element.scrollTop;
     const layout = () => {
       if (follows.current) element.scrollTop = element.scrollHeight;
+      lastTop = element.scrollTop;
       measure();
     };
     const scroll = () => {
-      follows.current =
-        element.scrollHeight - element.clientHeight - element.scrollTop <= FOLLOW_DISTANCE_PX;
+      const top = element.scrollTop;
+      if (element.scrollHeight - element.clientHeight - top <= FOLLOW_DISTANCE_PX) {
+        follows.current = true;
+      } else if (top < lastTop) follows.current = false;
+      lastTop = top;
       setFollowing(follows.current);
       measure();
     };

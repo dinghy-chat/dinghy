@@ -1,5 +1,6 @@
 /** @jsxImportSource react */
 import { useEffect, useRef, useState } from "react";
+import { newClientId, uploadProblem } from "../../../packages/widget/src/compose.ts";
 import type {
   Conversation,
   Label,
@@ -26,6 +27,7 @@ import { Confirm } from "./popup.tsx";
 import { hasReceipt, receiptOf } from "./receipts.tsx";
 import { useShortcuts } from "./shortcuts.tsx";
 import { ThreadSkeleton } from "./skeleton.tsx";
+import { type StagedFile, StagedFiles } from "./staged-files.tsx";
 import { type TextId, t } from "./text.ts";
 import {
   DraftCards,
@@ -103,6 +105,8 @@ export function Thread({
   suspended,
   draft,
   setDraft,
+  staged,
+  setStaged,
   receiptsVersion,
   rewriteVersion,
   savedReplies,
@@ -125,6 +129,12 @@ export function Thread({
   /** The operator's unsent reply or note here. The inbox keeps it, so it outlives this thread. */
   draft: Draft;
   setDraft(draft: Draft): void;
+  /**
+   * The files the next reply sends. They wait for Send, so the operator can add words to them, and
+   * stay with the draft while another conversation is open.
+   */
+  staged: StagedFile[];
+  setStaged(update: (current: StagedFile[]) => StagedFile[]): void;
   members: Member[];
   labels: Label[];
   /** The operator added a label to the team from the picker. */
@@ -212,7 +222,7 @@ export function Thread({
     onChanged,
     onLoaded,
   });
-  const { conversation, online, welcome, receipts, lines, sendFiles } = thread;
+  const { conversation, online, welcome, receipts, lines } = thread;
   useMarkRead(api, conversationId, lines, inView && !away, onRead);
   const actions = useMessageActions({ api, conversationId, act, keep: thread.keep });
   const suggestions = useSuggestedReplies({
@@ -271,12 +281,23 @@ export function Thread({
   // here never comes back as a reply after a reload or a visit to another conversation.
   const closed = conversation?.status === "closed";
   const mode: ComposeMode = closed || draft.isNote ? "note" : "reply";
-  const uploadsOn = !readOnly && !suspended && mode === "reply";
   const [dropping, setDropping] = useState(false);
   // The bot's draft whose text is in the composer: sending a reply sends the draft. A note never
   // does, as in a conversation that closed meanwhile.
   const [editedDraft, setEditingDraft] = useState<SuggestedReply | null>(null);
   const editingDraft = mode === "reply" ? editedDraft : null;
+  const uploadsOn = !readOnly && !suspended && mode === "reply";
+  const stageFiles = (files: Iterable<File>) => {
+    // Once, before the loop, so a good file cannot erase the warning about the one before it.
+    setProblem(null);
+    const added: StagedFile[] = [];
+    for (const file of files) {
+      const refusal = uploadProblem(file, true);
+      if (refusal === null) added.push({ id: newClientId(), file });
+      else setProblem(refusal);
+    }
+    setStaged((current) => [...current, ...added]);
+  };
   const linkPreview = useLinkPreview({
     ask: (url) => api.linkPreview(conversationId, url),
     draft: draft.text,
@@ -335,7 +356,9 @@ export function Thread({
   /** Who wrote a line, as this thread names them. */
   const authorOf = (line: Line) => (line.fromVisitor ? visitorName : replyAuthor(line, meId));
   const send = (body: string, picked: ReadonlyMap<string, string>) => {
-    if (editingDraft !== null) {
+    // A note never carries the files: they would reach the visitor.
+    const files = uploadsOn ? staged.map((one) => one.file) : [];
+    if (editingDraft !== null && files.length === 0) {
       // The composer emptied itself, so a failure puts the text back. A draft replaced or discarded
       // meanwhile lets go of it, and the next Send sends the text as the operator's own reply.
       return void suggestions.send(editingDraft, body).then((outcome) => {
@@ -345,14 +368,22 @@ export function Thread({
         if (outcome === "gone") setProblem("draftGone");
       });
     }
+    if (uploadsOn) setStaged(() => []);
     setProblem(null);
-    thread.sendText(
+    // With files, an edited draft goes as the operator's own reply, after them, in place of the draft.
+    if (editingDraft !== null) {
+      setEditingDraft(null);
+      void suggestions.discard(editingDraft);
+    }
+    // Only words carry the quote, so files sent alone leave it in the box.
+    if (body === "") return void thread.send(files, null);
+    void thread.send(files, {
       body,
-      quoting === null ? null : quoteOf(quoting, quoting.authorName ?? authorOf(quoting)),
-      mode === "note",
-      mode === "note" ? mentionsIn(body, members, picked) : [],
-      linkPreview.card,
-    );
+      quote: quoting === null ? null : quoteOf(quoting, quoting.authorName ?? authorOf(quoting)),
+      isNote: mode === "note",
+      mentions: mode === "note" ? mentionsIn(body, members, picked) : [],
+      preview: linkPreview.card,
+    });
     setQuoting(null);
   };
   const editDraft = (chosen: SuggestedReply) => {
@@ -402,7 +433,7 @@ export function Thread({
   return (
     <div className="conversation-view">
       <section
-        className={dropping && !closed && uploadsOn ? "thread drop" : "thread"}
+        className={dropping && uploadsOn ? "thread drop" : "thread"}
         aria-label={visitorName}
         onDragOver={(event) => {
           // A drag of selected text keeps its normal behavior.
@@ -415,7 +446,7 @@ export function Thread({
           setDropping(false);
           if (!event.dataTransfer.types.includes("Files")) return;
           event.preventDefault();
-          if (!closed && uploadsOn) sendFiles(event.dataTransfer.files);
+          if (uploadsOn) stageFiles(event.dataTransfer.files);
         }}
       >
         <ThreadHead
@@ -521,7 +552,8 @@ export function Thread({
               draft={draft.text}
               setDraft={(text) => setDraft({ ...draft, text, isNote: mode === "note" })}
               onSend={send}
-              onFiles={uploadsOn ? sendFiles : undefined}
+              onFiles={uploadsOn ? stageFiles : undefined}
+              hasFiles={uploadsOn && staged.length > 0}
               picks={composerPicks(savedReplies, members, meId, mode === "note")}
               mode={
                 closed
@@ -558,6 +590,14 @@ export function Thread({
                     <LinkCardView
                       link={previewCard(linkPreview.card)}
                       onRemove={linkPreview.remove}
+                    />
+                  )}
+                  {uploadsOn && (
+                    <StagedFiles
+                      files={staged}
+                      onRemove={(id) =>
+                        setStaged((current) => current.filter((one) => one.id !== id))
+                      }
                     />
                   )}
                 </>

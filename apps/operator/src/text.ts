@@ -1702,6 +1702,7 @@ Ask me before you change anything outside the install. Never ask for a secret or
   replyingTo: "Replying to {name}",
   cancelReply: "Cancel the reply",
   removeLinkPreview: "Remove the link preview",
+  removeFile: "Remove {name}",
   editLabel: "Edit your reply",
   saveEdit: "Save",
   infoTitle: "Message info",

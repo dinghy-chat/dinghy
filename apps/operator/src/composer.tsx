@@ -278,6 +278,7 @@ export function Composer({
   setDraft,
   onSend,
   onFiles,
+  hasFiles = false,
   onEscape,
   above,
   mode,
@@ -290,6 +291,8 @@ export function Composer({
   onSend(body: string, picked: ReadonlyMap<string, string>): void;
   /** Undefined when only text can go, as in a read-only workspace's welcome chat. */
   onFiles: ((files: Iterable<File>) => void) | undefined;
+  /** Files wait to go, so Send works with no text. */
+  hasFiles?: boolean;
   /** Escape in the box: cancels a quote or an edit. */
   onEscape?: (() => void) | undefined;
   /** Above the text, such as the quote a reply carries. */
@@ -312,7 +315,7 @@ export function Composer({
   const send = () => {
     // From the editor itself, as the draft may not have drawn the last key yet.
     const body = toMarkdown(editor.getJSON()).trim();
-    if (body === "") return;
+    if (body === "" && !hasFiles) return;
     // An edit keeps its text until the server takes it, so a failed save loses nothing.
     if (!editing) setDraft("");
     onSend(body, new Map(picker.picked));

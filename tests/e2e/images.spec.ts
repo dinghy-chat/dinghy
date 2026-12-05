@@ -86,6 +86,11 @@ test.describe("from the operator", () => {
       await operator.locator(".row").first().click();
       await expect(operator.getByRole("textbox", { name: "Your reply" })).toBeVisible();
       await send(operator);
+      // The image waits above the box until Send.
+      await expect(operator.locator(".staged-file canvas")).toBeVisible();
+      await expect(widget.locator(".shot:not(.mine)")).toHaveCount(0);
+      await operator.getByRole("button", { name: "Send", exact: true }).click();
+      await expect(operator.locator(".staged-file")).toHaveCount(0);
       await expectLoaded(operator.locator(".shot:not(.visitor) img").first());
       await expectLoaded(widget.locator(".shot:not(.mine) img").first());
       await widgetContext.close();

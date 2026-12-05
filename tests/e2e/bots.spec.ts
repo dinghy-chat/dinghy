@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
+import { pngFile } from "./images.ts";
 import { signedIn } from "./links.ts";
 
 let server: Awaited<ReturnType<typeof startE2EServer>>;
@@ -114,6 +115,19 @@ test("an operator sends, edits and discards a bot's suggested replies", async ({
     alice.locator(".bubble-row", { hasText: "Anything else I can help with?" }),
   ).toBeVisible();
   await expect(card).toHaveCount(0);
+
+  // With a file, the edited draft goes as Alice's own reply, after the file, and the card goes.
+  await draft(alice, token, chat, "Here is the screenshot");
+  await card.getByRole("button", { name: "Edit" }).click();
+  await alice.getByLabel("Attach an image or a file").first().setInputFiles(pngFile());
+  await box.fill("Here is the screenshot you asked for");
+  await box.press("Enter");
+  await expect(card).toHaveCount(0);
+  const sent = alice.locator(".bubble-row", { hasText: "Here is the screenshot you asked for" });
+  await expect(sent).toBeVisible();
+  const shot = alice.locator(".shot:not(.visitor)").last();
+  await expect(shot).toBeVisible();
+  expect((await shot.boundingBox())?.y ?? 0).toBeLessThan((await sent.boundingBox())?.y ?? 0);
 
   await draft(alice, token, chat, "Bye for now");
   await card.getByRole("button", { name: "Discard" }).click();

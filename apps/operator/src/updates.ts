@@ -22,6 +22,20 @@ export interface Update {
 /** Newest first. Add a new entry at the top, in the pull request that makes the change. */
 export const UPDATES: Update[] = [
   {
+    id: "files-wait-for-send",
+    date: "2026-12-05",
+    kind: "improvement",
+    title: "Attachments wait for Send",
+    text: "An image or a file you attach, paste or drop now waits above the reply box. Add a message or remove it, then press Send.",
+  },
+  {
+    id: "widget-opens-at-newest",
+    date: "2026-12-05",
+    kind: "fix",
+    title: "The chat opens at the newest message",
+    text: "The widget opens a conversation at its newest message again, and keeps new replies in view, so visitors no longer scroll down from the oldest one.",
+  },
+  {
     id: "message-sound",
     date: "2026-12-05",
     kind: "improvement",
