@@ -59,12 +59,56 @@ test("an operator's file reaches the visitor as a download", async ({ browser })
   await operator.locator(".row").first().click();
   await expect(operator.getByRole("textbox", { name: "Your reply" })).toBeVisible();
   await operator.getByLabel("Attach an image or a file").first().setInputFiles(pdfFile);
+  await expect(operator.locator(".staged-file")).toContainText("Order 1042.pdf");
+  await operator.getByRole("button", { name: "Send", exact: true }).click();
   await expect(operator.locator(".file-link")).toContainText("Order 1042.pdf");
 
   const line = widget.locator(".doc:not(.mine)", { hasText: "Order 1042.pdf" });
   await expect(line).toBeVisible();
   const [download] = await Promise.all([widget.waitForEvent("download"), line.click()]);
   expect(download.suggestedFilename()).toBe("Order 1042.pdf");
+  await widgetContext.close();
+  await operatorContext.close();
+});
+
+test("an operator's file waits for Send, and goes before the words typed with it", async ({
+  browser,
+}) => {
+  const widgetContext = await browser.newContext();
+  const widget = await widgetContext.newPage();
+  await openWidget(widget, server);
+  await widget.getByRole("textbox", { name: "Your message" }).fill("Where is my invoice?");
+  await widget.getByRole("textbox", { name: "Your message" }).press("Enter");
+  await expect(widget.locator(".state", { hasText: "Sending" })).toHaveCount(0);
+
+  const operatorContext = await browser.newContext();
+  const operator = await operatorContext.newPage();
+  await openInbox(operator, server, "anna@example.com");
+  await operator.locator(".row").first().click();
+  const reply = operator.getByRole("textbox", { name: "Your reply" });
+  await expect(reply).toBeVisible();
+  const uploads: string[] = [];
+  operator.on("request", (request) => {
+    if (request.url().includes("/upload")) uploads.push(request.url());
+  });
+  await operator.getByLabel("Attach an image or a file").first().setInputFiles(pdfFile);
+  await operator.getByLabel("Attach an image or a file").first().setInputFiles(pdfFile);
+  await operator.getByRole("button", { name: "Remove Order 1042.pdf" }).first().click();
+  await expect(operator.locator(".staged-file")).toHaveCount(1);
+  await reply.fill("Here it is");
+  await operator.waitForTimeout(300);
+  expect(uploads).toEqual([]);
+  await expect(widget.locator(".doc:not(.mine)")).toHaveCount(0);
+
+  await reply.press("Enter");
+  await expect(operator.locator(".staged-file")).toHaveCount(0);
+  const file = widget.locator(".doc:not(.mine)", { hasText: "Order 1042.pdf" });
+  const text = widget.getByText("Here it is", { exact: true });
+  await expect(file).toHaveCount(1);
+  await expect(text).toBeVisible();
+  const fileBox = await file.boundingBox();
+  const textBox = await text.boundingBox();
+  expect(fileBox?.y ?? 0).toBeLessThan(textBox?.y ?? 0);
   await widgetContext.close();
   await operatorContext.close();
 });

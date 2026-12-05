@@ -1045,6 +1045,17 @@ for (const [name, init] of [
   });
 }
 
+test("a reopened chat shows its newest message", async ({ page }) => {
+  await page.goto(`${server.hostOrigin}/plain`);
+  await sendMessage(page, Array.from({ length: 60 }, (_, i) => `Step ${i + 1}`).join("\n"));
+  await server.reply("The last word");
+  await expect(page.getByText("The last word", { exact: true })).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await page.reload();
+  await launcher(page).click();
+  await expect(page.getByText("The last word", { exact: true })).toBeInViewport();
+});
+
 test("reading earlier replies keeps the scroll position and unread receipt", async ({ page }) => {
   await page.goto(`${server.hostOrigin}/plain`);
   await sendMessage(page, Array.from({ length: 60 }, (_, i) => `Step ${i + 1}`).join("\n"));

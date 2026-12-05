@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Attachment, LinkCard } from "./client.ts";
 import {
   acceptedFiles,
+  drawThumbnail,
   enterSends,
   fileSize,
   isComposing,
@@ -660,27 +661,7 @@ export interface StagedFile {
 
 function Thumbnail({ file }: { file: File }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const target = canvas.current;
-    let active = true;
-    if (typeof createImageBitmap !== "function") return;
-    void createImageBitmap(file)
-      .then((bitmap) => {
-        if (target && active) {
-          const scale = Math.min(target.width / bitmap.width, target.height / bitmap.height);
-          const w = bitmap.width * scale;
-          const h = bitmap.height * scale;
-          target
-            .getContext("2d")
-            ?.drawImage(bitmap, (target.width - w) / 2, (target.height - h) / 2, w, h);
-        }
-        bitmap.close();
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [file]);
+  useEffect(() => (canvas.current ? drawThumbnail(canvas.current, file) : undefined), [file]);
   return <canvas ref={canvas} width={64} height={64} />;
 }
 

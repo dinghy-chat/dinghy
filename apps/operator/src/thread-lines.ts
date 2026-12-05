@@ -6,7 +6,6 @@ import {
   REFRESH_LIMIT_MS,
   REFUSED,
   refusalProblem,
-  uploadProblem,
 } from "../../../packages/widget/src/compose.ts";
 import {
   ApiError,
@@ -24,6 +23,14 @@ import { type LinkCard, type LinkPreview, previewCard } from "./link-preview.ts"
 import { useLatestLoad } from "./load.ts";
 import type { TextId } from "./text.ts";
 import { failureText } from "./ui.tsx";
+
+/** The words of a send, which go after its files. */
+interface OutgoingText {
+  body: string;
+  isNote: boolean;
+  mentions: string[];
+  preview: LinkPreview | null;
+}
 
 interface LineFields {
   id: string;
@@ -242,37 +249,24 @@ export function useThreadLines({
   });
 
   /**
-   * Sends a reply, or a note that only the team sees, which alerts the members it mentions. A
-   * reply's card shows at once, so the log keeps its height when the server confirms it.
+   * Sends the staged files, then the reply or the note that only the team sees, which alerts the
+   * members it mentions. Each line shows at once, so the log keeps its height when the server
+   * confirms it. One at a time, so the visitor gets them in the order the operator sees them.
    */
-  const sendText = (
-    body: string,
-    quote: Quote | null,
-    isNote: boolean,
-    mentions: string[],
-    preview: LinkPreview | null,
-  ) => {
-    const line: Line = {
-      ...pending(body, quote, isNote ? "note" : "text", mentions),
-      ...(preview !== null && { preview, link: previewCard(preview) }),
-    };
-    setLines((current) => [...current, line]);
-    void deliver(line);
-  };
-
-  const sendFiles = (files: Iterable<File>) => {
-    // Once, before the loop, so a good file cannot erase the warning about the one before it.
-    setProblem(null);
-    for (const file of files) {
-      const problem = uploadProblem(file, true);
-      if (problem !== null) {
-        setProblem(problem);
-        continue;
-      }
-      const line = { ...pending("", null, isImage(file) ? "image" : "file"), file };
-      setLines((current) => [...current, line]);
-      void deliver(line);
+  const send = async (files: File[], quote: Quote | null, text: OutgoingText | null) => {
+    const lines: Line[] = files.map((file, index) => ({
+      ...pending("", text === null && index === 0 ? quote : null, isImage(file) ? "image" : "file"),
+      file,
+    }));
+    if (text !== null) {
+      const { body, isNote, mentions, preview } = text;
+      lines.push({
+        ...pending(body, quote, isNote ? "note" : "text", mentions),
+        ...(preview !== null && { preview, link: previewCard(preview) }),
+      });
     }
+    setLines((current) => [...current, ...lines]);
+    for (const line of lines) await deliver(line);
   };
 
   /** Puts a line the server sent back in its place. */
@@ -290,8 +284,7 @@ export function useThreadLines({
     loadFailure,
     refreshUploads,
     retry: (line: Line) => void deliver(line),
-    sendText,
-    sendFiles,
+    send,
     keep,
   };
 }

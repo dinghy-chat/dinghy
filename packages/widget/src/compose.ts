@@ -64,6 +64,32 @@ export const acceptedFiles = (filesAllowed: boolean) =>
 
 export const isImage = (file: File) => IMAGE_TYPES.includes(file.type);
 
+/**
+ * Draws an image file inside a canvas, centered, for a picked file's thumbnail. A canvas, as the
+ * operator app's content policy loads no blob: images. It returns a cleanup that skips a late draw.
+ */
+export function drawThumbnail(target: HTMLCanvasElement, file: File): () => void {
+  let active = true;
+  if (typeof createImageBitmap === "function") {
+    void createImageBitmap(file)
+      .then((bitmap) => {
+        if (active) {
+          const scale = Math.min(target.width / bitmap.width, target.height / bitmap.height);
+          const w = bitmap.width * scale;
+          const h = bitmap.height * scale;
+          target
+            .getContext("2d")
+            ?.drawImage(bitmap, (target.width - w) / 2, (target.height - h) / 2, w, h);
+        }
+        bitmap.close();
+      })
+      .catch(() => {});
+  }
+  return () => {
+    active = false;
+  };
+}
+
 /** Why the server would refuse this file, as a text key both apps define, or null. */
 export function uploadProblem(
   file: File,

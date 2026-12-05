@@ -1,5 +1,6 @@
 /** @jsxImportSource react */
 import { useEffect, useRef, useState } from "react";
+import { newClientId, uploadProblem } from "../../../packages/widget/src/compose.ts";
 import type {
   Conversation,
   Label,
@@ -26,6 +27,7 @@ import { Confirm } from "./popup.tsx";
 import { hasReceipt, receiptOf } from "./receipts.tsx";
 import { useShortcuts } from "./shortcuts.tsx";
 import { ThreadSkeleton } from "./skeleton.tsx";
+import { type StagedFile, StagedFiles } from "./staged-files.tsx";
 import { type TextId, t } from "./text.ts";
 import {
   DraftCards,
@@ -212,7 +214,7 @@ export function Thread({
     onChanged,
     onLoaded,
   });
-  const { conversation, online, welcome, receipts, lines, sendFiles } = thread;
+  const { conversation, online, welcome, receipts, lines } = thread;
   useMarkRead(api, conversationId, lines, inView && !away, onRead);
   const actions = useMessageActions({ api, conversationId, act, keep: thread.keep });
   const suggestions = useSuggestedReplies({
@@ -273,6 +275,19 @@ export function Thread({
   const mode: ComposeMode = closed || draft.isNote ? "note" : "reply";
   const uploadsOn = !readOnly && !suspended && mode === "reply";
   const [dropping, setDropping] = useState(false);
+  // The files the next reply sends. They wait for Send, so the operator can add words to them.
+  const [staged, setStaged] = useState<StagedFile[]>([]);
+  const stageFiles = (files: Iterable<File>) => {
+    // Once, before the loop, so a good file cannot erase the warning about the one before it.
+    setProblem(null);
+    const added: StagedFile[] = [];
+    for (const file of files) {
+      const refusal = uploadProblem(file, true);
+      if (refusal === null) added.push({ id: newClientId(), file });
+      else setProblem(refusal);
+    }
+    setStaged((current) => [...current, ...added]);
+  };
   // The bot's draft whose text is in the composer: sending a reply sends the draft. A note never
   // does, as in a conversation that closed meanwhile.
   const [editedDraft, setEditingDraft] = useState<SuggestedReply | null>(null);
@@ -335,7 +350,11 @@ export function Thread({
   /** Who wrote a line, as this thread names them. */
   const authorOf = (line: Line) => (line.fromVisitor ? visitorName : replyAuthor(line, meId));
   const send = (body: string, picked: ReadonlyMap<string, string>) => {
-    if (editingDraft !== null) {
+    // A note never carries the files: they would reach the visitor.
+    const files = uploadsOn ? staged.map((one) => one.file) : [];
+    if (uploadsOn) setStaged([]);
+    if (editingDraft !== null && body !== "") {
+      void thread.send(files, null, null);
       // The composer emptied itself, so a failure puts the text back. A draft replaced or discarded
       // meanwhile lets go of it, and the next Send sends the text as the operator's own reply.
       return void suggestions.send(editingDraft, body).then((outcome) => {
@@ -346,12 +365,17 @@ export function Thread({
       });
     }
     setProblem(null);
-    thread.sendText(
-      body,
+    void thread.send(
+      files,
       quoting === null ? null : quoteOf(quoting, quoting.authorName ?? authorOf(quoting)),
-      mode === "note",
-      mode === "note" ? mentionsIn(body, members, picked) : [],
-      linkPreview.card,
+      body === ""
+        ? null
+        : {
+            body,
+            isNote: mode === "note",
+            mentions: mode === "note" ? mentionsIn(body, members, picked) : [],
+            preview: linkPreview.card,
+          },
     );
     setQuoting(null);
   };
@@ -402,7 +426,7 @@ export function Thread({
   return (
     <div className="conversation-view">
       <section
-        className={dropping && !closed && uploadsOn ? "thread drop" : "thread"}
+        className={dropping && uploadsOn ? "thread drop" : "thread"}
         aria-label={visitorName}
         onDragOver={(event) => {
           // A drag of selected text keeps its normal behavior.
@@ -415,7 +439,7 @@ export function Thread({
           setDropping(false);
           if (!event.dataTransfer.types.includes("Files")) return;
           event.preventDefault();
-          if (!closed && uploadsOn) sendFiles(event.dataTransfer.files);
+          if (uploadsOn) stageFiles(event.dataTransfer.files);
         }}
       >
         <ThreadHead
@@ -521,7 +545,8 @@ export function Thread({
               draft={draft.text}
               setDraft={(text) => setDraft({ ...draft, text, isNote: mode === "note" })}
               onSend={send}
-              onFiles={uploadsOn ? sendFiles : undefined}
+              onFiles={uploadsOn ? stageFiles : undefined}
+              hasFiles={uploadsOn && staged.length > 0}
               picks={composerPicks(savedReplies, members, meId, mode === "note")}
               mode={
                 closed
@@ -558,6 +583,14 @@ export function Thread({
                     <LinkCardView
                       link={previewCard(linkPreview.card)}
                       onRemove={linkPreview.remove}
+                    />
+                  )}
+                  {uploadsOn && (
+                    <StagedFiles
+                      files={staged}
+                      onRemove={(id) =>
+                        setStaged((current) => current.filter((one) => one.id !== id))
+                      }
                     />
                   )}
                 </>

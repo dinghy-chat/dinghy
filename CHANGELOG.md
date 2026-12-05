@@ -7,6 +7,11 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 ### Changed
 
 - The sound for a new message is a short rising chord of three notes, in place of the two-note chime. The widget and the operator app both play it.
+- In the operator app, an image or a file you attach, paste or drop waits above the reply box until you press Send, so you can add words or remove it first. It goes before the words, and a note never carries it.
+
+### Fixed
+
+- The widget's chat opens at its newest message again, and keeps up with new replies. Since 0.73.0, a card that grew under the visitor's first message could stop the chat from following, so it opened at the oldest message.
 
 ## [0.74.0] - 2026-12-04
 
