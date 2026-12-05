@@ -723,7 +723,7 @@ const en = {
   widgetVisitorFilesHelp:
     "PDF, TXT, CSV, LOG, JSON, ZIP, Office, OpenDocument, MP4 and MOV files up to 10 MB, as well as images. Your team can always send files.",
   widgetSound: "Play a sound for new replies",
-  widgetSoundHelp: "A soft chime when a reply arrives and the visitor is not looking at the chat.",
+  widgetSoundHelp: "A short chord when a reply arrives and the visitor is not looking at the chat.",
   widgetEmailAsk: "Ask visitors for their email",
   widgetEmailAskHelp:
     "An email address lets visitors receive replies after they leave your site. Dinghy skips this question for signed-in users and when email is unavailable.",

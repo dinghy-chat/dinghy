@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- The sound for a new message is a short rising chord of three notes, in place of the two-note chime. The widget and the operator app both play it.
+
 ## [0.74.0] - 2026-12-04
 
 ### Changed

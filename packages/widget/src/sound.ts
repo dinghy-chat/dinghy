@@ -1,5 +1,5 @@
-// A soft two-note chime made with Web Audio, so neither the widget nor the operator app, which
-// plays the same tone, ships a sound file.
+// A short rising chord made with Web Audio, so neither the widget nor the operator app, which
+// plays the same sound, ships a sound file.
 
 const GAP_MS = 2000;
 
@@ -33,21 +33,25 @@ export function chime(context: AudioContext | null | undefined = audio): void {
   playChime(context);
 }
 
-/** Two notes, a fifth apart, that fade out. */
+/** Three quick notes up a major chord: E5, G#5 and B5. */
+const NOTES = [
+  { hz: 659, atSeconds: 0, fadeSeconds: 0.3 },
+  { hz: 831, atSeconds: 0.07, fadeSeconds: 0.3 },
+  { hz: 988, atSeconds: 0.14, fadeSeconds: 0.45 },
+];
+
 function playChime(audio: AudioContext): void {
   const start = audio.currentTime;
-  for (const [frequency, at] of [
-    [784, 0],
-    [1175, 0.13],
-  ] as const) {
+  for (const note of NOTES) {
+    const at = start + note.atSeconds;
     const tone = audio.createOscillator();
     const volume = audio.createGain();
-    tone.frequency.value = frequency;
-    volume.gain.setValueAtTime(0, start + at);
-    volume.gain.linearRampToValueAtTime(0.08, start + at + 0.02);
-    volume.gain.exponentialRampToValueAtTime(0.0001, start + at + 0.45);
+    tone.frequency.value = note.hz;
+    volume.gain.setValueAtTime(0, at);
+    volume.gain.linearRampToValueAtTime(0.08, at + 0.01);
+    volume.gain.exponentialRampToValueAtTime(0.0001, at + note.fadeSeconds);
     tone.connect(volume).connect(audio.destination);
-    tone.start(start + at);
-    tone.stop(start + at + 0.5);
+    tone.start(at);
+    tone.stop(at + note.fadeSeconds + 0.05);
   }
 }

@@ -661,7 +661,7 @@ test("a live reply chimes while the chat is closed, and not while it is open", a
 
   await visitor.getByRole("button", { name: "Close chat" }).click();
   await server.reply("A reply while closed");
-  await expect.poll(() => notes(visitor)).toBe(2);
+  await expect.poll(() => notes(visitor)).toBe(3);
 
   await launcher(visitor).click();
   await expect(visitor.getByText("A reply while closed")).toBeVisible();
@@ -669,7 +669,7 @@ test("a live reply chimes while the chat is closed, and not while it is open", a
   await visitor.waitForTimeout(2100);
   await server.reply("A reply while open");
   await expect(visitor.getByText("A reply while open")).toBeVisible();
-  expect(await notes(visitor)).toBe(2);
+  expect(await notes(visitor)).toBe(3);
   await context.close();
 });
 

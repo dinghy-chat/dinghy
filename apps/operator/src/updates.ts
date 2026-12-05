@@ -22,6 +22,14 @@ export interface Update {
 /** Newest first. Add a new entry at the top, in the pull request that makes the change. */
 export const UPDATES: Update[] = [
   {
+    id: "message-sound",
+    date: "2026-12-05",
+    kind: "improvement",
+    title: "A new message sound",
+    text: "A new message now plays a short rising chord of three notes, in the app and in the widget.",
+    docs: "operator-guide#get-alerts",
+  },
+  {
     id: "import-from-another-tool",
     date: "2026-12-03",
     kind: "feature",

@@ -226,7 +226,7 @@ For that event, the server downloads the raw email with `GET /mailboxes/{id}/inb
 | `mascot` | Whether an empty chat shows the gull |
 | `emailAsk` | `off`, `after_first` or `before_first`: when a signed-out visitor is asked for an email |
 | `transcript` | Whether a visitor with an email gets the conversation by email 5 minutes after it closes, when someone on the team replied since the last transcript. A reopen within the 5 minutes cancels it, and a later close sends only the messages since the last transcript the visitor got |
-| `sound` | Whether the widget plays a soft chime for a reply that arrives while the chat is closed or its tab is hidden |
+| `sound` | Whether the widget plays a short sound for a reply that arrives while the chat is closed or its tab is hidden |
 | `language` | `en`, `fr` or `es` for the widget's own words, or `visitor` for the first of the browser's languages that it speaks. The tag's `data-locale` wins over it |
 
 Both answer the settings with `logoUrl` and `team`: up to 3 members who sent the latest replies, each with an `id` that matches the `authorId` on their replies, a first name and a picture's address. `PUT .../widget/logo` sets the logo from the raw body, a PNG, JPEG or WebP of at most 2 MB, and `DELETE .../widget/logo` removes it. No API key can reach the logo routes.
