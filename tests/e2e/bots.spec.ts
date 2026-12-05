@@ -108,6 +108,8 @@ test("an operator sends, edits and discards a bot's suggested replies", async ({
   const box = alice.getByRole("textbox", { name: "Your reply" });
   await expect(box).toHaveText("Anything else?");
   await expect(alice.locator(".quote-chip")).toContainText("Editing Support bot's suggestion");
+  // A draft goes without files, so none can be attached to it.
+  await expect(alice.getByRole("button", { name: "Attach an image or a file" })).toHaveCount(0);
   await box.fill("Anything else I can help with?");
   await box.press("Enter");
   await expect(

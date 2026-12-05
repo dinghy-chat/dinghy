@@ -146,6 +146,23 @@ test("a failed upload holds back the words sent with it, and Retry sends them in
   await close();
 });
 
+test("a file sent alone leaves the quote for the words after it", async ({ browser }) => {
+  const { widget, operator, reply, close } = await fileWaiting(browser, "Which invoice is it?");
+  const question = operator.locator(".bubble-row", { hasText: "Which invoice is it?" });
+  await question.hover();
+  await question.getByRole("button", { name: "Message actions" }).click();
+  await operator.getByRole("menuitem", { name: "Reply" }).click();
+  await operator.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(widget.locator(".doc:not(.mine)", { hasText: "Order 1042.pdf" })).toBeVisible();
+  await expect(operator.locator(".quote-chip")).toContainText("Which invoice is it?");
+  await reply.fill("This one");
+  await reply.press("Enter");
+  await expect(operator.locator(".quote-chip")).toHaveCount(0);
+  const words = widget.locator(".msg:not(.mine)", { hasText: "This one" });
+  await expect(words.locator(".quote")).toContainText("Which invoice is it?");
+  await close();
+});
+
 test("a waiting file stays with its conversation while another one is open", async ({
   browser,
 }) => {

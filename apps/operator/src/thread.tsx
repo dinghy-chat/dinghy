@@ -281,8 +281,13 @@ export function Thread({
   // here never comes back as a reply after a reload or a visit to another conversation.
   const closed = conversation?.status === "closed";
   const mode: ComposeMode = closed || draft.isNote ? "note" : "reply";
-  const uploadsOn = !readOnly && !suspended && mode === "reply";
   const [dropping, setDropping] = useState(false);
+  // The bot's draft whose text is in the composer: sending a reply sends the draft. A note never
+  // does, as in a conversation that closed meanwhile.
+  const [editedDraft, setEditingDraft] = useState<SuggestedReply | null>(null);
+  const editingDraft = mode === "reply" ? editedDraft : null;
+  // A bot's draft goes as it is sent now, with no files: they wait for the operator's own reply.
+  const uploadsOn = !readOnly && !suspended && mode === "reply" && editingDraft === null;
   const stageFiles = (files: Iterable<File>) => {
     // Once, before the loop, so a good file cannot erase the warning about the one before it.
     setProblem(null);
@@ -294,10 +299,6 @@ export function Thread({
     }
     setStaged((current) => [...current, ...added]);
   };
-  // The bot's draft whose text is in the composer: sending a reply sends the draft. A note never
-  // does, as in a conversation that closed meanwhile.
-  const [editedDraft, setEditingDraft] = useState<SuggestedReply | null>(null);
-  const editingDraft = mode === "reply" ? editedDraft : null;
   const linkPreview = useLinkPreview({
     ask: (url) => api.linkPreview(conversationId, url),
     draft: draft.text,
@@ -356,24 +357,19 @@ export function Thread({
   /** Who wrote a line, as this thread names them. */
   const authorOf = (line: Line) => (line.fromVisitor ? visitorName : replyAuthor(line, meId));
   const send = (body: string, picked: ReadonlyMap<string, string>) => {
+    if (editingDraft !== null) {
+      // The composer emptied itself, so a failure puts the text back. A draft replaced or discarded
+      // meanwhile lets go of it, and the next Send sends the text as the operator's own reply.
+      return void suggestions.send(editingDraft, body).then((outcome) => {
+        if (outcome !== "failed") setEditingDraft(null);
+        if (outcome === "sent") return;
+        setDraft({ text: body, isNote: false });
+        if (outcome === "gone") setProblem("draftGone");
+      });
+    }
     // A note never carries the files: they would reach the visitor.
     const files = uploadsOn ? staged.map((one) => one.file) : [];
     if (uploadsOn) setStaged(() => []);
-    if (editingDraft !== null && body !== "") {
-      const chosen = editingDraft;
-      // The composer emptied itself, so a failure puts the text back. A draft replaced or discarded
-      // meanwhile lets go of it, and the next Send sends the text as the operator's own reply. The
-      // files go first, and the draft waits for them.
-      return void thread
-        .send(files, null)
-        .then((sent) => (sent ? suggestions.send(chosen, body) : "failed"))
-        .then((outcome) => {
-          if (outcome !== "failed") setEditingDraft(null);
-          if (outcome === "sent") return;
-          setDraft({ text: body, isNote: false });
-          if (outcome === "gone") setProblem("draftGone");
-        });
-    }
     setProblem(null);
     // Only words carry the quote, so files sent alone leave it in the box.
     if (body === "") return void thread.send(files, null);
