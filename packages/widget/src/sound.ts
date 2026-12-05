@@ -41,8 +41,9 @@ const NOTES = [
 ];
 
 function playChime(audio: AudioContext): void {
+  const start = audio.currentTime;
   for (const note of NOTES) {
-    const at = audio.currentTime + note.atSeconds;
+    const at = start + note.atSeconds;
     const tone = audio.createOscillator();
     const volume = audio.createGain();
     tone.frequency.value = note.hz;
