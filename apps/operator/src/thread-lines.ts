@@ -141,7 +141,8 @@ export function useThreadLines({
   const [lines, setLines] = useState<Line[]>([]);
   // Why the last load failed, shown only while nothing has loaded yet.
   const [loadFailure, setLoadFailure] = useState<TextId | null>(null);
-  // Every page has loaded once. A long thread loads in several pages, oldest first.
+  // Every page has loaded once, or a page after the first failed: the log then shows what it has.
+  // A long thread loads in several pages, oldest first.
   const [loaded, setLoaded] = useState(false);
   const lastRefresh = useRef(0);
   const position = useRef("0");
@@ -152,6 +153,7 @@ export function useThreadLines({
         // Another operator deleted this conversation.
         if (failure instanceof ApiError && failure.status === 404) onBack();
         setLoadFailure(failureText(failure, {}, "actionFailed"));
+        if (position.current !== "0") setLoaded(true);
         throw failure;
       });
       setLoadFailure(null);

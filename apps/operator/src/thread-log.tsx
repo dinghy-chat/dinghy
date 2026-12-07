@@ -164,6 +164,7 @@ function useLogScroll(
   lines: Line[],
   bottom: (string | number | boolean)[],
   scrolled: { away: boolean; onAway(away: boolean): void },
+  loaded: boolean,
   jump: (id: string) => boolean,
 ) {
   const { away, onAway } = scrolled;
@@ -194,15 +195,15 @@ function useLogScroll(
       behavior: stillMotion() ? "auto" : "smooth",
     });
 
-  // A copied link to a message ends with #message-<id>, and this scrolls to it once it is loaded.
+  // A copied link to a message ends with #message-<id>, and this scrolls to it once the log shows.
   const linkedMessage = useRef(
     location.hash.startsWith("#message-") ? location.hash.slice("#message-".length) : null,
   );
   // biome-ignore lint/correctness/useExhaustiveDependencies: each new line may be the linked one.
   useEffect(() => {
     const id = linkedMessage.current;
-    if (id !== null && jump(id)) linkedMessage.current = null;
-  }, [lines.length]);
+    if (id !== null && loaded && jump(id)) linkedMessage.current = null;
+  }, [lines.length, loaded]);
   return { onScroll, missed, toNewest };
 }
 
@@ -266,6 +267,7 @@ export function ThreadLog({
     lines,
     [draftCount, typingDraft !== null, botTyping !== null],
     scrolled,
+    loaded,
     jump,
   );
   const found = useFind(log, lines, find, loaded, jump);
@@ -350,7 +352,6 @@ export function ThreadLog({
           className={loaded ? "log" : "log loading"}
           role="log"
           aria-live="polite"
-          aria-busy={!loaded}
           ref={log}
           onScroll={onScroll}
         >

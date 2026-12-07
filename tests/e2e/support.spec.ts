@@ -247,8 +247,20 @@ test("a long conversation shows only once it is at its newest message", async ({
     requestAnimationFrame(watch);
   });
   await owner.locator(".row", { hasText: "Tracking 7741, step 110" }).click();
-  await expect(owner.locator(".msg", { hasText: "Tracking 7741, step 110" })).toBeInViewport();
+  const newest = owner.locator(".msg", { hasText: "Tracking 7741, step 110" });
+  await expect(newest).toBeVisible();
+  await expect(newest).toBeInViewport();
   expect(await owner.evaluate(() => (globalThis as { flashes?: string[] }).flashes)).toEqual([]);
+});
+
+test("a long conversation still shows when a later page fails to load", async ({ browser }) => {
+  // More than one page, as in the test above.
+  await visitor(browser, server, "/pricing", "Where did order 8852 go?");
+  for (let reply = 1; reply <= 110; reply++) await server.reply(`Tracking 8852, step ${reply}`);
+  const owner = await signedIn(browser, server, "owner@example.com");
+  await owner.route(/\/messages\?after=(?!0$)/, (route) => route.abort());
+  await owner.locator(".row", { hasText: "Tracking 8852, step 110" }).click();
+  await expect(owner.locator(".msg", { hasText: "Where did order 8852 go?" })).toBeVisible();
 });
 
 test("a find mark never runs across paragraphs", async ({ browser }) => {

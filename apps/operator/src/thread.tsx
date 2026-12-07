@@ -223,7 +223,8 @@ export function Thread({
     onLoaded,
   });
   const { conversation, online, welcome, receipts, lines } = thread;
-  useMarkRead(api, conversationId, lines, inView && !away, onRead);
+  // The log stays hidden until it loads, and the operator has not read what it hides.
+  useMarkRead(api, conversationId, lines, inView && !away && thread.loaded, onRead);
   const actions = useMessageActions({ api, conversationId, act, keep: thread.keep });
   const suggestions = useSuggestedReplies({
     api,
