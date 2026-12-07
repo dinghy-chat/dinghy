@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.75.1] - 2026-12-07
+
 ### Fixed
 
 - In the operator app, a long conversation no longer flickers while it opens. It shows once every message has loaded, already at the newest one.
@@ -1044,7 +1046,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.75.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.75.1...HEAD
+[0.75.1]: https://github.com/dinghy-chat/dinghy/compare/v0.75.0...v0.75.1
 [0.75.0]: https://github.com/dinghy-chat/dinghy/compare/v0.74.0...v0.75.0
 [0.74.0]: https://github.com/dinghy-chat/dinghy/compare/v0.73.1...v0.74.0
 [0.73.1]: https://github.com/dinghy-chat/dinghy/compare/v0.73.0...v0.73.1
