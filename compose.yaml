@@ -52,7 +52,7 @@ services:
     # Pinned, because a new major version needs scripts/upgrade-postgres.sh, which sets the two variables
     # here. A release that moves this also moves the number in PGDATA and postgresql18-client in the
     # Dockerfile, because pg_restore refuses a newer server.
-    image: ${DINGHY_POSTGRES_IMAGE:-postgres:18-alpine@sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395}
+    image: ${DINGHY_POSTGRES_IMAGE:-postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71}
     # Sized for the 4 GB server the docs name, where the whole install peaked under 600 MB. The image's
     # default is 128 MB of shared buffers. On a smaller server, lower both.
     command: ["postgres", "-c", "shared_buffers=512MB", "-c", "effective_cache_size=2GB"]
