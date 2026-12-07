@@ -1,5 +1,13 @@
 /** @jsxImportSource react */
-import { Fragment, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { Conversation, Member, ReplyReceipts, SavedReply } from "./api.ts";
 import { Composer } from "./composer.tsx";
 import { HandoffNote } from "./handoff-note.tsx";
@@ -156,14 +164,16 @@ function useLogScroll(
   lines: Line[],
   bottom: (string | number | boolean)[],
   scrolled: { away: boolean; onAway(away: boolean): void },
+  shown: boolean,
   jump: (id: string) => boolean,
 ) {
   const { away, onAway } = scrolled;
   const [missed, setMissed] = useState(false);
   const pending = lines.filter((line) => line.seq === null).length;
   const seen = useRef({ lines: lines.length, pending });
+  // Before the paint, so the log never shows a frame above its newest line.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a new line or what is under the last one scrolls down.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const grew = lines.length > seen.current.lines;
     const sent = pending > seen.current.pending;
     seen.current = { lines: lines.length, pending };
@@ -185,15 +195,15 @@ function useLogScroll(
       behavior: stillMotion() ? "auto" : "smooth",
     });
 
-  // A copied link to a message ends with #message-<id>, and this scrolls to it once it is loaded.
+  // A copied link to a message ends with #message-<id>, and this scrolls to it once the log shows.
   const linkedMessage = useRef(
     location.hash.startsWith("#message-") ? location.hash.slice("#message-".length) : null,
   );
   // biome-ignore lint/correctness/useExhaustiveDependencies: each new line may be the linked one.
   useEffect(() => {
     const id = linkedMessage.current;
-    if (id !== null && jump(id)) linkedMessage.current = null;
-  }, [lines.length]);
+    if (id !== null && shown && jump(id)) linkedMessage.current = null;
+  }, [lines.length, shown]);
   return { onScroll, missed, toNewest };
 }
 
@@ -217,6 +227,7 @@ export function ThreadLog({
   find,
   scrolled,
   loaded,
+  shown,
   onUploadError,
   onRetry,
 }: {
@@ -246,6 +257,11 @@ export function ThreadLog({
   scrolled: { away: boolean; onAway(away: boolean): void };
   /** Every message has loaded once, so the find bar can go to the newest match. */
   loaded: boolean;
+  /**
+   * The log shows: every message has loaded once, or a load failed. A long thread loads oldest
+   * first, page by page, and shown at once it would grow and jump.
+   */
+  shown: boolean;
   onUploadError(): void;
   onRetry(line: Line): void;
 }) {
@@ -257,6 +273,7 @@ export function ThreadLog({
     lines,
     [draftCount, typingDraft !== null, botTyping !== null],
     scrolled,
+    shown,
     jump,
   );
   const found = useFind(log, lines, find, loaded, jump);
@@ -336,7 +353,13 @@ export function ThreadLog({
     <>
       <div className="log-wrap">
         {find !== null && <FindBar find={find} found={found} />}
-        <div className="log" role="log" aria-live="polite" ref={log} onScroll={onScroll}>
+        <div
+          className={shown ? "log" : "log loading"}
+          role="log"
+          aria-live="polite"
+          ref={log}
+          onScroll={onScroll}
+        >
           {lines.length === 0 && <p className="empty">{t("noMessages")}</p>}
           {lines.map((line, index) => (
             <Fragment key={line.id}>

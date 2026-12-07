@@ -22,6 +22,13 @@ export interface Update {
 /** Newest first. Add a new entry at the top, in the pull request that makes the change. */
 export const UPDATES: Update[] = [
   {
+    id: "thread-opens-without-flicker",
+    date: "2026-12-07",
+    kind: "fix",
+    title: "Long conversations open without flicker",
+    text: "A conversation with a long history now appears once it has loaded, already at its newest message, instead of jumping while older messages arrive.",
+  },
+  {
     id: "files-wait-for-send",
     date: "2026-12-05",
     kind: "improvement",

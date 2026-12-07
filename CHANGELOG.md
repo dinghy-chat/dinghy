@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- In the operator app, a long conversation no longer flickers while it opens. It shows once every message has loaded, already at the newest one.
+
 ## [0.75.0] - 2026-12-05
 
 ### Changed
