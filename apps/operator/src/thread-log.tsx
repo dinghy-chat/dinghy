@@ -164,7 +164,7 @@ function useLogScroll(
   lines: Line[],
   bottom: (string | number | boolean)[],
   scrolled: { away: boolean; onAway(away: boolean): void },
-  loaded: boolean,
+  shown: boolean,
   jump: (id: string) => boolean,
 ) {
   const { away, onAway } = scrolled;
@@ -202,8 +202,8 @@ function useLogScroll(
   // biome-ignore lint/correctness/useExhaustiveDependencies: each new line may be the linked one.
   useEffect(() => {
     const id = linkedMessage.current;
-    if (id !== null && loaded && jump(id)) linkedMessage.current = null;
-  }, [lines.length, loaded]);
+    if (id !== null && shown && jump(id)) linkedMessage.current = null;
+  }, [lines.length, shown]);
   return { onScroll, missed, toNewest };
 }
 
@@ -227,6 +227,7 @@ export function ThreadLog({
   find,
   scrolled,
   loaded,
+  shown,
   onUploadError,
   onRetry,
 }: {
@@ -254,8 +255,13 @@ export function ThreadLog({
   find: Find | null;
   /** Whether the operator scrolled up from the newest line, which the thread reads too. */
   scrolled: { away: boolean; onAway(away: boolean): void };
-  /** Every message has loaded once: the log shows, and the find bar can go to the newest match. */
+  /** Every message has loaded once, so the find bar can go to the newest match. */
   loaded: boolean;
+  /**
+   * The log shows: every message has loaded once, or a load failed. A long thread loads oldest
+   * first, page by page, and shown at once it would grow and jump.
+   */
+  shown: boolean;
   onUploadError(): void;
   onRetry(line: Line): void;
 }) {
@@ -267,7 +273,7 @@ export function ThreadLog({
     lines,
     [draftCount, typingDraft !== null, botTyping !== null],
     scrolled,
-    loaded,
+    shown,
     jump,
   );
   const found = useFind(log, lines, find, loaded, jump);
@@ -347,9 +353,8 @@ export function ThreadLog({
     <>
       <div className="log-wrap">
         {find !== null && <FindBar find={find} found={found} />}
-        {/* A long thread loads oldest first, page by page. Shown at once, it would grow and jump. */}
         <div
-          className={loaded ? "log" : "log loading"}
+          className={shown ? "log" : "log loading"}
           role="log"
           aria-live="polite"
           ref={log}

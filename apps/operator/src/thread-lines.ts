@@ -141,9 +141,10 @@ export function useThreadLines({
   const [lines, setLines] = useState<Line[]>([]);
   // Why the last load failed, shown only while nothing has loaded yet.
   const [loadFailure, setLoadFailure] = useState<TextId | null>(null);
-  // Every page has loaded once, or a page after the first failed: the log then shows what it has.
-  // A long thread loads in several pages, oldest first.
+  // Every page has loaded once. A long thread loads in several pages, oldest first.
   const [loaded, setLoaded] = useState(false);
+  // The log shows: every page has loaded once, or a load failed and it shows what it has.
+  const [shown, setShown] = useState(false);
   const lastRefresh = useRef(0);
   const position = useRef("0");
 
@@ -153,7 +154,7 @@ export function useThreadLines({
         // Another operator deleted this conversation.
         if (failure instanceof ApiError && failure.status === 404) onBack();
         setLoadFailure(failureText(failure, {}, "actionFailed"));
-        if (position.current !== "0") setLoaded(true);
+        setShown(true);
         throw failure;
       });
       setLoadFailure(null);
@@ -169,6 +170,7 @@ export function useThreadLines({
       more = page.hasMore;
     }
     setLoaded(true);
+    setShown(true);
   });
   /** Loads every message again: an edit or a delete keeps the message's position. */
   const reloadAll = () => {
@@ -296,6 +298,7 @@ export function useThreadLines({
     receipts,
     lines,
     loaded,
+    shown,
     loadFailure,
     refreshUploads,
     retry: (line: Line) => void deliver(line),
