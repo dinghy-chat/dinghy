@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
 import { say, visitor } from "./chat.ts";
 import { signedIn } from "./links.ts";
@@ -227,30 +227,56 @@ test("a search result in a long conversation opens on its newest match", async (
   await expect(owner.locator(".msg", { hasText: "Still no parcel 9921" })).toBeInViewport();
 });
 
+/**
+ * Records each frame where the log was painted without `newest` or above its newest line. A long
+ * conversation loads oldest first, page by page, and such a frame is a flicker.
+ */
+async function watchFlicker(page: Page, newest: string) {
+  await page.evaluate((text) => {
+    const flickers: string[] = [];
+    (globalThis as { flickers?: string[] }).flickers = flickers;
+    const watch = () => {
+      const log = document.querySelector<HTMLElement>(".log");
+      if (log !== null && getComputedStyle(log).visibility === "visible") {
+        if (!log.textContent?.includes(text)) flickers.push("older page");
+        else if (log.scrollHeight - log.scrollTop - log.clientHeight > 80) flickers.push("above");
+      }
+      requestAnimationFrame(watch);
+    };
+    requestAnimationFrame(watch);
+  }, newest);
+  return () => page.evaluate(() => (globalThis as { flickers?: string[] }).flickers);
+}
+
 test("a long conversation shows only once it is at its newest message", async ({ browser }) => {
   await visitor(browser, server, "/pricing", "Where did order 7741 go?");
   // More than one page of messages, which the thread loads oldest first.
   for (let reply = 1; reply <= 110; reply++) await server.reply(`Tracking 7741, step ${reply}`);
   const owner = await signedIn(browser, server, "owner@example.com");
-  // On every frame, whether the log was painted without its newest message.
-  await owner.evaluate(() => {
-    const flashes: string[] = [];
-    (globalThis as { flashes?: string[] }).flashes = flashes;
-    const watch = () => {
-      const log = document.querySelector<HTMLElement>(".log");
-      if (log !== null && getComputedStyle(log).visibility === "visible") {
-        if (!log.textContent?.includes("Tracking 7741, step 110")) flashes.push("older page");
-        else if (log.scrollHeight - log.scrollTop - log.clientHeight > 80) flashes.push("above");
-      }
-      requestAnimationFrame(watch);
-    };
-    requestAnimationFrame(watch);
-  });
+  const flickers = await watchFlicker(owner, "Tracking 7741, step 110");
   await owner.locator(".row", { hasText: "Tracking 7741, step 110" }).click();
   const newest = owner.locator(".msg", { hasText: "Tracking 7741, step 110" });
   await expect(newest).toBeVisible();
   await expect(newest).toBeInViewport();
-  expect(await owner.evaluate(() => (globalThis as { flashes?: string[] }).flashes)).toEqual([]);
+  expect(await flickers()).toEqual([]);
+});
+
+test("a long conversation whose first load fails still opens at its newest message", async ({
+  browser,
+}) => {
+  const customer = await visitor(browser, server, "/pricing", "Where did order 6630 go?");
+  for (let reply = 1; reply <= 110; reply++) await server.reply(`Tracking 6630, step ${reply}`);
+  const owner = await signedIn(browser, server, "owner@example.com");
+  await owner.route(/\/messages\?after=0$/, (route) => route.abort(), { times: 1 });
+  const flickers = await watchFlicker(owner, "Found it, thanks");
+  await owner.locator(".row", { hasText: "Tracking 6630, step 110" }).click();
+  await expect(owner.locator(".thread .nothing")).toBeVisible();
+  // The visitor's message asks the thread to load again.
+  await say(customer, "Found it, thanks");
+  const newest = owner.locator(".msg", { hasText: "Found it, thanks" });
+  await expect(newest).toBeVisible();
+  await expect(newest).toBeInViewport();
+  expect(await flickers()).toEqual([]);
 });
 
 test("a long conversation still shows when a later page fails to load", async ({ browser }) => {
