@@ -1,5 +1,13 @@
 /** @jsxImportSource react */
-import { Fragment, type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
+import {
+  Fragment,
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { Conversation, Member, ReplyReceipts, SavedReply } from "./api.ts";
 import { Composer } from "./composer.tsx";
 import { HandoffNote } from "./handoff-note.tsx";
@@ -162,8 +170,9 @@ function useLogScroll(
   const [missed, setMissed] = useState(false);
   const pending = lines.filter((line) => line.seq === null).length;
   const seen = useRef({ lines: lines.length, pending });
+  // Before the paint, so the log never shows a frame above its newest line.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a new line or what is under the last one scrolls down.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const grew = lines.length > seen.current.lines;
     const sent = pending > seen.current.pending;
     seen.current = { lines: lines.length, pending };
@@ -244,7 +253,7 @@ export function ThreadLog({
   find: Find | null;
   /** Whether the operator scrolled up from the newest line, which the thread reads too. */
   scrolled: { away: boolean; onAway(away: boolean): void };
-  /** Every message has loaded once, so the find bar can go to the newest match. */
+  /** Every message has loaded once: the log shows, and the find bar can go to the newest match. */
   loaded: boolean;
   onUploadError(): void;
   onRetry(line: Line): void;
@@ -336,7 +345,15 @@ export function ThreadLog({
     <>
       <div className="log-wrap">
         {find !== null && <FindBar find={find} found={found} />}
-        <div className="log" role="log" aria-live="polite" ref={log} onScroll={onScroll}>
+        {/* A long thread loads oldest first, page by page. Shown at once, it would grow and jump. */}
+        <div
+          className={loaded ? "log" : "log loading"}
+          role="log"
+          aria-live="polite"
+          aria-busy={!loaded}
+          ref={log}
+          onScroll={onScroll}
+        >
           {lines.length === 0 && <p className="empty">{t("noMessages")}</p>}
           {lines.map((line, index) => (
             <Fragment key={line.id}>

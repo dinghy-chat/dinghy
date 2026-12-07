@@ -227,6 +227,30 @@ test("a search result in a long conversation opens on its newest match", async (
   await expect(owner.locator(".msg", { hasText: "Still no parcel 9921" })).toBeInViewport();
 });
 
+test("a long conversation shows only once it is at its newest message", async ({ browser }) => {
+  await visitor(browser, server, "/pricing", "Where did order 7741 go?");
+  // More than one page of messages, which the thread loads oldest first.
+  for (let reply = 1; reply <= 110; reply++) await server.reply(`Tracking 7741, step ${reply}`);
+  const owner = await signedIn(browser, server, "owner@example.com");
+  // On every frame, whether the log was painted without its newest message.
+  await owner.evaluate(() => {
+    const flashes: string[] = [];
+    (globalThis as { flashes?: string[] }).flashes = flashes;
+    const watch = () => {
+      const log = document.querySelector<HTMLElement>(".log");
+      if (log !== null && getComputedStyle(log).visibility === "visible") {
+        if (!log.textContent?.includes("Tracking 7741, step 110")) flashes.push("older page");
+        else if (log.scrollHeight - log.scrollTop - log.clientHeight > 80) flashes.push("above");
+      }
+      requestAnimationFrame(watch);
+    };
+    requestAnimationFrame(watch);
+  });
+  await owner.locator(".row", { hasText: "Tracking 7741, step 110" }).click();
+  await expect(owner.locator(".msg", { hasText: "Tracking 7741, step 110" })).toBeInViewport();
+  expect(await owner.evaluate(() => (globalThis as { flashes?: string[] }).flashes)).toEqual([]);
+});
+
 test("a find mark never runs across paragraphs", async ({ browser }) => {
   await visitor(browser, server, "/pricing", "Three paragraphs, please");
   await server.reply("Your refund is on its way\n\nre\n\nfund");
