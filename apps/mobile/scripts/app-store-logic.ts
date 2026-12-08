@@ -189,6 +189,13 @@ export type WantedScreenshot = { fileName: string; checksum: string };
 export const isDelivered = (shot: Screenshot) => shot.deliveryState === "COMPLETE";
 
 /**
+ * Whether Apple holds one processed screenshot for each slide. check accepts that set when this
+ * machine has no composed files to compare it with.
+ */
+export const isFullSet = (current: Screenshot[], slideCount: number) =>
+  current.length === slideCount && current.every(isDelivered);
+
+/**
  * Which screenshots to keep, upload and delete. A screenshot on Apple's side is kept when its
  * checksum matches a file that has no match yet, and Apple finished processing it: one that is
  * still processing or failed matches nothing, so push uploads it again. `order` holds a kept id or

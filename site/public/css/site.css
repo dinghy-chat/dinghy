@@ -452,7 +452,7 @@ main {
   visibility: visible;
 }
 
-.hero-agent-tip {
+.tip {
   position: absolute;
   top: calc(100% + 12px);
   left: 50%;
@@ -472,7 +472,7 @@ main {
   transition: opacity .2s, transform .2s var(--spring);
 }
 
-.hero-agent-tip::before {
+.tip::before {
   content: "";
   position: absolute;
   bottom: 100%;
@@ -483,7 +483,8 @@ main {
   border-bottom-color: #fff;
 }
 
-.hero-agent-copy.is-done .hero-agent-tip {
+.hero-agent-copy.is-done .tip,
+.store-soon.is-done .tip {
   opacity: 1;
   transform: translate(-50%, 0);
 }
@@ -911,6 +912,28 @@ main {
 
 .tile-narrow {
   grid-column: span 2;
+}
+
+.store-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.store-badges img {
+  display: block;
+  height: 40px;
+  width: auto;
+}
+
+/* The App Store badge is a button until Apple approves the app. A click says it is coming. */
+.store-soon {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
 }
 
 .tile-blue {
