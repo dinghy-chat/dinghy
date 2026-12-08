@@ -1,6 +1,24 @@
+# Release the app
+
+The Mobile workflow (`.github/workflows/mobile.yml`) builds the app from `main` and uploads it to both stores. Start it in GitHub under Actions, Mobile, Run workflow:
+
+- **Google Play track.** `internal` for testers, `production` for everyone, or `skip`. The release is completed at once, and Google Play reviews it before users get it.
+- **Upload to TestFlight.** The build appears in App Store Connect after Apple processes it, in about 15 minutes. Then run `app-store.ts push --build <number>` and `app-store.ts submit --build <number> --yes` as in "App Store release" below, to send it to App Review. The run's summary gives the number. Pass `--build` to `check` too. Without it, the scripts look for the build of your own checkout's commit.
+- **Google Play release notes.** Optional, in en-US.
+
+A `production` run needs the Play service account to have the "Release to production" permission in Play Console, under Users and permissions.
+
+The build number is the number of commits on `main`: `app.config.js` reads it from git, for both stores. Nobody raises it by hand. A store refuses a number it already has, so run the workflow again only after a new commit reaches `main`. Build by hand only from an up-to-date `main`: a branch has more commits than `main`, and its number would block the next workflow runs. Raise `version` in `app.config.js` when a release changes what people see, and always after Apple approves a version, because App Store Connect accepts no new build for an approved version.
+
+The workflow reads its secrets from the `app-stores` environment, which only `main` can use. They are copies of the values in Infisical prod and 1Password below: `ANDROID_GOOGLE_SERVICES_JSON`, `ANDROID_UPLOAD_KEYSTORE_BASE64`, the three `DINGHY_UPLOAD_*` values, `PLAY_SERVICE_ACCOUNT_KEY`, `ASC_KEY` (the `.p8` file), `ASC_KEY_ID` and `ASC_ISSUER_ID`. When one changes, set it again with `gh secret set <name> --env app-stores`.
+
+Xcode signs the iOS build with the App Store Connect API key and creates the certificate and profiles it needs, so the key must keep the Admin role.
+
+The listing, the screenshots and the store forms stay manual. The sections below cover them, and the commands to build and upload by hand.
+
 # App Store release
 
-`scripts/app-store.ts` writes the Dinghy Chat listing to App Store Connect through Apple's API. The copy lives in `store/listing.ts`. The version comes from `version` in `app.config.js`, and the build from `ios.buildNumber`. Two steps stay in App Store Connect: App Privacy, because Apple's API cannot set it, and availability, because the owner picks the countries and regions.
+`scripts/app-store.ts` writes the Dinghy Chat listing to App Store Connect through Apple's API. The copy lives in `store/listing.ts`. The version comes from `version` in `app.config.js`, and the build from `ios.buildNumber`, which is the commit count. Two steps stay in App Store Connect: App Privacy, because Apple's API cannot set it, and availability, because the owner picks the countries and regions.
 
 The script needs Node 24 and nothing else. Run every command from the repository root.
 
@@ -82,7 +100,7 @@ The messages that website visitors send belong to the workspace, which decides h
 
 # Google Play release
 
-`scripts/play-store.ts` writes the Dinghy Chat listing to Google Play through the Google Play Developer API and uploads release bundles. The copy lives in `PLAY_LISTING` in `store/listing.ts`. The version code comes from `android.versionCode` in `app.config.js`. The App content forms stay in Play Console, because the API cannot set them.
+`scripts/play-store.ts` writes the Dinghy Chat listing to Google Play through the Google Play Developer API and uploads release bundles. The copy lives in `PLAY_LISTING` in `store/listing.ts`. The version code comes from `android.versionCode` in `app.config.js`, which is the commit count. The App content forms stay in Play Console, because the API cannot set them.
 
 The script needs Node 24 and nothing else. Run every command from the repository root.
 
@@ -98,7 +116,7 @@ The script never prints the key or the token.
 
 ## 2. Build the bundle
 
-`plugins/android-release.js` signs the release build with the upload key when `DINGHY_UPLOAD_STORE_FILE` is set at Gradle time. Without it, the release build keeps the debug key, and Google Play refuses the bundle. Raise `android.versionCode` in `app.config.js` before each upload. Run this from `apps/mobile`:
+`plugins/android-release.js` signs the release build with the upload key when `DINGHY_UPLOAD_STORE_FILE` is set at Gradle time. Without it, the release build keeps the debug key, and Google Play refuses the bundle. Run this from `apps/mobile`:
 
 ```sh
 GOOGLE_SERVICES_JSON=<path> bun x expo prebuild --platform android --clean

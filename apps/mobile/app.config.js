@@ -1,3 +1,20 @@
+const { execSync } = require("node:child_process");
+
+// The store build number is the number of commits on the branch, so every commit on main builds a
+// higher number than the one before it and nobody raises it by hand. Google Play and the App Store
+// refuse a number they already have, so a second upload of the same commit fails. A source archive
+// has no git history, and a development build from it gets 1.
+function commitCount() {
+  try {
+    return Number(
+      execSync("git rev-list --count HEAD", { encoding: "utf8", stdio: "pipe" }).trim(),
+    );
+  } catch {
+    return 1;
+  }
+}
+const BUILD_NUMBER = commitCount();
+
 module.exports = {
   name: "Dinghy Chat",
   icon: "./assets/icon.png",
@@ -6,7 +23,7 @@ module.exports = {
   version: "1.0.0",
   userInterfaceStyle: "automatic",
   ios: {
-    buildNumber: "19",
+    buildNumber: String(BUILD_NUMBER),
     // A link under /open on Dinghy Cloud, such as a Telegram alert's button, opens the app.
     associatedDomains: ["applinks:app.dinghy.chat"],
     config: { usesNonExemptEncryption: false },
@@ -25,8 +42,7 @@ module.exports = {
       monochromeImage: "./assets/adaptive-monochrome.png",
     },
     package: "chat.dinghy.operator",
-    // Google Play refuses a bundle whose versionCode is not above every one it has.
-    versionCode: 3,
+    versionCode: BUILD_NUMBER,
     // Only links under /open, which the server keeps for the app. See app-links.ts.
     intentFilters: [
       {
