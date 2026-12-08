@@ -204,12 +204,12 @@ export function createVisitorPresence(
       const member = visitorMember(workspaceId, visitorId);
       const before = streams.get(member) ?? 0;
       streams.set(member, before + 1);
+      // Before the first renewal, which then finds the set and extends it.
+      if (before === 0) write((client) => client.sadd(ownKey, member));
       if (timer === null) {
         renew();
         timer = setInterval(renew, ttlMs / 3);
         timer.unref();
-      } else if (before === 0) {
-        write((client) => client.sadd(ownKey, member));
       }
       let released = false;
       return {

@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import type * as schema from "./schema.ts";
+import { inTurn } from "./workspace-turns.ts";
 
 export type Database = NodePgDatabase<typeof schema> & { $client: Pool };
 export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -33,6 +34,10 @@ export async function lockWrites(
  *
  * It takes a pool-backed database and rejects a transaction. A nested call would run in a savepoint,
  * and its release keeps the inner setting, so the outer queries would read the other workspace.
+ *
+ * A workspace holds at most a few of the pool's connections at once (see inTurn), so one busy
+ * workspace cannot make every other one wait. Do not call it again for the same workspace from
+ * inside `work`: the inner call could wait for a turn the outer ones hold.
  */
 export function withWorkspace<T>(
   db: Database,
@@ -43,10 +48,12 @@ export function withWorkspace<T>(
   if (!("$client" in db)) {
     return Promise.reject(new Error("withWorkspace cannot run inside a transaction"));
   }
-  return db.transaction(async (tx) => {
-    await enterWorkspace(tx, workspaceId);
-    return work(tx);
-  }, config);
+  return inTurn(db.$client, workspaceId, () =>
+    db.transaction(async (tx) => {
+      await enterWorkspace(tx, workspaceId);
+      return work(tx);
+    }, config),
+  );
 }
 
 /**

@@ -41,7 +41,7 @@ function writeDrafts(key: string, drafts: Drafts) {
 }
 
 /** The drafts with one conversation's draft set, or removed when it is an empty reply. */
-export function withDraft(drafts: Drafts, conversationId: string, draft: Draft): Drafts {
+function withDraft(drafts: Drafts, conversationId: string, draft: Draft): Drafts {
   const { [conversationId]: _, ...rest } = drafts;
   // An empty note stays, so the Note tab stays chosen.
   return draft.text === "" && !draft.isNote ? rest : { ...rest, [conversationId]: draft };

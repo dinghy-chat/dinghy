@@ -90,8 +90,8 @@ const smtp =
 
 if (role === "web" || role === "all") {
   const mailer = smtp === undefined ? undefined : createMailer(smtp.url, smtp.from);
-  // A request waits at most 5 s for a connection, then gets 503 busy, so one workspace whose sends
-  // queue on its row lock cannot stall every other tenant's requests without end.
+  // A request waits at most 5 s for a connection, or for its workspace's turn (see inTurn), then gets
+  // 503 busy. The turns keep one workspace whose sends queue on its row lock to a few connections.
   const pool = new pg.Pool({
     connectionString: config.DATABASE_URL,
     connectionTimeoutMillis: 5000,

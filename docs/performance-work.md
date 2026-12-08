@@ -19,9 +19,10 @@ The script runs Postgres, Valkey and the web role on CPUs 0 and 1 from
 - delivery p50 and p99 at 50 messages per second,
 - messages per second reached when 400 per second are sent to one workspace.
 
-Results go to `.dev/bench/results.jsonl`, which git ignores. The numbers come from one developer
-machine and change between runs by about 10 %. Use them to compare runs, and use
-`docs/measurements.md` for capacity on a real CX23.
+Results go to `.dev/bench/results.jsonl`, which git ignores. The numbers come from one shared
+developer machine. Other work on it changed the baseline from 141 to 73 sends/s within an hour, so
+compare only runs made back to back, with the older code run again through the second argument.
+Use `docs/measurements.md` for capacity on a real CX23.
 
 ## Baseline (commit f8c8834)
 
@@ -96,6 +97,40 @@ Review by Gemini 4 Neon (commit 5c103ff): satisfied with changes. What was done 
 | Unhashed `widget.js`, unminified `app.css`, widget keystroke state, `reading.ts`, `compose.ts` merge | Todo: open items for a later pass. |
 | Noisy neighbour and operator fan-out benchmarks before phases 2 and 3 | Todo. |
 
-### Phases 2 to 6
+### Phase 2: the chat path
+
+The plan's phase 2 (push payloads past Postgres, raw sockets) and 3.3 (PL/pgSQL, lock-free cursor)
+were replaced after a profile of one message: 4 transactions and about 35 round trips per message,
+with the workspace lock held across about 10 of them, and queued sends taking every pooled
+connection. Pushing payloads past Postgres could lose a message, which AGENTS.md rules out.
+
+| Item | Status | Notes |
+|---|---|---|
+| Stream wake checks access in the read's own transaction | done | Widget stream and key events stream. |
+| Widget send: token lookup inside the send transaction | done | One transaction instead of two. A host token's contact update now rolls back with a refused send. |
+| Shorter workspace lock in `appendMessage` | done | Access, retry lookup and the visitor's conversation in one statement after the lock. Message, event and conversation update in one statement. |
+| At most 3 transactions per workspace hold or wait for connections | done | `db/workspace-turns.ts`, inside `withWorkspace`. The rest wait in memory, then get 503 as before. |
+| `keyStillValid` inside the caller's transaction | done | It ran a second transaction of the same workspace inside the first, which the turns could deadlock. |
+| `widgetWorkspace` inside a transaction | todo | Removes a duplicate query in `widget.ts`. |
+| `markAnswered` and `recheckCampaigns` under the lock | todo | One statement each per visitor message. |
+| Cache `widgetWorkspace` and `/appearance` | todo | |
+| Push past Postgres, raw sockets, timing wheel | dropped | Risk of lost messages; the profile shows the database round trips, not the stream, as the cost. |
+
+Measured back to back on the same machine load (labels `baseline-again`, `phase2-noturns`,
+`phase2`):
+
+| Metric | Baseline code | Phase 2 without turns | Phase 2 |
+|---|---|---|---|
+| SQL statements per message | 46 | 36 | 36 |
+| Sends/s reached at 400 requested | 73 | 91 | 111 |
+| Delivery p50 / p99 at saturation | 12.2 / 21.2 s | 10.6 / 15.2 s | 6.0 / 10.1 s |
+| Delivery p99 at 50 msg/s | 331 ms | 140 ms | 171 ms |
+
+A probe with the turn limit set to 1 and a detector for nested calls found one real nested
+transaction, `keyStillValid`, now fixed. In the full suite, `auth.test.ts` "prints usage" timed out
+once under a machine load average of 20. It passes alone, and the CLI starts in 1.1 s before and
+after, so it is load, not a regression.
+
+### Phases 3 to 6
 
 Not started. See the plan for the items.

@@ -1574,4 +1574,18 @@ describe("the event stream for keys", () => {
     const closed = await stream.waitFor((one) => one.event === "close");
     expect(closed.data).toEqual({ reason: "revoked" });
   });
+
+  test("a key revoked between wakes reads nothing more", async () => {
+    const made = await asOperator(app, boss.cookie, "POST", inSpace("/api-keys"), {
+      name: "Revoked quietly",
+    });
+    const temporary = (await made.json()) as { id: string; token: string };
+    const stream = listen(await open("", {}, temporary.token));
+    await stream.waitFor((one) => one.event === "ready");
+    // Straight in the table, so no signal closes the stream first: only the read's own check can.
+    await owner.update(apiKey).set({ revokedAt: new Date() }).where(eq(apiKey.id, temporary.id));
+    await visitorStarts(app, space.publicKey, "After the revoke");
+    await stream.waitFor((one) => one.event === "close");
+    expect(stream.events.map((one) => one.event)).toEqual(["ready", "close"]);
+  });
 });
