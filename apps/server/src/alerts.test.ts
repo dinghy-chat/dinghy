@@ -887,6 +887,26 @@ describe("email", () => {
     expect(mails[0]?.html).toContain("under Alerts.");
   });
 
+  test("an address that refuses mail fails at once, without retries", async () => {
+    await addOperator(`anna-${randomUUID()}@example.com`, { alertEmail: true });
+    let sends = 0;
+    const refusing: Mailer = {
+      async send() {
+        sends += 1;
+        throw Object.assign(new Error("Message failed"), {
+          code: "EMESSAGE",
+          responseCode: 550,
+          response: "550 Reserved test domains cannot receive live email.",
+        });
+      },
+    };
+    await visitorWrites(await addVisitor(), "Hello");
+    runWorker({ mailer: refusing });
+    await until(async () => (await replyRows())[0]?.outcome === "failed", "the failure");
+    expect(sends).toBe(1);
+    expect((await replyRows())[0]?.attempts).toBe(1);
+  });
+
   test("a mail server that never answers becomes a retry, and push alerts still go out", async () => {
     const stalled: Mailer = { send: () => new Promise(() => {}) };
     const emailer = await addOperator(`mail-${randomUUID()}@example.com`, { alertEmail: true });

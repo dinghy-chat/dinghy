@@ -45,7 +45,6 @@ import {
   okContent,
   RATE_LIMITED,
   ROLE_WRITE_ERRORS,
-  safeErrorFields,
   WRONG_ORIGIN,
   WRONG_ORIGIN_TEXT,
 } from "./errors.ts";
@@ -53,7 +52,7 @@ import { emailAddressHash, normalizeOrigins, sha256Hex } from "./identity.ts";
 import { inviteMail, joinMail, teamResetMail, twoFactorOffMail } from "./letter.ts";
 import { type Limits, OPERATOR_LIMIT, OperatorLimitError } from "./limits.ts";
 import { type Live, OPERATORS } from "./live.ts";
-import { type Mailer, recipientRejected, sendQuietly } from "./mailer.ts";
+import { logSendFailure, type Mailer, recipientRejected, sendQuietly } from "./mailer.ts";
 import { conversationParams, OPEN_WHILE_CLOSED, workspaceParams } from "./member.ts";
 import {
   assignConversation,
@@ -1064,7 +1063,7 @@ export function registerTeamRoutes(
     try {
       await mailer.send(email, mail.subject, mail.body, { html: mail.html });
     } catch (err) {
-      logger.error(safeErrorFields(err), "could not send an invite");
+      logSendFailure(logger, err, "could not send an invite");
       // Nobody got the link, so the invite would only hold a seat.
       await withWorkspace(db, id, (tx) =>
         tx

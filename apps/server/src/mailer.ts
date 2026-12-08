@@ -38,21 +38,36 @@ export function sendQuietly(
   mail: Mail,
 ): void {
   mailer?.send(to, mail.subject, mail.body, { html: mail.html }).catch((err: unknown) => {
-    logger.error(safeErrorFields(err), "could not send an email");
+    logSendFailure(logger, err, "could not send an email");
   });
 }
 
-/** The mail server refused the address itself, such as a mailbox that does not exist. */
+// An enhanced status code 5.7.x is a policy refusal, such as spam or a failed DMARC check, which
+// is about the sender and not the address.
+const POLICY_REFUSAL = /\b5\.7\.\d{1,3}\b/;
+
+/**
+ * The mail server refused the address itself, such as a mailbox that does not exist or a reserved
+ * test domain. Some servers refuse it only after the message, with a 550.
+ */
 export function recipientRejected(err: unknown): boolean {
-  return (
-    typeof err === "object" &&
-    err !== null &&
-    "code" in err &&
-    err.code === "EENVELOPE" &&
-    "responseCode" in err &&
-    typeof err.responseCode === "number" &&
-    err.responseCode >= 500
-  );
+  if (typeof err !== "object" || err === null || !("code" in err) || !("responseCode" in err)) {
+    return false;
+  }
+  const { code, responseCode } = err;
+  if (typeof responseCode !== "number") return false;
+  if (code === "EENVELOPE") return responseCode >= 500;
+  const response = "response" in err && typeof err.response === "string" ? err.response : "";
+  return code === "EMESSAGE" && responseCode === 550 && !POLICY_REFUSAL.test(response);
+}
+
+/**
+ * Logs a failed send. An address that refuses mail is what someone typed, not a fault in the
+ * server, so it is a warning and stays out of the error reports.
+ */
+export function logSendFailure(logger: Logger, err: unknown, message: string): void {
+  if (recipientRejected(err)) logger.warn(safeErrorFields(err), message);
+  else logger.error(safeErrorFields(err), message);
 }
 
 /** SMTP connections open at once. The worker sends no more emails than this at a time. */

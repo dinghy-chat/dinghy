@@ -24,7 +24,6 @@ import {
   jsonBody,
   OPERATOR_WRITE_ERRORS,
   RATE_LIMITED,
-  safeErrorFields,
   TWO_FACTOR_REQUIRED,
   UNAUTHORIZED,
   WRONG_ORIGIN_TEXT,
@@ -36,7 +35,7 @@ import {
   type NativeEmailCodeLimit,
   tooManyAttempts,
 } from "./login-limit.ts";
-import type { Mailer } from "./mailer.ts";
+import { logSendFailure, type Mailer } from "./mailer.ts";
 import type { RateLimit } from "./rate-limit.ts";
 import { tooManyRequests } from "./rate-limit.ts";
 import { MINUTE_MS } from "./time.ts";
@@ -676,7 +675,7 @@ export function registerNativeAuthRoutes(
     // The known and unknown paths both continue after the same answer. Only a known account gets mail.
     const sent = sendEmailCode(auth, db, mailer, logger, appReview, email, ip).catch(
       (error: unknown) => {
-        logger.error(safeErrorFields(error), "could not send a native sign-in code");
+        logSendFailure(logger, error, "could not send a native sign-in code");
       },
     );
     // A reviewer already knows the code, so it must be stored before the answer.

@@ -19,7 +19,6 @@ import {
   LINK_INVALID,
   OPERATOR_ERRORS,
   OPERATOR_POST_ERRORS,
-  safeErrorFields,
   TWO_FACTOR_REQUIRED,
   UNAUTHORIZED,
   WRONG_ORIGIN,
@@ -29,7 +28,7 @@ import { IMPORT_BODY_MAX_BYTES } from "./imports/index.ts";
 import { signInMail, signupMail } from "./letter.ts";
 import { SENT_PREVIEW_MAX_BYTES } from "./link-preview.ts";
 import { createLinkLimit, createNativeEmailCodeLimit, tooManyAttempts } from "./login-limit.ts";
-import type { Mailer } from "./mailer.ts";
+import { logSendFailure, type Mailer } from "./mailer.ts";
 import { WORKSPACE_PREFIX } from "./member.ts";
 import { countWaiting } from "./messages.ts";
 import { type AppReview, registerNativeAuthRoutes } from "./native-auth.ts";
@@ -385,7 +384,7 @@ export function registerOperatorRoutes(
     }
     sendLink(email, ip).catch((err: unknown) => {
       // The owner needs to see a broken mail server.
-      logger.error(safeErrorFields(err), "could not send a sign-in link");
+      logSendFailure(logger, err, "could not send a sign-in link");
     });
     return c.json({ ok: true as const }, 200);
   });

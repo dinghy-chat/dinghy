@@ -14,12 +14,7 @@ import {
   type Transaction,
   withWorkspace,
 } from "../../apps/server/src/db/tenant.ts";
-import {
-  errorAnswer,
-  failure,
-  safeErrorFields,
-  WRONG_ORIGIN,
-} from "../../apps/server/src/errors.ts";
+import { errorAnswer, failure, WRONG_ORIGIN } from "../../apps/server/src/errors.ts";
 import {
   letter,
   link,
@@ -30,7 +25,7 @@ import {
 } from "../../apps/server/src/letter.ts";
 import { type Live, OPERATORS } from "../../apps/server/src/live.ts";
 import { createLinkLimit, tooManyAttempts } from "../../apps/server/src/login-limit.ts";
-import type { Mailer } from "../../apps/server/src/mailer.ts";
+import { logSendFailure, type Mailer } from "../../apps/server/src/mailer.ts";
 import {
   limitByIp,
   type RateLimit,
@@ -244,7 +239,7 @@ export function registerSignup(
     if (!(await links.attempt(email, c.get("clientIp")))) return tooManyAttempts(c, links);
     // After the answer, so its timing never tells whether the email has an account.
     sendLink(email).catch((err: unknown) => {
-      logger.error(safeErrorFields(err), "could not send a signup link");
+      logSendFailure(logger, err, "could not send a signup link");
     });
     return c.json({ ok: true as const }, 200);
   });
