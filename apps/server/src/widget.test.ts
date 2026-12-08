@@ -364,6 +364,21 @@ describe("browser tokens", () => {
     expect(checkouts).toBe(2);
   });
 
+  test("a forged host token is refused before the send opens a transaction", async () => {
+    let checkouts = 0;
+    const count = () => {
+      checkouts += 1;
+    };
+    db.$client.on("acquire", count);
+    try {
+      expect((await send("not.a.signed-token", "forged")).status).toBe(401);
+    } finally {
+      db.$client.off("acquire", count);
+    }
+    // Only the key's lookup at the door.
+    expect(checkouts).toBe(1);
+  });
+
   test("a send with an expired or unknown token is refused, and writes nothing", async () => {
     const owner = database.connect("migrator").db;
     const created = (await (await newVisitor()).json()) as { visitorId: string; token: string };

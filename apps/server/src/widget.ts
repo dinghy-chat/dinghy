@@ -913,33 +913,55 @@ async function browserVisitor(
 }
 
 /** The visitor behind a token, in the caller's transaction, so a send needs no transaction of its own. */
-async function authenticate(
-  tx: Transaction,
+/** A token whose signature and workspace check out, before any database work. */
+type CheckedToken =
+  | { kind: "browser" | "link"; value: string }
+  | { kind: "host"; identity: NonNullable<Awaited<ReturnType<typeof verifyHostToken>>> };
+
+/**
+ * Checks what a token proves without the database, so a forged, expired or foreign token costs no
+ * transaction and takes none of the workspace's turns. Null when it can prove nothing.
+ */
+async function checkToken(
   found: WidgetWorkspace,
   publicKey: string,
   { value, kind }: WidgetToken,
-): Promise<Identified | null> {
+): Promise<CheckedToken | null> {
   switch (kind) {
     case null:
       return null;
+    case "browser":
+      return { kind, value };
+    case "link":
+      return chatLinkWorkspace(value) === found.id ? { kind, value } : null;
+    case "host": {
+      const identity = await verifyHostToken(value, found.signingSecret, publicKey);
+      return identity === null ? null : { kind, identity };
+    }
+  }
+}
+
+/** The visitor behind a checked token, or null when the database knows no such visitor. */
+async function authenticate(
+  tx: Transaction,
+  found: WidgetWorkspace,
+  token: CheckedToken,
+): Promise<Identified | null> {
+  switch (token.kind) {
     case "browser": {
-      const visitorId = await browserVisitor(tx, found.id, value);
+      const visitorId = await browserVisitor(tx, found.id, token.value);
       return visitorId === null ? null : { visitorId, signedIn: false };
     }
     case "link": {
-      if (chatLinkWorkspace(value) !== found.id) return null;
-      const link = await chatLinkVisitor(tx, found.id, value);
+      const link = await chatLinkVisitor(tx, found.id, token.value);
       return link === null ? null : { visitorId: link.visitorId, signedIn: false, link: true };
     }
-    case "host": {
-      const identity = await verifyHostToken(value, found.signingSecret, publicKey);
-      if (identity === null) return null;
+    case "host":
       return {
-        visitorId: await signedInVisitor(tx, found.id, identity),
+        visitorId: await signedInVisitor(tx, found.id, token.identity),
         signedIn: true,
-        expiresAt: identity.expiresAt,
+        expiresAt: token.identity.expiresAt,
       };
-    }
   }
 }
 
@@ -1366,13 +1388,11 @@ export function registerWidgetRoutes(
    * The visitor behind the request's token, or null, which each route answers with its own 401.
    * Not a middleware, because creating a visitor needs no token.
    */
-  const identify = <P extends string, I extends Input>(c: Context<AppEnv, P, I>) => {
+  const identify = async <P extends string, I extends Input>(c: Context<AppEnv, P, I>) => {
     const found = c.get("workspace");
-    const token = c.get("widgetToken");
-    if (token.kind === null) return Promise.resolve(null);
-    return withWorkspace(db, found.id, (tx) =>
-      authenticate(tx, found, c.req.param("key") ?? "", token),
-    );
+    const checked = await checkToken(found, c.req.param("key") ?? "", c.get("widgetToken"));
+    if (checked === null) return null;
+    return withWorkspace(db, found.id, (tx) => authenticate(tx, found, checked));
   };
 
   app.use("/v1/widget/:key/*", widgetAccess(db, ownOrigin, sites));
@@ -1417,14 +1437,14 @@ export function registerWidgetRoutes(
 
   app.openapi(sendMessageRoute, async (c) => {
     const found = c.get("workspace");
-    const token = c.get("widgetToken");
-    if (token.kind === null) return c.json(UNAUTHORIZED, 401);
+    const checked = await checkToken(found, c.req.param("key"), c.get("widgetToken"));
+    if (checked === null) return c.json(UNAUTHORIZED, 401);
     const ipHash = hashIp(ipSecret, found.id, c.get("clientIp"));
     // One transaction from the token to the message, so a send costs one round of begin and commit.
     const result = await catchInvalidQuote(
       catchClosed(
         withWorkspace(db, found.id, async (tx) => {
-          const identified = await authenticate(tx, found, c.req.param("key"), token);
+          const identified = await authenticate(tx, found, checked);
           if (identified === null) return UNKNOWN_TOKEN;
           if (await isBlocked(tx, found.id, identified, ipHash)) return null;
           await noteVisitorAddress(tx, found.id, identified.visitorId, ipHash);

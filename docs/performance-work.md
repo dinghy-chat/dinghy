@@ -131,6 +131,15 @@ transaction, `keyStillValid`, now fixed. In the full suite, `auth.test.ts` "prin
 once under a machine load average of 20. It passes alone, and the CLI starts in 1.1 s before and
 after, so it is load, not a regression.
 
+Review by Gemini 4 Neon (commit 2aad4be): satisfied with changes. It found every guarantee of
+`appendMessage` and every visitor check intact, and no nested `withWorkspace` call left.
+
+| Finding | Outcome |
+|---|---|
+| A forged or expired host token, or a foreign chat link, opened a transaction and took a workspace turn before its in-memory check refused it | Fixed: `checkToken` runs before the transaction. Tested: a forged token takes no connection. |
+| Reads take the same 3 turns as writes, so a send burst delays stream reads; the worst wait is 5 s for a turn plus 5 s for a connection | Todo: give reads their own turns, and count the turn's wait against the pool's timeout. |
+| No test that a host token's contact update rolls back with a refused send, that a rotated signing secret ends a stream, or that a turn timeout answers 503 | Todo. |
+
 ### Phases 3 to 6
 
 Not started. See the plan for the items.
