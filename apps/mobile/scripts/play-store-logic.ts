@@ -76,7 +76,7 @@ export function versionCodeProblem(versionCode: number, tracks: Track[]) {
     code: 0,
   });
   if (versionCode > highest.code) return null;
-  return `The bundle has versionCode ${versionCode}, but the ${highest.track} track already has ${highest.code}. Raise android.versionCode in app.config.js above ${highest.code} and build again.`;
+  return `The bundle has versionCode ${versionCode}, but the ${highest.track} track already has ${highest.code}. The version code is the commit count, so build a newer commit of main.`;
 }
 
 export const RELEASE_STATUSES = ["draft", "completed"] as const;

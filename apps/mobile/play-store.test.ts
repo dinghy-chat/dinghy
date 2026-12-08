@@ -104,7 +104,7 @@ describe("versionCodeProblem", () => {
 
   test("names the track that already has a version code as high", () => {
     expect(versionCodeProblem(3, tracks)).toBe(
-      "The bundle has versionCode 3, but the internal track already has 3. Raise android.versionCode in app.config.js above 3 and build again.",
+      "The bundle has versionCode 3, but the internal track already has 3. The version code is the commit count, so build a newer commit of main.",
     );
   });
 });
