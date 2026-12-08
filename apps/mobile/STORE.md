@@ -3,10 +3,12 @@
 The Mobile workflow (`.github/workflows/mobile.yml`) builds the app from `main` and uploads it to both stores. Start it in GitHub under Actions, Mobile, Run workflow:
 
 - **Google Play track.** `internal` for testers, `production` for everyone, or `skip`. The release is completed at once, and Google Play reviews it before users get it.
-- **Upload to TestFlight.** The build appears in App Store Connect after Apple processes it, in about 15 minutes. Then run `app-store.ts push` and `app-store.ts submit --yes` as in "App Store release" below to send it to App Review.
+- **Upload to TestFlight.** The build appears in App Store Connect after Apple processes it, in about 15 minutes. Then run `app-store.ts push --build <number>` and `app-store.ts submit --yes` as in "App Store release" below, to send it to App Review. The run's summary gives the number. Without `--build`, the scripts look for the build of your own checkout's commit.
 - **Google Play release notes.** Optional, in en-US.
 
-The build number is the number of commits on `main`: `app.config.js` reads it from git, for both stores. Nobody raises it by hand. A store refuses a number it already has, so run the workflow again only after a new commit reaches `main`. Raise `version` in `app.config.js` when a release changes what people see, and always after Apple approves a version, because App Store Connect accepts no new build for an approved version.
+A `production` run needs the Play service account to have the "Release to production" permission in Play Console, under Users and permissions.
+
+The build number is the number of commits on `main`: `app.config.js` reads it from git, for both stores. Nobody raises it by hand. A store refuses a number it already has, so run the workflow again only after a new commit reaches `main`. Build by hand only from an up-to-date `main`: a branch has more commits than `main`, and its number would block the next workflow runs. Raise `version` in `app.config.js` when a release changes what people see, and always after Apple approves a version, because App Store Connect accepts no new build for an approved version.
 
 The workflow reads its secrets from the `app-stores` environment, which only `main` can use. They are copies of the values in Infisical prod and 1Password below: `ANDROID_GOOGLE_SERVICES_JSON`, `ANDROID_UPLOAD_KEYSTORE_BASE64`, the three `DINGHY_UPLOAD_*` values, `PLAY_SERVICE_ACCOUNT_KEY`, `ASC_KEY` (the `.p8` file), `ASC_KEY_ID` and `ASC_ISSUER_ID`. When one changes, set it again with `gh secret set <name> --env app-stores`.
 
