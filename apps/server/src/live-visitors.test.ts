@@ -232,6 +232,15 @@ describe("the beat", () => {
     // The body is still checked as the JSON it must be.
     expect((await plain("not json")).status).toBe(400);
     expect((await plain(JSON.stringify({ tab: "!", page: `${SITE}/x` }))).status).toBe(400);
+    // With no preflight to stop it, a site the workspace does not allow still records nothing.
+    const stranger = tab();
+    const foreign = await app.request(`/v1/widget/${space.publicKey}/beat`, {
+      method: "POST",
+      headers: { origin: "https://elsewhere.example", "content-type": "text/plain;charset=UTF-8" },
+      body: JSON.stringify({ tab: stranger, page: "https://elsewhere.example/x", token }),
+    });
+    expect(foreign.status).toBe(403);
+    expect(await liveTab(stranger)).toBeUndefined();
   });
 
   test("a leave takes the tab away", async () => {

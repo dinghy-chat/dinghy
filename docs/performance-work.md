@@ -83,6 +83,19 @@ Phase 1 against the baseline (`node apps/server/load/bench-report.ts baseline ph
 
 The chat path did not change in phase 1, so its numbers stay within noise. Phases 2 and 3 target it.
 
+Review by Gemini 4 Neon (commit 5c103ff): satisfied with changes. What was done with each finding:
+
+| Finding | Outcome |
+|---|---|
+| A send within 250 ms of typing left the text in the box | Fixed: the send empties the editor itself. No test: the operator app has no DOM test setup. |
+| A reload within 250 ms lost the draft: `flushSync` does not run the effect that writes `sessionStorage` | Fixed: `setDraft` writes `sessionStorage` before it returns. |
+| Presence rewrote the whole set every 10 s, and `SADD` with over about 125,000 members throws | Fixed: a renewal only extends the lease. The set is written whole, in chunks of 1,000 in one transaction, only after a lost write or when Valkey lost the key. Tested. |
+| No test that a plain-text beat from a site that is not allowed gets refused | Added: it gets 403 and records no tab. |
+| Stale draft spread in `thread.tsx` | Not changed: `setDraft` now updates from the latest drafts, which covers the case. |
+| The first `ready` of the operator stream reloads every list | Declined: the lists load before the stream starts, so the reload picks up events between the two. Without it, a change in that gap is lost. |
+| Unhashed `widget.js`, unminified `app.css`, widget keystroke state, `reading.ts`, `compose.ts` merge | Todo: open items for a later pass. |
+| Noisy neighbour and operator fan-out benchmarks before phases 2 and 3 | Todo. |
+
 ### Phases 2 to 6
 
 Not started. See the plan for the items.

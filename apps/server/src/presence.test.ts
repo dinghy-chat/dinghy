@@ -265,6 +265,38 @@ describe("visitor presence", () => {
     for (const stream of held) stream.release();
   });
 
+  test("a renewal sends no member, and a set Valkey lost comes back at the next one", async () => {
+    const client = connect();
+    const presence = createVisitorPresence(client, logger, 300);
+    const workspace = space();
+    const visitor = randomUUID();
+    const stream = presence.open(workspace, visitor);
+    await wait(50);
+    expect(await presence.online(workspace, visitor)).toBe(true);
+    const sent = vi.spyOn(client, "sendCommand");
+    await wait(120);
+    const adds = sent.mock.calls.filter(([command]) => command.name === "sadd");
+    expect(adds).toEqual([]);
+    sent.mockRestore();
+    // As after a Valkey restart, which keeps nothing.
+    const [held] = await client
+      .keys("dinghy:visitors-held:*")
+      .then((keys) =>
+        Promise.all(
+          keys.map(async (key) =>
+            (await client.sismember(key, `${workspace}:${visitor}`)) ? key : null,
+          ),
+        ),
+      )
+      .then((keys) => keys.filter((key) => key !== null));
+    if (held === undefined) throw new Error("The visitor's set is missing");
+    await client.del(held);
+    expect(await presence.online(workspace, visitor)).toBe(false);
+    await wait(120);
+    expect(await presence.online(workspace, visitor)).toBe(true);
+    stream.release();
+  });
+
   test("no Valkey means unknown", async () => {
     const none = createVisitorPresence(null, logger);
     none.open(space(), randomUUID()).release();

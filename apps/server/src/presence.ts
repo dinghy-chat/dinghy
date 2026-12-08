@@ -137,6 +137,8 @@ export interface VisitorPresence {
   online(workspaceId: string, visitorId: string): Promise<boolean | null>;
 }
 
+/** Members per SADD when a process writes its whole set, well under the argument limits. */
+const REWRITE_CHUNK = 1000;
 /** The processes that hold visitor streams, scored by when each one's lease lapses. */
 const VISITOR_PROCESSES_KEY = "dinghy:visitor-processes";
 /** The visitors one process holds a stream for. */
@@ -158,21 +160,43 @@ export function createVisitorPresence(
   /** Open streams in this process, per visitor member. */
   const streams = new Map<string, number>();
   let timer: NodeJS.Timeout | null = null;
+  // Set when a write may have been lost, or the set is gone, so the next renewal writes it whole.
+  let isStale = false;
   const write = (work: (client: Redis) => Promise<unknown>) => {
     if (valkey === null) return;
-    work(valkey).catch((err: unknown) => logger.warn({ err }, "visitor presence is unavailable"));
+    work(valkey).catch((err: unknown) => {
+      isStale = true;
+      logger.warn({ err }, "visitor presence is unavailable");
+    });
   };
-  // Writes the whole set again, so a write lost to a Valkey outage heals at the next renewal.
+  // Writes the whole set again in one transaction, so no reader sees it half written, and in
+  // chunks, so a process with many visitors sends no huge command.
+  const rewrite = (client: Redis) => {
+    const members = [...streams.keys()];
+    const batch = client.multi().del(ownKey);
+    for (let at = 0; at < members.length; at += REWRITE_CHUNK) {
+      batch.sadd(ownKey, ...members.slice(at, at + REWRITE_CHUNK));
+    }
+    return batch.pexpire(ownKey, ttlMs).exec();
+  };
+  // A renewal costs a few commands however many visitors this process holds. The set is written
+  // whole only after a lost write, or when Valkey lost it, as after a restart.
   const renew = () =>
-    write((client) => {
+    write(async (client) => {
       const now = Date.now();
-      const batch = client.multi().del(ownKey);
-      if (streams.size > 0) batch.sadd(ownKey, ...streams.keys()).pexpire(ownKey, ttlMs);
-      return batch
-        .zremrangebyscore(VISITOR_PROCESSES_KEY, "-inf", now)
-        .zadd(VISITOR_PROCESSES_KEY, now + ttlMs, processId)
-        .pexpire(VISITOR_PROCESSES_KEY, ttlMs * 2)
-        .exec();
+      const [, , , kept] =
+        (await client
+          .multi()
+          .zremrangebyscore(VISITOR_PROCESSES_KEY, "-inf", now)
+          .zadd(VISITOR_PROCESSES_KEY, now + ttlMs, processId)
+          .pexpire(VISITOR_PROCESSES_KEY, ttlMs * 2)
+          .pexpire(ownKey, ttlMs)
+          .exec()) ?? [];
+      const isMissing = streams.size > 0 && kept?.[1] === 0;
+      if (isStale || isMissing) {
+        isStale = false;
+        await rewrite(client);
+      }
     });
   return {
     open(workspaceId, visitorId) {

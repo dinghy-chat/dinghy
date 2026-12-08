@@ -12,7 +12,6 @@ import {
 } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 import { acceptedFiles, enterSends } from "../../../packages/widget/src/compose.ts";
 import { markdownHtml, SAFE_LINK } from "../../../packages/widget/src/markdown.ts";
 import { MESSAGE_MAX } from "../../../packages/widget/src/shared.ts";
@@ -288,8 +287,8 @@ function useComposerEditor(draft: string, latest: RefObject<Latest>, editing: bo
     onBlur: later.flush,
   });
   useEffect(() => {
-    // A reload would lose the last keys, so the save renders and stores before the page goes.
-    const onHide = () => flushSync(later.flush);
+    // A reload would lose the last keys. The save stores the draft before it returns.
+    const onHide = () => later.flush();
     addEventListener("pagehide", onHide);
     return () => {
       removeEventListener("pagehide", onHide);
@@ -308,7 +307,14 @@ function useComposerEditor(draft: string, latest: RefObject<Latest>, editing: bo
       .setContent(markdownHtml(draft), { emitUpdate: false })
       .run();
   }, [draft, editor, later]);
-  return { editor, cancelSave: later.cancel };
+  // Empties the box after a send. The draft may still be empty, as its save waits for a pause in
+  // the typing, so emptying the draft alone would not reach the editor.
+  const clear = () => {
+    later.cancel();
+    shown.current = "";
+    editor.chain().setMeta("addToHistory", false).setContent("", { emitUpdate: false }).run();
+  };
+  return { editor, clear };
 }
 
 export function Composer({
@@ -357,7 +363,7 @@ export function Composer({
     // An edit keeps its text until the server takes it, so a failed save loses nothing. The keys
     // still waiting must not save the sent text back over the empty box.
     if (!editing) {
-      cancelSave();
+      clear();
       setDraft("");
     }
     onSend(body, new Map(picker.picked));
@@ -376,7 +382,7 @@ export function Composer({
   };
   const latest = useRef(now);
   latest.current = now;
-  const { editor, cancelSave } = useComposerEditor(draft, latest, editing);
+  const { editor, clear } = useComposerEditor(draft, latest, editing);
   const picker = usePicker(editor, picks);
   now.picking = { listId: picker.listId, activeId: picker.activeId };
   const active = useEditorState({

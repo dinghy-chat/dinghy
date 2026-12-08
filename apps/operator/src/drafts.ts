@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 /** An unsent message, and whether it is a note, so a note never comes back as a reply. */
 export interface Draft {
@@ -40,17 +40,30 @@ function writeDrafts(key: string, drafts: Drafts) {
   }
 }
 
-/** The operator's unsent replies and notes by conversation, in this workspace. */
+/** The drafts with one conversation's draft set, or removed when it is an empty reply. */
+export function withDraft(drafts: Drafts, conversationId: string, draft: Draft): Drafts {
+  const { [conversationId]: _, ...rest } = drafts;
+  // An empty note stays, so the Note tab stays chosen.
+  return draft.text === "" && !draft.isNote ? rest : { ...rest, [conversationId]: draft };
+}
+
+/**
+ * The operator's unsent replies and notes by conversation, in this workspace. A change is stored
+ * before `setDraft` returns, not in an effect after the render, so a draft saved as the page goes
+ * reaches sessionStorage.
+ */
 export function useDrafts(operatorId: string, workspaceId: string) {
   const key = `dinghy:drafts:${operatorId}:${workspaceId}`;
   const [drafts, setDrafts] = useState(() => readDrafts(key));
-  useEffect(() => writeDrafts(key, drafts), [key, drafts]);
-  // An empty note stays, so the Note tab stays chosen.
-  const setDraft = useCallback((conversationId: string, draft: Draft) => {
-    setDrafts(({ [conversationId]: _, ...rest }) =>
-      draft.text === "" && !draft.isNote ? rest : { ...rest, [conversationId]: draft },
-    );
-  }, []);
+  const latest = useRef(drafts);
+  const setDraft = useCallback(
+    (conversationId: string, draft: Draft) => {
+      latest.current = withDraft(latest.current, conversationId, draft);
+      writeDrafts(key, latest.current);
+      setDrafts(latest.current);
+    },
+    [key],
+  );
   return [drafts, setDraft] as const;
 }
 
