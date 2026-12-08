@@ -156,6 +156,7 @@ plan's list.
 | Message search uses the trigram index | done | Under row-level security Postgres does not use ILIKE in an index scan, so search read every message. Migration 0137 adds `message_search_conversations`, which runs as its owner and filters by the caller's workspace. |
 | 3.2 summary columns on `conversation` | deferred | It would speed up analytics and the waiting count, but every message write, edit, delete and merge must keep the columns right. Measured cost without it: about 5 µs per open conversation for the waiting count (77 ms at 15,000 open, under 10 ms at 1,500), and 640 ms for 90 days of analytics at 50,000 conversations. Worth it when a real workspace reaches those sizes. |
 | Visitor name, email and user ID search | todo | About 60 ms of the 120 ms rare-word search at 50,000 visitors is a scan of the visitors. A trigram index on them has the same row-level security problem, and adds a write to every visitor update. |
+| Imported history search | todo | `searchImported` runs on every search, and `imported_message` has the same row-level security problem. `reads.ts` seeds no imported rows, so it is not measured yet. |
 | 3.1 read pool, prepared statements, session cache | dropped | Phase 2's turns already cap a workspace at 3 connections. A session cache must be invalidated on every sign-out, role change and removal, for 2 short queries per request. |
 | 3.3 PL/pgSQL send, lock-free cursor, group commit | dropped | See phase 2. |
 | 3.4 event partitioning, queue tables, autovacuum settings | dropped | No measurement shows a cost: `pruneOnce` is already linear. Partitions add a maintenance job. |
@@ -173,7 +174,19 @@ Measured back to back, 50,000 conversations and 500,000 messages (labels `phase2
 | Waiting count | 95 | 77 |
 | Analytics, 90 days | 637 | 668 |
 
-At 10,000 conversations every read already took under 125 ms (label `phase2-reads`).
+At 10,000 conversations every read already took under 125 ms (label `phase2-reads`). To time an
+older commit, copy `reads.ts` and `reads.sh` into its checkout first: they arrived in phase 3.
+
+Review by Gemini 4 Neon (commit 6e2b358): satisfied with the code, the migration and the results.
+It found the list rows, order and paging unchanged for every filter, and the search function as
+safe as the existing definer functions.
+
+| Finding | Outcome |
+|---|---|
+| The search function's test gave both workspaces the same conversation ID, so a leak could hide behind `DISTINCT` | Fixed: distinct IDs, a search for the other workspace's text, one pooled connection for the search without a context, and a test that the worker role cannot run it. |
+| The plan tests passed on the old list query too | Fixed: they now require the limit right on the index scan. They fail on the old query. |
+| Imported history search has the same index problem | Todo, in the table above. |
+| `reads.sh` cannot time a commit from before phase 3 | Noted above. |
 
 ### Phases 4 to 6
 
