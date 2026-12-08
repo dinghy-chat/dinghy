@@ -1,10 +1,10 @@
 import { createServer } from "node:net";
 
 /**
- * The least of an SMTP server, for a test that sends a few small emails: it accepts every message
- * and keeps its text.
+ * The least of an SMTP server, for a test that sends a few small emails: it keeps each message's
+ * text and answers its end with `endOfMessage`, which accepts it by default.
  */
-export async function fakeSmtp() {
+export async function fakeSmtp({ endOfMessage = "250 ok" } = {}) {
   const received: string[] = [];
   const server = createServer((socket) => {
     let inData = false;
@@ -16,7 +16,7 @@ export async function fakeSmtp() {
           if (line === ".") {
             inData = false;
             received.push(message);
-            socket.write("250 ok\r\n");
+            socket.write(`${endOfMessage}\r\n`);
           } else message += `${line}\n`;
         } else if (line.startsWith("DATA")) {
           inData = true;

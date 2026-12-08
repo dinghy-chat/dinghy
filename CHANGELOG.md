@@ -8,6 +8,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 - The website links to the Dinghy Chat app on Google Play. The App Store badge says the iPhone app is coming soon.
 
+### Fixed
+
+- An email alert to an address that refuses mail fails at once instead of retrying. A refused address, such as one at a reserved test domain, is now a warning in the log and no longer an error report.
+
 ## [0.75.1] - 2026-12-07
 
 ### Fixed

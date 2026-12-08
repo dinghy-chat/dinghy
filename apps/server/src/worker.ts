@@ -23,7 +23,7 @@ import type { Database } from "./db/tenant.ts";
 import { type ImportRunner, runImports } from "./imports/index.ts";
 import { type Limits, NO_LIMITS } from "./limits.ts";
 import { noLive, type Signals } from "./live.ts";
-import { MAIL_CONNECTIONS, type Mailer } from "./mailer.ts";
+import { MAIL_CONNECTIONS, type Mailer, recipientRejected } from "./mailer.ts";
 import type { NativePush } from "./native-push.ts";
 import { pruneOAuth } from "./oauth-grants.ts";
 import { expireOutbound, runDueOutbound } from "./outbound.ts";
@@ -288,6 +288,11 @@ export function startWorker({
     } catch (err) {
       if (stopping.signal.aborted) {
         await releaseDelivery(db, row);
+      } else if (recipientRejected(err)) {
+        // The address refuses every retry the same way, and the address is not a fault to report.
+        logger.warn({ err, deliveryId: row.id }, "an alert's address refuses mail");
+        await finishDelivery(db, row, "failed");
+        tellReceipts(row);
       } else if (row.attempts >= MAX_ATTEMPTS) {
         logger.error({ err, deliveryId: row.id }, "alert failed for good");
         await finishDelivery(db, row, "failed");
