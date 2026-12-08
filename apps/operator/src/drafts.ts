@@ -53,3 +53,34 @@ export function useDrafts(operatorId: string, workspaceId: string) {
   }, []);
   return [drafts, setDraft] as const;
 }
+
+/**
+ * How long the composer waits after a key before it saves the draft. Saving renders the whole
+ * Inbox and writes sessionStorage, so it waits for a pause in the typing.
+ */
+export const DRAFT_SAVE_MS = 250;
+
+/**
+ * Saves the latest text once DRAFT_SAVE_MS pass with no newer one. `flush` saves a waiting text
+ * at once, as when the composer closes or the page goes, and `cancel` drops it, as when a send
+ * empties the box.
+ */
+export function laterSave(save: (text: string) => void) {
+  let waiting: string | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cancel = () => {
+    clearTimeout(timer);
+    waiting = null;
+  };
+  const flush = () => {
+    const text = waiting;
+    cancel();
+    if (text !== null) save(text);
+  };
+  const queue = (text: string) => {
+    clearTimeout(timer);
+    waiting = text;
+    timer = setTimeout(flush, DRAFT_SAVE_MS);
+  };
+  return { queue, flush, cancel };
+}

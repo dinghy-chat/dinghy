@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { Redis } from "iovalkey";
 import { pino } from "pino";
@@ -17,10 +18,11 @@ import {
   HOURS_KEY,
   hourKey,
   hourOf,
+  minutePeaks,
   readSiteStats,
   rollUpHours,
 } from "./site-hours.ts";
-import { DAY_MS, HOUR_MS } from "./time.ts";
+import { DAY_MS, HOUR_MS, MINUTE_MS } from "./time.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
 const SITE = "https://app.example.com";
@@ -214,6 +216,24 @@ describe("the beat", () => {
     });
   });
 
+  test("a beat sent as plain text, with the token in its body, counts the tab as the visitor's", async () => {
+    const { token, visitorId, conversationId } = await chattingVisitor("live-plain", "Hi");
+    // What a browser sends for a string body, which needs no CORS preflight.
+    const plain = (body: string) =>
+      app.request(`/v1/widget/${space.publicKey}/beat`, {
+        method: "POST",
+        headers: { origin: SITE, "content-type": "text/plain;charset=UTF-8" },
+        body,
+      });
+    const id = tab();
+    const sent = await plain(JSON.stringify({ tab: id, page: `${SITE}/plain`, token }));
+    expect(sent.status).toBe(200);
+    expect((await liveTab(id))?.visitor).toMatchObject({ id: visitorId, conversationId });
+    // The body is still checked as the JSON it must be.
+    expect((await plain("not json")).status).toBe(400);
+    expect((await plain(JSON.stringify({ tab: "!", page: `${SITE}/x` }))).status).toBe(400);
+  });
+
   test("a leave takes the tab away", async () => {
     const id = tab();
     await beat({ tab: id, page: `${SITE}/x` });
@@ -355,6 +375,17 @@ describe("the history", () => {
     expect(found.peak?.count).toBe(3);
     expect(Date.now() - Date.parse(found.peak?.at ?? "")).toBeLessThan(2 * 60_000);
     expect(await createLiveVisitors(null, logger).lastHour(id)).toBeNull();
+  });
+
+  test("the last hour reads its minutes across two hours, oldest first", async () => {
+    const id = randomUUID();
+    const hour = hourOf(Date.now());
+    // Minute 1 is an hour and a minute old, so it falls out.
+    await valkey.hset(hourKey(id, hour - 1), { "m:1": 9, "m:2": 4, "p:https://a.example/": 1 });
+    await valkey.hset(hourKey(id, hour), { "m:0": 2, "m:1": 5 });
+    // One minute past the hour: minutes 2 to 59 of the hour before, then 0 and 1.
+    const peaks = await minutePeaks(valkey, id, hour * HOUR_MS + MINUTE_MS);
+    expect(peaks).toEqual([4, ...Array<number>(57).fill(0), 2, 5]);
   });
 
   test("an hour keeps at most its cap of pages and referrers, and still counts the ones it has", async () => {

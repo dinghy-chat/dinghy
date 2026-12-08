@@ -1,12 +1,24 @@
-import { type AnyColumn, and, asc, eq, gt, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
+import {
+  type AnyColumn,
+  and,
+  asc,
+  eq,
+  gt,
+  isNotNull,
+  isNull,
+  lte,
+  notExists,
+  or,
+  sql,
+} from "drizzle-orm";
 import { zonedDay, zonedTime } from "../../../packages/widget/src/hours.ts";
 import { WEEKDAYS } from "../../../packages/widget/src/shared.ts";
 import { type CampaignRow, campaignRow, triggerIs } from "./campaign-checks.ts";
-import { enterCampaign } from "./campaign-entry.ts";
+import { enterCampaign, keepsOut } from "./campaign-entry.ts";
 import type { CampaignTrigger } from "./campaign-schemas.ts";
 import { toSql } from "./conditions.ts";
 import { TIME_FIELD } from "./contact-checks.ts";
-import { campaign, campaignRun, campaignTrigger, visitor } from "./db/schema.ts";
+import { campaign, campaignRun, campaignTrigger, outboundMessage, visitor } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import { lockForSend } from "./journey.ts";
 import type { Signals } from "./live.ts";
@@ -16,14 +28,17 @@ import { DAY_MS } from "./time.ts";
 // A campaign's pass over its audience: each occurrence of a schedule, and once a day for a `match`
 // campaign that emails and whose audience changes with time alone. A run goes in visitor ID order,
 // and each batch commits its messages and its cursor together, while `(run, visitor)` is unique on
-// outbound_message, so a crash resumes with no double and no gap.
+// outbound_message, so a crash resumes with no double and no gap. A batch holds the workspace's
+// lock, which every send in the workspace takes, so it stays small.
 
 type Schedule = Extract<CampaignTrigger, { type: "schedule" }>;
 
 /** How far back the newest occurrence may be: a monthly schedule's longest month. */
 const LOOK_BACK_DAYS = 31;
-/** Contacts per batch, so one batch keeps the workspace lock briefly. */
-const RUN_BATCH = 50;
+/** Contacts per batch and transaction, so a send in the workspace waits for a few at most. */
+const RUN_BATCH = 5;
+/** Batches of one run per worker pass, so one run does not hold back the others. */
+const BATCHES_PER_PASS = 10;
 
 /** Whether a schedule runs on this day of its zone's clock. */
 function runsOn(trigger: Schedule, day: string): boolean {
@@ -117,7 +132,8 @@ export async function openRuns(finder: Database, writer: Database): Promise<void
 /**
  * The next contacts of a run: in the audience, after the cursor, in ID order. A test visitor and a
  * blocked one are left out, and a daily pass reaches only those with an email address, as it is for
- * them.
+ * them. So is one that the campaign's frequency keeps out, as most are on a daily pass, so a batch
+ * of them takes no lock. The entry checks the frequency again under the contact's lock.
  */
 function nextContacts(
   tx: Transaction,
@@ -137,6 +153,19 @@ function nextContacts(
         isNull(visitor.blockedAt),
         trigger.type === "match" ? isNotNull(visitor.email) : undefined,
         audience === undefined ? undefined : toSql(audience),
+        notExists(
+          tx
+            .select({ id: outboundMessage.id })
+            .from(outboundMessage)
+            .where(
+              and(
+                eq(outboundMessage.workspaceId, workspaceId),
+                eq(outboundMessage.campaignId, found.id),
+                eq(outboundMessage.visitorId, visitor.id),
+                keepsOut(found.definition),
+              ),
+            ),
+        ),
       ),
     )
     .orderBy(asc(visitor.id))
@@ -177,22 +206,25 @@ async function runBatch(tx: Transaction, workspaceId: string, runId: string) {
   if (found.status !== "live" || found.allPaused) return null;
   const contacts = await nextContacts(tx, workspaceId, found, run.cursor);
   const ids = contacts.map((one) => one.id);
-  const { botsPaused } = await lockForSend(tx, workspaceId, ids);
-  const { trigger } = found.definition;
-  const delay = trigger.type === "match" ? trigger.delay : undefined;
-  for (const visitorId of ids) {
-    await enterCampaign(tx, workspaceId, found, visitorId, {
-      botsPaused,
-      options: { runId: run.id, delay },
-    });
+  if (ids.length > 0) {
+    const { botsPaused } = await lockForSend(tx, workspaceId, ids);
+    const { trigger } = found.definition;
+    const delay = trigger.type === "match" ? trigger.delay : undefined;
+    for (const visitorId of ids) {
+      await enterCampaign(tx, workspaceId, found, visitorId, {
+        botsPaused,
+        options: { runId: run.id, delay },
+      });
+    }
   }
   await save(ids.at(-1) ?? run.cursor, ids.length < RUN_BATCH);
   return ids;
 }
 
 /**
- * Runs one batch of each unfinished run, at most `limit` runs, so alerts and webhooks keep their
- * pace. True when it found some.
+ * Runs a few batches of each unfinished run, at most `limit` runs, so alerts and webhooks keep their
+ * pace. Each batch commits on its own, so the workspace's lock is held for one batch at a time.
+ * True when it found some.
  */
 export async function runCampaignRuns(
   finder: Database,
@@ -226,10 +258,15 @@ export async function runCampaignRuns(
     .limit(limit);
   let busy = false;
   for (const { workspaceId, id } of open) {
-    const reached = await withWorkspace(writer, workspaceId, (tx) => runBatch(tx, workspaceId, id));
-    if (reached === null) continue;
-    busy = true;
-    for (const visitorId of reached) tellOutbound(live, workspaceId, visitorId);
+    for (let batch = 0; batch < BATCHES_PER_PASS; batch += 1) {
+      const reached = await withWorkspace(writer, workspaceId, (tx) =>
+        runBatch(tx, workspaceId, id),
+      );
+      if (reached === null) break;
+      busy = true;
+      for (const visitorId of reached) tellOutbound(live, workspaceId, visitorId);
+      if (reached.length < RUN_BATCH) break;
+    }
   }
   return busy;
 }

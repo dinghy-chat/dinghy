@@ -22,6 +22,7 @@ import {
 } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
 import { visitorAuthorId } from "./identity.ts";
+import { createCache } from "./widget-settings.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
 const ORIGIN = new URL(PUBLIC_URL).origin;
@@ -417,6 +418,11 @@ describe("the header's faces", () => {
       const seconds = await replySeconds();
       expect(seconds).toBeGreaterThanOrEqual(120);
       expect(seconds).toBeLessThan(130);
+      // The median is cached for 5 minutes, so a slower first reply does not show yet.
+      await owner.execute(
+        sql`update conversation set created_at = created_at - interval '10 minutes' where id = ${conversationId}`,
+      );
+      expect(await replySeconds()).toBe(seconds);
       await saveSettings(space, boss.cookie, DEFAULTS);
       expect(await replySeconds()).toBeNull();
       expect(await (await appearance(space)).text()).not.toContain("replySeconds");
@@ -505,3 +511,31 @@ describe("a reply in the widget", () => {
 /** A reply from `operatorId`, written as the inbox writes it. */
 const reply = (space: NewWorkspace, operatorId: string, conversationId: string) =>
   sendOperatorMessage(db, space.id, operatorId, conversationId, `From ${operatorId}`);
+
+describe("the reply time cache", () => {
+  const MINUTE = 60_000;
+
+  test("callers at the same time share one load, and the answer lasts its time", async () => {
+    const cached = createCache<number>(MINUTE, 10);
+    let loads = 0;
+    const load = async () => ++loads;
+    const answers = await Promise.all([cached("a", load, 0), cached("a", load, 0)]);
+    expect(answers).toEqual([1, 1]);
+    expect(await cached("a", load, MINUTE - 1)).toBe(1);
+    expect(await cached("a", load, MINUTE)).toBe(2);
+    expect(loads).toBe(2);
+  });
+
+  test("a failed load is not kept", async () => {
+    const cached = createCache<number>(MINUTE, 10);
+    await expect(cached("a", () => Promise.reject(new Error("down")), 0)).rejects.toThrow("down");
+    expect(await cached("a", async () => 7, 1)).toBe(7);
+  });
+
+  test("past its size, the oldest key goes first", async () => {
+    const cached = createCache<string>(MINUTE, 2);
+    for (const key of ["a", "b", "c"]) await cached(key, async () => `${key}1`, 0);
+    expect(await cached("b", async () => "b2", 1)).toBe("b1");
+    expect(await cached("a", async () => "a2", 1)).toBe("a2");
+  });
+});

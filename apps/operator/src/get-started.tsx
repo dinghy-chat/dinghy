@@ -22,6 +22,15 @@ const STEPS: { name: StepName; text: TextId; page: SettingsPage; optional?: true
 ];
 const REQUIRED = STEPS.filter((step) => step.optional !== true);
 
+/**
+ * The steps show nothing new once they are hidden or done and the empty Inbox's scene has its last
+ * look, which reads the chat and install steps. The Inbox then stops reading them on each change.
+ */
+export function isStepsSettled(steps: Steps | null): boolean {
+  if (steps === null || !steps.chat || !steps.install) return false;
+  return steps.dismissed || REQUIRED.every((step) => steps[step.name]);
+}
+
 const RING_RADIUS = 8;
 const RING_LENGTH = 2 * Math.PI * RING_RADIUS;
 

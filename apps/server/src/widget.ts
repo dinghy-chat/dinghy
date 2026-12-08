@@ -324,6 +324,8 @@ const contextRoute = createRoute({
 
 /** A tab's random ID, made by the loader and kept only in the page's memory. */
 const TAB_ID = z.string().regex(/^[a-z0-9]{6,32}$/);
+/** Room for a host site's signed token with its attributes, in characters. */
+const BEAT_TOKEN_MAX = 16_384;
 
 const beatRoute = createRoute({
   method: "post",
@@ -331,7 +333,7 @@ const beatRoute = createRoute({
   security: VISITOR_TOKEN,
   summary: "Say that a tab of the site is open, for the operators' live view",
   description:
-    "The loader sends this when the page loads and once a minute while the tab is visible, with or without a token. It sets no cookie and stores no ID in the browser: the tab's ID lives in the page's memory. The server looks up the country of the request's address and drops the address, and keeps the tab only in Valkey, for 90 seconds after its last beat. For a visitor with a token, it saves the country and time zone on the visitor.",
+    "The loader sends this when the page loads and once a minute while the tab is visible, with or without a token. It sends the body as `text/plain` with the token inside it, which a browser sends without a CORS preflight; a bearer token and `application/json` work too. It sets no cookie and stores no ID in the browser: the tab's ID lives in the page's memory. The server looks up the country of the request's address and drops the address, and keeps the tab only in Valkey, for 90 seconds after its last beat. For a visitor with a token, it saves the country and time zone on the visitor.",
   request: {
     params,
     body: {
@@ -346,6 +348,8 @@ const beatRoute = createRoute({
             referrer: z.string().max(4096).optional(),
             // IANA, as the browser gives it.
             timeZone: z.string().max(64).optional(),
+            // The visitor's token, in place of the Authorization header.
+            token: z.string().max(BEAT_TOKEN_MAX).nullish(),
           }),
         },
       },
@@ -810,7 +814,9 @@ function widgetAccess(db: Database, ownOrigin: string | undefined, sites: SiteSi
     if (c.req.method === "OPTIONS") {
       c.header("access-control-allow-methods", "GET, POST, PATCH");
       c.header("access-control-allow-headers", "authorization, content-type");
-      c.header("access-control-max-age", "600");
+      // A day, though browsers keep it for less: the answer never changes, and the actual request
+      // checks the site again, so a site removed meanwhile still gets no answer it can read.
+      c.header("access-control-max-age", "86400");
       return c.body(null, 204);
     }
     c.set("workspace", found);
@@ -1739,10 +1745,22 @@ export function registerWidgetRoutes(
   // Workspaces this process knows an allowed site has loaded, so a beat writes that once.
   const seenWidget = new Set<string>();
 
+  // The loader sends its beat as text/plain, which needs no CORS preflight, so the beat costs one
+  // request and not two. The body is the same JSON, and the route reads it as JSON. A loader cached
+  // from before sends application/json with a bearer token, which still works.
+  app.use("/v1/widget/:key/beat", async (c, next) => {
+    if (c.req.header("content-type")?.toLowerCase().startsWith("text/plain")) {
+      const headers = new Headers(c.req.raw.headers);
+      headers.set("content-type", "application/json");
+      c.req.raw = new Request(c.req.raw, { headers });
+    }
+    await next();
+  });
+
   app.openapi(beatRoute, async (c) => {
     const found = c.get("workspace");
-    const token = c.get("widgetToken");
-    const { tab, page, title, referrer, timeZone } = c.req.valid("json");
+    const { tab, page, title, referrer, timeZone, token: sent } = c.req.valid("json");
+    const token: WidgetToken = sent ? { value: sent, kind: tokenKind(sent) } : c.get("widgetToken");
     const path = sitePage(page, c.req.header("origin"));
     const nothing = { ok: true as const, waiting: 0, pages: [] };
     // A chat link's page is this server's, not the site's.

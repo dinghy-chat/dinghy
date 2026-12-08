@@ -4,12 +4,11 @@ import { createPerch } from "./perch.ts";
 import { isLessMotion } from "./pixel.ts";
 
 const SCALE = 2;
-const FRAME_MS = 1000 / 30;
 
 /** Mounts the inbox gull in a visitor's empty chat. All input stays inside the widget. */
 export function drawGull(button: HTMLButtonElement, canvas: HTMLCanvasElement) {
   const panel = button.closest(".panel") ?? button;
-  const gull = createPerch(canvas, "big", SCALE, { activity: panel, frameMs: FRAME_MS });
+  const gull = createPerch(canvas, "big", SCALE, { activity: panel });
   const flights = createFlights(SCALE, button);
   gull.onLoop = () => {
     if (!isLessMotion()) flights.loop(gull);

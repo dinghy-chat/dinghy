@@ -2,8 +2,8 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { and, eq, sql } from "drizzle-orm";
 import { API_KEY } from "./api-security.ts";
 import type { App } from "./app.ts";
-import { campaignRows, inAudience, triggerIs } from "./campaign-checks.ts";
-import { enterCampaign } from "./campaign-entry.ts";
+import { audiencesMatched, campaignRows, triggerIs } from "./campaign-checks.ts";
+import { enterCampaign, frequencyBlocked } from "./campaign-entry.ts";
 import { EVENT_NAME, eventFields } from "./conditions.ts";
 import { contactChanged } from "./contact-checks.ts";
 import { campaign, contactEvent } from "./db/schema.ts";
@@ -112,12 +112,22 @@ export function createTracking({ db, live }: { db: Database; live: Live }) {
             sql`${campaign.definition} #>> '{trigger,name}' = ${input.name}`,
           ),
         );
-        if (found.length === 0) return { visitorId, counted: true };
+        // The audience and the frequency read the contact, whose lock this holds, so an event that
+        // enters no campaign never waits for the workspace's lock, which every send in it takes.
+        const matched = await audiencesMatched(
+          tx,
+          workspaceId,
+          visitorId,
+          found.map((one) => one.definition),
+        );
+        const inAudience = found.filter((_, index) => matched[index]);
+        const blocked = await frequencyBlocked(tx, workspaceId, inAudience, visitorId);
+        const entering = inAudience.filter((one) => !blocked.has(one.id));
+        if (entering.length === 0) return { visitorId, counted: true };
         const { botsPaused } = await lockWorkspace(tx, workspaceId);
-        for (const one of found) {
+        for (const one of entering) {
           const { trigger } = one.definition;
           if (trigger.type !== "event") continue;
-          if (!(await inAudience(tx, workspaceId, visitorId, one.definition))) continue;
           await enterCampaign(tx, workspaceId, one, visitorId, {
             botsPaused,
             options: { delay: trigger.delay, event: { properties: input.properties ?? {} } },

@@ -298,19 +298,18 @@ if (script && publicKey) {
       const { identity } = context;
       const token =
         typeof identity === "function" ? context.hostToken : (identity ?? readToken(publicKey));
+      // A string body goes as text/plain, with the token inside it, so the browser sends this
+      // without a CORS preflight: one request a beat instead of two.
       fetch(`${url}beat`, {
         method: "POST",
         keepalive: true,
-        headers: {
-          "content-type": "application/json",
-          ...(token && { authorization: `Bearer ${token}` }),
-        },
         body: JSON.stringify({
           tab,
           page: location.origin + location.pathname,
           title: document.title,
           referrer,
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          token,
         }),
       })
         .then((answer) => answer.json())

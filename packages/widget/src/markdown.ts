@@ -33,6 +33,13 @@ function inline(source: string, depth = 0): Inline[] {
     text = "";
     parts.push(part);
   };
+  // The next "](" with its ")", and the next "]", found once and kept for every "[" before them,
+  // so a message of many brackets takes one pass and not one search per bracket. -2 is not yet
+  // searched, and -1 is none left.
+  let middle = -2;
+  let end = -1;
+  let isSafe = false;
+  let close = -2;
   for (let at = 0; at < source.length; ) {
     const char = source[at];
     if (char === "`") {
@@ -59,12 +66,16 @@ function inline(source: string, depth = 0): Inline[] {
         continue;
       }
     } else if (char === "[" && depth < MAX_DEPTH) {
-      const middle = source.indexOf("](", at);
-      const end = middle < 0 ? -1 : source.indexOf(")", middle);
-      const label = source.slice(at + 1, middle);
-      const href = source.slice(middle + 2, end);
-      if (end > 0 && label !== "" && !label.includes("]") && SAFE_LINK.test(href)) {
-        add({ tag: "a", href, children: inline(label, depth + 1) });
+      if (middle !== -1 && middle < at) {
+        middle = source.indexOf("](", at);
+        end = middle < 0 ? -1 : source.indexOf(")", middle);
+        isSafe = end > 0 && SAFE_LINK.test(source.slice(middle + 2, end));
+      }
+      if (close !== -1 && close <= at) close = source.indexOf("]", at + 1);
+      // The label holds no "]" when the first one after this "[" is the one that starts "](".
+      if (isSafe && middle > at + 1 && close === middle) {
+        const href = source.slice(middle + 2, end);
+        add({ tag: "a", href, children: inline(source.slice(at + 1, middle), depth + 1) });
         at = end + 1;
         continue;
       }

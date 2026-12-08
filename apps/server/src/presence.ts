@@ -131,52 +131,95 @@ export function createPresence(
 
 /** A visitor counts as online while one of their widget streams is open. */
 export interface VisitorPresence {
-  /** Marks one open stream until `release`. It refreshes itself, so a dead instance's mark lapses. */
+  /** Marks one open stream until `release`. If this process dies, the mark lapses. */
   open(workspaceId: string, visitorId: string): { release(): void };
   /** Null means unknown, so the operator app shows nothing rather than a wrong state. */
   online(workspaceId: string, visitorId: string): Promise<boolean | null>;
 }
 
-const visitorKey = (workspaceId: string, visitorId: string) =>
-  `dinghy:visitor-online:${workspaceId}:${visitorId}`;
+/** The processes that hold visitor streams, scored by when each one's lease lapses. */
+const VISITOR_PROCESSES_KEY = "dinghy:visitor-processes";
+/** The visitors one process holds a stream for. */
+const processVisitorsKey = (processId: string) => `dinghy:visitors-held:${processId}`;
+const visitorMember = (workspaceId: string, visitorId: string) => `${workspaceId}:${visitorId}`;
 
-/** Each open stream is one member of a sorted set, scored by when it lapses, as operators are. */
+/**
+ * Each process keeps one set of the visitors it holds streams for, and renews its own lease, not one
+ * per stream, so an idle stream costs Valkey nothing. A visitor's last stream here takes them out at
+ * once, and a process that dies stops renewing, so its visitors lapse within `ttlMs`.
+ */
 export function createVisitorPresence(
   valkey: Redis | null,
   logger: Logger,
   ttlMs = DEFAULT_TTL_MS,
 ): VisitorPresence {
+  const processId = randomUUID();
+  const ownKey = processVisitorsKey(processId);
+  /** Open streams in this process, per visitor member. */
+  const streams = new Map<string, number>();
+  let timer: NodeJS.Timeout | null = null;
   const write = (work: (client: Redis) => Promise<unknown>) => {
     if (valkey === null) return;
     work(valkey).catch((err: unknown) => logger.warn({ err }, "visitor presence is unavailable"));
   };
+  // Writes the whole set again, so a write lost to a Valkey outage heals at the next renewal.
+  const renew = () =>
+    write((client) => {
+      const now = Date.now();
+      const batch = client.multi().del(ownKey);
+      if (streams.size > 0) batch.sadd(ownKey, ...streams.keys()).pexpire(ownKey, ttlMs);
+      return batch
+        .zremrangebyscore(VISITOR_PROCESSES_KEY, "-inf", now)
+        .zadd(VISITOR_PROCESSES_KEY, now + ttlMs, processId)
+        .pexpire(VISITOR_PROCESSES_KEY, ttlMs * 2)
+        .exec();
+    });
   return {
     open(workspaceId, visitorId) {
-      const key = visitorKey(workspaceId, visitorId);
-      const member = randomUUID();
-      const mark = () =>
-        write((client) =>
-          client
-            .multi()
-            .zremrangebyscore(key, "-inf", Date.now())
-            .zadd(key, Date.now() + ttlMs, member)
-            .pexpire(key, ttlMs * 2)
-            .exec(),
-        );
-      mark();
-      const timer = setInterval(mark, ttlMs / 3);
-      timer.unref();
+      if (valkey === null) return { release() {} };
+      const member = visitorMember(workspaceId, visitorId);
+      const before = streams.get(member) ?? 0;
+      streams.set(member, before + 1);
+      if (timer === null) {
+        renew();
+        timer = setInterval(renew, ttlMs / 3);
+        timer.unref();
+      } else if (before === 0) {
+        write((client) => client.sadd(ownKey, member));
+      }
+      let released = false;
       return {
         release() {
-          clearInterval(timer);
-          write((client) => client.zrem(key, member));
+          if (released) return;
+          released = true;
+          const left = (streams.get(member) ?? 1) - 1;
+          if (left > 0) {
+            streams.set(member, left);
+            return;
+          }
+          streams.delete(member);
+          write((client) => client.srem(ownKey, member));
+          // With nothing held, the lease lapses on its own.
+          if (streams.size === 0 && timer !== null) {
+            clearInterval(timer);
+            timer = null;
+          }
         },
       };
     },
     async online(workspaceId, visitorId) {
       if (valkey === null) return null;
       try {
-        return (await valkey.zcount(visitorKey(workspaceId, visitorId), Date.now(), "+inf")) > 0;
+        const processes = await valkey.zrangebyscore(VISITOR_PROCESSES_KEY, Date.now(), "+inf");
+        if (processes.length === 0) return false;
+        const member = visitorMember(workspaceId, visitorId);
+        const batch = valkey.pipeline();
+        for (const id of processes) batch.sismember(processVisitorsKey(id), member);
+        const results = (await batch.exec()) ?? [];
+        return results.some(([err, held]) => {
+          if (err !== null) throw err;
+          return held === 1;
+        });
       } catch (err) {
         logger.warn({ err }, "visitor presence is unavailable");
         return null;

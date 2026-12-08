@@ -1,0 +1,88 @@
+# Performance work: status
+
+This file tracks the performance plan from the investigation of 2026-12-08. Each item has a
+status, and each phase has measured numbers from `apps/server/load/bench.sh`.
+
+## How to measure
+
+```sh
+apps/server/load/bench.sh <label> [repository directory]
+node apps/server/load/bench-report.ts baseline <label>
+```
+
+The script runs Postgres, Valkey and the web role on CPUs 0 and 1 from
+`apps/server/load/compose.yaml`, and the load on the other CPUs. It records:
+
+- the transfer size of the widget and operator files, and the size of a revalidation,
+- Valkey commands per second while 2,000 streams stay open with no traffic,
+- SQL statements per message at 50 messages per second, from `pg_stat_statements`,
+- delivery p50 and p99 at 50 messages per second,
+- messages per second reached when 400 per second are sent to one workspace.
+
+Results go to `.dev/bench/results.jsonl`, which git ignores. The numbers come from one developer
+machine and change between runs by about 10 %. Use them to compare runs, and use
+`docs/measurements.md` for capacity on a real CX23.
+
+## Baseline (commit f8c8834)
+
+| Metric | Value |
+|---|---|
+| Idle Valkey commands/s, 2,000 streams | 1,001 |
+| SQL statements per message | 46 |
+| Delivery p50 / p99 at 50 msg/s | 14 ms / 100 ms |
+| Sends/s reached at 400 requested | 141, with 3,021 refused (503) |
+| `widget.js` transfer | 75,347 B, revalidated in full every 5 min |
+| `app.js` transfer | 1,315,782 B, revalidated in full every 5 min |
+| `app.css` transfer | 197,925 B |
+
+## Decisions on the open questions of the plan
+
+- Workspace write lock (3.3): not decided. Phase 3 starts with the single statement path, then
+  measures again before it picks the MVCC cursor or the group commit.
+- Operator composer (5.1): keep Tiptap, mounted once.
+- Valkey stays required (6.1 is dropped). One code path for one server and many is fewer moving
+  parts than an in-process copy of Valkey.
+- Bun runtime (6.2): dropped until the other phases land.
+
+## Status
+
+Legend: done, in progress, todo, dropped (with the reason).
+
+### Phase 0: measurement
+
+| Item | Status | Notes |
+|---|---|---|
+| 0.1 bench.sh, bench-report.ts, `--idle` in run.ts | done | |
+| 0.1 noisy neighbour, operator fan-out, search scenarios | todo | |
+
+### Phase 1: low-risk fixes
+
+| Item | Status | Notes |
+|---|---|---|
+| 1.1 compressed static files in memory, ETag, 304 | done | `app.js` and `app.css` carry `?v=<hash>` and are immutable. Caddy `encode` skipped: it can buffer SSE. |
+| 1.1 font preload | done | |
+| 1.2 cache the reply-time median | done | 5 minutes per workspace, one shared query. |
+| 1.2 cache `widgetWorkspace` and `/appearance` | todo | Moved to phase 2: it needs every revocation path to invalidate it. |
+| 1.3 one presence lease per process, EVALSHA | done | One set per process, renewed every 10 s. `minutePeaks` reads only minute fields. |
+| 1.4 campaign runs, `track` and page views off the workspace lock | done | Runs commit 5 contacts per transaction. `track` locks only when a campaign enters. `last_seen_at` writes at most once a minute per page report. Page-view trim and the `endDueCampaigns` index skipped. |
+| 1.5 widget fixes | done | `/beat` is text/plain with no preflight. Quadratic Markdown fixed. Lazy hydration moved to phase 5. |
+| 1.5 operator app fixes | done | Draft saves after 250 ms of no typing. One Markdown serialization per key. Get started and campaigns stop reloading on chat messages. Sonar scope drawn once. |
+
+Phase 1 against the baseline (`node apps/server/load/bench-report.ts baseline phase1`):
+
+| Metric | Baseline | Phase 1 |
+|---|---|---|
+| Idle Valkey commands/s, 2,000 streams | 1,001 | 1 |
+| SQL statements per message | 46 | 46 |
+| Delivery p50 / p99 at 50 msg/s | 14 / 100 ms | 14 / 82 ms |
+| Sends/s reached at 400 requested | 141 | 142 |
+| `loader.js` / revalidation | 6,072 / 6,072 B | 2,738 / 0 B |
+| `widget.js` / revalidation | 75,347 / 75,347 B | 26,243 / 0 B |
+| `app.js` / revalidation | 1,315,782 / 1,315,782 B | 346,130 / 0 B |
+| `app.css` / revalidation | 197,925 / 197,925 B | 35,146 / 0 B |
+
+The chat path did not change in phase 1, so its numbers stay within noise. Phases 2 and 3 target it.
+
+### Phases 2 to 6
+
+Not started. See the plan for the items.

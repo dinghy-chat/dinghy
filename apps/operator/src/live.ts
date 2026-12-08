@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BOT_TYPING_MS } from "../../../packages/widget/src/shared.ts";
+import type { EventKind } from "../../server/src/db/schema.ts";
 import type { OperatorNotice } from "../../server/src/live.ts";
 import { ApiError, READ_ONLY_EVENT, type WorkspaceApi } from "./api.ts";
 
@@ -72,6 +73,10 @@ export function useTabVisible(): boolean {
   return visible;
 }
 
+/** A change to a campaign, or to one of its messages, which the campaign's numbers count. */
+export const isCampaignChange = (kind: EventKind) =>
+  kind === "campaign.updated" || kind.startsWith("outbound_message.");
+
 /**
  * Holds the stream of changes, and counts them. Only a visible tab holds a stream, because browsers
  * allow about six HTTP/1.1 connections per origin. A tab catches up from its cursor when it becomes
@@ -88,6 +93,8 @@ export function useChanges(
   const [version, setVersion] = useState(0);
   const [teamVersion, setTeamVersion] = useState(0);
   const [accountVersion, setAccountVersion] = useState(0);
+  // Campaigns and their numbers change only with these kinds, so a chat message loads none of it.
+  const [campaignVersion, setCampaignVersion] = useState(0);
   // A thread loads again only for its own conversation's changes, for a block of its visitor, or
   // for a change to the whole workspace.
   const [threads, setThreads] = useState<{ all: number; by: Record<string, number> }>({
@@ -167,6 +174,7 @@ export function useChanges(
                 }));
               }
               if (kind === "team.changed") setTeamVersion((current) => current + 1);
+              if (isCampaignChange(kind)) setCampaignVersion((current) => current + 1);
               // Each changes `me`: the billing state, a suspension, the workspace's name or logo,
               // or a role or a request to remove two-step sign-in, which a banner shows.
               if (
@@ -189,6 +197,7 @@ export function useChanges(
               setVersion((current) => current + 1);
               setThreads((current) => ({ ...current, all: current.all + 1 }));
               setTeamVersion((current) => current + 1);
+              setCampaignVersion((current) => current + 1);
             },
             resync(next) {
               cursor.current = next;
@@ -245,6 +254,7 @@ export function useChanges(
     typing,
     teamVersion,
     accountVersion,
+    campaignVersion,
   };
 }
 

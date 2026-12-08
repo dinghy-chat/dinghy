@@ -1,6 +1,6 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { and, eq, inArray } from "drizzle-orm";
-import type { Redis } from "iovalkey";
+import type { Redis, Result } from "iovalkey";
 import type { Logger } from "pino";
 import { AnalyticsQuery } from "./analytics.ts";
 import { SESSION } from "./api-security.ts";
@@ -11,7 +11,7 @@ import { INVALID, MEMBER_ERRORS } from "./errors.ts";
 import { WORKSPACE_PREFIX as PREFIX, workspaceParams } from "./member.ts";
 import { waitingSince } from "./messages.ts";
 import { readInZone, UNKNOWN_ZONE } from "./periods.ts";
-import { minutePeaks, readSiteStats, recordBeat } from "./site-hours.ts";
+import { defineRecordBeat, minutePeaks, readSiteStats, recordBeat } from "./site-hours.ts";
 import { HOUR_MINUTES } from "./time.ts";
 
 /** A tab that stops beating, closed or asleep, leaves the live view after this long. */
@@ -43,6 +43,21 @@ end
 redis.call('ZADD', order, ARGV[3], tab)
 local counted = ARGV[5] == '1' and redis.call('HSETNX', tabs, '+' .. tab, 1) or 0
 return {redis.call('HGET', tabs, tab) or '', redis.call('ZCARD', order), counted}`;
+
+declare module "iovalkey" {
+  interface RedisCommander<Context> {
+    /** ADMIT_TAB, sent by its hash once Valkey has it. */
+    admitTab(
+      order: string,
+      tabs: string,
+      tab: string,
+      now: number,
+      expires: number,
+      cap: number,
+      isFirst: 0 | 1,
+    ): Result<[string, number, number] | null, Context>;
+  }
+}
 
 const orderKey = (workspaceId: string) => `dinghy:live:${workspaceId}`;
 /** Exported for the dev seed, which stores a tab before its first beat. */
@@ -97,6 +112,10 @@ const parse = (text: string | null): LiveTab | null => {
  * details. Losing Valkey loses only this view, and every read and write can fail.
  */
 export function createLiveVisitors(valkey: Redis | null, logger: Logger): LiveVisitors {
+  if (valkey !== null) {
+    valkey.defineCommand("admitTab", { numberOfKeys: 2, lua: ADMIT_TAB });
+    defineRecordBeat(valkey);
+  }
   const attempt = async <T>(fallback: T, work: (client: Redis) => Promise<T>): Promise<T> => {
     if (valkey === null) return fallback;
     try {
@@ -112,9 +131,7 @@ export function createLiveVisitors(valkey: Redis | null, logger: Logger): LiveVi
       return attempt(false, async (client) => {
         const tabs = tabsKey(workspaceId);
         const now = Date.now();
-        const admitted = (await client.eval(
-          ADMIT_TAB,
-          2,
+        const admitted = await client.admitTab(
           orderKey(workspaceId),
           tabs,
           beat.tab,
@@ -122,7 +139,7 @@ export function createLiveVisitors(valkey: Redis | null, logger: Logger): LiveVi
           now + LIVE_TTL_MS,
           LIVE_TAB_CAP,
           beat.arrival === null ? 0 : 1,
-        )) as [string, number, number] | null;
+        );
         if (admitted === null) return false;
         const [previous, liveCount, counted] = admitted;
         const before = parse(previous === "" ? null : previous);

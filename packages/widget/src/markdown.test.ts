@@ -102,6 +102,8 @@ test("hostile input parses quickly and stays bounded", () => {
     "*".repeat(10_000),
     "[".repeat(10_000),
     "[a](".repeat(2500),
+    // Each bracket once searched to the end for a "](", which took most of a second here.
+    "[]".repeat(20_000),
     "`".repeat(10_000),
     "https://".repeat(1200),
     "- ".repeat(5000),

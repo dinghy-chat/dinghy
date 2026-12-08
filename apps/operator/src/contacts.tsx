@@ -13,6 +13,7 @@ import { duration, shortDate } from "./format.ts";
 import { Icon } from "./icons.tsx";
 import { EarlierCards, ImportedThread } from "./imported.tsx";
 import { ImportedContactList, ImportedContactView, importedName } from "./imported-contacts.tsx";
+import { useTabVisible } from "./live.ts";
 import { useLoad, useSettled } from "./load.ts";
 import { MessageButton, OutboundList } from "./outbound.tsx";
 import { countryName, flag, zoneCity, zoneClock } from "./place.ts";
@@ -498,10 +499,13 @@ function ContactView({
   const history = useLoad(() => api.contactHistory(visitorId), [api, visitorId]);
   const [earlierId, setEarlierId] = useState<string | null>(null);
   const { reload } = loaded;
+  // A hidden tab holds no stream either, and catches up when it shows again.
+  const visible = useTabVisible();
   useEffect(() => {
+    if (!visible) return;
     const timer = setInterval(reload, ONLINE_EVERY_MS);
     return () => clearInterval(timer);
-  }, [reload]);
+  }, [reload, visible]);
   const [tab, setTab] = useState<ContactTab>("conversations");
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState<ImportedContact[] | null>(null);

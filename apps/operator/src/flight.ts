@@ -73,6 +73,8 @@ export function createFlights(scale: number, layer?: HTMLElement) {
     heading = to.x >= from.x ? 1 : -1;
     flyer.hidden = false;
     const start = performance.now();
+    // Read once, so no frame of the flight waits on the page's layout.
+    const origin = layer?.getBoundingClientRect();
     return new Promise((done) => {
       const step = (now: number) => {
         if (isStopped || isLessMotion()) {
@@ -82,7 +84,6 @@ export function createFlights(scale: number, layer?: HTMLElement) {
         const eased = ease(Math.min(1, (now - start) / ms));
         const x = from.x + (to.x - from.x) * eased;
         const y = from.y + (to.y - from.y) * eased - Math.sin(eased * Math.PI) * lift;
-        const origin = layer?.getBoundingClientRect();
         const left = Math.round((x - (origin?.left ?? 0)) / scale - FLYER_W / 2) * scale;
         const top = Math.round((y - (origin?.top ?? 0)) / scale - FLYER_H / 2) * scale;
         flyer.style.transform = `translate(${left}px, ${top}px)`;

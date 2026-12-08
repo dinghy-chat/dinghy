@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { Redis } from "iovalkey";
 import { pino } from "pino";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { VALKEY_URL } from "../test/env.ts";
-import { createPresence } from "./presence.ts";
+import { createPresence, createVisitorPresence } from "./presence.ts";
 
 const logger = pino({ level: "silent" });
 const connections: Redis[] = [];
@@ -209,5 +209,65 @@ describe("with Valkey down", () => {
     const presence = createPresence(broken, logger);
     expect(await presence.online(space())).toBeNull();
     expect(await presence.beat(space(), randomUUID(), visible(null, null))).toBeNull();
+  });
+});
+
+describe("visitor presence", () => {
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  test("a visitor is online while a stream is open on any instance, and offline at the last close", async () => {
+    const one = createVisitorPresence(connect(), logger);
+    const two = createVisitorPresence(connect(), logger);
+    const workspace = space();
+    const visitor = randomUUID();
+    expect(await two.online(workspace, visitor)).toBe(false);
+    const first = one.open(workspace, visitor);
+    const again = one.open(workspace, visitor);
+    const elsewhere = two.open(workspace, visitor);
+    expect(await two.online(workspace, visitor)).toBe(true);
+    expect(await one.online(space(), visitor)).toBe(false);
+    first.release();
+    first.release();
+    elsewhere.release();
+    expect(await one.online(workspace, visitor)).toBe(true);
+    again.release();
+    expect(await two.online(workspace, visitor)).toBe(false);
+  });
+
+  test("an open stream stays online past the lease, and a dead instance's visitors lapse", async () => {
+    const client = connect();
+    const dying = createVisitorPresence(client, logger, 300);
+    const other = createVisitorPresence(connect(), logger, 300);
+    const workspace = space();
+    const visitor = randomUUID();
+    dying.open(workspace, visitor);
+    await wait(450);
+    expect(await other.online(workspace, visitor)).toBe(true);
+    client.disconnect();
+    await wait(350);
+    expect(await other.online(workspace, visitor)).toBe(false);
+  });
+
+  test("idle streams cost one write per renewal, not one per stream", async () => {
+    const client = connect();
+    const presence = createVisitorPresence(client, logger, 300);
+    const workspace = space();
+    const held = Array.from({ length: 50 }, () => presence.open(workspace, randomUUID()));
+    await wait(50);
+    const sent = vi.spyOn(client, "sendCommand");
+    // Three renewals, every 100 ms.
+    await wait(320);
+    const commands = sent.mock.calls.length;
+    sent.mockRestore();
+    // A renewal is one transaction of 8 commands. One timer per stream would send 50 times as many.
+    expect(commands).toBeGreaterThan(0);
+    expect(commands).toBeLessThanOrEqual(4 * 8);
+    for (const stream of held) stream.release();
+  });
+
+  test("no Valkey means unknown", async () => {
+    const none = createVisitorPresence(null, logger);
+    none.open(space(), randomUUID()).release();
+    expect(await none.online(space(), randomUUID())).toBeNull();
   });
 });

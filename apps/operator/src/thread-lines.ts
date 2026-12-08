@@ -20,6 +20,7 @@ import {
   type WorkspaceApi,
 } from "./api.ts";
 import { type LinkCard, type LinkPreview, previewCard } from "./link-preview.ts";
+import { useTabVisible } from "./live.ts";
 import { useLatestLoad } from "./load.ts";
 import type { TextId } from "./text.ts";
 import { failureText } from "./ui.tsx";
@@ -187,10 +188,13 @@ export function useThreadLines({
   useEffect(() => {
     if (rewriteVersion !== 0) reloadAll();
   }, [load, rewriteVersion]);
+  // A hidden tab holds no stream either, and catches up when it shows again.
+  const visible = useTabVisible();
   useEffect(() => {
+    if (!visible) return;
     const timer = setInterval(load, ONLINE_EVERY_MS);
     return () => clearInterval(timer);
-  }, [load]);
+  }, [load, visible]);
 
   // An image's URL expires after 15 minutes. Loading from the start gives every line a new one.
   const refreshUploads = () => {

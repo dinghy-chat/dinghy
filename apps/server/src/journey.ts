@@ -1,5 +1,5 @@
 import { z } from "@hono/zod-openapi";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type { Locale } from "../../../packages/widget/src/shared.ts";
 import { conversation, outboundMessage, pageView, visitor } from "./db/schema.ts";
 import type { Database, Transaction } from "./db/tenant.ts";
@@ -13,6 +13,12 @@ export const PAGE_TITLE_MAX = 200;
 /** The longest page address kept, for the starting page, the last page and the journey alike. */
 export const PAGE_PATH_MAX = 2000;
 const KEPT_DAYS = 90;
+/**
+ * How stale a visitor's last seen time gets before a page report writes it again. Operators read
+ * it in minutes, and the end of the widget's stream writes the exact time. `last_seen_at` is in an
+ * index, so each write makes a new index entry.
+ */
+const LAST_SEEN_STEP_SECONDS = 60;
 
 /**
  * What a host page sent with `Dinghy.setContext()`: a few unsigned values for operators to read.
@@ -66,14 +72,25 @@ export async function recordPage(
     .where(and(eq(conversation.workspaceId, workspaceId), eq(conversation.visitorId, visitorId)))
     .limit(1);
   if (chatted.length === 0) return false;
+  const seenLately = sql`${visitor.lastSeenAt} > now() - make_interval(secs => ${LAST_SEEN_STEP_SECONDS})`;
+  // A report that changes nothing writes nothing.
   await tx
     .update(visitor)
     .set({
       ...(page.path === null ? {} : { lastPage: page.path }),
-      lastSeenAt: sql`now()`,
+      lastSeenAt: sql`case when ${seenLately} then ${visitor.lastSeenAt} else now() end`,
       device: page.device,
     })
-    .where(isVisitor);
+    .where(
+      and(
+        isVisitor,
+        or(
+          sql`not coalesce(${seenLately}, false)`,
+          sql`${visitor.device} is distinct from ${page.device}`,
+          page.path === null ? undefined : sql`${visitor.lastPage} is distinct from ${page.path}`,
+        ),
+      ),
+    );
   if (page.path === null) return true;
   const path = page.path;
   const ofVisitor = and(eq(pageView.workspaceId, workspaceId), eq(pageView.visitorId, visitorId));

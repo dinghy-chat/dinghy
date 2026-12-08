@@ -285,20 +285,58 @@ async function readAppearance(
   };
 }
 
+/** How long a workspace's reply time stays cached. A median of 30 days moves slowly. */
+const REPLY_TIME_CACHE_MS = 5 * 60_000;
+/** Workspaces whose reply time a process keeps at once, so the cache stays bounded. */
+const REPLY_TIME_CACHE_MAX = 10_000;
+
 /**
- * The 30-day median first reply time, in seconds, for a header that shows it. Null when the header
- * shows "Online" instead, or with no reply in those days.
+ * Keeps each key's answer for `ttlMs`, and callers at the same time share one load. A failed load
+ * is not kept. Past `max` keys, the oldest goes first.
  */
-export function headerReplySeconds(db: Database, workspaceId: string): Promise<number | null> {
-  return withWorkspace(db, workspaceId, async (tx) => {
-    const [row] = await tx
+export function createCache<T>(ttlMs: number, max: number) {
+  const entries = new Map<string, { value: Promise<T>; until: number }>();
+  return (key: string, load: () => Promise<T>, now = Date.now()): Promise<T> => {
+    const found = entries.get(key);
+    if (found !== undefined && found.until > now) return found.value;
+    entries.delete(key);
+    if (entries.size >= max) {
+      const oldest = entries.keys().next().value;
+      if (oldest !== undefined) entries.delete(oldest);
+    }
+    const value = load();
+    const entry = { value, until: now + ttlMs };
+    entries.set(key, entry);
+    value.catch(() => {
+      if (entries.get(key) === entry) entries.delete(key);
+    });
+    return value;
+  };
+}
+
+// Every open panel asks every 30 seconds, and the median reads 30 days of conversations.
+const replyTimes = createCache<number | null>(REPLY_TIME_CACHE_MS, REPLY_TIME_CACHE_MAX);
+
+/**
+ * The 30-day median first reply time, in seconds, for a header that shows it, up to 5 minutes old.
+ * Null when the header shows "Online" instead, or with no reply in those days.
+ */
+export async function headerReplySeconds(
+  db: Database,
+  workspaceId: string,
+): Promise<number | null> {
+  const [row] = await withWorkspace(db, workspaceId, (tx) =>
+    tx
       .select({ headerStatus: widgetSettings.headerStatus })
       .from(widgetSettings)
-      .where(eq(widgetSettings.workspaceId, workspaceId));
-    return row?.headerStatus === "reply_time"
-      ? medianFirstReplySeconds(tx, workspaceId, REPLY_TIME_DAYS)
-      : null;
-  });
+      .where(eq(widgetSettings.workspaceId, workspaceId)),
+  );
+  if (row?.headerStatus !== "reply_time") return null;
+  return replyTimes(workspaceId, () =>
+    withWorkspace(db, workspaceId, (tx) =>
+      medianFirstReplySeconds(tx, workspaceId, REPLY_TIME_DAYS),
+    ),
+  );
 }
 
 /**
