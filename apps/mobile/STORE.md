@@ -3,7 +3,7 @@
 The Mobile workflow (`.github/workflows/mobile.yml`) builds the app from `main` and uploads it to both stores. Start it in GitHub under Actions, Mobile, Run workflow:
 
 - **Google Play track.** `internal` for testers, `production` for everyone, or `skip`. The release is completed at once, and Google Play reviews it before users get it.
-- **Upload to TestFlight.** The build appears in App Store Connect after Apple processes it, in about 15 minutes. Then run `app-store.ts push --build <number>` and `app-store.ts submit --yes` as in "App Store release" below, to send it to App Review. The run's summary gives the number. Without `--build`, the scripts look for the build of your own checkout's commit.
+- **Upload to TestFlight.** The build appears in App Store Connect after Apple processes it, in about 15 minutes. Then run `app-store.ts push --build <number>` and `app-store.ts submit --build <number> --yes` as in "App Store release" below, to send it to App Review. The run's summary gives the number. Pass `--build` to `check` too. Without it, the scripts look for the build of your own checkout's commit.
 - **Google Play release notes.** Optional, in en-US.
 
 A `production` run needs the Play service account to have the "Release to production" permission in Play Console, under Users and permissions.

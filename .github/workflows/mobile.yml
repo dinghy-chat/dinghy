@@ -101,4 +101,4 @@ jobs:
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/DinghyChat.xcarchive" \
             -exportOptionsPlist store/export-options.plist -exportPath "$RUNNER_TEMP/export" "${auth[@]}"
           build="$(node -p 'require("./app.config.js").ios.buildNumber')"
-          echo "Uploaded iOS build $build. Once Apple processes it, run app-store.ts push --build $build." >> "$GITHUB_STEP_SUMMARY"
+          echo "Uploaded iOS build $build. Once Apple processes it, run app-store.ts push --build $build, then app-store.ts submit --build $build --yes." >> "$GITHUB_STEP_SUMMARY"
