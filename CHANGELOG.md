@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- The inbox list and search are faster in a large workspace: a page of 50 conversations reads only those 50, and search uses its index. With 50,000 conversations, a list page takes 18 ms instead of 240 ms, and a search 120 ms instead of 580 ms.
+
 ## [0.76.0] - 2026-12-08
 
 ### Added

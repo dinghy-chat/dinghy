@@ -1597,20 +1597,12 @@ export async function listConversations(
     .orderBy(desc(message.seq))
     .limit(1)
     .as("newest");
-  const rows = await tx
-    .select({
-      ...conversationColumns,
-      subject: conversationSubject,
-      hasReadyDraft: hasReadyDraft(operatorId),
-      unread: unreadBy(operatorId),
-      lastBody: previewBody(newest.body, newest.metadata),
-      lastKind: newest.kind,
-      lastAuthorVisitorId: newest.authorVisitorId,
-      lastCreatedAt: newest.createdAt,
-    })
+  // The page first, through conversation_list_idx, so the joins below read its rows only. Joined
+  // in one query, Postgres read the newest message of every conversation with the status, then
+  // sorted them: 190 ms for 35,000 closed ones.
+  const page = tx
+    .select({ id: conversation.id, updatedAt: conversation.updatedAt })
     .from(conversation)
-    .innerJoin(visitor, joinVisitor())
-    .leftJoinLateral(newest, sql`true`)
     .where(
       and(
         eq(conversation.workspaceId, workspaceId),
@@ -1625,7 +1617,28 @@ export async function listConversations(
       ),
     )
     .orderBy(desc(conversation.updatedAt), desc(conversation.id))
-    .limit(limit + 1);
+    .limit(limit + 1)
+    .as("page");
+  const rows = await tx
+    .select({
+      ...conversationColumns,
+      subject: conversationSubject,
+      hasReadyDraft: hasReadyDraft(operatorId),
+      unread: unreadBy(operatorId),
+      lastBody: previewBody(newest.body, newest.metadata),
+      lastKind: newest.kind,
+      lastAuthorVisitorId: newest.authorVisitorId,
+      lastCreatedAt: newest.createdAt,
+    })
+    .from(page)
+    .innerJoin(
+      conversation,
+      and(eq(conversation.workspaceId, workspaceId), eq(conversation.id, page.id)),
+    )
+    .innerJoin(visitor, joinVisitor())
+    .leftJoinLateral(newest, sql`true`)
+    // The page's own columns, so the rows keep its index order with no second sort.
+    .orderBy(desc(page.updatedAt), desc(page.id));
   return {
     conversations: rows
       .slice(0, limit)
@@ -2173,13 +2186,9 @@ export async function searchConversations(
   limit: number,
 ): Promise<(ConversationSummary & { matchCount: number })[]> {
   const pattern = containing(text);
-  // The matches first, so the previews below are read for one page of them only. The trigram index
-  // on (workspace_id, body) serves this. Under row-level security Postgres uses only its workspace
-  // part, because ILIKE is not leakproof, so a search reads its own workspace's messages only.
-  const inMessages = tx
-    .select({ id: message.conversationId })
-    .from(message)
-    .where(and(eq(message.workspaceId, workspaceId), ilike(message.body, pattern)));
+  // The matches first, so the previews below are read for one page of them only. The function
+  // reads the trigram index, which a query under row-level security cannot use for ILIKE.
+  const inMessages = sql`(select message_search_conversations(${pattern}))`;
   const matched = tx
     .select({ id: conversation.id })
     .from(conversation)

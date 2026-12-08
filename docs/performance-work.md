@@ -19,6 +19,9 @@ The script runs Postgres, Valkey and the web role on CPUs 0 and 1 from
 - delivery p50 and p99 at 50 messages per second,
 - messages per second reached when 400 per second are sent to one workspace.
 
+`apps/server/load/reads.sh <label> [repository directory] [conversations]` times the inbox,
+search and analytics reads of one large workspace, into `.dev/bench/reads.jsonl`.
+
 Results go to `.dev/bench/results.jsonl`, which git ignores. The numbers come from one shared
 developer machine. Other work on it changed the baseline from 141 to 73 sends/s within an hour, so
 compare only runs made back to back, with the older code run again through the second argument.
@@ -140,6 +143,38 @@ Review by Gemini 4 Neon (commit 2aad4be): satisfied with changes. It found every
 | Reads take the same 3 turns as writes, so a send burst delays stream reads; the worst wait is 5 s for a turn plus 5 s for a connection | Todo: give reads their own turns, and count the turn's wait against the pool's timeout. |
 | No test that a host token's contact update rolls back with a refused send, that a rotated signing secret ends a stream, or that a turn timeout answers 503 | Todo. |
 
-### Phases 3 to 6
+### Phase 3: database reads
+
+`apps/server/load/reads.sh <label> [repository] [conversations]` seeds one workspace with the given
+number of conversations (30% open, a third of those waiting), 10 messages each, and times each read
+20 times. A profile of each slow read with `auto_explain` decided the items below, in place of the
+plan's list.
+
+| Item | Status | Notes |
+|---|---|---|
+| Inbox list picks its page before it reads previews | done | One query joined the newest message of every conversation with the status, then sorted them all. The page now comes from `conversation_list_idx` first. No migration. |
+| Message search uses the trigram index | done | Under row-level security Postgres does not use ILIKE in an index scan, so search read every message. Migration 0137 adds `message_search_conversations`, which runs as its owner and filters by the caller's workspace. |
+| 3.2 summary columns on `conversation` | deferred | It would speed up analytics and the waiting count, but every message write, edit, delete and merge must keep the columns right. Measured cost without it: about 5 µs per open conversation for the waiting count (77 ms at 15,000 open, under 10 ms at 1,500), and 640 ms for 90 days of analytics at 50,000 conversations. Worth it when a real workspace reaches those sizes. |
+| Visitor name, email and user ID search | todo | About 60 ms of the 120 ms rare-word search at 50,000 visitors is a scan of the visitors. A trigram index on them has the same row-level security problem, and adds a write to every visitor update. |
+| 3.1 read pool, prepared statements, session cache | dropped | Phase 2's turns already cap a workspace at 3 connections. A session cache must be invalidated on every sign-out, role change and removal, for 2 short queries per request. |
+| 3.3 PL/pgSQL send, lock-free cursor, group commit | dropped | See phase 2. |
+| 3.4 event partitioning, queue tables, autovacuum settings | dropped | No measurement shows a cost: `pruneOnce` is already linear. Partitions add a maintenance job. |
+
+Measured back to back, 50,000 conversations and 500,000 messages (labels `phase2-50k`,
+`phase3-50k`, p50 in ms):
+
+| Read | Phase 2 | Phase 3 |
+|---|---|---|
+| Open list, first page | 98 | 16 |
+| Closed list, first page | 239 | 18 |
+| One operator's open list | 53 | 13 |
+| Search, rare word | 579 | 120 |
+| Search, word in 15% of messages | 573 | 256 |
+| Waiting count | 95 | 77 |
+| Analytics, 90 days | 637 | 668 |
+
+At 10,000 conversations every read already took under 125 ms (label `phase2-reads`).
+
+### Phases 4 to 6
 
 Not started. See the plan for the items.
