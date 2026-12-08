@@ -5,6 +5,7 @@ import {
   chooseBuild,
   fieldStatus,
   isEditable,
+  isFullSet,
   isPushable,
   jwtClaims,
   md5,
@@ -193,6 +194,21 @@ describe("screenshotPlan", () => {
     );
     expect(plan.order).toEqual([{ upload: wanted[0] }, { upload: wanted[1] }, { keep: "done" }]);
     expect(plan.remove).toEqual(["processing", "failed"]);
+  });
+});
+
+describe("isFullSet", () => {
+  const done = (id: string) => ({ id, checksum: id, deliveryState: "COMPLETE" });
+
+  test("accepts one processed screenshot for each slide", () => {
+    expect(isFullSet([done("a"), done("b")], 2)).toBe(true);
+  });
+
+  test("refuses a missing slide or one Apple has not processed", () => {
+    expect(isFullSet([done("a")], 2)).toBe(false);
+    expect(isFullSet([done("a"), { ...done("b"), deliveryState: "UPLOAD_COMPLETE" }], 2)).toBe(
+      false,
+    );
   });
 });
 

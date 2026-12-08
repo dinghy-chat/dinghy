@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- The website links to the Dinghy Chat app on Google Play. The App Store badge says the iPhone app is coming soon.
+
 ## [0.75.1] - 2026-12-07
 
 ### Fixed

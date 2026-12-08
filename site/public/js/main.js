@@ -7,10 +7,21 @@ import { startScene } from "./scene.js";
 import { startToys } from "./toys.js";
 import { FAR, MIDDLE, NEAR } from "./water.js";
 
+const STORE_TIP_MS = 3000;
+
 startHero();
 startCopyButtons();
 startFooter();
 startToys();
+// The App Store badge shows its tip for a few seconds, the same way the copy buttons do.
+for (const button of document.querySelectorAll(".store-soon")) {
+  let timer = 0;
+  button.addEventListener("click", () => {
+    button.classList.add("is-done");
+    clearTimeout(timer);
+    timer = setTimeout(() => button.classList.remove("is-done"), 3000);
+  });
+}
 // The price line floats on the same three swells as the hero, over the band's deep water.
 startScene(document.querySelector("[data-price-water]"), {
   layers: [

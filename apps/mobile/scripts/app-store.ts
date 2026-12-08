@@ -14,6 +14,7 @@ import {
   fieldStatus,
   isDelivered,
   isEditable,
+  isFullSet,
   isPushable,
   md5,
   type Options,
@@ -370,7 +371,11 @@ async function screenshotRow(api: Api, localizationId: string | undefined, optio
   ].join("; ");
   const dir = options.screenshots ?? DEFAULT_SCREENSHOTS_DIR;
   if (!existsSync(dir)) {
-    return present("screenshots", false, `${detail}; no composed files in ${dir}`);
+    return present(
+      `screenshots ${DISPLAY_TYPE}`,
+      isFullSet(current, SLIDES.length),
+      `${detail}; no composed files in ${dir}, so the set on Apple is not compared`,
+    );
   }
   const plan = screenshotPlan(current, composedScreenshots(dir));
   const isSame =
@@ -423,7 +428,9 @@ function reviewContact(isDryRun: boolean) {
 async function push(api: Api, options: Options) {
   const contact = reviewContact(api.isDryRun);
   const dir = options.screenshots ?? DEFAULT_SCREENSHOTS_DIR;
-  const isSkippingScreenshots = api.isDryRun && !existsSync(dir);
+  // Without composed files, push leaves Apple's screenshots as they are, and check says whether
+  // Apple holds a full set.
+  const isSkippingScreenshots = !existsSync(dir);
   const screenshots = isSkippingScreenshots ? [] : composedScreenshots(dir);
   const { appInfo, version: found } = await findState(api);
   const state = attr(found, "appStoreState");
