@@ -38,7 +38,7 @@ function formatted(options: Intl.DateTimeFormatOptions, at: string | Date): stri
   const key = JSON.stringify(options);
   let formatter = formatters.get(key);
   if (formatter === undefined) {
-    formatter = new Intl.DateTimeFormat([], zone === "" ? options : { timeZone: zone, ...options });
+    formatter = new Intl.DateTimeFormat([], { timeZone: zone, ...options });
     formatters.set(key, formatter);
   }
   return formatter.format(date);

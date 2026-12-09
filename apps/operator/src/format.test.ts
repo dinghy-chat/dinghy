@@ -59,13 +59,14 @@ test("a bad date reads as the Date methods say, and does not throw", () => {
   }
 });
 
-function inZone(zone: string, run: () => void) {
+/** Runs with a fresh formatter cache, so a test does not depend on the zone an earlier one left. */
+async function inZone(zone: string, run: (format: typeof import("./format.ts")) => void) {
   const before = process.env.TZ;
-  // From the real time, as the cache checked the zone at that time in the tests before.
-  vi.useFakeTimers({ now: Date.now(), toFake: ["Date"] });
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.resetModules();
   try {
     process.env.TZ = zone;
-    run();
+    run(await import("./format.ts"));
   } finally {
     if (before === undefined) delete process.env.TZ;
     else process.env.TZ = before;
@@ -74,7 +75,7 @@ function inZone(zone: string, run: () => void) {
 
 const inBrowserZone = (at: string) => new Date(at).toLocaleTimeString([], CLOCK);
 
-test("a tab open across a change of the computer's time zone shows the new zone within a minute", () => {
+test("a tab open across a change of the computer's time zone shows the new zone within a minute", async () => {
   // A plain move, zones whose offsets match on these dates, and zones that share both offsets.
   const moves: [string, string][] = [
     ["Asia/Tokyo", AT],
@@ -84,7 +85,7 @@ test("a tab open across a change of the computer's time zone shows the new zone 
     ["Europe/Athens", "2026-04-10T12:00:00Z"],
     ["Africa/Cairo", "2026-04-10T12:00:00Z"],
   ];
-  inZone("UTC", () => {
+  await inZone("UTC", ({ clockTime }) => {
     for (const [zone, at] of moves) {
       process.env.TZ = zone;
       vi.advanceTimersByTime(MINUTE_MS);
@@ -93,9 +94,9 @@ test("a tab open across a change of the computer's time zone shows the new zone 
   });
 });
 
-test("a formatter made during a brief move to another zone follows the zone back", () => {
+test("a formatter made during a brief move to another zone follows the zone back", async () => {
   const at = "2026-04-10T12:00:00Z";
-  inZone("Europe/Athens", () => {
+  await inZone("Europe/Athens", ({ clockTime, dayTime }) => {
     vi.advanceTimersByTime(MINUTE_MS);
     expect(clockTime(at)).toBe(inBrowserZone(at));
     process.env.TZ = "Africa/Cairo";
@@ -106,8 +107,8 @@ test("a formatter made during a brief move to another zone follows the zone back
   });
 });
 
-test("a clock set back does not hold off the zone check", () => {
-  inZone("Asia/Tokyo", () => {
+test("a clock set back does not hold off the zone check", async () => {
+  await inZone("Asia/Tokyo", ({ clockTime }) => {
     vi.advanceTimersByTime(MINUTE_MS);
     expect(clockTime(AT)).toBe(inBrowserZone(AT));
     vi.setSystemTime(Date.now() - 60 * MINUTE_MS);
