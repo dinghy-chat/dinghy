@@ -315,6 +315,30 @@ test("the inbox asks for its first page beside the account, not after it", async
   for (const page of [customer, operator]) await page.context().close();
 });
 
+for (const failure of ["a refusal from before the two-step check", "a lost connection"]) {
+  test(`an early page that failed with ${failure} is asked for again`, async ({ browser }) => {
+    const text = `Asked again after ${failure}`;
+    const customer = await visitor(browser, server, PRICING, text);
+    const operator = await signedIn(browser, server, "alice@example.com");
+    await expect(row(operator, text)).toBeVisible();
+    // No stream, whose first ready would load the list anyway, as in a tab in the background.
+    await operator.route(/\/workspaces\/[^/]+\/stream/, (route) => route.abort());
+    let failed = false;
+    await operator.route("**/conversations?status=open&limit=50", async (route) => {
+      if (failed) return route.continue();
+      failed = true;
+      if (failure.startsWith("a refusal")) {
+        await route.fulfill({ status: 401, json: { error: { code: "two_factor_required" } } });
+      } else await route.abort("connectionreset");
+    });
+    await operator.goto(new URL("/", operator.url()).href);
+    await expect(row(operator, text)).toBeVisible();
+    await expect(operator.getByRole("button", { name: "Your account" })).toBeVisible();
+    expect(failed).toBe(true);
+    for (const page of [customer, operator]) await page.context().close();
+  });
+}
+
 test("a failed action says so", async ({ browser }) => {
   const customer = await visitor(browser, server, PRICING, "Close me later");
   const operator = await signedIn(browser, server, "alice@example.com");

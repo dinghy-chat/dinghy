@@ -858,7 +858,7 @@ async function failed(response: Response): Promise<never> {
 export const INBOX_PAGE_SIZE = 50;
 /** How long an answer asked for early waits for the load it stands in for. */
 const EARLY_MAX_AGE_MS = 10_000;
-const early = new Map<string, { at: number; response: Promise<Response> }>();
+const early = new Map<string, { at: number; signal: AbortSignal; response: Promise<Response> }>();
 
 /**
  * Asks for the remembered workspace's first inbox page beside `/me`, which names the workspace,
@@ -866,40 +866,35 @@ const early = new Map<string, { at: number; response: Promise<Response> }>();
  */
 export function loadInboxEarly(workspaceId: string) {
   const path = `/v1/operator/workspaces/${workspaceId}/conversations?status=open&limit=${INBOX_PAGE_SIZE}`;
-  const response = fetch(path, {
-    cache: "no-store",
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-  // The load that takes it gets the failure. With none, nothing must report it.
+  const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  const response = fetch(path, { cache: "no-store", signal });
+  // The load that takes it sees the failure. With none, nothing must report it.
   response.catch(() => {});
-  early.set(path, { at: Date.now(), response });
+  early.set(path, { at: Date.now(), signal, response });
 }
 
-/**
- * The answer asked for early for this path, once, if it is recent. A refusal may be from before
- * the two-step check or a sign-in, so the load asks again. A failure, such as the timeout, is the
- * load's own: asking again would wait a second timeout.
- */
-async function takeEarly(path: string): Promise<Response | undefined> {
+/** The early request for this path, once, unless it is too old to show. */
+function takeEarly(path: string) {
   const found = early.get(path);
   early.delete(path);
-  if (found === undefined || Date.now() - found.at >= EARLY_MAX_AGE_MS) return undefined;
-  const response = await found.response;
-  return response.ok ? response : undefined;
+  return found !== undefined && Date.now() - found.at < EARLY_MAX_AGE_MS ? found : undefined;
 }
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const early =
-    init.method === undefined && init.signal === undefined ? await takeEarly(path) : undefined;
-  const response =
-    early ??
-    (await fetch(path, {
-      cache: "no-store",
-      // Loads run one at a time, so one that never answers would freeze the inbox.
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      ...init,
-      headers: init.body === undefined ? {} : { "content-type": "application/json" },
-    }));
+  const found =
+    init.method === undefined && init.signal === undefined ? takeEarly(path) : undefined;
+  const answered = await found?.response.catch(() => undefined);
+  // A refusal may be from before the two-step check or a sign-in, and a lost connection may be
+  // back, so the load asks again, within the early request's own deadline.
+  const response = answered?.ok
+    ? answered
+    : await fetch(path, {
+        cache: "no-store",
+        // Loads run one at a time, so one that never answers would freeze the inbox.
+        signal: found?.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        ...init,
+        headers: init.body === undefined ? {} : { "content-type": "application/json" },
+      });
   if (!response.ok) return failed(response);
   return (await response.json()) as T;
 }
