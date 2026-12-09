@@ -66,8 +66,9 @@ export const clockTime = (at: string | Date, timeZone?: string) =>
 /** "Nov 11, 2026". */
 export const shortDate = (iso: string) => formatted(SHORT_DATE, iso);
 
-/** "Mon 9:00 AM", for a moment in the coming days. */
-export const dayTime = (iso: string) => formatted({ weekday: "short", ...CLOCK }, iso);
+/** "Mon 9:00 AM", for a moment in the coming days, in this browser's time zone or the one given. */
+export const dayTime = (at: string | Date, timeZone?: string) =>
+  formatted({ weekday: "short", ...CLOCK, ...(timeZone === undefined ? {} : { timeZone }) }, at);
 
 /** Whether a moment falls on today, in this browser's time zone. */
 export const isToday = (at: Date) => at.toDateString() === new Date().toDateString();
