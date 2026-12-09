@@ -73,9 +73,14 @@ export function useTabVisible(): boolean {
   return visible;
 }
 
-/** A change to a campaign, or to one of its messages, which the campaign's numbers count. */
+/**
+ * A change to a campaign, or to one of its messages, which the campaign's numbers count. The
+ * settings for every campaign are the workspace's, and change with `workspace.changed`.
+ */
 export const isCampaignChange = (kind: EventKind) =>
-  kind === "campaign.updated" || kind.startsWith("outbound_message.");
+  kind === "campaign.updated" ||
+  kind === "workspace.changed" ||
+  kind.startsWith("outbound_message.");
 
 /**
  * Holds the stream of changes, and counts them. Only a visible tab holds a stream, because browsers
@@ -119,6 +124,9 @@ export function useChanges(
         let refusedMs: number | undefined;
         // What a stream replays before `ready` is catch-up, and makes no sound.
         let live = false;
+        // A stream from a cursor replays every change since, so the lists need no load at `ready`,
+        // unless the server no longer had those changes.
+        let caughtUp = cursor.current !== null;
         try {
           const reason = await api.stream(cursor.current, controller.signal, {
             notice(value) {
@@ -193,6 +201,7 @@ export function useChanges(
               cursor.current = next;
               setLost(false);
               retryMs = 1000;
+              if (caughtUp) return;
               // Anything before this point is in these lists, and anything after is on the stream.
               setVersion((current) => current + 1);
               setThreads((current) => ({ ...current, all: current.all + 1 }));
@@ -201,6 +210,7 @@ export function useChanges(
             },
             resync(next) {
               cursor.current = next;
+              caughtUp = false;
               // The events after the old cursor are gone, and a billing change may be among them.
               setAccountVersion((current) => current + 1);
             },

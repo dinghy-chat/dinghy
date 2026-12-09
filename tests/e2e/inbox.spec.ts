@@ -218,6 +218,34 @@ test("a hidden tab's title counts a visitor who writes while it is hidden", asyn
   for (const page of [writer, operator]) await page.context().close();
 });
 
+test("a tab shown again catches up from its stream, and loads only what changed", async ({
+  browser,
+}) => {
+  const operator = await signedIn(browser, server, "alice@example.com");
+  await expect(operator.getByRole("button", { name: "Your account" })).toBeVisible();
+  // The first stream's `ready` loads the lists once more, and that load must end first.
+  await operator.waitForTimeout(1000);
+  const shown = (visibility: "hidden" | "visible") =>
+    operator.evaluate((visibility) => {
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => visibility,
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, visibility);
+  await shown("hidden");
+  const writer = await visitor(browser, server, PRICING, "Written while away");
+  const loads: string[] = [];
+  operator.on("request", (request) => loads.push(new URL(request.url()).pathname));
+  await shown("visible");
+  await expect(row(operator, "Written while away")).toBeVisible();
+  await operator.waitForTimeout(1000);
+  // The replayed message loads the list, and nothing on the team changed.
+  expect(loads.filter((path) => path.endsWith("/conversations")).length).toBeGreaterThan(0);
+  expect(loads.filter((path) => path.endsWith("/members"))).toEqual([]);
+  for (const page of [writer, operator]) await page.context().close();
+});
+
 test("a row shows the visitor's country as a flag on the avatar, and names it", async ({
   browser,
 }) => {

@@ -7,7 +7,7 @@ import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL } from "../test/env.ts";
 import { signedInOperator, signIn } from "../test/operators.ts";
 import { readStream } from "../test/sse.ts";
-import { visitorStarts } from "../test/visitors.ts";
+import { visitorSays, visitorStarts } from "../test/visitors.ts";
 import { type App, createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
 import * as schema from "./db/schema.ts";
@@ -494,6 +494,32 @@ describe("replies", () => {
     expect(messages.at(-1)).toMatchObject({ body: "Answer", fromVisitor: false, clientId: null });
     expect(wakes.map(([, subscriber]) => subscriber)).toContain("operators");
     expect(wakes).toHaveLength(2);
+  });
+
+  test("a thread reads its newest page first, then the pages before it, in commit order", async () => {
+    const { token, conversationId } = await visitorStarts(app, a.publicKey, "m0");
+    for (let i = 1; i < 5; i++) await visitorSays(app, a.publicKey, token, `m${i}`);
+    type Page = { messages: { body: string; seq: string }[]; hasMore: boolean };
+    const page = async (query: string) => {
+      const response = await get(inA(`/conversations/${conversationId}/messages?${query}`));
+      expect(response.status).toBe(200);
+      const read = (await response.json()) as Page;
+      return { bodies: read.messages.map((one) => one.body), read };
+    };
+    const newest = await page("before=end&limit=2");
+    expect(newest.bodies).toEqual(["m3", "m4"]);
+    expect(newest.read.hasMore).toBe(true);
+    const middle = await page(`before=${newest.read.messages[0]?.seq}&limit=2`);
+    expect(middle.bodies).toEqual(["m1", "m2"]);
+    expect(middle.read.hasMore).toBe(true);
+    const oldest = await page(`before=${middle.read.messages[0]?.seq}&limit=2`);
+    expect(oldest.bodies).toEqual(["m0"]);
+    expect(oldest.read.hasMore).toBe(false);
+    // A sync cursor reads forward only.
+    const both = await get(
+      inA(`/conversations/${conversationId}/messages?before=end&changesAfter=0`),
+    );
+    expect(both.status).toBe(400);
   });
 
   test("thread sync sends only new and changed messages, and resets an old generation", async () => {

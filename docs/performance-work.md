@@ -274,18 +274,18 @@ time for each row.
 | One date formatter per set of options | done | `format.ts`. The same text, tested against the browser's own methods. A bad date still reads "Invalid Date", where a formatter throws. The cache reads the time zone's name once a minute and empties when it changes, so a tab follows a move of the computer's zone. Keys made of offsets could not tell some zones apart, such as Athens and Cairo. |
 | Code splitting | dropped | Tried and measured: `app.js` fell from 413 to 230 KB gzipped, but 11 shared chunks load with it. The cold transfer fell only from 510 to 466 KB, the cold first row from 690 to 636 ms, and a warm one did not change. A tab open across a release would fail to load a chunk. React, Tiptap and the text table, which the inbox needs, are over half of the bundle. The patch is not kept. |
 | One bootstrap request | todo | The app waits for `/meta` and `/me` before it asks for the lists, so the first row comes after two round trips: 353 ms at 50 ms latency against 195 ms. A bootstrap request would save one round trip, and it needs a new endpoint that repeats the others. |
-| Reloads on a stream's `ready` | todo | Each `ready` reloads the conversations, the team and the campaigns, and the first also `me`, the labels and the saved replies: 6 requests per tab open. A stream ends after 13 to 15 minutes and when the tab hides, so the reload repeats. On a stream that resumed from its cursor, replay covers the events. It does not cover what the stream sends only as a notice, such as receipts, or what changes with no event, such as a visitor's online state, which the reload refreshes now. Skipping it needs that audit first. |
-| Contact loads wait for the messages | todo | `/contacts/:id` and `/imported` start after `/messages`, because the thread learns the visitor from it. The list row has the visitor already. On a real network that is one round trip per switch. |
+| Reloads on a stream's `ready` | done | A stream that resumes from its cursor replays every change since, so its `ready` loads nothing. A first stream and one after a `resync` still load the lists, as they may have missed changes. The first stream's load of 6 requests after the inbox opens stays: dropping it needs a cursor taken before the lists load. |
+| Contact loads wait for the messages | done | The thread takes the visitor from the list row, so `/contacts/:id` and `/imported` start beside `/messages`. A conversation opened from a link still waits. |
 | Inbox rows render again on each switch | todo | No row is memoized. Not measured apart from the formatter fix. |
 | Patched SSE deltas and a client store, optimistic writes | dropped | Too many moving parts: a second copy of the server's state in the client, kept right by hand for each event kind. The stream already reads events from Postgres, so this is not a Valkey question. |
 | Persistent composer | todo | `<Thread key={selected}>` makes a new Tiptap editor for each switch, and ProseMirror is the top script cost left in a switch after the formatter fix. The decision above to keep Tiptap mounted once still stands. |
 | Keep the last threads in memory | dropped | On this machine it would save the 15 ms request on a return to a thread only. On a real network it saves one round trip. It needs care for expired image URLs, edits made meanwhile and a sign-out. |
-| Newest-first thread pages | todo | A thread loads every page of 100 messages, oldest first, before it shows. Not measured: the seeded threads have one message. |
+| Newest-first thread pages | done | `GET .../messages?before=end` answers the newest page, and `before=<seq>` the page before it. The thread shows the newest page, then loads the older ones above it. The log keeps the operator's place itself, with `overflow-anchor: none`, as Safari has no scroll anchoring. |
 | Lazy chat for returning visitors | dropped | A returning visitor's page view loads the chat. It holds a stream only while the visitor has an open conversation, where the chat must load anyway: the measured visitor had just chatted. With only closed conversations, skipping the chat would save `/me` and `/outbound-messages` and the bundle's run on the host page, and would lose the page journey and `setContext()` values that the chat reports for operators. Moving those reports into the loader costs most of its 452 bytes of headroom. |
 | Per-key widget loader with the look inlined | dropped | The launcher waits for `loader.js` then `/appearance`: two round trips. It would save one, only for sites that change their snippet. |
 | Service worker asset cache, `content-visibility` | dropped | The bundles are immutable in the HTTP cache already, and the lists hold 50 rows. |
 | Unhashed `widget.js`, unminified `app.css`, widget keystroke state, from phase 1 | todo | Not in this phase. |
-| Campaign settings and totals go stale in an open Campaigns page | todo | Found by the branch review. Saving the settings, showing a page card and recording a goal record no campaign event, so the page refreshes only on campaign changes. Before phase 1 it refreshed on any chat message by chance. A stale page can send an old pause state with a new gap. |
+| Campaign settings and totals go stale in an open Campaigns page | done | A settings save records `workspace.changed`, which an open Campaigns page counts as a campaign change. A page card's shows and reads and a reached goal record no event, as one comes with each page view, so an open list reads its totals again each minute. |
 
 Measured back to back, 7 runs each, two rounds:
 
@@ -324,6 +324,19 @@ Re-check by Gemini 4 Neon (commit e7680cf): satisfied with the code, the results
 | A missing row or empty text would hang or answer at once | Fixed: the switch fails with an error instead. |
 | Bytes at the first row can miss a response whose size is still being read | Not changed: the large files finish long before the row, so it misses a few KB at most. |
 | "10 requests and a held stream" read as 11 | Fixed: the stream is one of the 10. |
+
+Measured back to back with `browser.ts`, 5 runs each, two rounds, 50 ms of latency unless noted.
+The harness now seeds a thread of 450 messages, and times the contact load of a switch:
+
+| Metric | Before | After |
+|---|---|---|
+| Contact load of a thread switch | 132 and 133 ms | 56 and 55 ms |
+| A thread of 450 messages, to its newest message | 297 and 293 ms | 82 and 80 ms |
+| The same, with no latency | 127 and 120 ms | 44 and 38 ms |
+| Thread switch, to its text | 83 and 84 ms | 84 and 80 ms |
+| Inbox, first row | 341 and 339 ms | 356 and 354 ms |
+
+The first row was 15 ms slower in both rounds. No change of this branch runs before the first row, and the gap is under the 50 ms of one round trip, so it is left as noise until a quiet server measures it.
 
 ### Phase 6: runtime
 

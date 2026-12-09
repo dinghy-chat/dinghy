@@ -214,7 +214,7 @@ test("scrolled up, the log stays put and an arrow goes back to the newest messag
 
 test("a search result in a long conversation opens on its newest match", async ({ browser }) => {
   const customer = await visitor(browser, server, "/pricing", "Where is my parcel 9921?");
-  // More than one page of messages, which the thread loads oldest first.
+  // More than one page of messages, which the thread loads newest first.
   for (let reply = 1; reply <= 110; reply++) await server.reply(`Checking, step ${reply}`);
   await say(customer, "Still no parcel 9921");
   // Below the newest match, so only the find's jump shows it.
@@ -229,7 +229,7 @@ test("a search result in a long conversation opens on its newest match", async (
 
 /**
  * Records each frame where the log was painted without `newest` or above its newest line. A long
- * conversation loads oldest first, page by page, and such a frame is a flicker.
+ * conversation loads its newest page, then the older ones above it, and such a frame is a flicker.
  */
 async function watchFlicker(page: Page, newest: string) {
   await page.evaluate((text) => {
@@ -250,7 +250,7 @@ async function watchFlicker(page: Page, newest: string) {
 
 test("a long conversation shows only once it is at its newest message", async ({ browser }) => {
   await visitor(browser, server, "/pricing", "Where did order 7741 go?");
-  // More than one page of messages, which the thread loads oldest first.
+  // More than one page of messages, which the thread loads newest first.
   for (let reply = 1; reply <= 110; reply++) await server.reply(`Tracking 7741, step ${reply}`);
   const owner = await signedIn(browser, server, "owner@example.com");
   const flickers = await watchFlicker(owner, "Tracking 7741, step 110");
@@ -267,7 +267,7 @@ test("a long conversation whose first load fails still opens at its newest messa
   const customer = await visitor(browser, server, "/pricing", "Where did order 6630 go?");
   for (let reply = 1; reply <= 110; reply++) await server.reply(`Tracking 6630, step ${reply}`);
   const owner = await signedIn(browser, server, "owner@example.com");
-  await owner.route(/\/messages\?after=0$/, (route) => route.abort(), { times: 1 });
+  await owner.route(/\/messages\?before=end$/, (route) => route.abort(), { times: 1 });
   const flickers = await watchFlicker(owner, "Found it, thanks");
   await owner.locator(".row", { hasText: "Tracking 6630, step 110" }).click();
   await expect(owner.locator(".thread .nothing")).toBeVisible();
@@ -279,14 +279,38 @@ test("a long conversation whose first load fails still opens at its newest messa
   expect(await flickers()).toEqual([]);
 });
 
-test("a long conversation still shows when a later page fails to load", async ({ browser }) => {
+test("a long conversation still shows when an older page fails to load", async ({ browser }) => {
   // More than one page, as in the test above.
   await visitor(browser, server, "/pricing", "Where did order 8852 go?");
   for (let reply = 1; reply <= 110; reply++) await server.reply(`Tracking 8852, step ${reply}`);
   const owner = await signedIn(browser, server, "owner@example.com");
-  await owner.route(/\/messages\?after=(?!0$)/, (route) => route.abort());
+  await owner.route(/\/messages\?before=\d/, (route) => route.abort());
   await owner.locator(".row", { hasText: "Tracking 8852, step 110" }).click();
-  await expect(owner.locator(".msg", { hasText: "Where did order 8852 go?" })).toBeVisible();
+  await expect(owner.locator(".msg", { hasText: "Tracking 8852, step 110" })).toBeInViewport();
+  await expect(owner.locator(".msg", { hasText: "Where did order 8852 go?" })).toHaveCount(0);
+});
+
+test("older pages come in above without moving what the operator reads", async ({ browser }) => {
+  await visitor(browser, server, "/pricing", "Where did order 5512 go?");
+  // The newest page holds steps 11 to 110, and the page before it the rest.
+  for (let reply = 1; reply <= 110; reply++) await server.reply(`Tracking 5512, step ${reply}`);
+  const owner = await signedIn(browser, server, "owner@example.com");
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await owner.route(/\/messages\?before=\d/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await owner.locator(".row", { hasText: "Tracking 5512, step 110" }).click();
+  await expect(owner.locator(".msg", { hasText: "Tracking 5512, step 110" })).toBeInViewport();
+  const read = owner.locator(".msg", { hasText: /Tracking 5512, step 30$/ });
+  await read.scrollIntoViewIfNeeded();
+  const top = await read.evaluate((line) => line.getBoundingClientRect().top);
+  release();
+  await expect(owner.locator(".msg", { hasText: "Where did order 5512 go?" })).toBeAttached();
+  expect(await read.evaluate((line) => line.getBoundingClientRect().top)).toBeCloseTo(top, 0);
 });
 
 test("a find mark never runs across paragraphs", async ({ browser }) => {

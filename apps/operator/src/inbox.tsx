@@ -492,6 +492,9 @@ export function Inbox({
                   readOnly={readOnly}
                   suspended={suspended}
                   conversationId={selected}
+                  listedVisitorId={
+                    data.conversations.find((row) => row.id === selected)?.visitor.id ?? null
+                  }
                   version={data.threadVersion(selected)}
                   receiptsVersion={data.receiptsVersion}
                   rewriteVersion={data.rewriteVersion(selected)}

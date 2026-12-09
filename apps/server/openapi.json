@@ -10447,7 +10447,7 @@
             "apiKey": []
           }
         ],
-        "summary": "List one conversation's messages after a position, in commit order",
+        "summary": "List one conversation's messages after or before a position, in commit order",
         "parameters": [
           {
             "schema": {
@@ -10475,6 +10475,25 @@
             },
             "required": false,
             "name": "after",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": ["end"]
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\d{1,18}$"
+                }
+              ],
+              "description": "The page just before this position instead, still in commit order, with `hasMore` true when older messages exist. Use `end` for the newest page, then the first message's `seq` for the page before it."
+            },
+            "required": false,
+            "description": "The page just before this position instead, still in commit order, with `hasMore` true when older messages exist. Use `end` for the newest page, then the first message's `seq` for the page before it.",
+            "name": "before",
             "in": "query"
           },
           {

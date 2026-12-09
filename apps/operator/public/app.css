@@ -3326,8 +3326,10 @@ img.ws-tile {
   padding: 24px 28px;
   overflow-y: auto;
   scrollbar-gutter: stable;
+  /* The log keeps its place itself when older lines come in above, as Safari has no anchoring. */
+  overflow-anchor: none;
 }
-/* Laid out, so it can scroll to the newest line, but not painted until every page is in. */
+/* Laid out, so it can scroll to the newest line, but not painted until the newest page is in. */
 .log.loading {
   visibility: hidden;
 }

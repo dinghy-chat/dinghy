@@ -78,6 +78,7 @@ import {
   type ListFilter,
   listConversationMessages,
   listConversations,
+  listMessagesBefore,
   listWorkspaceEvents,
   markConversationRead,
   memberSender,
@@ -525,23 +526,34 @@ const conversationRoute = createRoute({
   method: "get",
   path: `${PREFIX}/{workspaceId}/conversations/{conversationId}/messages`,
   security: SESSION_OR_KEY,
-  summary: "List one conversation's messages after a position, in commit order",
+  summary: "List one conversation's messages after or before a position, in commit order",
   request: {
     params: conversationParams,
-    query: z.object({
-      after: z
-        .string()
-        .regex(/^\d{1,18}$/)
-        .default("0"),
-      limit: z.coerce.number().int().min(1).max(100).default(100),
-      changesAfter: z
-        .union([z.literal("0"), z.string().regex(CURSOR_PATTERN)])
-        .optional()
-        .openapi({
-          description:
-            "Use 0 for the initial history, then the returned sync cursor for new and edited messages.",
-        }),
-    }),
+    query: z
+      .object({
+        after: z
+          .string()
+          .regex(/^\d{1,18}$/)
+          .default("0"),
+        before: z
+          .union([z.literal("end"), z.string().regex(/^\d{1,18}$/)])
+          .optional()
+          .openapi({
+            description:
+              "The page just before this position instead, still in commit order, with `hasMore` true when older messages exist. Use `end` for the newest page, then the first message's `seq` for the page before it.",
+          }),
+        limit: z.coerce.number().int().min(1).max(100).default(100),
+        changesAfter: z
+          .union([z.literal("0"), z.string().regex(CURSOR_PATTERN)])
+          .optional()
+          .openapi({
+            description:
+              "Use 0 for the initial history, then the returned sync cursor for new and edited messages.",
+          }),
+      })
+      .refine((query) => query.before === undefined || query.changesAfter === undefined, {
+        message: "Use `before` or `changesAfter`, not both",
+      }),
   },
   responses: {
     ...KEY_LIMITED,
@@ -1306,7 +1318,7 @@ export function createInbox({
       workspaceId: string,
       operatorId: string | null,
       conversationId: string,
-      after: bigint,
+      from: { after: bigint } | { before: bigint | null },
       limit: number,
       changes?: Cursor | "start",
     ) {
@@ -1324,15 +1336,24 @@ export function createInbox({
         const generation = feed?.generation;
         const resync = typeof changes === "object" && changes.generation !== generation;
         const position =
-          changes === undefined ? after : typeof changes === "object" && !resync ? changes.seq : 0n;
-        const page = await listConversationMessages(
-          tx,
-          workspaceId,
-          conversationId,
-          position,
-          limit,
-          changes !== undefined,
-        );
+          changes !== undefined
+            ? typeof changes === "object" && !resync
+              ? changes.seq
+              : 0n
+            : "after" in from
+              ? from.after
+              : 0n;
+        const page =
+          changes === undefined && "before" in from
+            ? await listMessagesBefore(tx, workspaceId, conversationId, from.before, limit)
+            : await listConversationMessages(
+                tx,
+                workspaceId,
+                conversationId,
+                position,
+                limit,
+                changes !== undefined,
+              );
         const sync =
           generation === undefined
             ? undefined
@@ -1621,12 +1642,14 @@ export function registerInboxRoutes(app: App, options: InboxOptions & { imageUrl
 
   app.openapi(conversationRoute, async (c) => {
     const { conversationId } = c.req.valid("param");
-    const { after, limit, changesAfter } = c.req.valid("query");
+    const { after, before, limit, changesAfter } = c.req.valid("query");
     const result = await inbox.read(
       c.get("memberWorkspaceId"),
       readerId(c.get("actor")),
       conversationId,
-      BigInt(after),
+      before === undefined
+        ? { after: BigInt(after) }
+        : { before: before === "end" ? null : BigInt(before) },
       limit,
       changesAfter === undefined
         ? undefined

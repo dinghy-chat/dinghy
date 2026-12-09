@@ -94,6 +94,7 @@ export function Thread({
   api,
   meId,
   conversationId,
+  listedVisitorId,
   version,
   members,
   labels,
@@ -148,6 +149,11 @@ export function Thread({
   readOnly: boolean;
   suspended: boolean;
   conversationId: string;
+  /**
+   * The visitor, from the list row, so the contact loads beside the messages. Null when the
+   * conversation is not in the list, as when a link opened it.
+   */
+  listedVisitorId: string | null;
   /** Goes up on every change, so this loads what it has not seen, in order, with no gaps. */
   version: number;
   /** Goes up when this visitor read replies or got a reply email. */
@@ -261,7 +267,7 @@ export function Thread({
     onLabelAdded,
   });
   const panel = usePanel();
-  const visitorId = conversation?.visitor.id ?? null;
+  const visitorId = conversation?.visitor.id ?? listedVisitorId;
   // biome-ignore lint/correctness/useExhaustiveDependencies: version asks for a load.
   const contact = useLoad(
     () => (visitorId === null ? null : api.contact(visitorId)),

@@ -156,8 +156,8 @@ const stillMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches
 
 /**
  * Keeps the log at its newest line while the operator is near it, and jumps to the message a copied
- * link names once it loads. Scrolled further up, the log stays put, and `missed` says a line came in
- * below. A reply the operator sends still scrolls down.
+ * link names once it loads. Scrolled further up, the log stays put, also when older lines come in
+ * above, and `missed` says a line came in below. A reply the operator sends still scrolls down.
  */
 function useLogScroll(
   log: RefObject<HTMLDivElement | null>,
@@ -170,16 +170,36 @@ function useLogScroll(
   const { away, onAway } = scrolled;
   const [missed, setMissed] = useState(false);
   const pending = lines.filter((line) => line.seq === null).length;
-  const seen = useRef({ lines: lines.length, pending });
+  const seen = useRef({
+    lines: lines.length,
+    pending,
+    first: lines[0]?.id,
+    last: lines.at(-1)?.id,
+    height: 0,
+  });
   // Before the paint, so the log never shows a frame above its newest line.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a new line or what is under the last one scrolls down.
   useLayoutEffect(() => {
-    const grew = lines.length > seen.current.lines;
-    const sent = pending > seen.current.pending;
-    seen.current = { lines: lines.length, pending };
+    const box = log.current;
+    const before = seen.current;
+    const grew = lines.length > before.lines;
+    const sent = pending > before.pending;
     if (!away || sent) {
-      if (log.current !== null) log.current.scrollTop = log.current.scrollHeight;
-    } else if (grew) setMissed(true);
+      if (box !== null) box.scrollTop = box.scrollHeight;
+    } else {
+      // An older page came in above: the lines on screen keep their place.
+      if (grew && lines[0]?.id !== before.first && box !== null) {
+        box.scrollTop += box.scrollHeight - before.height;
+      }
+      if (grew && lines.at(-1)?.id !== before.last) setMissed(true);
+    }
+    seen.current = {
+      lines: lines.length,
+      pending,
+      first: lines[0]?.id,
+      last: lines.at(-1)?.id,
+      height: box?.scrollHeight ?? 0,
+    };
   }, [lines.length, pending, ...bottom]);
 
   const onScroll = () => {
@@ -258,8 +278,8 @@ export function ThreadLog({
   /** Every message has loaded once, so the find bar can go to the newest match. */
   loaded: boolean;
   /**
-   * The log shows: every message has loaded once, or a load failed. A long thread loads oldest
-   * first, page by page, and shown at once it would grow and jump.
+   * The log shows: the newest page has loaded, or a load failed. A long thread loads its older
+   * pages after, and they come in above.
    */
   shown: boolean;
   onUploadError(): void;

@@ -4,11 +4,23 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- `GET /v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/messages` takes `before`: `end` answers the newest page, and a `seq` the page before it, still in commit order.
+
 ### Changed
+
+- In the operator app, a long conversation opens at its newest 100 messages and loads the older ones above them, without moving what you read. A conversation of 450 messages opens in 80 ms instead of 295 ms over a 50 ms connection.
+- The visitor's details in a conversation load beside its messages, one round trip sooner.
+- A tab that comes back to the front, or reconnects, catches up from the changes it missed instead of loading every list again.
 
 - An idle worker sends a new alert at once instead of after its next look, which came every 2 seconds: the web role wakes it through Valkey. Alerts also go out while the worker is still making the rows for a burst of messages.
 - A chat image larger than 2560 pixels on its longest side is stored at that size. A 12-megapixel photo is stored as about 380 KB instead of 2.3 MB.
 - The inbox list and search are faster in a large workspace: a page of 50 conversations reads only those 50, and search uses its index. With 50,000 conversations, a list page takes 18 ms instead of 240 ms, and a search 120 ms instead of 580 ms.
+
+### Fixed
+
+- An open Campaigns page shows settings that another operator saved, so a save there no longer undoes their pause. Its totals refresh every minute, as a page card's shows and reached goals send no change.
 
 ## [0.76.0] - 2026-12-08
 
