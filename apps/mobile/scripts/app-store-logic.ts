@@ -214,15 +214,29 @@ export function screenshotPlan(current: Screenshot[], wanted: WantedScreenshot[]
   return { order, remove: unmatched.map((shot) => shot.id) };
 }
 
-/** The review submission that is open for the app, with the version of each of its items. */
-export type OpenSubmission = { id: string; state: string; itemVersionIds: (string | null)[] };
+/**
+ * The review submission that is open for the app, with the version of each of its items and the
+ * items App Review rejected.
+ */
+export type OpenSubmission = {
+  id: string;
+  state: string;
+  itemVersionIds: (string | null)[];
+  rejectedItemIds: string[];
+};
 
 /** Open submissions that this script may finish: its own draft, or one App Review sent back. */
 const RESUMABLE_STATES = new Set(["READY_FOR_REVIEW", "UNRESOLVED_ISSUES"]);
 
 export type SubmissionStep =
   | { kind: "create" }
-  | { kind: "resume"; submissionId: string; isAddingVersion: boolean }
+  | {
+      kind: "resume";
+      submissionId: string;
+      isAddingVersion: boolean;
+      /** Apple refuses to resubmit until each rejected item is marked resolved. */
+      itemsToResolve: string[];
+    }
   | { kind: "refuse"; reason: string };
 
 /**
@@ -247,6 +261,7 @@ export function submissionStep(open: OpenSubmission[], versionId: string): Submi
       kind: "resume",
       submissionId: own.id,
       isAddingVersion: !own.itemVersionIds.includes(versionId),
+      itemsToResolve: own.rejectedItemIds,
     };
   }
   const other = open[0];

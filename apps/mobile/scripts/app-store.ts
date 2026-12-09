@@ -801,6 +801,11 @@ async function submit(api: Api, options: Options) {
       },
     });
   }
+  for (const itemId of step.kind === "resume" ? step.itemsToResolve : []) {
+    await api.send("PATCH", `/v1/reviewSubmissionItems/${itemId}`, {
+      data: { type: "reviewSubmissionItems", id: itemId, attributes: { resolved: true } },
+    });
+  }
   await api.send("PATCH", `/v1/reviewSubmissions/${submissionId}`, {
     data: { type: "reviewSubmissions", id: submissionId, attributes: { submitted: true } },
   });
@@ -823,6 +828,9 @@ async function openSubmissions(api: Api) {
         id: submission.id,
         state: String(attr(submission, "state")),
         itemVersionIds: items.map((item) => relatedId(item, "appStoreVersion")),
+        rejectedItemIds: items
+          .filter((item) => attr(item, "state") === "REJECTED")
+          .map((item) => item.id),
       };
     }),
   );

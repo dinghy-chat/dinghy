@@ -213,7 +213,7 @@ describe("isFullSet", () => {
 });
 
 describe("submissionStep", () => {
-  const draft = { id: "draft", state: "READY_FOR_REVIEW" };
+  const draft = { id: "draft", state: "READY_FOR_REVIEW", rejectedItemIds: [] };
 
   test("creates a submission when none is open", () => {
     expect(submissionStep([], "v1")).toEqual({ kind: "create" });
@@ -224,29 +224,38 @@ describe("submissionStep", () => {
       kind: "resume",
       submissionId: "draft",
       isAddingVersion: true,
+      itemsToResolve: [],
     });
     expect(submissionStep([{ ...draft, itemVersionIds: ["v1"] }], "v1")).toEqual({
       kind: "resume",
       submissionId: "draft",
       isAddingVersion: false,
+      itemsToResolve: [],
     });
   });
 
   test("finds its own draft among several, and resubmits one App Review sent back", () => {
-    const other = { id: "other", state: "READY_FOR_REVIEW", itemVersionIds: ["v0"] };
+    const other = { ...draft, id: "other", itemVersionIds: ["v0"] };
     expect(submissionStep([other, { ...draft, itemVersionIds: ["v1"] }], "v1")).toMatchObject({
       kind: "resume",
       submissionId: "draft",
     });
-    const sentBack = { id: "back", state: "UNRESOLVED_ISSUES", itemVersionIds: ["v1"] };
+    const sentBack = {
+      id: "back",
+      state: "UNRESOLVED_ISSUES",
+      itemVersionIds: ["v1"],
+      rejectedItemIds: ["item"],
+    };
+    // Apple answers "Version is not ready to be submitted yet" while the item stays rejected.
     expect(submissionStep([sentBack], "v1")).toMatchObject({
       kind: "resume",
       submissionId: "back",
+      itemsToResolve: ["item"],
     });
   });
 
   test("refuses while Apple reviews, or when only drafts with other items are open", () => {
-    const reviewing = { id: "sent", state: "WAITING_FOR_REVIEW", itemVersionIds: ["v1"] };
+    const reviewing = { ...draft, id: "sent", state: "WAITING_FOR_REVIEW", itemVersionIds: ["v1"] };
     expect(submissionStep([reviewing], "v1")).toMatchObject({ kind: "refuse" });
     expect(submissionStep([{ ...draft, itemVersionIds: ["v1", null] }], "v1")).toMatchObject({
       kind: "refuse",

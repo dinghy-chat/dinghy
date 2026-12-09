@@ -67,7 +67,7 @@ The script never prints the key, the token or the demo code.
 4. Before the first submit, set availability in App Store Connect under Pricing and Availability. `push` never sets it. Leave out the EU until the trader account is ready. `check` reports it missing until it is set.
 5. `node apps/mobile/scripts/app-store.ts check` again, until it says the version is ready for review.
 6. `node apps/mobile/scripts/app-store.ts submit` runs the check and shows what it would submit.
-7. `node apps/mobile/scripts/app-store.ts submit --yes` submits the version for review. It finishes a draft that an earlier submit left, and resubmits a submission App Review sent back, when either holds only this version. It refuses while Apple reviews a submission, or while only drafts with other items are open.
+7. `node apps/mobile/scripts/app-store.ts submit --yes` submits the version for review. It finishes a draft that an earlier submit left, and resubmits a submission App Review sent back, when either holds only this version. It marks a rejected version resolved first, which Apple requires before a resubmit. It refuses while Apple reviews a submission, or while only drafts with other items are open.
 
 The age rating answers no to every question except messaging and chat, and user-generated content, because operators read messages that website visitors write. When Apple adds a question that the script does not know, `push` names it, and you answer it in App Store Connect under App Information, Age Rating.
 
