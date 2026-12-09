@@ -1085,6 +1085,25 @@ test("reading earlier replies keeps the scroll position and unread receipt", asy
   await expect(page.getByText("My next step", { exact: true })).toBeInViewport();
 });
 
+test("a scroll up just as a reply arrives keeps its place and shows the new reply button", async ({
+  page,
+}) => {
+  await page.goto(`${server.hostOrigin}/plain`);
+  await sendMessage(page, Array.from({ length: 60 }, (_, i) => `Line ${i + 1}`).join("\n"));
+  const log = page.getByRole("log");
+  await expect.poll(() => log.evaluate((element) => element.scrollTop)).toBeGreaterThan(16);
+  // The reply's handler runs before the chat draws it, so the scroll event comes after the reply.
+  await log.evaluate((element) => {
+    const { Dinghy } = window as Window & { Dinghy: DinghyApi };
+    Dinghy.on("message:received", ({ body }) => {
+      if (body === "Just in time") element.scrollTop = 0;
+    });
+  });
+  await server.reply("Just in time");
+  await expect(page.getByRole("button", { name: "New reply" })).toBeVisible();
+  expect(await log.evaluate((element) => element.scrollTop)).toBe(0);
+});
+
 test("reconnecting retries a network failure once and leaves a refusal alone", async ({ page }) => {
   await page.goto(`${server.hostOrigin}/plain`);
   await sendMessage(page, "Start a chat");

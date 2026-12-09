@@ -158,13 +158,19 @@ test("the widget resizes a large photo to the edge the server keeps before it up
 }) => {
   const context = await browser.newContext();
   const page = await context.newPage();
+  // WebKit gives Playwright no body for a Blob upload, so the page records the size it sends.
+  await page.addInitScript(() => {
+    const send = window.fetch.bind(window);
+    const win = window as Window & { sentBytes?: number };
+    window.fetch = (input, init) => {
+      if (String(input).includes("/uploads") && init?.body instanceof Blob) {
+        win.sentBytes = init.body.size;
+      }
+      return send(input, init);
+    };
+  });
   await openWidget(page, server);
   const photo = await jpeg(4000, 1000);
-  let sentBytes = 0;
-  await page.route("**/uploads?**", async (route) => {
-    sentBytes = route.request().postDataBuffer()?.length ?? 0;
-    await route.continue();
-  });
   await page.getByLabel("Attach an image").first().setInputFiles({
     name: "photo.jpg",
     mimeType: "image/jpeg",
@@ -173,6 +179,9 @@ test("the widget resizes a large photo to the edge the server keeps before it up
   await page.getByRole("button", { name: "Send", exact: true }).click();
   const image = page.locator(".shot.mine img").first();
   await expect(image).toBeVisible();
+  const sentBytes = await page.evaluate(
+    () => (window as Window & { sentBytes?: number }).sentBytes ?? 0,
+  );
   expect(sentBytes).toBeGreaterThan(0);
   expect(sentBytes).toBeLessThan(photo.length / 2);
   await expect

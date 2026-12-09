@@ -28,6 +28,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Fixed
 
+- In the widget, a scroll up just as a reply arrives keeps its place and shows the New reply button. Before, the chat jumped back to the bottom and marked the reply as read.
 - An open Campaigns page shows settings that another operator saved, so a save there no longer undoes their pause. Its totals refresh every minute, as a page card's shows and reached goals send no change.
 
 ## [0.76.0] - 2026-12-08

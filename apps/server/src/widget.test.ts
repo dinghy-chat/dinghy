@@ -147,6 +147,41 @@ describe("host tokens", () => {
     expect(row?.attributes).toEqual({ plan: "pro" });
   });
 
+  test("a refused send keeps the contact as it was before its token", async () => {
+    const issued = Math.floor(Date.now() / 1000);
+    const before = await hostToken({
+      subject: "refused",
+      issued: issued - 60,
+      payload: { email: "old@example.com", attributes: { plan: "free" } },
+    });
+    const { visitorId } = (await (await me(before)).json()) as { visitorId: string };
+    const after = await hostToken({
+      subject: "refused",
+      issued,
+      payload: { email: "new@example.com", attributes: { plan: "pro" } },
+    });
+    const sent = await app.request(`/v1/widget/${a.publicKey}/messages`, {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        authorization: `Bearer ${after}`,
+        "content-type": "application/json",
+      },
+      // A quote of a message that does not exist refuses the send inside its transaction.
+      body: JSON.stringify({
+        clientId: "refused-send",
+        body: "Quoting nothing",
+        replyToMessageId: crypto.randomUUID(),
+      }),
+    });
+    expect(sent.status).toBe(400);
+    const [row] = await withWorkspace(db, a.id, (tx) =>
+      tx.select().from(visitor).where(eq(visitor.id, visitorId)),
+    );
+    expect(row?.email).toBe("old@example.com");
+    expect(row?.attributes).toEqual({ plan: "free" });
+  });
+
   test.each<[string, TokenOptions]>([
     ["an expired token", { expires: "-1m" }],
     ["a token with no expiry", { expires: null }],

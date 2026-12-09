@@ -727,6 +727,41 @@ describe("access", () => {
     expect(client.messages()).toEqual([]);
   });
 
+  test("when the signing secret changes, the next read closes a signed-in stream before it sends data", async () => {
+    const own = await createWorkspace(db, "Rotated later", [ORIGIN]);
+    const { app, live } = instance();
+    const token = await new SignJWT({})
+      .setProtectedHeader({ alg: "HS256" })
+      .setAudience(own.publicKey)
+      .setSubject("rotated")
+      .setIssuedAt()
+      .setExpirationTime(Math.floor(Date.now() / 1000) + 3600)
+      .sign(new TextEncoder().encode(own.signingSecret));
+    const client = await connect(app, token, undefined, ORIGIN, own.publicKey);
+    await client.ready();
+    const [signedIn] = await withWorkspace(db, own.id, (tx) =>
+      tx.select({ id: visitor.id }).from(visitor).where(eq(visitor.userId, "rotated")),
+    );
+    if (signedIn === undefined) throw new Error("the stream made no visitor");
+    await withWorkspace(db, own.id, (tx) =>
+      appendMessage(
+        tx,
+        own.id,
+        { kind: "visitor", visitorId: signedIn.id },
+        { clientId: "late", body: "late" },
+      ),
+    );
+    // The site rotates its secret, and nothing signals it.
+    await owner
+      .update(workspace)
+      .set({ signingSecret: "a-new-secret-the-old-token-was-not-signed-with" })
+      .where(eq(workspace.id, own.id));
+    live.wake(own.id, signedIn.id);
+    await client.until(() => client.events.some((e) => e.event === "close"), "the refusal");
+    expect(client.events.at(-1)?.data.reason).toBe("unauthorized");
+    expect(client.messages()).toEqual([]);
+  });
+
   test("a wake checks access and reads its page in one transaction", async () => {
     const { app, live } = instance();
     const { token, visitorId } = await newVisitor(app);
