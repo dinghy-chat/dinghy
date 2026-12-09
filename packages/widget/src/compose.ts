@@ -90,6 +90,43 @@ export function drawThumbnail(target: HTMLCanvasElement, file: File): () => void
   };
 }
 
+/** The longest edge the server keeps. A larger image it resizes anyway, after the whole upload. */
+const MAX_IMAGE_EDGE_PX = 2560;
+/** A smaller photo goes as it is: resizing it would save little of the upload. */
+const SHRINK_FROM_BYTES = 1024 * 1024;
+const JPEG_QUALITY = 0.85;
+
+/**
+ * A phone's photo, resized to the edge the server keeps before it goes: a 12-megapixel photo of
+ * about 4 MB becomes a few hundred KB, which matters on a phone's data. A PNG keeps its
+ * transparency, so only a JPEG changes. Any failure sends the original, which the server resizes.
+ */
+export async function shrinkImage(file: File): Promise<Blob> {
+  if (file.type !== "image/jpeg" || file.size < SHRINK_FROM_BYTES) return file;
+  try {
+    // The photo's EXIF orientation, which a canvas would lose.
+    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const scale = Math.min(1, MAX_IMAGE_EDGE_PX / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const context = canvas.getContext("2d");
+    // With no context the canvas stays blank, which must never go in the photo's place.
+    if (context === null) {
+      bitmap.close();
+      return file;
+    }
+    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const smaller = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, "image/jpeg", JPEG_QUALITY),
+    );
+    return smaller !== null && smaller.size < file.size ? smaller : file;
+  } catch {
+    return file;
+  }
+}
+
 /** Why the server would refuse this file, as a text key both apps define, or null. */
 export function uploadProblem(
   file: File,

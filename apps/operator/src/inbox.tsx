@@ -5,7 +5,7 @@ import { AnalyticsPage } from "./analytics.tsx";
 import { type Me, workspaceApi } from "./api.ts";
 import { pauseBots } from "./bots.tsx";
 import { CampaignsPage } from "./campaigns.tsx";
-import { focusComposer } from "./composer.tsx";
+import { focusComposer, useComposerEditor } from "./composer.tsx";
 import { ContactsPage } from "./contacts.tsx";
 import { NO_DRAFT, useDrafts } from "./drafts.ts";
 import type { PaneLook } from "./empty-look.ts";
@@ -147,6 +147,8 @@ export function Inbox({
   onCloseDeleted(): void;
   onAccountDeleted(): void;
 }) {
+  // One editor for every thread: a switch moves it, as building one was a third of a switch's script.
+  const composer = useComposerEditor(false);
   const api = useMemo(() => workspaceApi(workspaceId), [workspaceId]);
   useDeviceSync();
   const [filter, setFilter] = useState(filterInAddress);
@@ -492,6 +494,7 @@ export function Inbox({
                   readOnly={readOnly}
                   suspended={suspended}
                   conversationId={selected}
+                  composer={composer}
                   listedVisitorId={
                     data.conversations.find((row) => row.id === selected)?.visitor.id ?? null
                   }

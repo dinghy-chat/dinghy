@@ -16,6 +16,7 @@ import {
 } from "./db/schema.ts";
 import {
   type Database,
+  readWorkspace,
   type Transaction,
   WORKSPACE_ACCESS,
   type WorkspaceAccess,
@@ -1855,7 +1856,7 @@ export function registerInboxRoutes(app: App, options: InboxOptions & { imageUrl
         // The session and the membership, read again before each page in the read's own
         // transaction, so a sign-out or a removal ends this at the next wake. It never renews the
         // session, because a new cookie would be lost on this response.
-        const page = await withWorkspace(db, id, async (tx) =>
+        const page = await readWorkspace(db, id, async (tx) =>
           (await mayStillRead(tx, sessionId, operatorId, id))
             ? listWorkspaceEvents(tx, id, position, 100)
             : null,

@@ -1,3 +1,4 @@
+import { shrinkImage } from "./compose.ts";
 import type { Quote } from "./quote.ts";
 import type { Locale, OutboundButton, OutboundShow, PageContext } from "./shared.ts";
 import { readStream, retryAfterMs } from "./stream.ts";
@@ -209,7 +210,9 @@ export function createClient(
         keepalive: true,
       }),
     sendUpload: async (token: string, clientId: string, file: File, replyTo?: string) => {
+      // The page the photo was sent from, before a resize that a navigation could outlast.
       const at = page();
+      const body = await shrinkImage(file);
       const response = await fetch(
         url(
           `uploads?clientId=${clientId}&filename=${encodeURIComponent(file.name)}${replyTo ? `&replyToMessageId=${encodeURIComponent(replyTo)}` : ""}${at === undefined ? "" : `&page=${encodeURIComponent(at)}`}`,
@@ -219,7 +222,7 @@ export function createClient(
           cache: "no-store",
           signal: AbortSignal.timeout(deadlines.uploadMs),
           headers: { authorization: `Bearer ${token}`, "content-type": file.type },
-          body: file,
+          body,
         },
       );
       if (!response.ok) throw await refused(response);

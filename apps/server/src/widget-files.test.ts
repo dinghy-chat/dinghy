@@ -1,9 +1,11 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { brotliDecompressSync } from "node:zlib";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { buildWidget } from "../../../packages/widget/build.ts";
+import { contentHash } from "../../../packages/widget/content-hash.ts";
 import type { App } from "./app.ts";
 import { registerWidgetFiles } from "./widget-files.ts";
 
@@ -58,3 +60,22 @@ test.each(["secret.txt", "..%2Fsecret.txt", "widget.js", "gull.js"])(
     expect((await widgetApp().request(`/widget/${file}`)).status).toBe(404);
   },
 );
+
+test("the loader names the chat by its hash, which the browser keeps until a release changes it", async () => {
+  const built = await mkdtemp(join(tmpdir(), "dinghy-widget-built-"));
+  try {
+    await buildWidget(built);
+    const app: App = new OpenAPIHono();
+    registerWidgetFiles(app, built);
+    const loader = await (await app.request("/widget/loader.js")).text();
+    const hash = /widget\.js\?v=([\w-]+)/.exec(loader)?.[1];
+    expect(hash).toBe(contentHash(await readFile(join(built, "widget.js"))));
+    const current = await app.request(`/widget/widget.js?v=${hash}`);
+    expect(current.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+    // A loader cached from before a release names an older chat.
+    const stale = await app.request("/widget/widget.js?v=older");
+    expect(stale.headers.get("cache-control")).toBe("public, max-age=300");
+  } finally {
+    await rm(built, { recursive: true, force: true });
+  }
+});

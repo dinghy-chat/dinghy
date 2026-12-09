@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -6,7 +7,7 @@ import { lockWaiters, untilWaiting } from "../../test/locks.ts";
 import { lockWorkspace } from "../messages.ts";
 import { createWorkspace } from "../workspaces.ts";
 import * as schema from "./schema.ts";
-import { type Database, withWorkspace } from "./tenant.ts";
+import { type Database, readWorkspace, withWorkspace } from "./tenant.ts";
 import { inTurn, POOL_TIMEOUT, WORKSPACE_CONNECTIONS } from "./workspace-turns.ts";
 
 // As in main.ts: ten connections, and a request gives up after waiting this long for one.
@@ -65,6 +66,37 @@ describe("workspace turns", () => {
     await expect(Promise.all(sends)).resolves.toHaveLength(SENDS);
   });
 
+  test("a stream's read in a workspace whose sends queue on its row lock does not wait for them", async () => {
+    const holder = new pg.Client({ connectionString: database.adminUrl() });
+    await holder.connect();
+    await holder.query("begin");
+    await holder.query("select 1 from workspace where id = $1 for update", [busy]);
+    const sends = Array.from({ length: SENDS }, () =>
+      withWorkspace(db, busy, (tx) => lockWorkspace(tx, busy)),
+    );
+    try {
+      await untilWaiting(owner, WORKSPACE_CONNECTIONS);
+      const started = Date.now();
+      const rows = await readWorkspace(db, busy, (tx) =>
+        tx.select({ id: schema.workspace.id }).from(schema.workspace),
+      );
+      expect(rows).toEqual([{ id: busy }]);
+      expect(Date.now() - started).toBeLessThan(CONNECTION_WAIT_MS / 2);
+    } finally {
+      await holder.query("rollback");
+      await holder.end();
+    }
+    await expect(Promise.all(sends)).resolves.toHaveLength(SENDS);
+  });
+
+  test("a stream's read cannot write", async () => {
+    await expect(
+      readWorkspace(db, quiet, (tx) =>
+        tx.update(schema.workspace).set({ name: "Changed" }).where(eq(schema.workspace.id, quiet)),
+      ),
+    ).rejects.toThrow();
+  });
+
   test("a turn waits as long as the pool would, then fails as a full pool does", async () => {
     const workspaceId = crypto.randomUUID();
     let release = () => {};
@@ -72,13 +104,15 @@ describe("workspace turns", () => {
       release = resolve;
     });
     const running = Array.from({ length: WORKSPACE_CONNECTIONS }, () =>
-      inTurn(pool, workspaceId, () => held),
+      inTurn(pool, workspaceId, "write", () => held),
     );
     const started = Date.now();
-    await expect(inTurn(pool, workspaceId, async () => "ran")).rejects.toThrow(POOL_TIMEOUT);
+    await expect(inTurn(pool, workspaceId, "write", async () => "ran")).rejects.toThrow(
+      POOL_TIMEOUT,
+    );
     expect(Date.now() - started).toBeGreaterThanOrEqual(CONNECTION_WAIT_MS - 50);
     // The one that gave up left the line, so the next one gets the turn a finished one passes on.
-    const next = inTurn(pool, workspaceId, async () => "ran");
+    const next = inTurn(pool, workspaceId, "write", async () => "ran");
     release();
     await Promise.all(running);
     await expect(next).resolves.toBe("ran");

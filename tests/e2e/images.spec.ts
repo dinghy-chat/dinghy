@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
+import { jpeg } from "../../apps/server/test/images.ts";
 import { openInbox, openWidget } from "./chat.ts";
 import { dropImage, pasteImage, pngFile } from "./images.ts";
 
@@ -149,6 +150,34 @@ test("the widget's images work on a hostile page with a strict CSP", async ({ br
   const box = await page.locator(".shot.mine img").first().boundingBox();
   expect(box?.width).toBe(16);
   expect(violations).toEqual([]);
+  await context.close();
+});
+
+test("the widget resizes a large photo to the edge the server keeps before it uploads", async ({
+  browser,
+}) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await openWidget(page, server);
+  const photo = await jpeg(4000, 1000);
+  let sentBytes = 0;
+  await page.route("**/uploads?**", async (route) => {
+    sentBytes = route.request().postDataBuffer()?.length ?? 0;
+    await route.continue();
+  });
+  await page.getByLabel("Attach an image").first().setInputFiles({
+    name: "photo.jpg",
+    mimeType: "image/jpeg",
+    buffer: photo,
+  });
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const image = page.locator(".shot.mine img").first();
+  await expect(image).toBeVisible();
+  expect(sentBytes).toBeGreaterThan(0);
+  expect(sentBytes).toBeLessThan(photo.length / 2);
+  await expect
+    .poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth))
+    .toBe(2560);
   await context.close();
 });
 

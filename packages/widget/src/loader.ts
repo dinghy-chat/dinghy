@@ -155,8 +155,9 @@ if (script && publicKey) {
     if (bundle) return;
     bundle = document.createElement("script");
     // A script added this way is async already.
-    // With the version, so a bundle cached from before a release cannot answer this loader.
-    bundle.src = `${base}widget.js?v=${CONTEXT_VERSION}`;
+    // With its hash, so a bundle cached from before a release cannot answer this loader, and the
+    // browser keeps this one until a release changes it.
+    bundle.src = `${base}widget.js?v=${WIDGET_HASH}`;
     // A brief network failure must not disable the launcher until a reload.
     bundle.onerror = () => {
       bundle?.remove();

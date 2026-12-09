@@ -22,6 +22,13 @@ export interface Update {
 /** Newest first. Add a new entry at the top, in the pull request that makes the change. */
 export const UPDATES: Update[] = [
   {
+    id: "faster-inbox-start-and-switch",
+    date: "2026-12-09",
+    kind: "improvement",
+    title: "The inbox opens and switches faster",
+    text: "The inbox shows its conversations sooner when you open the app, and moving from one conversation to another takes less work, most of all on a phone. Photos that visitors send from a phone upload faster, as the chat makes them smaller first.",
+  },
+  {
     id: "long-conversations-open-faster",
     date: "2026-12-09",
     kind: "improvement",

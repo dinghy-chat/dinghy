@@ -20,24 +20,32 @@ interface Line {
 const lines = new WeakMap<Pool, Map<string, Line>>();
 
 /**
+ * Which line a transaction waits in. A stream's reads wait in their own, so a burst of sends that
+ * queue on the workspace row lock cannot hold up the reads that deliver those sends.
+ */
+export type TurnLane = "write" | "read";
+
+/**
  * Runs `work`, which takes one connection from `pool`, once fewer than WORKSPACE_CONNECTIONS of the
- * workspace's run. The rest wait in memory, not on a connection, as long as the pool would make
- * them wait, then fail as a full pool does, so a request answers 503 busy as before.
+ * workspace's run in the same lane. The rest wait in memory, not on a connection, as long as the
+ * pool would make them wait, then fail as a full pool does, so a request answers 503 busy as before.
  */
 export async function inTurn<T>(
   pool: Pool,
   workspaceId: string,
+  lane: TurnLane,
   work: () => Promise<T>,
 ): Promise<T> {
+  const key = `${lane}:${workspaceId}`;
   let byWorkspace = lines.get(pool);
   if (byWorkspace === undefined) {
     byWorkspace = new Map();
     lines.set(pool, byWorkspace);
   }
-  let line = byWorkspace.get(workspaceId);
+  let line = byWorkspace.get(key);
   if (line === undefined) {
     line = { running: 0, waiting: [] };
-    byWorkspace.set(workspaceId, line);
+    byWorkspace.set(key, line);
   }
   if (line.running < WORKSPACE_CONNECTIONS) line.running++;
   else await waitTurn(line, pool.options.connectionTimeoutMillis ?? 0);
@@ -47,7 +55,7 @@ export async function inTurn<T>(
     // A finished turn passes straight to the next waiter, so `running` stays the same.
     const next = line.waiting.shift();
     if (next !== undefined) next();
-    else if (--line.running === 0) byWorkspace.delete(workspaceId);
+    else if (--line.running === 0) byWorkspace.delete(key);
   }
 }
 

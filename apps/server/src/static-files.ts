@@ -1,11 +1,14 @@
-import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { brotliCompress, constants, gzip } from "node:zlib";
 import type { Context } from "hono";
+import { contentHash } from "../../../packages/widget/content-hash.ts";
 
 const brotli = promisify(brotliCompress);
 const gzipped = promisify(gzip);
+
+/** For a file whose URL carries its hash: a new release changes the URL. */
+export const VERSIONED_CACHE = "public, max-age=31536000, immutable";
 
 /** A file kept in memory with its compressed forms, which are made once and not per request. */
 export type StaticFile = {
@@ -26,7 +29,7 @@ const isText = (type: string) =>
 async function load(path: string, type: string): Promise<StaticFile | null> {
   const raw = await readFile(path).catch(() => null);
   if (raw === null) return null;
-  const hash = createHash("sha256").update(raw).digest("base64url").slice(0, 22);
+  const hash = contentHash(raw);
   if (!isText(type)) return { raw, br: null, gzip: null, hash };
   // On the thread pool, since the best brotli takes about a second for the operator app's bundle.
   const [br, gz] = await Promise.all([

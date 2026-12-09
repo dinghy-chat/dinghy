@@ -1,13 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { App } from "./app.ts";
-import { sendStatic, staticFile } from "./static-files.ts";
+import { sendStatic, staticFile, VERSIONED_CACHE } from "./static-files.ts";
 
 const SHORT_CACHE = "public, max-age=300";
 // A browser keeps a font for a year, so a changed font needs a new file name.
 const LONG_CACHE = "public, max-age=31536000";
-// The page names these with their hash in the query, so a new release changes the URL.
-const VERSIONED_CACHE = "public, max-age=31536000, immutable";
 const VERSIONED = ["app.js", "app.css"];
 
 const ASSETS: Record<string, { type: string; cache: string }> = {

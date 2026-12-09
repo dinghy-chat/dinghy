@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { type ReactNode, useEffect, useId, useState } from "react";
+import { memo, type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { markdownText } from "../../../packages/widget/src/markdown.ts";
 import type {
   Conversation,
@@ -19,7 +19,7 @@ import {
   type PaneLook,
 } from "./empty-look.ts";
 import { aroundWords, wordRanges } from "./find.ts";
-import { dayTime, shortDate, shortTime } from "./format.ts";
+import { currentZone, dayTime, shortDate, shortTime } from "./format.ts";
 import { rowHandler } from "./handler.tsx";
 import { Icon } from "./icons.tsx";
 import { fromTool } from "./import-tools.ts";
@@ -62,21 +62,37 @@ function Marked({ text, words }: { text: string; words: string }) {
   return <>{parts}</>;
 }
 
-function ConversationRow({
+/**
+ * One row. Memoized, so a switch renders the two rows whose selection changed, not the whole list:
+ * every prop is data, or a function the list keeps the same, which reads the list's latest render.
+ */
+const ConversationRow = memo(function ConversationRow({
   conversation,
   selected,
   selection,
+  picked,
+  selecting,
   members,
   labels,
   replying,
   typing,
   draft,
-  match,
+  matchWords,
+  matchCount,
   onSelect,
 }: {
   conversation: Conversation;
   selected: boolean;
+  /** The list's selection, the same object on each render. */
   selection: Selection;
+  picked: boolean;
+  /** Some rows are picked. */
+  selecting: boolean;
+  /**
+   * Today's date and the time zone, unused here but by the times the row shows, so a row drawn
+   * yesterday or in another zone draws again.
+   */
+  day: string;
   members: Member[];
   labels: Label[];
   replying: string | null;
@@ -88,17 +104,19 @@ function ConversationRow({
    * Set in search results, which mark the words and mix open and closed conversations, so a closed
    * one says so.
    */
-  match: RowMatch | null;
+  matchWords: string | null;
+  matchCount: number;
   /** `clicked` is true for a pointer click, false for a key or J and K. */
-  onSelect(clicked: boolean): void;
+  onSelect(id: string, clicked: boolean): void;
 }) {
+  const match: RowMatch | null =
+    matchWords === null ? null : { words: matchWords, count: matchCount };
   const assignee = members.find((member) => member.id === conversation.assigneeOperatorId);
   const last = conversation.lastMessage;
   const preview = last === null ? "" : messagePreview(last.body, last.kind);
   const waits = isWaiting(conversation);
   const { snooze } = conversation;
   const closed = match !== null && conversation.status === "closed";
-  const matchCount = match?.count ?? 0;
   const isTest = conversation.visitor.isTest;
   const handler = rowHandler(conversation, assignee);
   // The open conversation shows its draft in the composer, and is read. A blank draft is no draft.
@@ -108,16 +126,16 @@ function ConversationRow({
   const { takesClick, ...press } = useTouchSelect(selection, id);
   const keysOn = useShortcutsOn();
   return (
-    <li className={selection.isPicked(id) ? "picked" : undefined}>
+    <li className={picked ? "picked" : undefined}>
       <input
         type="checkbox"
         className="row-pick"
         aria-label={t("selectConversation", { name: title(conversation) })}
-        checked={selection.isPicked(id)}
+        checked={picked}
         readOnly
         // A tab stop once a row is chosen, or when X is off, so a keyboard can always start a
         // selection. Otherwise Tab would pass two stops on every row.
-        tabIndex={selection.chosen.length > 0 || !keysOn ? 0 : -1}
+        tabIndex={selecting || !keysOn ? 0 : -1}
         // Shift picks a range, and must not select the text between.
         onMouseDown={(event) => event.shiftKey && event.preventDefault()}
         onClick={(event) => selection.toggle(id, event.shiftKey)}
@@ -132,7 +150,7 @@ function ConversationRow({
         data-find={match !== null && match.count > 0 ? match.words : undefined}
         {...press}
         onClick={(event) => {
-          if (!takesClick()) onSelect(event.detail > 0);
+          if (!takesClick()) onSelect(id, event.detail > 0);
         }}
       >
         <span className="avatar-wrap">
@@ -208,7 +226,7 @@ function ConversationRow({
       </button>
     </li>
   );
-}
+});
 
 /**
  * Searches open and closed conversations as the operator types. It waits for a pause, and a newer
@@ -547,6 +565,25 @@ export function InboxList({
   const rows = found ?? conversations;
   const matchCounts = found === null ? null : new Map(found.map((row) => [row.id, row.matchCount]));
   const selection = useSelection(rows, selected);
+  const latest = useRef({ selection, onSelect, matchCounts, words });
+  latest.current = { selection, onSelect, matchCounts, words };
+  // The same functions on each render, so a row renders again only when its own data changes.
+  const [rowSelection] = useState<Selection>(() => ({
+    get chosen() {
+      return latest.current.selection.chosen;
+    },
+    isPicked: (id) => latest.current.selection.isPicked(id),
+    toggle: (id, range) => latest.current.selection.toggle(id, range),
+    clear: () => latest.current.selection.clear(),
+    selectAll: () => latest.current.selection.selectAll(),
+    onBoxKey: (event) => latest.current.selection.onBoxKey(event),
+  }));
+  const day = `${new Date().toDateString()} ${currentZone()}`;
+  const [selectRow] = useState(() => (id: string, clicked: boolean) => {
+    const { onSelect, matchCounts, words } = latest.current;
+    const count = matchCounts?.get(id) ?? 0;
+    onSelect(id, clicked, count > 0 ? words : null);
+  });
   const look = chooseLook({
     shows: listShows(
       found === null ? null : found.length + imported.length,
@@ -607,23 +644,23 @@ export function InboxList({
       {found === null && !listed && <RowsSkeleton />}
       <ul className={selection.chosen.length > 0 ? "rows selecting" : "rows"} aria-busy={searching}>
         {rows.map((conversation) => {
-          const match =
-            matchCounts === null ? null : { words, count: matchCounts.get(conversation.id) ?? 0 };
           return (
             <ConversationRow
               key={conversation.id}
               conversation={conversation}
               selected={conversation.id === selected}
-              selection={selection}
+              selection={rowSelection}
+              picked={selection.isPicked(conversation.id)}
+              selecting={selection.chosen.length > 0}
+              day={day}
               members={members}
               labels={labels}
               replying={replying(conversation.id)}
               typing={conversation.id in typing}
               draft={drafts[conversation.id]?.text}
-              match={match}
-              onSelect={(clicked) =>
-                onSelect(conversation.id, clicked, match !== null && match.count > 0 ? words : null)
-              }
+              matchWords={matchCounts === null ? null : words}
+              matchCount={matchCounts?.get(conversation.id) ?? 0}
+              onSelect={selectRow}
             />
           );
         })}

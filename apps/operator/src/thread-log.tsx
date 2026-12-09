@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import type { Conversation, Member, ReplyReceipts, SavedReply } from "./api.ts";
-import { Composer } from "./composer.tsx";
+import { EditComposer } from "./composer.tsx";
 import { HandoffNote } from "./handoff-note.tsx";
 import { Icon } from "./icons.tsx";
 import { MessageMenu, QuoteBlock } from "./message.tsx";
@@ -370,8 +370,7 @@ export function ThreadLog({
           }
           editor={
             editing?.id === line.id ? (
-              <Composer
-                editing
+              <EditComposer
                 draft={editing.draft}
                 setDraft={(draft) => setEditing({ ...editing, draft })}
                 onSend={(body, picked) =>

@@ -3,7 +3,7 @@ import { Component, type ReactNode, useCallback, useEffect, useState } from "rea
 import { createRoot } from "react-dom/client";
 import { identifyOperator, startAnalytics } from "../../../ee/operator/analytics.ts";
 import { BillingReturn, FinishPayment, Onboarding, Signup } from "../../../ee/operator/signup.tsx";
-import { getMe, getMeta, type Me, type Meta, signOut } from "./api.ts";
+import { getMe, getMeta, loadInboxEarly, type Me, type Meta, signOut } from "./api.ts";
 import { AccountDeleted, LinkPage, SignIn } from "./auth.tsx";
 import { ConsentPage, requestingApp } from "./consent.tsx";
 import { Inbox } from "./inbox.tsx";
@@ -27,6 +27,12 @@ const WORKSPACE_KEY = "dinghy.workspace";
 
 const rememberedWorkspace = () => readStored(WORKSPACE_KEY);
 const rememberWorkspace = (id: string) => store(WORKSPACE_KEY, id);
+
+// The address with no choice in it opens the remembered workspace's inbox with no filter.
+const opening = rememberedWorkspace();
+if (opening !== null && location.pathname === "/" && location.search === "") {
+  loadInboxEarly(opening);
+}
 
 /** The pages with a card over the sky and the sea, which never show the app's frame. */
 const ACCOUNT_PATHS = new Set([

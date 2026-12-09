@@ -19,13 +19,8 @@ const ZONE_CHECK_MS = MINUTE_MS;
 let zone = "";
 let zoneCheckedAt = Number.NEGATIVE_INFINITY;
 
-/**
- * A moment in the browser's words for these options, with one formatter per set of options. A bad
- * date reads "Invalid Date", as the Date methods say, where a formatter would throw.
- */
-function formatted(options: Intl.DateTimeFormatOptions, at: string | Date): string {
-  const date = new Date(at);
-  if (Number.isNaN(date.getTime())) return String(date);
+/** The zone the formatters use, checked at most once a minute. */
+export function currentZone(): string {
   const now = Date.now();
   if (now < zoneCheckedAt || now - zoneCheckedAt >= ZONE_CHECK_MS) {
     zoneCheckedAt = now;
@@ -35,6 +30,17 @@ function formatted(options: Intl.DateTimeFormatOptions, at: string | Date): stri
       formatters.clear();
     }
   }
+  return zone;
+}
+
+/**
+ * A moment in the browser's words for these options, with one formatter per set of options. A bad
+ * date reads "Invalid Date", as the Date methods say, where a formatter would throw.
+ */
+function formatted(options: Intl.DateTimeFormatOptions, at: string | Date): string {
+  const date = new Date(at);
+  if (Number.isNaN(date.getTime())) return String(date);
+  currentZone();
   const key = JSON.stringify(options);
   let formatter = formatters.get(key);
   if (formatter === undefined) {
