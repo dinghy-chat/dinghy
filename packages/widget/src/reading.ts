@@ -5,10 +5,11 @@ const FOLLOW_DISTANCE_PX = 16;
 export function useReading(shown: boolean, delivered: bigint) {
   const log = useRef<HTMLDivElement>(null);
   const follows = useRef(true);
-  // Where the log was when this hook last looked, and where it last sat at the bottom, kept across
-  // the effect's runs, so a scroll up still counts when a new reply runs the effect again first.
+  // Where the log was when this hook last looked, and how far the visitor has scrolled up from the
+  // bottom while following, kept across the effect's runs, so a scroll up still counts when a new
+  // reply runs the effect again before the scroll event arrives. Content that grows moves neither.
   const lastTop = useRef<number | null>(null);
-  const bottomTop = useRef<number | null>(null);
+  const away = useRef(0);
   const [following, setFollowing] = useState(true);
   const [seen, setSeen] = useState(0n);
 
@@ -16,7 +17,7 @@ export function useReading(shown: boolean, delivered: bigint) {
     if (!shown) {
       follows.current = true;
       lastTop.current = null;
-      bottomTop.current = null;
+      away.current = 0;
       setFollowing(true);
       return;
     }
@@ -40,34 +41,36 @@ export function useReading(shown: boolean, delivered: bigint) {
     // Content that grows after a scroll to the bottom, such as an animated card, also leaves a gap
     // under the view. Only a scroll up from the last position stops following.
     const gap = () => element.scrollHeight - element.clientHeight - element.scrollTop;
-    const remember = () => {
-      lastTop.current = element.scrollTop;
-      if (gap() < 1) bottomTop.current = element.scrollTop;
-    };
     const scroll = () => {
-      if (gap() <= FOLLOW_DISTANCE_PX) follows.current = true;
-      else if (lastTop.current !== null && element.scrollTop < lastTop.current) {
-        follows.current = false;
-      }
-      remember();
+      const top = element.scrollTop;
+      const moved = lastTop.current === null ? 0 : lastTop.current - top;
+      if (gap() <= FOLLOW_DISTANCE_PX) {
+        away.current = follows.current ? Math.max(0, away.current + moved) : gap();
+        follows.current = true;
+      } else if (moved > 0) follows.current = false;
+      lastTop.current = top;
       setFollowing(follows.current);
       measure();
     };
     const layout = () => {
-      // A scroll up whose event has not arrived yet, such as just before a reply, still stops
-      // following once it is past the follow distance from where the log last sat at the bottom,
-      // as its event would have. Content that shrinks lowers the position, but leaves it there.
+      // A scroll up whose event has not arrived yet, such as just before a reply, stops following
+      // once the visitor is past the follow distance, as its event would have. Content that shrinks
+      // also lowers the position, but leaves it at the bottom.
+      const pending = lastTop.current === null ? 0 : lastTop.current - element.scrollTop;
       if (
         follows.current &&
-        bottomTop.current !== null &&
-        bottomTop.current - element.scrollTop > FOLLOW_DISTANCE_PX &&
+        pending > 0 &&
+        away.current + pending > FOLLOW_DISTANCE_PX &&
         gap() > FOLLOW_DISTANCE_PX
       ) {
         follows.current = false;
         setFollowing(false);
       }
-      if (follows.current) element.scrollTop = element.scrollHeight;
-      remember();
+      if (follows.current) {
+        element.scrollTop = element.scrollHeight;
+        away.current = 0;
+      }
+      lastTop.current = element.scrollTop;
       measure();
     };
     layout();

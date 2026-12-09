@@ -1157,6 +1157,43 @@ test("a scroll that leaves the bottom in two steps, the second just as a reply a
   expect(await log.evaluate((element) => element.scrollTop)).toBeCloseTo(bottom - 20, 0);
 });
 
+test("a scroll back near a bottom that moved while paused follows the next reply", async ({
+  page,
+}) => {
+  await page.goto(`${server.hostOrigin}/plain`);
+  await sendMessage(page, Array.from({ length: 60 }, (_, i) => `Note ${i + 1}`).join("\n"));
+  const log = page.getByRole("log");
+  await expect(page.getByRole("form", { name: "Get replies by email" })).toBeVisible();
+  const frames = () =>
+    log.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+    );
+  // Content under the view while following, such as a typing notice, then a pause.
+  await log.evaluate((element) => {
+    const spacer = document.createElement("div");
+    spacer.id = "spacer";
+    spacer.style.height = "40px";
+    element.firstElementChild?.append(spacer);
+  });
+  await frames();
+  await log.evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  await frames();
+  // The content goes, so the bottom moves up, and the visitor scrolls back near it.
+  await log.evaluate((element) => {
+    element.querySelector("#spacer")?.remove();
+  });
+  await frames();
+  await log.evaluate((element) => {
+    element.scrollTop = element.scrollHeight - element.clientHeight - 10;
+  });
+  await frames();
+  await server.reply("Right here");
+  await expect(page.getByText("Right here", { exact: true })).toBeInViewport();
+  await expect(page.getByRole("button", { name: "New reply" })).toHaveCount(0);
+});
+
 test("reconnecting retries a network failure once and leaves a refusal alone", async ({ page }) => {
   await page.goto(`${server.hostOrigin}/plain`);
   await sendMessage(page, "Start a chat");
