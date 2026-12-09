@@ -883,18 +883,19 @@ function takeEarly(path: string) {
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const found =
     init.method === undefined && init.signal === undefined ? takeEarly(path) : undefined;
-  const answered = await found?.response.catch(() => undefined);
-  // A refusal may be from before the two-step check or a sign-in, and a lost connection may be
-  // back, so the load asks again, within the early request's own deadline.
-  const response = answered?.ok
-    ? answered
-    : await fetch(path, {
-        cache: "no-store",
-        // Loads run one at a time, so one that never answers would freeze the inbox.
-        signal: found?.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        ...init,
-        headers: init.body === undefined ? {} : { "content-type": "application/json" },
-      });
+  // A refusal may be from before the two-step check or a sign-in, and a lost connection, before
+  // or during the body, may be back, so the load asks again, within the early request's deadline.
+  const page: unknown = await found?.response
+    .then((answered) => (answered.ok ? answered.json() : undefined))
+    .catch(() => undefined);
+  if (page !== undefined) return page as T;
+  const response = await fetch(path, {
+    cache: "no-store",
+    // Loads run one at a time, so one that never answers would freeze the inbox.
+    signal: found?.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    ...init,
+    headers: init.body === undefined ? {} : { "content-type": "application/json" },
+  });
   if (!response.ok) return failed(response);
   return (await response.json()) as T;
 }
