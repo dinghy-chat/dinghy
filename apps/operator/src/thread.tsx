@@ -643,9 +643,7 @@ export function Thread({
           onNote={async (note) => {
             const saved = await api.changeContact(conversation.visitor.id, { note });
             // A visitor who signed in meanwhile has their own contact, which this must not replace.
-            contact.setData((current) =>
-              current === null || current.id === saved.id ? saved : current,
-            );
+            contact.setData((current) => (current?.id === saved.id ? saved : current));
           }}
           onClose={panel.toggle}
         />

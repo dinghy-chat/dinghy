@@ -307,6 +307,8 @@ test("older pages come in above without moving what the operator reads", async (
   await expect(owner.locator(".msg", { hasText: "Tracking 5512, step 110" })).toBeInViewport();
   const read = owner.locator(".msg", { hasText: /Tracking 5512, step 30$/ });
   await read.scrollIntoViewIfNeeded();
+  // The log knows it is scrolled up, so it no longer follows the newest line.
+  await expect(owner.getByRole("button", { name: "Go to the newest message" })).toBeVisible();
   const top = await read.evaluate((line) => line.getBoundingClientRect().top);
   release();
   await expect(owner.locator(".msg", { hasText: "Where did order 5512 go?" })).toBeAttached();
