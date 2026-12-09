@@ -1144,9 +1144,7 @@ test("a scroll that leaves the bottom in two steps, the second just as a reply a
   await log.evaluate((element) => {
     element.scrollTop -= 10;
   });
-  await expect
-    .poll(() => log.evaluate((element) => element.scrollTop))
-    .toBeCloseTo(bottom - 10, 0);
+  await expect.poll(() => log.evaluate((element) => element.scrollTop)).toBeCloseTo(bottom - 10, 0);
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
   await log.evaluate((element) => {
     const { Dinghy } = window as Window & { Dinghy: DinghyApi };
