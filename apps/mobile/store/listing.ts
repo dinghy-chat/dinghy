@@ -39,10 +39,45 @@ The app needs a Dinghy account. Sign in to Dinghy Cloud, or enter the address of
   copyright: "2026 OnceByte, LLC",
   primaryCategory: "BUSINESS",
   secondaryCategory: "PRODUCTIVITY",
-  /** The review notes. The demo account's email and code come from the environment at push time. */
-  reviewNotes: `Dinghy is a live chat tool for websites. This app is for the support team that answers the chats.
+  /**
+   * The review notes, which answer App Review's Guideline 2.1 questions so each submission carries
+   * them. Apple's limit is 4000 characters. The demo account's email and code come from the
+   * environment at push time.
+   */
+  reviewNotes: `PURPOSE AND AUDIENCE
+Dinghy is live chat for websites. A business puts the Dinghy chat widget on its website, and visitors write to the business from it. This app is for the business's support team (operators). It lets them answer those chats from a phone, see who is on the website now, read a contact's past chats, and get a notification when a new chat arrives. Without the app, an operator must stay at a computer to answer customers. Any business can use it, from a one-person shop to a support team. It is not built for one company.
 
-Sign in with the demo account: enter the email and tap "Email me a code", then enter the code and tap "Continue". The code is fixed for this account, so no email is needed. The account belongs to a demo workspace, Harbor Coffee, with conversations, contacts and visitors.`,
+SIGN IN AND MAIN FEATURES
+1. Open the app and keep "Dinghy Cloud" selected.
+2. Enter the demo email, then tap "Email me a code".
+3. Enter the demo code, then tap "Continue". The code is fixed for this account, so no email is needed.
+The account belongs to a demo workspace, Harbor Coffee, with conversations, contacts and analytics.
+- Inbox: open a chat, write a reply, insert a saved reply, add a photo, or write a private note for the team.
+- Visitors: the people on the website now, and the page each one reads. The demo website has no live traffic, so this list is often empty.
+- Contacts: open a contact to see their details and past chats.
+- Analytics: chat volume and reply times.
+- Settings: profile, availability, notifications, sign out and account deletion.
+
+ACCOUNTS
+The app does not create accounts. A workspace owner creates the account on dinghy.chat, or on their own Dinghy server, and invites teammates there. The app only signs in. Account deletion is in the app: Settings, "Delete my account", then type the email to confirm. After the demo account is deleted, it cannot sign in for 10 minutes. Then it signs in again for the next review.
+
+USER-GENERATED CONTENT
+Messages come from visitors of the business's own website and go only to that business's team. Nothing is public, and visitors cannot see each other. To block a visitor: in Contacts, open the contact, open the menu, and tap "Block". A blocked visitor cannot send messages until the team unblocks them. To report abuse of the service, write to support@dinghy.chat.
+
+EXTERNAL SERVICES
+- Dinghy Cloud, our own server, stores the account and the chats. A customer can run their own Dinghy server instead and enter its address at sign-in.
+- Apple Push Notification service sends new chat alerts.
+- An email delivery service sends the sign-in code. The demo account needs no email.
+The app uses no AI service, no ads, no analytics and no third-party sign-in.
+
+REGIONS
+The app works the same in every region where it is available. No feature or content changes by region.
+
+REGULATED INDUSTRY OR THIRD-PARTY MATERIAL
+Not applicable. The app holds no protected third-party content and does not operate in a regulated industry.
+
+PURCHASES
+The app has no In-App Purchase and no paid content. It sells nothing and links to no purchase. Dinghy Cloud plans are sold to businesses on dinghy.chat. Operators who sign in from the app use the workspace their business already has.`,
 } as const;
 
 /** The screenshots in App Store order, each with the headline the compose step puts above it. */
