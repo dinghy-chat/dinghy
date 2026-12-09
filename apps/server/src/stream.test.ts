@@ -690,6 +690,64 @@ describe("access", () => {
       );
     }
   });
+  test("when a token stops working, the next read closes the stream before it sends data", async () => {
+    const { app, live } = instance();
+    const { token, visitorId } = await newVisitor(app);
+    const client = await connect(app, token);
+    await client.ready();
+    await withWorkspace(db, a.id, (tx) =>
+      appendMessage(tx, a.id, { kind: "visitor", visitorId }, { clientId: "gone", body: "gone" }),
+    );
+    // A token unused for a year has expired, and nothing signals it.
+    await withWorkspace(db, a.id, (tx) =>
+      tx
+        .update(visitor)
+        .set({ tokenUsedAt: sql`now() - interval '2 years'` })
+        .where(eq(visitor.id, visitorId)),
+    );
+    live.wake(a.id, visitorId);
+    await client.until(() => client.events.some((e) => e.event === "close"), "the refusal");
+    expect(client.events.at(-1)?.data.reason).toBe("unauthorized");
+    expect(client.messages()).toEqual([]);
+  });
+
+  test("when the workspace is suspended, the next read closes the stream before it sends data", async () => {
+    const own = await createWorkspace(db, "Suspended later", [ORIGIN]);
+    const { app, live } = instance();
+    const { token, visitorId } = await newVisitor(app, own.publicKey);
+    const client = await connect(app, token, undefined, ORIGIN, own.publicKey);
+    await client.ready();
+    await withWorkspace(db, own.id, (tx) =>
+      appendMessage(tx, own.id, { kind: "visitor", visitorId }, { clientId: "late", body: "late" }),
+    );
+    await owner.update(workspace).set({ suspendedAt: new Date() }).where(eq(workspace.id, own.id));
+    live.wake(own.id, visitorId);
+    await client.until(() => client.events.some((e) => e.event === "close"), "the refusal");
+    expect(client.events.at(-1)?.data.reason).toBe("unauthorized");
+    expect(client.messages()).toEqual([]);
+  });
+
+  test("a wake checks access and reads its page in one transaction", async () => {
+    const { app, live } = instance();
+    const { token, visitorId } = await newVisitor(app);
+    const client = await connect(app, token);
+    await client.ready();
+    await withWorkspace(db, a.id, (tx) =>
+      appendMessage(tx, a.id, { kind: "visitor", visitorId }, { clientId: "one", body: "one" }),
+    );
+    let checkouts = 0;
+    const count = () => {
+      checkouts += 1;
+    };
+    db.$client.on("acquire", count);
+    try {
+      live.wake(a.id, visitorId);
+      await client.until(() => client.messages().length === 1, "the wake");
+    } finally {
+      db.$client.off("acquire", count);
+    }
+    expect(checkouts).toBe(1);
+  });
 });
 
 describe("the connection", () => {

@@ -241,6 +241,27 @@ describe("page reports", () => {
     ).not.toContain("Mozilla");
   });
 
+  test("write the last seen time again only once it is a minute old", async () => {
+    const { visitorId, token } = await newVisitor();
+    await send(token, "Hi");
+    const report = () =>
+      widget(a.publicKey, "page", token, { method: "POST", body: { page: `${SITE}/a` } });
+    const seenAgo = (ms: number) =>
+      owner
+        .update(visitor)
+        .set({ lastSeenAt: new Date(Date.now() - ms) })
+        .where(eq(visitor.id, visitorId))
+        .returning({ at: visitor.lastSeenAt });
+    await report();
+    const [lately] = await seenAgo(30_000);
+    await report();
+    expect((await visitorRow(visitorId))?.lastSeenAt).toEqual(lately?.at);
+    const [before] = await seenAgo(90_000);
+    await report();
+    const after = (await visitorRow(visitorId))?.lastSeenAt;
+    expect(after?.getTime()).toBeGreaterThan(before?.at?.getTime() ?? Infinity);
+  });
+
   test("ignore a page on another site", async () => {
     const { visitorId, token } = await newVisitor();
     await send(token, "Hi");

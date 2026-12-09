@@ -4,6 +4,12 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- An idle worker sends a new alert at once instead of after its next look, which came every 2 seconds: the web role wakes it through Valkey. Alerts also go out while the worker is still making the rows for a burst of messages.
+- A chat image larger than 2560 pixels on its longest side is stored at that size. A 12-megapixel photo is stored as about 380 KB instead of 2.3 MB.
+- The inbox list and search are faster in a large workspace: a page of 50 conversations reads only those 50, and search uses its index. With 50,000 conversations, a list page takes 18 ms instead of 240 ms, and a search 120 ms instead of 580 ms.
+
 ## [0.76.0] - 2026-12-08
 
 ### Added

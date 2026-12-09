@@ -22,6 +22,13 @@ export interface Update {
 /** Newest first. Add a new entry at the top, in the pull request that makes the change. */
 export const UPDATES: Update[] = [
   {
+    id: "faster-alerts-and-inbox",
+    date: "2026-12-09",
+    kind: "improvement",
+    title: "Faster alerts, inbox and images",
+    text: "A new message now reaches your phone or browser as a notification within a fraction of a second, instead of up to 2 seconds later. The inbox and search answer faster in a busy workspace, the app downloads less, and images in conversations load faster. A large photo is now stored at 2560 pixels on its longest side.",
+  },
+  {
     id: "thread-opens-without-flicker",
     date: "2026-12-07",
     kind: "fix",

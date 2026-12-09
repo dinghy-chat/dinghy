@@ -2,6 +2,10 @@
 // from a send to its delivery. Run it on another machine, or on CPUs the server does not use.
 // Usage: node apps/server/load/run.ts <base URL> <public key> <origin> <streams> <messages per second> <seconds>
 //   [--image <JPEG file> --image-rate <uploads per second>]
+//   [--idle <seconds> --after-open <command> --before-send <command>]
+// --idle holds the open streams with no traffic before the sends. The two commands run at the
+// start and the end of that wait, so bench.sh can count what the server does while idle.
+import { execSync } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { readFileSync } from "node:fs";
 import http from "node:http";
@@ -10,7 +14,13 @@ import { parseArgs } from "node:util";
 
 const { positionals, values } = parseArgs({
   allowPositionals: true,
-  options: { image: { type: "string" }, "image-rate": { type: "string" } },
+  options: {
+    image: { type: "string" },
+    "image-rate": { type: "string" },
+    idle: { type: "string" },
+    "after-open": { type: "string" },
+    "before-send": { type: "string" },
+  },
 });
 const [base, key, origin, streamsArg, rateArg, secondsArg] = positionals;
 if (base === undefined || key === undefined || origin === undefined) {
@@ -141,6 +151,11 @@ await inBatches(tokens.length, async (index) => {
 });
 const streamsMs = Date.now() - streamsStarted;
 
+const IDLE_SECONDS = Number(values.idle ?? 0);
+if (values["after-open"] !== undefined) execSync(values["after-open"], { stdio: "inherit" });
+await new Promise((resolve) => setTimeout(resolve, IDLE_SECONDS * 1000));
+if (values["before-send"] !== undefined) execSync(values["before-send"], { stdio: "inherit" });
+
 function uploadImage(token: string, number: number, bytes: Uint8Array) {
   const started = Date.now();
   return new Promise<void>((resolve) => {
@@ -179,6 +194,7 @@ function uploadImage(token: string, number: number, bytes: Uint8Array) {
 }
 
 let sent = 0;
+const SEND_ENABLED = RATE > 0;
 let failed = 0;
 let sequence = 0;
 const sendTimes: number[] = [];
@@ -204,6 +220,10 @@ const imagesFinished = new Promise<void>((resolve) => {
   }, 1000 / IMAGE_RATE);
 });
 await new Promise<void>((resolve) => {
+  if (!SEND_ENABLED) {
+    resolve();
+    return;
+  }
   const timer = setInterval(
     () => {
       if (Date.now() - sendStarted >= SECONDS * 1000) {
@@ -246,6 +266,7 @@ console.log(
     streamsOpen: open,
     visitorsMs,
     streamsMs,
+    idleSeconds: IDLE_SECONDS,
     rate: RATE,
     seconds: SECONDS,
     sent,

@@ -1,28 +1,39 @@
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { LOCALES } from "../../../packages/widget/src/shared.ts";
 import type { App } from "./app.ts";
+import { sendStatic, staticFile } from "./static-files.ts";
 
 const BUNDLES = ["loader.js", "page.js", "widget.js", "gull.js"];
 // English is in the chat bundle. The chat fetches another language's texts from the host page, so
 // they answer every origin, as the appearance does.
 const TEXTS = LOCALES.filter((locale) => locale !== "en").map((locale) => `${locale}.json`);
+const JAVASCRIPT = "text/javascript; charset=utf-8";
+const JSON_TYPE = "application/json; charset=utf-8";
 
 /** Serves the widget's files from a fixed list, so a request can never name another file. */
 export function registerWidgetFiles(app: App, directory: string, operatorDirectory?: string): void {
+  // The operator build supplies the optional artwork, which keeps its own license.
+  const path = (file: string) => {
+    const from = file === "gull.js" ? operatorDirectory : directory;
+    return from === undefined ? undefined : join(from, file);
+  };
+  const type = (file: string) => (TEXTS.includes(file) ? JSON_TYPE : JAVASCRIPT);
+  // Read and compressed at start, so the first visitor does not wait for it.
+  for (const file of [...BUNDLES, ...TEXTS]) {
+    const at = path(file);
+    if (at !== undefined) void staticFile(at, type(file));
+  }
   app.get("/widget/:file", async (c) => {
     const file = c.req.param("file");
     const isTexts = TEXTS.includes(file);
     if (!isTexts && !BUNDLES.includes(file)) return c.notFound();
-    // The operator build supplies the optional artwork, which keeps its own license.
-    const from = file === "gull.js" ? operatorDirectory : directory;
-    if (from === undefined) return c.notFound();
-    const contents = await readFile(join(from, file), "utf8").catch(() => null);
+    const at = path(file);
+    if (at === undefined) return c.notFound();
+    const contents = await staticFile(at, type(file));
     if (contents === null) return c.notFound();
-    return c.body(contents, 200, {
-      "content-type": isTexts
-        ? "application/json; charset=utf-8"
-        : "text/javascript; charset=utf-8",
+    // The URLs stay the same in every site's script tag, so a browser checks back with the ETag.
+    return sendStatic(c, contents, {
+      "content-type": type(file),
       ...((isTexts || file === "gull.js") && { "access-control-allow-origin": "*" }),
       "cache-control": "public, max-age=300",
       "x-content-type-options": "nosniff",

@@ -1311,7 +1311,10 @@ else if (context !== undefined) {
   for (const type of ["focusin", "focusout", "keydown", "keypress", "keyup"]) {
     context.shadow.host.addEventListener(type, (event) => event.stopPropagation());
   }
-  prepareSound(context.shadow);
+  // Only for a workspace that plays the chime: an audio context holds the device's audio output.
+  context.appearance.then((answer) => {
+    if (withDefaults(answer).sound) prepareSound(context.shadow);
+  });
   const mount = document.createElement("div");
   context.shadow.append(mount);
   render(<Root context={context} />, mount);

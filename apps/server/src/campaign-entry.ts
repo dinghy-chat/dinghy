@@ -47,24 +47,29 @@ const frequencySince = ({ rules: { frequency } }: CampaignDefinition) =>
   frequency === "once" ? null : new Date(Date.now() - toMs(frequency.every));
 
 /**
- * The campaign's message that keeps the contact from another one: any for `once`, one within the
+ * The campaign's messages that keep the contact from another one: any for `once`, one within the
  * time for `every`, or one that reached the goal, which ends the campaign for them. A cancelled
  * message does not count, but a place in the control group does.
  */
+export function keepsOut(definition: CampaignDefinition) {
+  const since = frequencySince(definition);
+  const recent =
+    since === null ? reachedContact : and(reachedContact, gt(outboundMessage.createdAt, since));
+  return or(recent, isNotNull(outboundMessage.goalReachedAt));
+}
+
+/** The campaign's newest message that keeps the contact from another one, as `keepsOut` reads. */
 export async function frequencyBlocker(
   tx: Transaction,
   workspaceId: string,
   found: Pick<CampaignRow, "id" | "definition">,
   visitorId: string,
 ): Promise<string | null> {
-  const since = frequencySince(found.definition);
-  const recent =
-    since === null ? reachedContact : and(reachedContact, gt(outboundMessage.createdAt, since));
   return newestMessage(
     tx,
     workspaceId,
     { campaignId: found.id, visitorId },
-    or(recent, isNotNull(outboundMessage.goalReachedAt)),
+    keepsOut(found.definition),
   );
 }
 

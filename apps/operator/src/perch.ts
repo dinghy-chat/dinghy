@@ -99,7 +99,7 @@ export function createPerch(
   canvas: HTMLCanvasElement,
   size: PerchSize,
   scale: number,
-  { activity = window, frameMs = 0 }: { activity?: EventTarget; frameMs?: number } = {},
+  { activity = window }: { activity?: EventTarget } = {},
 ) {
   const { w: W, h: H, pondScale } = SIZES[size];
   let ctx = pixelCanvas(canvas, W, H, scale);
@@ -122,7 +122,8 @@ export function createPerch(
     squawkUntil: 0,
     stretchUntil: 0,
     gulpUntil: 0,
-    pointerX: null as number | null,
+    /** Whether the pointer was left of the gull, read on the move, so no frame reads the layout. */
+    isPointerLeft: null as boolean | null,
     pointerAt: 0,
     /** The last pointer move, click or key anywhere on the page, and the last idle stretch. */
     activeAt: performance.now(),
@@ -275,28 +276,24 @@ export function createPerch(
     if (s.mode === "search") s.flip = Math.floor(s.time / SEARCH_TURN_S) % 2 === 0;
     if (s.mode !== "idle") return;
     if (now < s.watchUntil) s.flip = s.watchLeft;
-    else if (s.pointerX !== null && now - s.pointerAt < POINTER_FRESH_MS) {
-      s.flip = s.pointerX < canvas.getBoundingClientRect().left + CX * pixel;
+    else if (s.isPointerLeft !== null && now - s.pointerAt < POINTER_FRESH_MS) {
+      s.flip = s.isPointerLeft;
     } else if (s.extra === "skiff") s.flip = skiff.x + 5 < CX;
   }
 
-  const loop = animate(
-    canvas,
-    (deltaS, now) => {
-      if (!isLessMotion()) move(deltaS);
-      due(now);
-      look(now);
-      draw(now);
-    },
-    frameMs,
-  );
+  const loop = animate(canvas, (deltaS, now) => {
+    if (!isLessMotion()) move(deltaS);
+    due(now);
+    look(now);
+    draw(now);
+  });
 
   const onActive = () => {
     s.activeAt = performance.now();
   };
   const onPointer = (event: Event) => {
     if (!(event instanceof PointerEvent)) return;
-    s.pointerX = event.clientX;
+    s.isPointerLeft = event.clientX < canvas.getBoundingClientRect().left + CX * pixel;
     s.pointerAt = performance.now();
     s.activeAt = s.pointerAt;
     loop.redraw();

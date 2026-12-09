@@ -1,5 +1,5 @@
 import { and, eq, gte, lt, type SQL, sql } from "drizzle-orm";
-import type { ChainableCommander, Redis } from "iovalkey";
+import type { ChainableCommander, Redis, Result } from "iovalkey";
 import { conversation, siteHour, workspace } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import { countedConversation } from "./messages.ts";
@@ -72,16 +72,41 @@ interface HourBeat {
   referrer: string | null;
 }
 
-/** Adds RECORD_BEAT to `multi`, so the beat's hour is written with the tab it comes from. */
+declare module "iovalkey" {
+  interface RedisCommander<Context> {
+    /** RECORD_BEAT, sent by its hash once Valkey has it. */
+    recordHourBeat(
+      hour: string,
+      hours: string,
+      expirySeconds: number,
+      cap: number,
+      minute: number,
+      liveCount: number,
+      isVisit: 0 | 1,
+      isPageView: 0 | 1,
+      page: string,
+      title: string,
+      referrer: string,
+    ): Result<null, Context>;
+  }
+}
+
+/** Lets `recordBeat` run on a transaction of `valkey`. */
+export function defineRecordBeat(valkey: Redis): void {
+  valkey.defineCommand("recordHourBeat", { numberOfKeys: 2, lua: RECORD_BEAT });
+}
+
+/**
+ * Adds RECORD_BEAT to `multi`, so the beat's hour is written with the tab it comes from. The client
+ * of `multi` must have passed through `defineRecordBeat`.
+ */
 export function recordBeat(
   multi: ChainableCommander,
   workspaceId: string,
   now: number,
   beat: HourBeat,
 ): ChainableCommander {
-  return multi.eval(
-    RECORD_BEAT,
-    2,
+  return multi.recordHourBeat(
     hourKey(workspaceId, hourOf(now)),
     HOURS_KEY,
     HISTORY_HOURS * HOUR_SECONDS,
@@ -103,15 +128,21 @@ export async function minutePeaks(
   now: number,
 ): Promise<number[]> {
   const current = hourOf(now);
+  const minutes = Array.from(
+    { length: HOUR_MINUTES },
+    (_, index) => now - (HOUR_MINUTES - 1 - index) * MINUTE_MS,
+  );
+  // Only the minute fields, as an hour also holds its pages, referrers and titles.
+  const fields = (inCurrent: boolean) =>
+    minutes
+      .filter((minute) => (hourOf(minute) === current) === inCurrent)
+      .map((minute) => `m:${minuteOfHour(minute)}`);
+  const earlier = fields(false);
   const [before, latest] = await Promise.all([
-    valkey.hgetall(hourKey(workspaceId, current - 1)),
-    valkey.hgetall(hourKey(workspaceId, current)),
+    earlier.length > 0 ? valkey.hmget(hourKey(workspaceId, current - 1), ...earlier) : [],
+    valkey.hmget(hourKey(workspaceId, current), ...fields(true)),
   ]);
-  return Array.from({ length: HOUR_MINUTES }, (_, index) => {
-    const minute = now - (HOUR_MINUTES - 1 - index) * MINUTE_MS;
-    const fields = hourOf(minute) === current ? latest : before;
-    return Number(fields[`m:${minuteOfHour(minute)}`] ?? 0);
-  });
+  return [...before, ...latest].map((peak) => Number(peak ?? 0));
 }
 /** How long an hour stays: twice the longest period, so 90 days compare with the 90 before them. */
 const KEPT_DAYS = 182;

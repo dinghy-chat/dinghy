@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Context, Next } from "hono";
-import type { Redis } from "iovalkey";
+import type { Redis, Result } from "iovalkey";
 import type { Logger } from "pino";
 import { failure } from "./errors.ts";
 import { sha256Hex } from "./identity.ts";
@@ -59,18 +59,32 @@ redis.call('ZADD', KEYS[1], now + tonumber(ARGV[2]), ARGV[4])
 redis.call('PEXPIRE', KEYS[1], ARGV[2])
 return 1`;
 
+declare module "iovalkey" {
+  interface RedisCommander<Context> {
+    /** ADMIT, sent by its hash once Valkey has it. 1 when admitted, else 0. */
+    admitSlot(
+      key: string,
+      now: number,
+      leaseMs: number,
+      most: number,
+      id: string,
+    ): Result<number, Context>;
+  }
+}
+
 /**
  * Counts things held open, such as streams, across every instance through Valkey. `scale` is the
  * rate limits' scale, for a load test from one address.
  */
 export function createSlots(valkey: Redis | null, logger: Logger, scale = 1): Slots {
+  valkey?.defineCommand("admitSlot", { numberOfKeys: 1, lua: ADMIT });
   return {
     async take(key, max, leaseMs) {
       if (valkey === null) return { release() {} };
       const id = randomUUID();
       const most = Math.max(1, Math.floor(max * scale));
       try {
-        const admitted = await valkey.eval(ADMIT, 1, key, Date.now(), Math.ceil(leaseMs), most, id);
+        const admitted = await valkey.admitSlot(key, Date.now(), Math.ceil(leaseMs), most, id);
         if (admitted === 0) return null;
       } catch (err) {
         logger.warn({ err }, "slot count unavailable");

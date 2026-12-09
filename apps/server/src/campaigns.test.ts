@@ -509,6 +509,33 @@ describe("server events", () => {
     });
     expect(member.status).toBe(403);
   });
+
+  test("an event that enters no campaign takes no workspace lock", async () => {
+    const name = `signup.${randomUUID().slice(0, 8)}`;
+    const made = await live(keyOf("event-once"), { trigger: { type: "event", name } });
+    await live(keyOf("event-elsewhere"), {
+      trigger: { type: "event", name },
+      audience: { field: "attributes.plan", op: "eq", value: "nobody" },
+    });
+    const user = userId();
+    const track = () =>
+      withKey(app, server.token, "POST", inSpace("/track"), { visitor: { userId: user }, name });
+    expect((await track()).status).toBe(200);
+    expect(await campaignMessages(made.id)).toHaveLength(1);
+    // The first campaign reached the contact once already, and the second's audience leaves them out.
+    const held = holdWorkspace();
+    await held.locked;
+    const tracking = (async () => (await track()).status)();
+    const waited = untilWaiting(db).then(
+      () => "waited",
+      () => "never",
+    );
+    const outcome = await Promise.race([tracking, waited]);
+    held.release();
+    await held.done;
+    expect(outcome).toBe(200);
+    expect(await campaignMessages(made.id)).toHaveLength(1);
+  });
 });
 
 describe("the workspace's rules", () => {
@@ -680,21 +707,17 @@ describe("a schedule", () => {
     await openRuns(workerDb, db);
     const runs = await owner.select().from(campaignRun).where(eq(campaignRun.campaignId, made.id));
     expect(runs).toHaveLength(1);
-    // One batch, then a crash: the next worker starts from the committed cursor.
+    // One pass, then a crash: the next worker starts from the committed cursor.
     await runCampaignRuns(workerDb, db, noLive, 1);
     expect(await campaignMessages(made.id)).toHaveLength(50);
-    const [halfway] = await owner
-      .select()
-      .from(campaignRun)
-      .where(eq(campaignRun.campaignId, made.id));
-    expect(halfway?.cursor).not.toBeNull();
-    // A batch that fails halfway rolls back its messages and its cursor together.
     const ordered = await owner
       .select({ id: visitor.id })
       .from(visitor)
       .where(inArray(visitor.userId, users))
       .orderBy(visitor.id);
-    const failing = ordered[70]?.id ?? "";
+    // Each small batch commits its messages and its cursor together, so a batch that fails rolls
+    // back only its own, and the workspace's lock is never held across a whole pass.
+    const failing = ordered[72]?.id ?? "";
     await owner.execute(
       sql.raw(`
       create function campaign_test_crash() returns trigger language plpgsql as $$
@@ -711,12 +734,12 @@ describe("a schedule", () => {
       drop trigger campaign_test_crash on outbound_message;
       drop function campaign_test_crash();`),
     );
-    expect(await campaignMessages(made.id)).toHaveLength(50);
+    expect(await campaignMessages(made.id)).toHaveLength(70);
     const [after] = await owner
       .select()
       .from(campaignRun)
       .where(eq(campaignRun.campaignId, made.id));
-    expect(after?.cursor).toBe(halfway?.cursor);
+    expect(after?.cursor).toBe(ordered[69]?.id);
     while (await runCampaignRuns(workerDb, db, noLive, 5)) {
       /* Each pass runs one batch. */
     }
@@ -728,14 +751,28 @@ describe("a schedule", () => {
       .from(campaignRun)
       .where(eq(campaignRun.campaignId, made.id));
     expect(finished?.finishedAt).not.toBeNull();
-    // A cursor that went back, as after a lost commit, makes no double either.
+    // A cursor that went back, as after a lost commit, makes no double either, and contacts the
+    // campaign reached already take no workspace lock.
     await owner
       .update(campaignRun)
       .set({ cursor: null, finishedAt: null })
       .where(eq(campaignRun.campaignId, made.id));
-    while (await runCampaignRuns(workerDb, db, noLive, 5)) {
-      /* Each pass runs one batch. */
-    }
+    const held = holdWorkspace();
+    await held.locked;
+    const running = runCampaignRuns(workerDb, db, noLive, 5).then(() => "ran");
+    const waited = untilWaiting(db).then(
+      () => "waited",
+      () => "never",
+    );
+    const outcome = await Promise.race([running, waited]);
+    held.release();
+    await held.done;
+    expect(outcome).toBe("ran");
+    const [again] = await owner
+      .select()
+      .from(campaignRun)
+      .where(eq(campaignRun.campaignId, made.id));
+    expect(again?.finishedAt).not.toBeNull();
     expect(await campaignMessages(made.id)).toHaveLength(120);
   }, 20_000);
 });

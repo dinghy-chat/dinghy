@@ -1,10 +1,14 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { App } from "./app.ts";
+import { sendStatic, staticFile } from "./static-files.ts";
 
 const SHORT_CACHE = "public, max-age=300";
 // A browser keeps a font for a year, so a changed font needs a new file name.
 const LONG_CACHE = "public, max-age=31536000";
+// The page names these with their hash in the query, so a new release changes the URL.
+const VERSIONED_CACHE = "public, max-age=31536000, immutable";
+const VERSIONED = ["app.js", "app.css"];
 
 const ASSETS: Record<string, { type: string; cache: string }> = {
   "app.js": { type: "text/javascript; charset=utf-8", cache: SHORT_CACHE },
@@ -52,10 +56,34 @@ export function registerOperatorApp(
   const analytics = analyticsHost === undefined ? "" : ` ${new URL(analyticsHost).origin}${assets}`;
   // Replay's recorder compresses in a worker that it makes from a blob.
   const workers = analyticsHost === undefined ? "" : " blob:";
+  const asset = (file: string) => {
+    const type = ASSETS[file]?.type;
+    return type === undefined ? Promise.resolve(null) : staticFile(join(directory, file), type);
+  };
+  // Read and compressed at start, so the first operator does not wait for it.
+  for (const file of Object.keys(ASSETS)) void asset(file);
+  // The page is never cached, so it carries each bundle's hash, and the bundles can be kept a year.
+  const html = async () => {
+    const page = await readFile(join(directory, "index.html"), "utf8").catch(() => null);
+    if (page === null) return null;
+    let versioned = page;
+    for (const file of VERSIONED) {
+      const hash = (await asset(file))?.hash;
+      if (hash !== undefined)
+        versioned = versioned.replace(`"/assets/${file}"`, `"/assets/${file}?v=${hash}"`);
+    }
+    return versioned;
+  };
+  let pageHtml: Promise<string | null> | undefined;
   const page = async () => {
-    const html = await readFile(join(directory, "index.html"), "utf8").catch(() => null);
-    if (html === null) return null;
-    return new Response(html, {
+    pageHtml ??= html();
+    const contents = await pageHtml;
+    if (contents === null) {
+      // Looked for again on the next request, as a missing asset is.
+      pageHtml = undefined;
+      return null;
+    }
+    return new Response(contents, {
       headers: {
         ...SECURITY,
         "content-type": "text/html; charset=utf-8",
@@ -102,15 +130,16 @@ export function registerOperatorApp(
   });
   app.get("/assets/*", async (c) => {
     const file = c.req.path.slice("/assets/".length);
-    const asset = ASSETS[file];
-    if (asset === undefined) return c.notFound();
-    // As bytes, because a font is not text. Reading it as UTF-8 would corrupt it.
-    const contents = await readFile(join(directory, file)).catch(() => null);
+    const known = ASSETS[file];
+    if (known === undefined) return c.notFound();
+    const contents = await asset(file);
     if (contents === null) return c.notFound();
-    return c.body(contents, 200, {
+    // A stale hash gets the short cache, so a page from the last release cannot pin today's bundle.
+    const isVersioned = VERSIONED.includes(file) && c.req.query("v") === contents.hash;
+    return sendStatic(c, contents, {
       ...SECURITY,
-      "content-type": asset.type,
-      "cache-control": asset.cache,
+      "content-type": known.type,
+      "cache-control": isVersioned ? VERSIONED_CACHE : known.cache,
     });
   });
 }

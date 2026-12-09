@@ -1,9 +1,10 @@
 import { createRoute, z } from "@hono/zod-openapi";
+import { and, eq, isNull } from "drizzle-orm";
 import type { Logger } from "pino";
 import { authenticateRequest, keyStillValid } from "./api-keys.ts";
 import { API_KEY } from "./api-security.ts";
 import type { App } from "./app.ts";
-import { WEBHOOK_EVENTS, type WebhookEvent } from "./db/schema.ts";
+import { apiKey, WEBHOOK_EVENTS, type WebhookEvent } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
 import { isForKey } from "./draft-changes.ts";
 import { errorAnswer, INVALID, KEY_LIMITED, WRONG_ORIGIN } from "./errors.ts";
@@ -100,7 +101,8 @@ interface KeyEventsOptions {
 
 /**
  * One page of events after a cursor, as webhook bodies of the wanted types, without the parts of
- * a row that the client has.
+ * a row that the client has. Null once the key is revoked: the check runs in the page's own
+ * transaction, from current data, so a wake costs one transaction.
  */
 const readPage = (
   { db, uploads }: Pick<KeyEventsOptions, "db" | "uploads">,
@@ -110,6 +112,13 @@ const readPage = (
   partOf: Position["partOf"],
 ) =>
   withWorkspace(db, workspaceId, async (tx) => {
+    const [live] = await tx
+      .select({ id: apiKey.id })
+      .from(apiKey)
+      .where(
+        and(eq(apiKey.workspaceId, workspaceId), eq(apiKey.id, apiKeyId), isNull(apiKey.revokedAt)),
+      );
+    if (live === undefined) return null;
     const page = await listWorkspaceEvents(tx, workspaceId, position, PAGE);
     const has = (seq: bigint, part: number) =>
       partOf !== null &&
@@ -182,7 +191,6 @@ export function registerKeyEvents(app: App, options: KeyEventsOptions): void {
       stillAllowed: () => keyStillValid(db, actor),
       expiresAt: undefined,
       after: position?.after,
-      authorized: () => keyStillValid(db, actor),
       read: (cursor) =>
         readPage(
           options,

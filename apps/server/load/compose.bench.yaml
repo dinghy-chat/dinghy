@@ -1,0 +1,14 @@
+# Adds what bench.sh reads to load/compose.yaml: Postgres counts every statement, and the web
+# role serves the built widget and operator app.
+services:
+  postgres:
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.track=all
+  web:
+    environment:
+      WIDGET_DIR: /repo/.dev/bench-build/widget
+      OPERATOR_DIR: /repo/.dev/bench-build/operator

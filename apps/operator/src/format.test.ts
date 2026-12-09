@@ -1,0 +1,118 @@
+import { afterEach, expect, test, vi } from "vitest";
+import {
+  clockTime,
+  dayAndTime,
+  dayTime,
+  MINUTE_MS,
+  shortDate,
+  shortTime,
+  timeOrDate,
+} from "./format.ts";
+import { t } from "./text.ts";
+
+const AT = "2025-03-04T15:07:00Z";
+const CLOCK = { hour: "numeric", minute: "2-digit" } as const;
+const SHORT_DAY = { month: "short", day: "numeric" } as const;
+const SHORT_DATE = { month: "short", day: "numeric", year: "numeric" } as const;
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+test("each helper says what the browser's own date methods say, on another day", () => {
+  vi.useFakeTimers({ now: new Date("2025-06-01T12:00:00Z"), toFake: ["Date"] });
+  const at = new Date(AT);
+  const time = at.toLocaleTimeString([], CLOCK);
+  expect(clockTime(AT)).toBe(time);
+  expect(clockTime(at)).toBe(time);
+  expect(shortDate(AT)).toBe(at.toLocaleDateString([], SHORT_DATE));
+  expect(dayTime(AT)).toBe(at.toLocaleString([], { weekday: "short", ...CLOCK }));
+  expect(shortTime(AT)).toBe(at.toLocaleDateString([], SHORT_DAY));
+  expect(timeOrDate(AT)).toBe(at.toLocaleString([], { ...SHORT_DATE, ...CLOCK }));
+  expect(dayAndTime(AT)).toBe(
+    t("statsPeakOn", { day: at.toLocaleDateString([], SHORT_DAY), time }),
+  );
+});
+
+test("today, the helpers that know the day show only the time", () => {
+  vi.useFakeTimers({ now: new Date(AT), toFake: ["Date"] });
+  const time = new Date(AT).toLocaleTimeString([], CLOCK);
+  expect(shortTime(AT)).toBe(time);
+  expect(timeOrDate(AT)).toBe(time);
+  expect(dayAndTime(AT)).toBe(t("statsPeakToday", { time }));
+});
+
+test("a time zone gets its own formatter, so one zone never shows another's time", () => {
+  const tokyo = clockTime(AT, "Asia/Tokyo");
+  const newYork = clockTime(AT, "America/New_York");
+  expect(tokyo).toBe(new Date(AT).toLocaleTimeString([], { ...CLOCK, timeZone: "Asia/Tokyo" }));
+  expect(newYork).toBe(
+    new Date(AT).toLocaleTimeString([], { ...CLOCK, timeZone: "America/New_York" }),
+  );
+  expect(tokyo).not.toBe(newYork);
+  expect(clockTime(AT, "Asia/Tokyo")).toBe(tokyo);
+});
+
+test("a bad date reads as the Date methods say, and does not throw", () => {
+  for (const show of [clockTime, shortDate, dayTime, shortTime, timeOrDate]) {
+    expect(show("not a date")).toBe("Invalid Date");
+  }
+});
+
+/** Runs with a fresh formatter cache, so a test does not depend on the zone an earlier one left. */
+async function inZone(zone: string, run: (format: typeof import("./format.ts")) => void) {
+  const before = process.env.TZ;
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.resetModules();
+  try {
+    process.env.TZ = zone;
+    run(await import("./format.ts"));
+  } finally {
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
+  }
+}
+
+const inBrowserZone = (at: string) => new Date(at).toLocaleTimeString([], CLOCK);
+
+test("a tab open across a change of the computer's time zone shows the new zone within a minute", async () => {
+  // A plain move, zones whose offsets match on these dates, and zones that share both offsets.
+  const moves: [string, string][] = [
+    ["Asia/Tokyo", AT],
+    ["America/New_York", AT],
+    ["America/Denver", "2025-01-15T12:00:00Z"],
+    ["America/Phoenix", "2025-07-15T12:00:00Z"],
+    ["Europe/Athens", "2026-04-10T12:00:00Z"],
+    ["Africa/Cairo", "2026-04-10T12:00:00Z"],
+  ];
+  await inZone("UTC", ({ clockTime }) => {
+    for (const [zone, at] of moves) {
+      process.env.TZ = zone;
+      vi.advanceTimersByTime(MINUTE_MS);
+      expect(clockTime(at)).toBe(inBrowserZone(at));
+    }
+  });
+});
+
+test("a formatter made during a brief move to another zone follows the zone back", async () => {
+  const at = "2026-04-10T12:00:00Z";
+  await inZone("Europe/Athens", ({ clockTime, dayTime }) => {
+    vi.advanceTimersByTime(MINUTE_MS);
+    expect(clockTime(at)).toBe(inBrowserZone(at));
+    process.env.TZ = "Africa/Cairo";
+    dayTime(at);
+    process.env.TZ = "Europe/Athens";
+    vi.advanceTimersByTime(MINUTE_MS);
+    expect(dayTime(at)).toBe(new Date(at).toLocaleString([], { weekday: "short", ...CLOCK }));
+  });
+});
+
+test("a clock set back does not hold off the zone check", async () => {
+  await inZone("Asia/Tokyo", ({ clockTime }) => {
+    vi.advanceTimersByTime(MINUTE_MS);
+    expect(clockTime(AT)).toBe(inBrowserZone(AT));
+    vi.setSystemTime(Date.now() - 60 * MINUTE_MS);
+    process.env.TZ = "America/New_York";
+    expect(clockTime(AT)).toBe(inBrowserZone(AT));
+  });
+});

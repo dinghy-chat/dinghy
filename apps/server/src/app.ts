@@ -29,6 +29,7 @@ import {
   type Transaction,
   type WorkspaceAccess,
 } from "./db/tenant.ts";
+import { POOL_TIMEOUT } from "./db/workspace-turns.ts";
 import { safeErrorFields, UNAUTHORIZED } from "./errors.ts";
 import { type CountryOf, NO_COUNTRIES } from "./geo.ts";
 import { registerGetStartedRoutes } from "./get-started.ts";
@@ -235,12 +236,9 @@ async function workerState(db: Database): Promise<"ok" | "stale" | "none" | "unk
   }
 }
 
-/** pg's pool says this when no connection frees up within `connectionTimeoutMillis`. */
-const POOL_TIMEOUT = "timeout exceeded when trying to connect";
-
 /**
- * A lock timeout (Postgres's 55P03) or a full pool. Drizzle wraps either one in `cause`.
- * Both are a moment's load, and a retry is safe.
+ * A lock timeout (Postgres's 55P03), a full pool, or a workspace's turn that waited as long (see
+ * inTurn). Drizzle wraps the first two in `cause`. Each is a moment's load, and a retry is safe.
  */
 function isBusy(error: unknown): boolean {
   let current = error;

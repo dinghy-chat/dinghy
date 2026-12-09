@@ -20,7 +20,7 @@ import { startErrorReports } from "./error-reports.ts";
 import { loadCountries } from "./geo.ts";
 import { createEmailIntake } from "./inbound-email.ts";
 import { NO_LIMITS } from "./limits.ts";
-import { createLive, createSignals, type Signals } from "./live.ts";
+import { createLive, createSignals, type Signals, WORKER_CHANNEL } from "./live.ts";
 import { createMailer } from "./mailer.ts";
 import { createNativePush } from "./native-push.ts";
 import { createPush } from "./push.ts";
@@ -90,8 +90,8 @@ const smtp =
 
 if (role === "web" || role === "all") {
   const mailer = smtp === undefined ? undefined : createMailer(smtp.url, smtp.from);
-  // A request waits at most 5 s for a connection, then gets 503 busy, so one workspace whose sends
-  // queue on its row lock cannot stall every other tenant's requests without end.
+  // A request waits at most 5 s for a connection, or for its workspace's turn (see inTurn), then gets
+  // 503 busy. The turns keep one workspace whose sends queue on its row lock to a few connections.
   const pool = new pg.Pool({
     connectionString: config.DATABASE_URL,
     connectionTimeoutMillis: 5000,
@@ -208,7 +208,21 @@ if (role === "worker" || role === "all") {
     sweepMailbox: sweep?.run,
     webhooks,
   });
+  // A wake only shortens the worker's idle wait, so a lost one delays an alert by a poll at most.
+  const wakes = new Redis(config.VALKEY_URL, { maxRetriesPerRequest: null });
+  wakes.on("error", (err) => logger.error({ err }, "valkey subscriber error"));
+  wakes.on("message", () => worker.wake());
+  wakes.on("ready", () => {
+    // autoResubscribe restores only an acknowledged channel, and a fatal error can reject a queued
+    // subscribe. Subscribing twice is harmless. Wakes sent while it was away are gone, so it looks.
+    wakes.subscribe(WORKER_CHANNEL).catch((err: unknown) => {
+      logger.warn({ err }, "the worker could not subscribe to wakes");
+    });
+    worker.wake();
+  });
   stops.push(
+    // Wakes first, as the worker no longer needs them while it stops.
+    async () => wakes.disconnect(),
     () => worker.stop(),
     () => pool.end(),
     () => appPool.end(),

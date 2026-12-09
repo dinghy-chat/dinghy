@@ -71,31 +71,37 @@ function drawLighthouse(ctx: CanvasRenderingContext2D, time: number) {
   drawLapping(ctx, CX, -10, 10, base + 2, 4, time);
 }
 
-/** A navy scope with rings and a cross, the sweep and its trail turning, and a ring that pings out. */
-function drawSonar(ctx: CanvasRenderingContext2D, time: number) {
+/** Each pixel of the scope's face, with its distance and angle from the middle, worked out once. */
+const SCOPE_FACE = (() => {
+  const { r } = SONAR;
+  const face: { x: number; y: number; d: number; angle: number }[] = [];
+  for (let y = -r; y <= r; y += 1) {
+    for (let x = -r; x <= r; x += 1) {
+      const d = Math.hypot(x, y);
+      if (d <= r) face.push({ x, y, d, angle: (Math.atan2(y, x) + Math.PI * 2) % (Math.PI * 2) });
+    }
+  }
+  return face;
+})();
+
+/** The lamp in the scope's middle, over the sweep. */
+const drawMiddle = (ctx: CanvasRenderingContext2D) => fillRun(ctx, P.y, CX - 1, SONAR.cy - 1, 2, 2);
+
+/** The scope that stands still: its bezel, its face with rings and a cross, bolts and stand. */
+export function drawScope(ctx: CanvasRenderingContext2D) {
   const { cy, r } = SONAR;
-  const sweep = (time * SONAR.turnPerS) % (Math.PI * 2);
-  const ping = ((time % SONAR.pingS) / SONAR.pingS) * r;
   for (let y = -r - 1; y <= r + 1; y += 1) {
     for (let x = -r - 1; x <= r + 1; x += 1) {
       const d = Math.hypot(x, y);
       if (d > r + 1) continue;
       let color: string = d > r ? P.k : d < r * 0.55 ? P["9"] : P.k;
-      if (d <= r) {
-        const isGrid =
-          Math.abs(d - r / 3) < 0.5 || Math.abs(d - (2 * r) / 3) < 0.5 || x === 0 || y === 0;
-        if (isGrid) color = P["0"];
-        const angle = (Math.atan2(y, x) + Math.PI * 2) % (Math.PI * 2);
-        const behind = (sweep - angle + Math.PI * 2) % (Math.PI * 2);
-        if (behind < SONAR.trail) {
-          color = behind < SONAR.glow ? P.l : behind < SONAR.beam ? P.p : P.b;
-        }
-        if (ping > 3 && Math.abs(d - ping) < 0.6) color = P.s;
-      }
+      const isGrid =
+        Math.abs(d - r / 3) < 0.5 || Math.abs(d - (2 * r) / 3) < 0.5 || x === 0 || y === 0;
+      if (d <= r && isGrid) color = P["0"];
       fillRun(ctx, color, CX + x, cy + y, 1);
     }
   }
-  fillRun(ctx, P.y, CX - 1, cy - 1, 2, 2);
+  drawMiddle(ctx);
   // Brass bolts round the bezel, and the wooden stand.
   for (const [x, y] of [
     [0, -r - 3],
@@ -109,16 +115,49 @@ function drawSonar(ctx: CanvasRenderingContext2D, time: number) {
   fillRun(ctx, P.T, CX - 16, cy + r + 6, 32, 1);
 }
 
+/**
+ * What moves on the scope: the sweep and its trail turning, and a ring that pings out. It draws
+ * over drawScope's picture only the pixels they cover, a small part of the face.
+ */
+export function drawSweep(ctx: CanvasRenderingContext2D, time: number) {
+  const { cy, r } = SONAR;
+  const sweep = (time * SONAR.turnPerS) % (Math.PI * 2);
+  const ping = ((time % SONAR.pingS) / SONAR.pingS) * r;
+  for (const { x, y, d, angle } of SCOPE_FACE) {
+    const behind = (sweep - angle + Math.PI * 2) % (Math.PI * 2);
+    let color: string | null = null;
+    if (behind < SONAR.trail) {
+      color = behind < SONAR.glow ? P.l : behind < SONAR.beam ? P.p : P.b;
+    }
+    if (ping > 3 && Math.abs(d - ping) < 0.6) color = P.s;
+    if (color !== null) fillRun(ctx, color, CX + x, cy + y, 1);
+  }
+  drawMiddle(ctx);
+}
+
+/** The still scope, drawn once at one canvas pixel per art pixel, for each frame to copy. */
+function scopePicture(): HTMLCanvasElement {
+  const picture = document.createElement("canvas");
+  picture.width = W;
+  picture.height = H;
+  const ctx = picture.getContext("2d");
+  if (ctx === null) throw new Error("This browser has no 2D canvas");
+  drawScope(ctx);
+  return picture;
+}
+
 /** Draws a scene on the canvas and keeps it moving, unless the phone asks for less motion. */
 export function createLookout(canvas: HTMLCanvasElement, kind: LookoutKind, scale: number) {
   let ctx = pixelCanvas(canvas, W, H, scale);
   let pixel = scale;
   const clouds = BIG_CLOUDS.map((cloud) => ({ ...cloud }));
   let time = 0;
+  const scope = kind === "sonar" ? scopePicture() : null;
   const draw = () => {
     clearCanvas(ctx);
-    if (kind === "sonar") {
-      drawSonar(ctx, time);
+    if (scope !== null) {
+      ctx.drawImage(scope, 0, 0);
+      drawSweep(ctx, time);
       return;
     }
     drawClouds(ctx, clouds);

@@ -9,7 +9,7 @@ import { focusComposer } from "./composer.tsx";
 import { ContactsPage } from "./contacts.tsx";
 import { NO_DRAFT, useDrafts } from "./drafts.ts";
 import type { PaneLook } from "./empty-look.ts";
-import { GetStarted } from "./get-started.tsx";
+import { GetStarted, isStepsSettled } from "./get-started.tsx";
 import { GullPane } from "./gull.tsx";
 import { InboxBanners } from "./inbox-banners.tsx";
 import { useInboxData } from "./inbox-data.ts";
@@ -206,9 +206,12 @@ export function Inbox({
   const setBotsPaused =
     role === "member" ? null : (paused: boolean) => void pauseBots(api, paused, onAccountChanged);
   const billing = useBilling(api, me.billing && role === "owner", accountVersion);
-  // The first steps, for the sidebar's Get started and for the empty Inbox's scene.
+  // The first steps, for the sidebar's Get started and for the empty Inbox's scene. Once they
+  // settle, a change in the workspace no longer reads them, as each chat message would.
+  const stepsSettled = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: version asks for a load.
-  const steps = useLoad(() => api.getStarted(), [api, version]);
+  const steps = useLoad(() => (stepsSettled.current ? null : api.getStarted()), [api, version]);
+  stepsSettled.current = isStepsSettled(steps.data);
   const [look, setLook] = useState<PaneLook>({ kind: "loading" });
   // The conversation a link opened, whose status picks Open or Closed once it loads.
   const linked = useRef(selected);
@@ -423,7 +426,7 @@ export function Inbox({
                 members={members}
                 workspace={{ id: workspaceId, name, pictureUrl: logoUrl }}
                 campaignId={itemId}
-                version={version}
+                version={data.campaignVersion}
                 onCampaign={setItemId}
                 onOpenConversation={(id) => openConversation(id, "open")}
               />

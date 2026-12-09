@@ -1,0 +1,360 @@
+# Performance work: status
+
+This file tracks the performance plan from the investigation of 2026-12-08. Each item has a
+status, and each phase has measured numbers from `apps/server/load/bench.sh`.
+
+## How to measure
+
+```sh
+apps/server/load/bench.sh <label> [repository directory]
+node apps/server/load/bench-report.ts baseline <label>
+```
+
+The script runs Postgres, Valkey and the web role on CPUs 0 and 1 from
+`apps/server/load/compose.yaml`, and the load on the other CPUs. It records:
+
+- the transfer size of the widget and operator files, and the size of a revalidation,
+- Valkey commands per second while 2,000 streams stay open with no traffic,
+- SQL statements per message at 50 messages per second, from `pg_stat_statements`,
+- delivery p50 and p99 at 50 messages per second,
+- messages per second reached when 400 per second are sent to one workspace.
+
+`apps/server/load/reads.sh <label> [repository directory] [conversations]` times the inbox,
+search and analytics reads of one large workspace, into `.dev/bench/reads.jsonl`.
+`apps/server/load/alerts.sh <label> [repository directory] [backlog]` times the worker's push
+alerts, into `.dev/bench/alerts.jsonl`. `node apps/server/load/browser.ts [runs]` measures the
+operator app and the widget in Chromium, and prints its results.
+
+Results go to `.dev/bench/results.jsonl`, which git ignores. The numbers come from one shared
+developer machine. Other work on it changed the baseline from 141 to 73 sends/s within an hour, so
+compare only runs made back to back, with the older code run again through the second argument.
+Use `docs/measurements.md` for capacity on a real CX23.
+
+## Baseline (commit f8c8834)
+
+| Metric | Value |
+|---|---|
+| Idle Valkey commands/s, 2,000 streams | 1,001 |
+| SQL statements per message | 46 |
+| Delivery p50 / p99 at 50 msg/s | 14 ms / 100 ms |
+| Sends/s reached at 400 requested | 141, with 3,021 refused (503) |
+| `widget.js` transfer | 75,347 B, revalidated in full every 5 min |
+| `app.js` transfer | 1,315,782 B, revalidated in full every 5 min |
+| `app.css` transfer | 197,925 B |
+
+## Decisions on the open questions of the plan
+
+- Workspace write lock (3.3): not decided. Phase 3 starts with the single statement path, then
+  measures again before it picks the MVCC cursor or the group commit.
+- Operator composer (5.1): keep Tiptap, mounted once. Not built yet: see phase 5.
+- Valkey stays required (6.1 is dropped). One code path for one server and many is fewer moving
+  parts than an in-process copy of Valkey.
+- Bun runtime (6.2): Node stays. A trial in phase 6 could not tell the runtimes apart, and a decision needs a quiet server.
+
+## Status
+
+Legend: done, in progress, todo, dropped (with the reason).
+
+### Phase 0: measurement
+
+| Item | Status | Notes |
+|---|---|---|
+| 0.1 bench.sh, bench-report.ts, `--idle` in run.ts | done | |
+| 0.1 noisy neighbour, operator fan-out, search scenarios | todo | |
+
+### Phase 1: low-risk fixes
+
+| Item | Status | Notes |
+|---|---|---|
+| 1.1 compressed static files in memory, ETag, 304 | done | `app.js` and `app.css` carry `?v=<hash>` and are immutable. Caddy `encode` skipped: it can buffer SSE. |
+| 1.1 font preload | done | |
+| 1.2 cache the reply-time median | done | 5 minutes per workspace, one shared query. |
+| 1.2 cache `widgetWorkspace` and `/appearance` | todo | Moved to phase 2: it needs every revocation path to invalidate it. |
+| 1.3 one presence lease per process, EVALSHA | done | One set per process, renewed every 10 s. `minutePeaks` reads only minute fields. |
+| 1.4 campaign runs, `track` and page views off the workspace lock | done | Runs commit 5 contacts per transaction. `track` locks only when a campaign enters. `last_seen_at` writes at most once a minute per page report. Page-view trim and the `endDueCampaigns` index skipped. |
+| 1.5 widget fixes | done | `/beat` is text/plain with no preflight. Quadratic Markdown fixed. Lazy hydration moved to phase 5. |
+| 1.5 operator app fixes | done | Draft saves after 250 ms of no typing. One Markdown serialization per key. Get started and campaigns stop reloading on chat messages. Sonar scope drawn once. |
+
+Phase 1 against the baseline (`node apps/server/load/bench-report.ts baseline phase1`):
+
+| Metric | Baseline | Phase 1 |
+|---|---|---|
+| Idle Valkey commands/s, 2,000 streams | 1,001 | 1 |
+| SQL statements per message | 46 | 46 |
+| Delivery p50 / p99 at 50 msg/s | 14 / 100 ms | 14 / 82 ms |
+| Sends/s reached at 400 requested | 141 | 142 |
+| `loader.js` / revalidation | 6,072 / 6,072 B | 2,738 / 0 B |
+| `widget.js` / revalidation | 75,347 / 75,347 B | 26,243 / 0 B |
+| `app.js` / revalidation | 1,315,782 / 1,315,782 B | 346,130 / 0 B |
+| `app.css` / revalidation | 197,925 / 197,925 B | 35,146 / 0 B |
+
+The chat path did not change in phase 1, so its numbers stay within noise. Phases 2 and 3 target it.
+
+Review by Gemini 4 Neon (commit 5c103ff): satisfied with changes. What was done with each finding:
+
+| Finding | Outcome |
+|---|---|
+| A send within 250 ms of typing left the text in the box | Fixed: the send empties the editor itself. No test: the operator app has no DOM test setup. |
+| A reload within 250 ms lost the draft: `flushSync` does not run the effect that writes `sessionStorage` | Fixed: `setDraft` writes `sessionStorage` before it returns. |
+| Presence rewrote the whole set every 10 s, and `SADD` with over about 125,000 members throws | Fixed: a renewal only extends the lease. The set is written whole, in chunks of 1,000 in one transaction, only after a lost write or when Valkey lost the key. Tested. |
+| No test that a plain-text beat from a site that is not allowed gets refused | Added: it gets 403 and records no tab. |
+| Stale draft spread in `thread.tsx` | Not changed: `setDraft` now updates from the latest drafts, which covers the case. |
+| The first `ready` of the operator stream reloads every list | Declined: the lists load before the stream starts, so the reload picks up events between the two. Without it, a change in that gap is lost. |
+| Unhashed `widget.js`, unminified `app.css`, widget keystroke state, `reading.ts`, `compose.ts` merge | Todo: open items for a later pass. |
+| Noisy neighbour and operator fan-out benchmarks before phases 2 and 3 | Todo. |
+
+### Phase 2: the chat path
+
+The plan's phase 2 (push payloads past Postgres, raw sockets) and 3.3 (PL/pgSQL, lock-free cursor)
+were replaced after a profile of one message: 4 transactions and about 35 round trips per message,
+with the workspace lock held across about 10 of them, and queued sends taking every pooled
+connection. Pushing payloads past Postgres could lose a message, which AGENTS.md rules out.
+
+| Item | Status | Notes |
+|---|---|---|
+| Stream wake checks access in the read's own transaction | done | Widget stream and key events stream. |
+| Widget send: token lookup inside the send transaction | done | One transaction instead of two. A host token's contact update now rolls back with a refused send. |
+| Shorter workspace lock in `appendMessage` | done | Access, retry lookup and the visitor's conversation in one statement after the lock. Message, event and conversation update in one statement. |
+| At most 3 transactions per workspace hold or wait for connections | done | `db/workspace-turns.ts`, inside `withWorkspace`. The rest wait in memory, then get 503 as before. |
+| `keyStillValid` inside the caller's transaction | done | It ran a second transaction of the same workspace inside the first, which the turns could deadlock. |
+| `widgetWorkspace` inside a transaction | todo | Removes a duplicate query in `widget.ts`. |
+| `markAnswered` and `recheckCampaigns` under the lock | todo | One statement each per visitor message. |
+| Cache `widgetWorkspace` and `/appearance` | todo | |
+| Push past Postgres, raw sockets, timing wheel | dropped | Risk of lost messages; the profile shows the database round trips, not the stream, as the cost. |
+
+Measured back to back on the same machine load (labels `baseline-again`, `phase2-noturns`,
+`phase2`):
+
+| Metric | Baseline code | Phase 2 without turns | Phase 2 |
+|---|---|---|---|
+| SQL statements per message | 46 | 36 | 36 |
+| Sends/s reached at 400 requested | 73 | 91 | 111 |
+| Delivery p50 / p99 at saturation | 12.2 / 21.2 s | 10.6 / 15.2 s | 6.0 / 10.1 s |
+| Delivery p99 at 50 msg/s | 331 ms | 140 ms | 171 ms |
+
+A probe with the turn limit set to 1 and a detector for nested calls found one real nested
+transaction, `keyStillValid`, now fixed. In the full suite, `auth.test.ts` "prints usage" timed out
+once under a machine load average of 20. It passes alone, and the CLI starts in 1.1 s before and
+after, so it is load, not a regression.
+
+Review by Gemini 4 Neon (commit 2aad4be): satisfied with changes. It found every guarantee of
+`appendMessage` and every visitor check intact, and no nested `withWorkspace` call left.
+
+| Finding | Outcome |
+|---|---|
+| A forged or expired host token, or a foreign chat link, opened a transaction and took a workspace turn before its in-memory check refused it | Fixed: `checkToken` runs before the transaction. Tested: a forged token takes no connection. |
+| Reads take the same 3 turns as writes, so a send burst delays stream reads; the worst wait is 5 s for a turn plus 5 s for a connection | Todo: give reads their own turns, and count the turn's wait against the pool's timeout. |
+| No test that a host token's contact update rolls back with a refused send, that a rotated signing secret ends a stream, or that a turn timeout answers 503 | Todo. |
+
+### Phase 3: database reads
+
+`apps/server/load/reads.sh <label> [repository] [conversations]` seeds one workspace with the given
+number of conversations (30% open, a third of those waiting), 10 messages each, and times each read
+20 times. A profile of each slow read with `auto_explain` decided the items below, in place of the
+plan's list.
+
+| Item | Status | Notes |
+|---|---|---|
+| Inbox list picks its page before it reads previews | done | One query joined the newest message of every conversation with the status, then sorted them all. The page now comes from `conversation_list_idx` first. No migration. |
+| Message search uses the trigram index | done | Under row-level security Postgres does not use ILIKE in an index scan, so search read every message. Migration 0137 adds `message_search_conversations`, which runs as its owner and filters by the caller's workspace. |
+| 3.2 summary columns on `conversation` | deferred | It would speed up analytics and the waiting count, but every message write, edit, delete and merge must keep the columns right. Measured cost without it: about 5 µs per open conversation for the waiting count (77 ms at 15,000 open, under 10 ms at 1,500), and 640 ms for 90 days of analytics at 50,000 conversations. Worth it when a real workspace reaches those sizes. |
+| Visitor name, email and user ID search | todo | About 60 ms of the 120 ms rare-word search at 50,000 visitors is a scan of the visitors. A trigram index on them has the same row-level security problem, and adds a write to every visitor update. |
+| Imported history search | todo | `searchImported` runs on every search, and `imported_message` has the same row-level security problem. `reads.ts` seeds no imported rows, so it is not measured yet. |
+| 3.1 read pool, prepared statements, session cache | dropped | Phase 2's turns already cap a workspace at 3 connections. A session cache must be invalidated on every sign-out, role change and removal, for 2 short queries per request. |
+| 3.3 PL/pgSQL send, lock-free cursor, group commit | dropped | See phase 2. |
+| 3.4 event partitioning, queue tables, autovacuum settings | dropped | No measurement shows a cost: `pruneOnce` is already linear. Partitions add a maintenance job. |
+
+Measured back to back, 50,000 conversations and 500,000 messages (labels `phase2-50k`,
+`phase3-50k`, p50 in ms):
+
+| Read | Phase 2 | Phase 3 |
+|---|---|---|
+| Open list, first page | 98 | 16 |
+| Closed list, first page | 239 | 18 |
+| One operator's open list | 53 | 13 |
+| Search, rare word | 579 | 120 |
+| Search, word in 15% of messages | 573 | 256 |
+| Waiting count | 95 | 77 |
+| Analytics, 90 days | 637 | 668 |
+
+At 10,000 conversations every read already took under 125 ms (label `phase2-reads`). To time an
+older commit, copy `reads.ts` and `reads.sh` into its checkout first: they arrived in phase 3.
+
+Review by Gemini 4 Neon (commit 6e2b358): satisfied with the code, the migration and the results.
+It found the list rows, order and paging unchanged for every filter, and the search function as
+safe as the existing definer functions.
+
+| Finding | Outcome |
+|---|---|
+| The search function's test gave both workspaces the same conversation ID, so a leak could hide behind `DISTINCT` | Fixed: distinct IDs, a search for the other workspace's text, one pooled connection for the search without a context, and a test that the worker role cannot run it. |
+| The plan tests passed on the old list query too | Fixed: they now require the limit right on the index scan. They fail on the old query. |
+| Imported history search has the same index problem | Todo, in the table above. |
+| `reads.sh` cannot time a commit from before phase 3 | Noted above. |
+
+### Phase 4: the worker and images
+
+`apps/server/load/alerts.sh <label> [repository] [backlog]` runs the real worker in process with the
+pool sizes of `main.ts`. A local HTTP server stands in for the push service, so each alert is
+encrypted and sent. It writes a backlog of visitor messages to 3 operators with a device each, times
+the drain, then times 30 single messages sent at random moments while the worker is idle.
+
+A profile showed the worker idle for most of a drain: Postgres ran its statements in 2.5 s of the
+13 s. The cost was the order of the work. Each pass made the rows for up to 50 events one by one,
+and only then started sends, so during a burst sends ran at 50 a second while rows came at 400.
+
+| Item | Status | Notes |
+|---|---|---|
+| Wake an idle worker | done | Each operator wake also publishes on `dinghy:worker`, which `main.ts` turns into `worker.wake()`. A lost wake only waits for the 2 s poll. |
+| Sends in their own loop | done | Each event's rows wake the sends at once. A wake during a pass is kept, so the loop looks once more. |
+| Chat images at most 2560 pixels | done | The plan said 2048. 2560 keeps text in a screenshot of a large screen readable. |
+| Set-based fan-out | todo | Fan-out now limits a drain: about 10 statements and 7 ms per event, one event at a time. Batching it means rewriting each event kind's rules, and the email limits that take a lock per workspace. |
+| One query to plan a delivery | todo | About 8 statements per alert. |
+| Resize in the browser before upload | todo | It would cut a 3.9 MB upload to about 300 KB, and adds code to the widget, which has a size budget. |
+| Two images at a time, `worker_threads`, webhook keep-alive, separate maintenance loops | dropped | Unmeasured. One image at a time keeps chat clean on 2 vCPUs, which `docs/measurements.md` shows. |
+
+Measured back to back with 1,000 messages to 3 operators (labels `old-alerts`, `phase4-alerts`):
+
+| Metric | Before | After |
+|---|---|---|
+| New alert while idle, p50 | 954 and 1,116 ms | 22 and 39 ms |
+| New alert while idle, p95 | 1,857 and 1,988 ms | 29 and 70 ms |
+| Drain of 3,000 alerts | 12.8 and 16.5 s | 9.3 and 12.2 s |
+
+For a 12-megapixel JPEG on one core: the old full-size encode took 145 ms and stored 2.3 MB, and
+the capped encode takes about 90 ms and stores 380 KB.
+
+To time an older commit, copy `alerts.ts` and `alerts.sh` into its checkout first.
+
+Review by Gemini 4 Neon (commit 7987c68): satisfied with the results and the design. It found no
+lost delivery or wake, no race on the in-flight sets, and the 2560 cap right for every caller of
+`processImage`.
+
+| Finding | Outcome |
+|---|---|
+| A subscribe that failed at startup was never retried, so the worker fell back to polling for good | Fixed: it subscribes on every `ready`, and looks once, as wakes sent while it was away are gone. |
+| The wake test checked fan-out only, not that the alert went out | Fixed: it counts pushes. It fails when fan-out no longer wakes the sends. |
+| The send loop could claim webhooks after `stop()` began | Fixed: it checks the stop between the two claims. |
+| The worker stopped before its wakes disconnected | Fixed: wakes disconnect first. |
+| Each alert wake also runs an empty webhook claim | Declined: one indexed query on an empty partial index, during a burst only. |
+| Comments on the store timeout and the wake channel overstated | Fixed. |
+
+### Phase 5: the operator app and the widget in a browser
+
+`node apps/server/load/browser.ts [runs]` starts the e2e server with 40 conversations and drives a
+real Chromium. It times the inbox to its first row with a warm cache, with 50 ms of latency on each
+request, and with an empty cache on a CPU slowed 4 times. It times a thread switch inside the page,
+counts its requests, and reads Chrome's script time for it. On a host page, it counts the widget's
+requests for a new visitor and for a returning one.
+
+The server runs on the same machine, so outside the latency run a request costs no round trip. A
+real network adds one round trip to each request that waits for another.
+
+Measured on the code of phase 4:
+
+| Metric | Value |
+|---|---|
+| Inbox, first row, warm cache | 195 ms, 22 requests, 16 to the API |
+| Inbox, first row, warm cache, 50 ms latency | 353 ms |
+| Inbox, first row, empty cache, slow CPU | 671 to 690 ms, 510 KB transferred, all compressed |
+| Thread switch | 30 ms, of which the messages request is 15 ms. 95 ms on a slow CPU. 6 requests |
+| Switch back to the last thread | 30 ms: nothing is kept |
+| Widget for a new visitor | 3 requests, 3.3 KB, launcher in 40 ms |
+| Widget for a returning visitor with an open conversation | 10 requests per page view, one of them a held stream, with the chat closed |
+
+A first version of the script timed Playwright's click, which waits for the row to hold still,
+and kept the sign-in tab open beside the measured one. It reported 75 ms switches. The review
+caught it, and the numbers above come from the corrected script.
+
+The browser profile of a switch put a third of its script time in one function: `clockTime` made a
+new `Intl.DateTimeFormat` for each time it showed, and the switch renders the inbox list again, a
+time for each row.
+
+| Item | Status | Notes |
+|---|---|---|
+| One date formatter per set of options | done | `format.ts`. The same text, tested against the browser's own methods. A bad date still reads "Invalid Date", where a formatter throws. The cache reads the time zone's name once a minute and empties when it changes, so a tab follows a move of the computer's zone. Keys made of offsets could not tell some zones apart, such as Athens and Cairo. |
+| Code splitting | dropped | Tried and measured: `app.js` fell from 413 to 230 KB gzipped, but 11 shared chunks load with it. The cold transfer fell only from 510 to 466 KB, the cold first row from 690 to 636 ms, and a warm one did not change. A tab open across a release would fail to load a chunk. React, Tiptap and the text table, which the inbox needs, are over half of the bundle. The patch is not kept. |
+| One bootstrap request | todo | The app waits for `/meta` and `/me` before it asks for the lists, so the first row comes after two round trips: 353 ms at 50 ms latency against 195 ms. A bootstrap request would save one round trip, and it needs a new endpoint that repeats the others. |
+| Reloads on a stream's `ready` | todo | Each `ready` reloads the conversations, the team and the campaigns, and the first also `me`, the labels and the saved replies: 6 requests per tab open. A stream ends after 13 to 15 minutes and when the tab hides, so the reload repeats. On a stream that resumed from its cursor, replay covers the events. It does not cover what the stream sends only as a notice, such as receipts, or what changes with no event, such as a visitor's online state, which the reload refreshes now. Skipping it needs that audit first. |
+| Contact loads wait for the messages | todo | `/contacts/:id` and `/imported` start after `/messages`, because the thread learns the visitor from it. The list row has the visitor already. On a real network that is one round trip per switch. |
+| Inbox rows render again on each switch | todo | No row is memoized. Not measured apart from the formatter fix. |
+| Patched SSE deltas and a client store, optimistic writes | dropped | Too many moving parts: a second copy of the server's state in the client, kept right by hand for each event kind. The stream already reads events from Postgres, so this is not a Valkey question. |
+| Persistent composer | todo | `<Thread key={selected}>` makes a new Tiptap editor for each switch, and ProseMirror is the top script cost left in a switch after the formatter fix. The decision above to keep Tiptap mounted once still stands. |
+| Keep the last threads in memory | dropped | On this machine it would save the 15 ms request on a return to a thread only. On a real network it saves one round trip. It needs care for expired image URLs, edits made meanwhile and a sign-out. |
+| Newest-first thread pages | todo | A thread loads every page of 100 messages, oldest first, before it shows. Not measured: the seeded threads have one message. |
+| Lazy chat for returning visitors | dropped | A returning visitor's page view loads the chat. It holds a stream only while the visitor has an open conversation, where the chat must load anyway: the measured visitor had just chatted. With only closed conversations, skipping the chat would save `/me` and `/outbound-messages` and the bundle's run on the host page, and would lose the page journey and `setContext()` values that the chat reports for operators. Moving those reports into the loader costs most of its 452 bytes of headroom. |
+| Per-key widget loader with the look inlined | dropped | The launcher waits for `loader.js` then `/appearance`: two round trips. It would save one, only for sites that change their snippet. |
+| Service worker asset cache, `content-visibility` | dropped | The bundles are immutable in the HTTP cache already, and the lists hold 50 rows. |
+| Unhashed `widget.js`, unminified `app.css`, widget keystroke state, from phase 1 | todo | Not in this phase. |
+| Campaign settings and totals go stale in an open Campaigns page | todo | Found by the branch review. Saving the settings, showing a page card and recording a goal record no campaign event, so the page refreshes only on campaign changes. Before phase 1 it refreshed on any chat message by chance. A stale page can send an old pause state with a new gap. |
+
+Measured back to back, 7 runs each, two rounds:
+
+| Metric | Before | After |
+|---|---|---|
+| Thread switch | 34 and 29 ms | 26 and 25 ms |
+| Script time of a thread switch | 26 and 24 ms | 19 and 18 ms |
+| Thread switch, slow CPU | 99 and 93 ms | 84 and 81 ms |
+
+Measured again after the branch review, with the mouse click and the zone check, 7 runs each:
+
+| Metric | Before | After |
+|---|---|---|
+| Thread switch | 30 and 29 ms | 28 and 26 ms |
+| Script time of a thread switch | 26 and 24 ms | 20 and 18 ms |
+| Thread switch, slow CPU | 105 and 98 ms | 82 and 76 ms |
+
+Review by Gemini 4 Neon (commit 51b208d): not satisfied. It agreed with dropping code splitting,
+the asset cache, the per-key loader and the thread cache, and with the open product decision.
+
+| Finding | Outcome |
+|---|---|
+| The switch timing counted Playwright's click checks, and the script time its injected code | Fixed: the page clicks the row itself and watches for the text. Switches are 30 ms, not 75. |
+| The sign-in tab stayed open, and the slow switch overlapped the loads of the switch before it | Fixed: the tab closes, and the slow switch waits for quiet. |
+| A bad date made the formatter throw, where the Date methods said "Invalid Date" | Fixed and tested. The test fails on 51b208d. |
+| Measured with no round trip, so waits behind other requests did not show | Fixed: a run with 50 ms latency, and the drops that rested on it are now todos with numbers. |
+| The reasons for dropping the bootstrap request and the deltas were wrong | Fixed: the first row needs two round trips, the stream reads Postgres, and the composer remounts. Recorded as todos above. |
+| Cold bytes counted the loads after the first row, and a missing timing could count as -1 | Fixed. |
+| The tracker lacked the returning visitor's measurement, the row renders and the phase 1 todos | Fixed: `browser.ts` measures a returning visitor, and the table lists both. |
+
+Re-check by Gemini 4 Neon (commit e7680cf): satisfied with the code, the results and the tracker.
+
+| Finding | Outcome |
+|---|---|
+| The page's `click()` has no click count, so the app took it for a key and did not focus the reply | Fixed: a mouse event with a click count. The back-to-back table above used the old click. With focus, a switch is 29 ms and 19 ms of script. |
+| A missing row or empty text would hang or answer at once | Fixed: the switch fails with an error instead. |
+| Bytes at the first row can miss a response whose size is still being read | Not changed: the large files finish long before the row, so it misses a few KB at most. |
+| "10 requests and a held stream" read as 11 | Fixed: the stream is one of the 10. |
+
+### Phase 6: runtime
+
+| Item | Status | Notes |
+|---|---|---|
+| 6.1 a mode with no Valkey | dropped | Decided above: one code path for one server and many. |
+| 6.2 Bun as the runtime | todo, needs a quiet server | Bun 1.4.4 runs the web role's `main.ts` with no change, through `@hono/node-server`. Two rounds of `bench.sh`, with `oven/bun:1.4.4-slim` in place of `node:24-slim`, disagreed more between rounds than between runtimes: the second Node round delivered at 3.6 s p50, so other work loaded the machine. Node stays. |
+
+Measured back to back (labels `phase6-node`, `phase6-bun`, `phase6-node2`, `phase6-bun2`):
+
+| Metric | Node | Bun | Node again | Bun again |
+|---|---|---|---|---|
+| Steady delivery p50 | 15 ms | 38 ms | 3,620 ms | 16 ms |
+| Steady delivery p99 | 91 ms | 581 ms | 5,354 ms | 57 ms |
+| Sends/s at saturation | 116 | 71 | 77 | 148 |
+| SQL statements per message | 36 | 36 | 35.3 | 36 |
+
+The second Node round delivered 908 of 984 messages before the run ended, so 35.3 counts reads
+that had not happened yet, not fewer statements. Under saturation the first Bun round also lost 3
+connections ("socket hang up"). No Node run in `.dev/bench/results.jsonl` has done that.
+
+What a decision on Bun needs:
+
+- `Bun.serve({ fetch: app.fetch, idleTimeout: 0 })` in place of `@hono/node-server`, which is what
+  the plan asked to measure. Bun's default idle timeout would close a stream before its heartbeat.
+- The image's base: the Dockerfile uses Alpine, where `sharp` loads other binaries than on the
+  Debian image of this trial.
+- Every role of the one image: `web`, `worker`, `all`, `chat` and `cli.ts`, as the image cannot
+  run one role on Node and another on Bun.
+- A check of `sharp`, `pg`, `iovalkey`, `better-auth`, `web-push` and `nodemailer`. No load script
+  signs in an operator, so `better-auth` needs its own test.
+- Memory per open stream over a long run. `bench.sh` records no memory, so this comes from the
+  CX23 runs of `docs/measurements.md` and `scripts/capacity-check.sh`, which runs `node` in the
+  container and needs that changed too.

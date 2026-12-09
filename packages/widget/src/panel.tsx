@@ -2,7 +2,7 @@
 // The chat's panel, as pieces that hold no state of their own. The chat puts them together, and so
 // does the operator app's preview of the Widget tab, so both show the same widget.
 import { Fragment, h, type RefObject } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import type { Attachment, LinkCard } from "./client.ts";
 import {
   acceptedFiles,
@@ -482,6 +482,9 @@ export function ChatLine({
   /** Only on the team's messages: quotes this one in the next message. */
   onReply?: (() => void) | undefined;
 }) {
+  // The chat renders again on each key the visitor types. The same elements let Preact skip the
+  // message's text, so a long log is not parsed and compared again for every key.
+  const body = useMemo(() => renderMarkdown(line.body, h), [line.body]);
   if (line.note !== undefined) return <p class="note">{t(line.note)}</p>;
   return (
     <Fragment>
@@ -512,7 +515,7 @@ export function ChatLine({
       ) : (
         <div class={line.fromVisitor ? "msg mine" : "msg"}>
           {line.quote && <Quoted quote={line.quote} />}
-          {renderMarkdown(line.body, h)}
+          {body}
           {line.link && <LinkPreview link={line.link} onImageError={onUploadError} />}
           {onReply && (
             <button type="button" class="tool re" aria-label={t("reply")} onClick={onReply}>

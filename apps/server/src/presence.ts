@@ -131,52 +131,124 @@ export function createPresence(
 
 /** A visitor counts as online while one of their widget streams is open. */
 export interface VisitorPresence {
-  /** Marks one open stream until `release`. It refreshes itself, so a dead instance's mark lapses. */
+  /** Marks one open stream until `release`. If this process dies, the mark lapses. */
   open(workspaceId: string, visitorId: string): { release(): void };
   /** Null means unknown, so the operator app shows nothing rather than a wrong state. */
   online(workspaceId: string, visitorId: string): Promise<boolean | null>;
 }
 
-const visitorKey = (workspaceId: string, visitorId: string) =>
-  `dinghy:visitor-online:${workspaceId}:${visitorId}`;
+/** Members per SADD when a process writes its whole set, well under the argument limits. */
+const REWRITE_CHUNK = 1000;
+/** The processes that hold visitor streams, scored by when each one's lease lapses. */
+const VISITOR_PROCESSES_KEY = "dinghy:visitor-processes";
+/** The visitors one process holds a stream for. */
+const processVisitorsKey = (processId: string) => `dinghy:visitors-held:${processId}`;
+const visitorMember = (workspaceId: string, visitorId: string) => `${workspaceId}:${visitorId}`;
 
-/** Each open stream is one member of a sorted set, scored by when it lapses, as operators are. */
+/**
+ * Each process keeps one set of the visitors it holds streams for, and renews its own lease, not one
+ * per stream, so an idle stream costs Valkey nothing. A visitor's last stream here takes them out at
+ * once, and a process that dies stops renewing, so its visitors lapse within `ttlMs`.
+ */
 export function createVisitorPresence(
   valkey: Redis | null,
   logger: Logger,
   ttlMs = DEFAULT_TTL_MS,
 ): VisitorPresence {
+  const processId = randomUUID();
+  const ownKey = processVisitorsKey(processId);
+  /** Open streams in this process, per visitor member. */
+  const streams = new Map<string, number>();
+  let timer: NodeJS.Timeout | null = null;
+  // Set when a write may have been lost, or the set is gone, so the next renewal writes it whole.
+  let isStale = false;
   const write = (work: (client: Redis) => Promise<unknown>) => {
     if (valkey === null) return;
-    work(valkey).catch((err: unknown) => logger.warn({ err }, "visitor presence is unavailable"));
+    work(valkey).catch((err: unknown) => {
+      isStale = true;
+      logger.warn({ err }, "visitor presence is unavailable");
+    });
   };
+  // Writes the whole set again in one transaction, so no reader sees it half written, and in
+  // chunks, so a process with many visitors sends no huge command.
+  const rewrite = (client: Redis) => {
+    const members = [...streams.keys()];
+    const batch = client.multi().del(ownKey);
+    for (let at = 0; at < members.length; at += REWRITE_CHUNK) {
+      batch.sadd(ownKey, ...members.slice(at, at + REWRITE_CHUNK));
+    }
+    return batch.pexpire(ownKey, ttlMs).exec();
+  };
+  // A renewal costs a few commands however many visitors this process holds. The set is written
+  // whole only after a lost write, or when Valkey lost it, as after a restart. Its size tells a lost
+  // set that a new visitor's SADD made again, with only that visitor, from one that is whole.
+  const renew = () =>
+    write(async (client) => {
+      const now = Date.now();
+      // Counted when the commands go out: an open or a close during the round trip changes the map
+      // after SCARD ran, and would look like a lost set.
+      const held = streams.size;
+      const [, , , , size] =
+        (await client
+          .multi()
+          .zremrangebyscore(VISITOR_PROCESSES_KEY, "-inf", now)
+          .zadd(VISITOR_PROCESSES_KEY, now + ttlMs, processId)
+          .pexpire(VISITOR_PROCESSES_KEY, ttlMs * 2)
+          .pexpire(ownKey, ttlMs)
+          .scard(ownKey)
+          .exec()) ?? [];
+      const isMissing = size?.[1] !== held;
+      if (isStale || isMissing) {
+        isStale = false;
+        await rewrite(client);
+      }
+    });
   return {
     open(workspaceId, visitorId) {
-      const key = visitorKey(workspaceId, visitorId);
-      const member = randomUUID();
-      const mark = () =>
-        write((client) =>
-          client
-            .multi()
-            .zremrangebyscore(key, "-inf", Date.now())
-            .zadd(key, Date.now() + ttlMs, member)
-            .pexpire(key, ttlMs * 2)
-            .exec(),
-        );
-      mark();
-      const timer = setInterval(mark, ttlMs / 3);
-      timer.unref();
+      if (valkey === null) return { release() {} };
+      const member = visitorMember(workspaceId, visitorId);
+      const before = streams.get(member) ?? 0;
+      streams.set(member, before + 1);
+      // Before the first renewal, which then finds the set and extends it.
+      if (before === 0) write((client) => client.sadd(ownKey, member));
+      if (timer === null) {
+        renew();
+        timer = setInterval(renew, ttlMs / 3);
+        timer.unref();
+      }
+      let released = false;
       return {
         release() {
-          clearInterval(timer);
-          write((client) => client.zrem(key, member));
+          if (released) return;
+          released = true;
+          const left = (streams.get(member) ?? 1) - 1;
+          if (left > 0) {
+            streams.set(member, left);
+            return;
+          }
+          streams.delete(member);
+          write((client) => client.srem(ownKey, member));
+          // With nothing held, the lease lapses on its own.
+          if (streams.size === 0 && timer !== null) {
+            clearInterval(timer);
+            timer = null;
+          }
         },
       };
     },
     async online(workspaceId, visitorId) {
       if (valkey === null) return null;
       try {
-        return (await valkey.zcount(visitorKey(workspaceId, visitorId), Date.now(), "+inf")) > 0;
+        const processes = await valkey.zrangebyscore(VISITOR_PROCESSES_KEY, Date.now(), "+inf");
+        if (processes.length === 0) return false;
+        const member = visitorMember(workspaceId, visitorId);
+        const batch = valkey.pipeline();
+        for (const id of processes) batch.sismember(processVisitorsKey(id), member);
+        const results = (await batch.exec()) ?? [];
+        return results.some(([err, held]) => {
+          if (err !== null) throw err;
+          return held === 1;
+        });
       } catch (err) {
         logger.warn({ err }, "visitor presence is unavailable");
         return null;

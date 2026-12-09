@@ -1,5 +1,6 @@
 /** @jsxImportSource react */
 import { Placeholder } from "@tiptap/extensions";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin } from "@tiptap/pm/state";
 import {
   type ChainedCommands,
@@ -14,6 +15,7 @@ import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } fr
 import { acceptedFiles, enterSends } from "../../../packages/widget/src/compose.ts";
 import { markdownHtml, SAFE_LINK } from "../../../packages/widget/src/markdown.ts";
 import { MESSAGE_MAX } from "../../../packages/widget/src/shared.ts";
+import { laterSave } from "./drafts.ts";
 import { Icon, type IconName } from "./icons.tsx";
 import { type PickerKey, type PickerSources, usePicker } from "./picker.tsx";
 import { hasFormatting, linkHref, toMarkdown } from "./rich-text.ts";
@@ -48,6 +50,21 @@ interface Latest {
   pick(key: PickerKey): boolean;
   /** The picker's list and its chosen item, for screen readers. Set once the picker has drawn. */
   picking: { listId?: string | undefined; activeId?: string | undefined };
+}
+
+const markdownByDoc = new WeakMap<ProseMirrorNode, string>();
+
+/**
+ * A document's Markdown, made once. A key's length check reads the document before and after it,
+ * and the draft reads the one after, so each key serializes one document instead of three.
+ */
+function markdownOf(doc: ProseMirrorNode): string {
+  let markdown = markdownByDoc.get(doc);
+  if (markdown === undefined) {
+    markdown = toMarkdown(doc.toJSON());
+    markdownByDoc.set(doc, markdown);
+  }
+  return markdown;
 }
 
 /** Runs commands on the editor, which keeps the focus. */
@@ -184,17 +201,24 @@ const composerExtension = (latest: RefObject<Latest>) =>
         // A change that does not lengthen the Markdown, such as a deletion, always goes through.
         filterTransaction: (transaction, state) => {
           if (!transaction.docChanged) return true;
-          const length = toMarkdown(transaction.doc.toJSON()).length;
-          return length <= MESSAGE_MAX || length <= toMarkdown(state.doc.toJSON()).length;
+          const length = markdownOf(transaction.doc).length;
+          return length <= MESSAGE_MAX || length <= markdownOf(state.doc).length;
         },
       }),
     ],
   });
 
-/** The rich text editor, kept in step with the draft, which stays Markdown. */
-function useComposerEditor(draft: string, latest: RefObject<Latest>, autofocus: boolean) {
+/**
+ * The rich text editor, kept in step with the draft, which stays Markdown. The editor holds the
+ * live text, and a new reply's draft saves once the typing pauses, so a key renders only the
+ * composer.
+ * A waiting draft saves at once when the box loses the caret, closes, or the page goes. An edit of
+ * a sent reply saves each key, as its cancel closes the box and must not bring the edit back.
+ */
+function useComposerEditor(draft: string, latest: RefObject<Latest>, editing: boolean) {
   // The Markdown the editor shows, so a draft that changes elsewhere replaces its content.
   const shown = useRef(draft);
+  const [later] = useState(() => laterSave((text) => latest.current.setDraft(text)));
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
@@ -217,7 +241,7 @@ function useComposerEditor(draft: string, latest: RefObject<Latest>, autofocus: 
     // The app's content security policy refuses inline styles, so app.css holds Tiptap's.
     injectCSS: false,
     content: markdownHtml(draft),
-    autofocus: autofocus && "end",
+    autofocus: editing && "end",
     editorProps: {
       attributes: (): Record<string, string> => {
         const { listId, activeId } = latest.current.picking;
@@ -256,12 +280,25 @@ function useComposerEditor(draft: string, latest: RefObject<Latest>, autofocus: 
       },
     },
     onUpdate: ({ editor }) => {
-      shown.current = toMarkdown(editor.getJSON());
-      latest.current.setDraft(shown.current);
+      shown.current = markdownOf(editor.state.doc);
+      if (editing) latest.current.setDraft(shown.current);
+      else later.queue(shown.current);
     },
+    onBlur: later.flush,
   });
   useEffect(() => {
+    // A reload would lose the last keys. The save stores the draft before it returns.
+    const onHide = () => later.flush();
+    addEventListener("pagehide", onHide);
+    return () => {
+      removeEventListener("pagehide", onHide);
+      later.flush();
+    };
+  }, [later]);
+  useEffect(() => {
     if (draft === shown.current) return;
+    // A draft set elsewhere, such as a bot's draft to edit, replaces the keys still waiting.
+    later.cancel();
     shown.current = draft;
     // Outside the undo history, so Cmd+Z after a send cannot bring the sent text back.
     editor
@@ -269,8 +306,15 @@ function useComposerEditor(draft: string, latest: RefObject<Latest>, autofocus: 
       .setMeta("addToHistory", false)
       .setContent(markdownHtml(draft), { emitUpdate: false })
       .run();
-  }, [draft, editor]);
-  return editor;
+  }, [draft, editor, later]);
+  // Empties the box after a send. The draft may still be empty, as its save waits for a pause in
+  // the typing, so emptying the draft alone would not reach the editor.
+  const clear = () => {
+    later.cancel();
+    shown.current = "";
+    editor.chain().setMeta("addToHistory", false).setContent("", { emitUpdate: false }).run();
+  };
+  return { editor, clear };
 }
 
 export function Composer({
@@ -313,11 +357,15 @@ export function Composer({
   const isNote = mode?.value === "note";
 
   const send = () => {
-    // From the editor itself, as the draft may not have drawn the last key yet.
-    const body = toMarkdown(editor.getJSON()).trim();
+    // From the editor itself, as the draft may not have saved the last keys yet.
+    const body = markdownOf(editor.state.doc).trim();
     if (body === "" && !hasFiles) return;
-    // An edit keeps its text until the server takes it, so a failed save loses nothing.
-    if (!editing) setDraft("");
+    // An edit keeps its text until the server takes it, so a failed save loses nothing. The keys
+    // still waiting must not save the sent text back over the empty box.
+    if (!editing) {
+      clear();
+      setDraft("");
+    }
     onSend(body, new Map(picker.picked));
     if (!editing) picker.picked.clear();
   };
@@ -334,7 +382,7 @@ export function Composer({
   };
   const latest = useRef(now);
   latest.current = now;
-  const editor = useComposerEditor(draft, latest, editing);
+  const { editor, clear } = useComposerEditor(draft, latest, editing);
   const picker = usePicker(editor, picks);
   now.picking = { listId: picker.listId, activeId: picker.activeId };
   const active = useEditorState({

@@ -8,6 +8,42 @@ const CLOCK: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" }
 const SHORT_DAY: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
 const SHORT_DATE: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", year: "numeric" };
 
+// Making a formatter costs about as much as formatting a few hundred dates, and a thread or the
+// inbox list formats a time for every row, so each set of options keeps one formatter.
+const formatters = new Map<string, Intl.DateTimeFormat>();
+// A formatter keeps the time zone it was made in. Reading the zone's name costs a formatter, so the
+// cache checks it once a minute, and a tab open across a change of the computer's zone follows it.
+// Each formatter is made in the zone last checked, so all of them change zone together, and a clock
+// set back checks again at once.
+const ZONE_CHECK_MS = MINUTE_MS;
+let zone = "";
+let zoneCheckedAt = Number.NEGATIVE_INFINITY;
+
+/**
+ * A moment in the browser's words for these options, with one formatter per set of options. A bad
+ * date reads "Invalid Date", as the Date methods say, where a formatter would throw.
+ */
+function formatted(options: Intl.DateTimeFormatOptions, at: string | Date): string {
+  const date = new Date(at);
+  if (Number.isNaN(date.getTime())) return String(date);
+  const now = Date.now();
+  if (now < zoneCheckedAt || now - zoneCheckedAt >= ZONE_CHECK_MS) {
+    zoneCheckedAt = now;
+    const current = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (current !== zone) {
+      zone = current;
+      formatters.clear();
+    }
+  }
+  const key = JSON.stringify(options);
+  let formatter = formatters.get(key);
+  if (formatter === undefined) {
+    formatter = new Intl.DateTimeFormat([], { timeZone: zone, ...options });
+    formatters.set(key, formatter);
+  }
+  return formatter.format(date);
+}
+
 /** The browser's IANA time zone, or UTC when it names none. */
 export const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
@@ -19,14 +55,13 @@ export const weekdayNames = (weekday: "short" | "long") =>
 
 /** "3:07 PM", in this browser's time zone or in the one given. */
 export const clockTime = (at: string | Date, timeZone?: string) =>
-  new Date(at).toLocaleTimeString([], timeZone === undefined ? CLOCK : { ...CLOCK, timeZone });
+  formatted(timeZone === undefined ? CLOCK : { ...CLOCK, timeZone }, at);
 
 /** "Nov 11, 2026". */
-export const shortDate = (iso: string) => new Date(iso).toLocaleDateString([], SHORT_DATE);
+export const shortDate = (iso: string) => formatted(SHORT_DATE, iso);
 
 /** "Mon 9:00 AM", for a moment in the coming days. */
-export const dayTime = (iso: string) =>
-  new Date(iso).toLocaleString([], { weekday: "short", ...CLOCK });
+export const dayTime = (iso: string) => formatted({ weekday: "short", ...CLOCK }, iso);
 
 /** Whether a moment falls on today, in this browser's time zone. */
 export const isToday = (at: Date) => at.toDateString() === new Date().toDateString();
@@ -36,19 +71,19 @@ export function dayAndTime(iso: string): string {
   const at = new Date(iso);
   const time = clockTime(at);
   if (isToday(at)) return t("statsPeakToday", { time });
-  return t("statsPeakOn", { day: at.toLocaleDateString([], SHORT_DAY), time });
+  return t("statsPeakOn", { day: formatted(SHORT_DAY, at), time });
 }
 
 /** The time today, and the date before today: "Nov 10". */
 export function shortTime(iso: string): string {
   const at = new Date(iso);
-  return isToday(at) ? clockTime(at) : at.toLocaleDateString([], SHORT_DAY);
+  return isToday(at) ? clockTime(at) : formatted(SHORT_DAY, at);
 }
 
 /** The time today, and the date with the time before today: "Nov 10, 2026, 3:07 PM". */
 export function timeOrDate(iso: string): string {
   const at = new Date(iso);
-  return isToday(at) ? clockTime(at) : at.toLocaleString([], { ...SHORT_DATE, ...CLOCK });
+  return isToday(at) ? clockTime(at) : formatted({ ...SHORT_DATE, ...CLOCK }, at);
 }
 
 /** "45 sec", "4 min", "1.5 hr", in the browser's words. */

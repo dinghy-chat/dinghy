@@ -336,6 +336,63 @@ describe("browser tokens", () => {
     });
     expect(response.status).toBe(401);
   });
+
+  const send = (token: string, body: string) =>
+    app.request(`/v1/widget/${a.publicKey}/messages`, {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ clientId: crypto.randomUUID(), body }),
+    });
+
+  test("a send reads its token in the message's own transaction", async () => {
+    const { token } = (await (await newVisitor()).json()) as { token: string };
+    let checkouts = 0;
+    const count = () => {
+      checkouts += 1;
+    };
+    db.$client.on("acquire", count);
+    try {
+      expect((await send(token, "one transaction")).status).toBe(201);
+    } finally {
+      db.$client.off("acquire", count);
+    }
+    // The key's lookup at the door, then the send.
+    expect(checkouts).toBe(2);
+  });
+
+  test("a forged host token is refused before the send opens a transaction", async () => {
+    let checkouts = 0;
+    const count = () => {
+      checkouts += 1;
+    };
+    db.$client.on("acquire", count);
+    try {
+      expect((await send("not.a.signed-token", "forged")).status).toBe(401);
+    } finally {
+      db.$client.off("acquire", count);
+    }
+    // Only the key's lookup at the door.
+    expect(checkouts).toBe(1);
+  });
+
+  test("a send with an expired or unknown token is refused, and writes nothing", async () => {
+    const owner = database.connect("migrator").db;
+    const created = (await (await newVisitor()).json()) as { visitorId: string; token: string };
+    await owner.execute(
+      sql`update visitor set token_used_at = now() - interval '366 days' where id = ${created.visitorId}`,
+    );
+    expect((await send(created.token, "expired")).status).toBe(401);
+    expect((await send("dbt_unknown", "unknown")).status).toBe(401);
+    const rows = await owner
+      .select({ id: conversation.id })
+      .from(conversation)
+      .where(eq(conversation.visitorId, created.visitorId));
+    expect(rows).toEqual([]);
+  });
 });
 
 describe("signing in where the visitor chatted", () => {

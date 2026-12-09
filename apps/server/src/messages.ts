@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { z } from "@hono/zod-openapi";
 import {
   type AnyColumn,
@@ -421,11 +422,28 @@ async function dropDepartedAssignee(tx: Transaction, workspaceId: string, conver
 export async function visitorConversation(
   tx: Transaction,
   workspaceId: string,
-  { visitorId, conversationId }: Extract<Author, { kind: "visitor" }>,
+  author: VisitorAuthor,
   startedPage: string | null,
   team?: { reopenedBy: StatusActor },
 ): Promise<{ id: string; started: "created" | "reopened" | null }> {
-  const [newest] = await tx
+  const [newest] = await newestConversation(tx, workspaceId, author);
+  return takeConversation(tx, workspaceId, author, newest, startedPage, team);
+}
+
+type VisitorAuthor = Extract<Author, { kind: "visitor" }>;
+
+interface NewestConversation {
+  id: string;
+  status: "open" | "closed";
+}
+
+/** The conversation a visitor's message goes to as it stands: their open one first, else the newest. */
+const newestConversation = (
+  tx: Transaction,
+  workspaceId: string,
+  { visitorId, conversationId }: VisitorAuthor,
+) =>
+  tx
     .select({ id: conversation.id, status: conversation.status })
     .from(conversation)
     .where(
@@ -437,6 +455,16 @@ export async function visitorConversation(
     )
     .orderBy(sql`${conversation.status} = 'open' desc`, desc(conversation.createdAt))
     .limit(1);
+
+/** visitorConversation, from the newest conversation already read under the workspace lock. */
+async function takeConversation(
+  tx: Transaction,
+  workspaceId: string,
+  { visitorId, conversationId }: VisitorAuthor,
+  newest: NewestConversation | undefined,
+  startedPage: string | null,
+  team?: { reopenedBy: StatusActor },
+): Promise<{ id: string; started: "created" | "reopened" | null }> {
   if (newest?.status === "open") return { id: newest.id, started: null };
   if (newest !== undefined) {
     const opener = team?.reopenedBy ?? { kind: "visitor", visitorId };
@@ -560,7 +588,16 @@ export async function refusedAccess(
   workspaceId: string,
   author: Author,
 ): Promise<WorkspaceAccess | null> {
-  const found = await workspaceAccess(tx, workspaceId);
+  return refusal(tx, workspaceId, author, await workspaceAccess(tx, workspaceId));
+}
+
+/** The access that refuses this author's message, from the access just read, or null. */
+async function refusal(
+  tx: Transaction,
+  workspaceId: string,
+  author: Author,
+  found: WorkspaceAccess,
+): Promise<WorkspaceAccess | null> {
   const welcome = !writable(found) && (await inWelcomeChat(tx, workspaceId, author));
   const access = welcome ? await welcomeAccess(tx, workspaceId, found) : found;
   return writableFor(access, { welcome }) ? null : access;
@@ -671,20 +708,46 @@ export async function appendMessage(
   limits: Pick<Limits, "mayStore"> = NO_LIMITS,
 ): Promise<{ message: StoredMessage; created: boolean; conversationStarted: boolean }> {
   const seq = await nextSeq(tx, workspaceId);
-  // A statement of its own, after the lock: it sees every change committed before the lock.
-  const refused = await refusedAccess(tx, workspaceId, author);
-  if (refused !== null) throw new WorkspaceClosedError(refused);
-
   const sender =
     author.kind === "visitor"
       ? eq(message.authorVisitorId, author.visitorId)
       : author.kind === "operator"
         ? eq(message.authorOperatorId, author.operatorId)
         : eq(message.authorApiKeyId, author.apiKeyId);
-  const [existing] = await tx
-    .select(messageColumns)
-    .from(message)
-    .where(and(eq(message.workspaceId, workspaceId), sender, eq(message.clientId, input.clientId)));
+  const sameClientId = and(
+    eq(message.workspaceId, workspaceId),
+    sender,
+    eq(message.clientId, input.clientId),
+  );
+  // The access, the retry lookup and a visitor's conversation, in one statement of their own after
+  // the lock: it sees every change committed before the lock, such as a suspension or a change to
+  // read-only, which take the same lock, an original message that committed before this retry got
+  // the lock, and a close or a reopen of the conversation.
+  const newest =
+    author.kind === "visitor"
+      ? sql`(select row_to_json(newest) from (${newestConversation(tx, workspaceId, author)}) as newest)`
+      : sql`null`;
+  const checked = await tx.execute<{
+    access: WorkspaceAccess;
+    existing_id: string | null;
+    newest: NewestConversation | null;
+  }>(
+    sql`select workspace_access(${workspaceId}) as access,
+      (${tx.select({ id: message.id }).from(message).where(sameClientId)}) as existing_id,
+      ${newest} as newest`,
+  );
+  const refused = await refusal(tx, workspaceId, author, checked.rows[0]?.access ?? "deleted");
+  if (refused !== null) throw new WorkspaceClosedError(refused);
+
+  // A retry is rare, so only then does this read the whole original.
+  const existingId = checked.rows[0]?.existing_id ?? null;
+  const [existing] =
+    existingId === null
+      ? []
+      : await tx
+          .select(messageColumns)
+          .from(message)
+          .where(and(eq(message.workspaceId, workspaceId), eq(message.id, existingId)));
   if (existing !== undefined) {
     // A retry after a lost answer must still tell the widget, so this asks whether the original
     // was its conversation's first message. Only a visitor's message starts one.
@@ -734,7 +797,13 @@ export async function appendMessage(
 
   const target =
     author.kind === "visitor"
-      ? await visitorConversation(tx, workspaceId, author, input.page ?? null)
+      ? await takeConversation(
+          tx,
+          workspaceId,
+          author,
+          checked.rows[0]?.newest ?? undefined,
+          input.page ?? null,
+        )
       : { id: author.conversationId, started: null };
   const conversationId = target.id;
   const created = target.started === "created" || input.conversationCreated === true;
@@ -759,9 +828,45 @@ export async function appendMessage(
     ...(input.handoffTo !== undefined && { handoff: { operatorId: input.handoffTo } }),
     ...(mentions.length > 0 && { mentions }),
   };
+  // Made here, so the event's insert can name it in the message's own statement.
+  const messageId = randomUUID();
+  // The payload holds IDs only, so deleting a message removes its text.
+  const noted = tx.$with("noted").as(
+    tx.insert(event).values({
+      workspaceId,
+      seq: messageSeq,
+      kind: "message.created",
+      payload: {
+        messageId,
+        conversationId,
+        fromVisitor: author.kind === "visitor",
+        ...(created ? { conversationCreated: true } : {}),
+        ...(mentions.length > 0 && { mentions }),
+      } satisfies MessagePayload,
+      // A note alerts only the members it mentions, and its visitor never hears of it.
+      needsAlert: isNote ? mentions.length > 0 : (input.alert ?? true),
+      needsWebhook: wantsWebhook(workspaceId),
+    }),
+  );
+  // A note is not activity in the chat, so the inbox keeps the conversation in its place. The
+  // visitor writing ends a snooze, under the lock, so a snooze that races this message cannot hide it.
+  const touched = tx.$with("touched", {}).as(
+    tx
+      .update(conversation)
+      .set({
+        updatedAt: sql`now()`,
+        ...(author.kind === "visitor" && { snoozedAt: null, snoozedUntil: null }),
+      })
+      .where(and(eq(conversation.workspaceId, workspaceId), eq(conversation.id, conversationId)))
+      .getSQL(),
+  );
+  // One statement for the message, its event and the conversation's activity, so the workspace
+  // lock waits on one round trip for the three. Each part writes another table.
   const [row] = await tx
+    .with(...(isNote ? [noted] : [noted, touched]))
     .insert(message)
     .values({
+      id: messageId,
       workspaceId,
       conversationId,
       seq: messageSeq,
@@ -792,33 +897,6 @@ export async function appendMessage(
     });
   }
 
-  // The payload holds IDs only, so deleting a message removes its text.
-  await tx.insert(event).values({
-    workspaceId,
-    seq: messageSeq,
-    kind: "message.created",
-    payload: {
-      messageId: row.id,
-      conversationId,
-      fromVisitor: author.kind === "visitor",
-      ...(created ? { conversationCreated: true } : {}),
-      ...(mentions.length > 0 && { mentions }),
-    } satisfies MessagePayload,
-    // A note alerts only the members it mentions, and its visitor never hears of it.
-    needsAlert: isNote ? mentions.length > 0 : (input.alert ?? true),
-    needsWebhook: wantsWebhook(workspaceId),
-  });
-  // A note is not activity in the chat, so the inbox keeps the conversation in its place. The
-  // visitor writing ends a snooze, under the lock, so a snooze that races this message cannot hide it.
-  if (!isNote) {
-    await tx
-      .update(conversation)
-      .set({
-        updatedAt: sql`now()`,
-        ...(author.kind === "visitor" && { snoozedAt: null, snoozedUntil: null }),
-      })
-      .where(and(eq(conversation.workspaceId, workspaceId), eq(conversation.id, conversationId)));
-  }
   // The operator who answers an unassigned conversation first takes it. A key's reply never does.
   if (assignsReplier && author.kind === "operator") {
     await assignConversation(tx, workspaceId, conversationId, author.operatorId);
@@ -1519,20 +1597,12 @@ export async function listConversations(
     .orderBy(desc(message.seq))
     .limit(1)
     .as("newest");
-  const rows = await tx
-    .select({
-      ...conversationColumns,
-      subject: conversationSubject,
-      hasReadyDraft: hasReadyDraft(operatorId),
-      unread: unreadBy(operatorId),
-      lastBody: previewBody(newest.body, newest.metadata),
-      lastKind: newest.kind,
-      lastAuthorVisitorId: newest.authorVisitorId,
-      lastCreatedAt: newest.createdAt,
-    })
+  // The page first, through conversation_list_idx, so the joins below read its rows only. Joined
+  // in one query, Postgres read the newest message of every conversation with the status, then
+  // sorted them: 190 ms for 35,000 closed ones.
+  const page = tx
+    .select({ id: conversation.id, updatedAt: conversation.updatedAt })
     .from(conversation)
-    .innerJoin(visitor, joinVisitor())
-    .leftJoinLateral(newest, sql`true`)
     .where(
       and(
         eq(conversation.workspaceId, workspaceId),
@@ -1547,7 +1617,28 @@ export async function listConversations(
       ),
     )
     .orderBy(desc(conversation.updatedAt), desc(conversation.id))
-    .limit(limit + 1);
+    .limit(limit + 1)
+    .as("page");
+  const rows = await tx
+    .select({
+      ...conversationColumns,
+      subject: conversationSubject,
+      hasReadyDraft: hasReadyDraft(operatorId),
+      unread: unreadBy(operatorId),
+      lastBody: previewBody(newest.body, newest.metadata),
+      lastKind: newest.kind,
+      lastAuthorVisitorId: newest.authorVisitorId,
+      lastCreatedAt: newest.createdAt,
+    })
+    .from(page)
+    .innerJoin(
+      conversation,
+      and(eq(conversation.workspaceId, workspaceId), eq(conversation.id, page.id)),
+    )
+    .innerJoin(visitor, joinVisitor())
+    .leftJoinLateral(newest, sql`true`)
+    // The page's own columns, so the rows keep its index order with no second sort.
+    .orderBy(desc(page.updatedAt), desc(page.id));
   return {
     conversations: rows
       .slice(0, limit)
@@ -2095,13 +2186,9 @@ export async function searchConversations(
   limit: number,
 ): Promise<(ConversationSummary & { matchCount: number })[]> {
   const pattern = containing(text);
-  // The matches first, so the previews below are read for one page of them only. The trigram index
-  // on (workspace_id, body) serves this. Under row-level security Postgres uses only its workspace
-  // part, because ILIKE is not leakproof, so a search reads its own workspace's messages only.
-  const inMessages = tx
-    .select({ id: message.conversationId })
-    .from(message)
-    .where(and(eq(message.workspaceId, workspaceId), ilike(message.body, pattern)));
+  // The matches first, so the previews below are read for one page of them only. The function
+  // reads the trigram index, which a query under row-level security cannot use for ILIKE.
+  const inMessages = sql`(select message_search_conversations(${pattern}))`;
   const matched = tx
     .select({ id: conversation.id })
     .from(conversation)

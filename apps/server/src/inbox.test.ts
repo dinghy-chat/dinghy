@@ -318,7 +318,10 @@ describe("conversations", () => {
         list[0]?.params,
       );
       const text = plan.rows.map((row) => row["QUERY PLAN"]).join("\n");
-      expect(text).toMatch(/Index Scan Backward using conversation_list_idx/);
+      // The limit sits right on the index scan, so the joins below run for the page only.
+      expect(text).toMatch(
+        /Limit.*\n\s*->\s+Index (Only )?Scan Backward using conversation_list_idx/,
+      );
       expect(text).toMatch(/Index Cond: .*ROW\(updated_at, id\) </);
       expect(text).toMatch(/Index Scan Backward using message_conversation_idx/);
       // The handler's key: one probe of each table's conversation index.
@@ -460,7 +463,10 @@ describe("the assignee filter", () => {
         list[0]?.params,
       );
       const text = plan.rows.map((row) => row["QUERY PLAN"]).join("\n");
-      expect(text).toMatch(/Index Scan Backward using conversation_assignee_list_idx/);
+      // The limit sits right on the index scan, so the joins below run for the page only.
+      expect(text).toMatch(
+        /Limit.*\n\s*->\s+Index (Only )?Scan Backward using conversation_assignee_list_idx/,
+      );
       expect(text).toMatch(/Index Cond: .*ROW\(updated_at, id\) </);
       expect(text).not.toMatch(/Sort/);
     } finally {

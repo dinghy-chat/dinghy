@@ -68,6 +68,36 @@ export async function lastWorkerPass(db: Database): Promise<Date | null> {
 
 export interface Worker {
   stop(): Promise<void>;
+  /** New work may be waiting: an idle worker looks now instead of after its poll. */
+  wake(): void;
+}
+
+/**
+ * An idle loop's wait, which a wake ends early. A wake while the loop works is kept, so the loop
+ * looks once more instead of waiting through work that came in during its pass.
+ */
+function idleWait(stopping: AbortSignal) {
+  let woken = false;
+  let end = () => {};
+  return {
+    wake() {
+      woken = true;
+      end();
+    },
+    async wait(ms: number) {
+      if (!woken && !stopping.aborted) {
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(resolve, ms);
+          end = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+        });
+      }
+      woken = false;
+      end = () => {};
+    },
+  };
 }
 
 interface WorkerOptions {
@@ -126,7 +156,7 @@ const LIFECYCLE_EVERY_MS = MINUTE_MS;
 /** How often the site's hours go from Valkey to Postgres, which is how far behind Postgres can be. */
 const ROLL_UP_EVERY_MS = MINUTE_MS;
 const MAIL_TIMEOUT_MS = 20_000;
-/** How long an idle worker waits before its next pass, unless a finished send wakes it. */
+/** How long an idle loop waits before it looks again, unless a wake ends the wait. */
 const POLL_MS = 2000;
 /** The first wait before a failed alert or file deletion is tried again. */
 const RETRY_MS = 30_000;
@@ -225,7 +255,10 @@ export function startWorker({
     telegram: telegram !== undefined,
     email: mailer !== undefined,
   };
-  let wake = () => {};
+  // The pass makes delivery rows, and the sends go out in a loop of their own, so a burst of new
+  // events never holds back the alerts already made.
+  const passIdle = idleWait(stopping.signal);
+  const sendsIdle = idleWait(stopping.signal);
 
   const send = async (
     plan: Exclude<AlertPlan, { channel: "later" }>,
@@ -306,7 +339,7 @@ export function startWorker({
 
   const removeFile = async (from: ObjectStore, row: ClaimedDeletion) => {
     try {
-      // Bounded, because alerts go out in this same pass, and a stalled store must not hold them.
+      // Bounded, because fan-out runs in this same pass, and a stalled store must not hold it.
       const timeout = AbortSignal.timeout(deleteTimeoutMs);
       await Promise.race([from.delete(row.storageKey, timeout), aborted(timeout)]);
       await finishDeletion(db, row);
@@ -327,7 +360,7 @@ export function startWorker({
         .catch((err) => logger.error({ err, deliveryId: row.id }, "alert could not finish"))
         .finally(() => {
           inFlight.delete(job);
-          wake();
+          sendsIdle.wake();
         });
       inFlight.add(job);
     }
@@ -351,6 +384,8 @@ export function startWorker({
     let busy = false;
     for (let done = 0; done < FAN_OUT_BATCH && !stopping.signal.aborted; done++) {
       if (!(await fanOutOne(db, channels))) break;
+      // Each event's alerts go out at once, not after the rest of the batch.
+      sendsIdle.wake();
       busy = true;
     }
     return busy;
@@ -360,6 +395,7 @@ export function startWorker({
     let busy = false;
     for (let done = 0; done < FAN_OUT_BATCH && !stopping.signal.aborted; done++) {
       if (!(await fanOutWebhooksOne(db))) break;
+      sendsIdle.wake();
       busy = true;
     }
     return busy;
@@ -385,7 +421,7 @@ export function startWorker({
         .catch((err) => logger.error({ err, deliveryId: row.id }, "webhook could not finish"))
         .finally(() => {
           hooksInFlight.delete(job);
-          wake();
+          sendsIdle.wake();
         });
       hooksInFlight.add(job);
     }
@@ -432,8 +468,6 @@ export function startWorker({
       let busy = await stage("fan-out", fanOut);
       busy = (await stage("webhook fan-out", fanOutWebhooks)) || busy;
       if (!stopping.signal.aborted) {
-        busy = (await stage("deliveries", startDeliveries)) || busy;
-        busy = (await stage("webhooks", startWebhooks)) || busy;
         busy = (await stage("file deletions", deleteFiles)) || busy;
         // Each pass, so a removal request's first warning goes out within seconds.
         busy = (await stage("two-factor removal", removalStep)) || busy;
@@ -468,14 +502,18 @@ export function startWorker({
         startSweep();
       }
       await stage("heartbeat", heartbeat);
-      if (busy || stopping.signal.aborted) continue;
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, pollMs);
-        wake = () => {
-          clearTimeout(timer);
-          resolve();
-        };
-      });
+      if (!busy) await passIdle.wait(pollMs);
+    }
+  })();
+
+  const sending = (async () => {
+    while (!stopping.signal.aborted) {
+      const alerts = await stage("deliveries", startDeliveries);
+      // A stop during the claim above must not start webhooks, which do not stop with the worker.
+      if (stopping.signal.aborted) break;
+      const hooks = await stage("webhooks", startWebhooks);
+      // A full set of slots waits for a send to finish, which wakes it.
+      if (!alerts && !hooks) await sendsIdle.wait(pollMs);
     }
   })();
 
@@ -499,14 +537,18 @@ export function startWorker({
   return {
     async stop() {
       stopping.abort(new Error("The worker is stopping"));
-      wake();
+      passIdle.wake();
+      sendsIdle.wake();
       await Promise.race([
-        running.then(() =>
+        Promise.allSettled([running, sending]).then(() =>
           Promise.allSettled([...inFlight, ...hooksInFlight, sweepRun, importing]),
         ),
         delay(STOP_WAIT_MS, undefined, { ref: false }),
       ]);
       logger.info("worker stopped");
+    },
+    wake() {
+      passIdle.wake();
     },
   };
 }

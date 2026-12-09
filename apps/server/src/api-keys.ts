@@ -205,9 +205,12 @@ async function authenticateApiKey(db: Database, token: string): Promise<KeyActor
   });
 }
 
-/** The key is still there and not revoked: a long upload checks this again before it commits. */
-export async function keyStillValid(db: Database, actor: KeyActor): Promise<boolean> {
-  const [row] = await withWorkspace(db, actor.workspaceId, (tx) =>
+/**
+ * The key is still there and not revoked: a long upload checks this again before it commits. In a
+ * transaction of the key's workspace, pass it, so the check takes no second connection.
+ */
+export async function keyStillValid(db: Database | Transaction, actor: KeyActor): Promise<boolean> {
+  const check = (tx: Database | Transaction) =>
     tx
       .select({ id: apiKey.id })
       .from(apiKey)
@@ -217,8 +220,9 @@ export async function keyStillValid(db: Database, actor: KeyActor): Promise<bool
           eq(apiKey.id, actor.apiKeyId),
           isNull(apiKey.revokedAt),
         ),
-      ),
-  );
+      );
+  const [row] =
+    "$client" in db ? await withWorkspace(db, actor.workspaceId, check) : await check(db);
   return row !== undefined;
 }
 

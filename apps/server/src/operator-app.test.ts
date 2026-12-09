@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { brotliDecompressSync, gunzipSync } from "node:zlib";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import { expect, test } from "vitest";
 import type { App } from "./app.ts";
@@ -97,4 +98,64 @@ test("the OAuth consent page opens the app, and no other site may frame it", asy
   expect(response.status).toBe(200);
   expect(response.headers.get("content-type")).toBe("text/html; charset=utf-8");
   expect(response.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+});
+
+test("the stylesheet is sent compressed in the best form the browser takes, with a strong ETag", async () => {
+  const css = await readFile(`${PUBLIC}app.css`);
+  const get = (encoding: string) =>
+    operatorApp().request("/assets/app.css", { headers: { "accept-encoding": encoding } });
+  const br = await get("gzip, deflate, br");
+  expect(br.headers.get("content-encoding")).toBe("br");
+  expect(br.headers.get("vary")).toBe("Accept-Encoding");
+  expect(br.headers.get("x-content-type-options")).toBe("nosniff");
+  expect(brotliDecompressSync(Buffer.from(await br.arrayBuffer())).equals(css)).toBe(true);
+  const gzip = await get("gzip, br;q=0");
+  expect(gzip.headers.get("content-encoding")).toBe("gzip");
+  expect(gunzipSync(Buffer.from(await gzip.arrayBuffer())).equals(css)).toBe(true);
+  const plain = await get("identity");
+  expect(plain.headers.get("content-encoding")).toBeNull();
+  expect(Buffer.from(await plain.arrayBuffer()).equals(css)).toBe(true);
+  const tags = [br, gzip, plain].map((response) => response.headers.get("etag"));
+  expect(tags.every((tag) => tag?.startsWith('"'))).toBe(true);
+  expect(new Set(tags).size).toBe(3);
+});
+
+test("a browser that holds the file gets 304 with no body", async () => {
+  const first = await operatorApp().request("/assets/app.css", {
+    headers: { "accept-encoding": "br" },
+  });
+  const etag = first.headers.get("etag") ?? "";
+  const again = await operatorApp().request("/assets/app.css", {
+    headers: { "accept-encoding": "br", "if-none-match": `W/"other", ${etag}` },
+  });
+  expect(again.status).toBe(304);
+  expect(again.headers.get("etag")).toBe(etag);
+  expect(await again.text()).toBe("");
+  // Another form has its own ETag, so it is sent in full.
+  const plain = await operatorApp().request("/assets/app.css", {
+    headers: { "if-none-match": etag },
+  });
+  expect(plain.status).toBe(200);
+});
+
+test("the page names the stylesheet by its hash, which alone is kept for a year", async () => {
+  const page = await (await operatorApp().request("/")).text();
+  const href = page.match(/href="(\/assets\/app\.css\?v=[\w-]+)"/)?.[1];
+  expect(href).toBeDefined();
+  const versioned = await operatorApp().request(href ?? "");
+  expect(versioned.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+  for (const stale of ["/assets/app.css", "/assets/app.css?v=old"]) {
+    const response = await operatorApp().request(stale);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("public, max-age=300");
+  }
+});
+
+test("an image that is compressed already is sent as it is", async () => {
+  const response = await operatorApp().request("/assets/icon-192.png", {
+    headers: { "accept-encoding": "br, gzip" },
+  });
+  expect(response.headers.get("content-encoding")).toBeNull();
+  expect(response.headers.get("vary")).toBeNull();
+  expect(response.headers.get("etag")).not.toBeNull();
 });

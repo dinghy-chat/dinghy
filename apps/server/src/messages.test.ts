@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
+import { untilWaiting } from "../test/locks.ts";
 import { sendOperatorMessage } from "../test/messages.ts";
 import { type App, createApp } from "./app.ts";
 import { conversation, event, message, operator, workspace, workspaceMember } from "./db/schema.ts";
@@ -182,6 +183,47 @@ describe("sending", () => {
         .where(and(eq(conversation.workspaceId, a.id), eq(conversation.id, first.conversationId))),
     );
     expect(row?.status).toBe("open");
+  });
+
+  test("a message that waits on a close's lock reopens the conversation it closed", async () => {
+    const { token } = await newVisitor();
+    const first = (await (await send(token, "before-close", "one")).json()) as WireMessage;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let closing = () => {};
+    const closed = new Promise<void>((resolve) => {
+      closing = resolve;
+    });
+    // The close takes the workspace lock, then waits before it commits.
+    const close = withWorkspace(db, a.id, async (tx) => {
+      await setConversationStatus(tx, a.id, first.conversationId, "closed", {
+        kind: "operator",
+        operatorId: OPERATOR,
+      });
+      closing();
+      await held;
+    });
+    await closed;
+    const second = send(token, "after-close", "two");
+    await untilWaiting(owner);
+    release();
+    await close;
+    const sent = (await (await second).json()) as WireMessage;
+    // The message read the conversation after the lock, so it saw the close and reopened it.
+    expect(sent.conversationId).toBe(first.conversationId);
+    const [row] = await owner
+      .select({ status: conversation.status })
+      .from(conversation)
+      .where(eq(conversation.id, first.conversationId));
+    expect(row?.status).toBe("open");
+    const lines = await owner
+      .select({ kind: message.kind })
+      .from(message)
+      .where(eq(message.conversationId, first.conversationId))
+      .orderBy(message.seq);
+    expect(lines.map((line) => line.kind)).toEqual(["text", "closed", "reopened", "text"]);
   });
 
   test.each([

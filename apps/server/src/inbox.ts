@@ -1574,11 +1574,10 @@ async function replyWithLink(
  * took a while. Access that ended rolls the transaction back.
  */
 const accessStillHolds =
-  (db: Database, actor: Actor, sessionId: string, workspaceId: string) =>
-  async (tx: Transaction) => {
+  (actor: Actor, sessionId: string, workspaceId: string) => async (tx: Transaction) => {
     const holds =
       actor.kind === "key"
-        ? await keyStillValid(db, actor)
+        ? await keyStillValid(tx, actor)
         : await mayStillRead(tx, sessionId, actor.operatorId, workspaceId);
     if (!holds) throw new AccessEndedError();
   };
@@ -1657,7 +1656,7 @@ export function registerInboxRoutes(app: App, options: InboxOptions & { imageUrl
       linkPreview === undefined || actor.kind !== "operator" || reply.note || uploads === undefined
         ? null
         : previewFromToken(uploads, id, reply.body, linkPreview);
-    const check = accessStillHolds(db, actor, c.get("sessionId"), id);
+    const check = accessStillHolds(actor, c.get("sessionId"), id);
     const outcome =
       link === null || uploads === undefined
         ? await inbox.reply(id, actor, conversationId, reply)
@@ -1685,7 +1684,7 @@ export function registerInboxRoutes(app: App, options: InboxOptions & { imageUrl
         async (tx) => (await findConversation(tx, id, conversationId)) !== null,
       );
       if (!exists) return c.json(NOT_FOUND, 404);
-      const check = accessStillHolds(db, actor, c.get("sessionId"), id);
+      const check = accessStillHolds(actor, c.get("sessionId"), id);
       const outcome = await uploads
         .receive(
           c.req.raw,

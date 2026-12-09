@@ -153,16 +153,23 @@ export const isLessMotion = () => lessMotion.matches;
 
 /** The most time one frame may move the art, so a frame after a pause does not jump. */
 const MAX_FRAME_S = 0.05;
+/**
+ * The art moves in whole pixels, so 30 frames a second look the same as a screen's 60 or 120, at a
+ * half or a quarter of the drawing.
+ */
+const FRAME_MS = 1000 / 30;
+/** Animation frames come a little early or late, so a frame nearly due draws, not the one after. */
+const FRAME_SLACK_MS = 2;
 
 /**
- * Calls `frame` on each animation frame with the seconds since the last. It sleeps while the tab is
- * in the background, the canvas is hidden or motion is reduced, so a still pane costs nothing.
- * `redraw` draws once more, and keeps drawing for `forMs` even with less motion, as for a squawk.
+ * Calls `frame` at most every FRAME_MS, on an animation frame, with the seconds since the last. It
+ * sleeps while the tab is in the background, the canvas is hidden or motion is reduced, so a still
+ * pane costs nothing. `redraw` draws once more, and keeps drawing for `forMs` even with less
+ * motion, as for a squawk.
  */
 export function animate(
   canvas: HTMLCanvasElement,
   frame: (deltaS: number, now: number) => void,
-  frameMs = 0,
 ): { redraw(forMs?: number): void; stop(): void } {
   let stopped = false;
   let raf = 0;
@@ -172,7 +179,7 @@ export function animate(
   const isShown = () => inView && document.visibilityState === "visible";
   const step = (now: number) => {
     const isAwake = isShown() && (!lessMotion.matches || now < busyUntil);
-    if (!isAwake || now - last >= frameMs) {
+    if (!isAwake || now - last >= FRAME_MS - FRAME_SLACK_MS) {
       frame(Math.min(MAX_FRAME_S, (now - last) / 1000), now);
       last = now;
     }

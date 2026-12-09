@@ -324,6 +324,8 @@ const contextRoute = createRoute({
 
 /** A tab's random ID, made by the loader and kept only in the page's memory. */
 const TAB_ID = z.string().regex(/^[a-z0-9]{6,32}$/);
+/** Room for a host site's signed token with its attributes, in characters. */
+const BEAT_TOKEN_MAX = 16_384;
 
 const beatRoute = createRoute({
   method: "post",
@@ -331,7 +333,7 @@ const beatRoute = createRoute({
   security: VISITOR_TOKEN,
   summary: "Say that a tab of the site is open, for the operators' live view",
   description:
-    "The loader sends this when the page loads and once a minute while the tab is visible, with or without a token. It sets no cookie and stores no ID in the browser: the tab's ID lives in the page's memory. The server looks up the country of the request's address and drops the address, and keeps the tab only in Valkey, for 90 seconds after its last beat. For a visitor with a token, it saves the country and time zone on the visitor.",
+    "The loader sends this when the page loads and once a minute while the tab is visible, with or without a token. It sends the body as `text/plain` with the token inside it, which a browser sends without a CORS preflight; a bearer token and `application/json` work too. It sets no cookie and stores no ID in the browser: the tab's ID lives in the page's memory. The server looks up the country of the request's address and drops the address, and keeps the tab only in Valkey, for 90 seconds after its last beat. For a visitor with a token, it saves the country and time zone on the visitor.",
   request: {
     params,
     body: {
@@ -346,6 +348,8 @@ const beatRoute = createRoute({
             referrer: z.string().max(4096).optional(),
             // IANA, as the browser gives it.
             timeZone: z.string().max(64).optional(),
+            // The visitor's token, in place of the Authorization header.
+            token: z.string().max(BEAT_TOKEN_MAX).nullish(),
           }),
         },
       },
@@ -758,6 +762,12 @@ function messageView(
   };
 }
 
+/** A send's token named no visitor, which the route answers with a 401. */
+const UNKNOWN_TOKEN = Symbol("unknown token");
+
+/** Messages a stream sends per read. */
+const STREAM_PAGE = 100;
+
 const UNAUTHORIZED = failure("unauthorized", "The token is not valid.");
 
 const ORIGIN_NOT_ALLOWED = failure("origin_not_allowed", "This site may not use this workspace.");
@@ -810,7 +820,9 @@ function widgetAccess(db: Database, ownOrigin: string | undefined, sites: SiteSi
     if (c.req.method === "OPTIONS") {
       c.header("access-control-allow-methods", "GET, POST, PATCH");
       c.header("access-control-allow-headers", "authorization, content-type");
-      c.header("access-control-max-age", "600");
+      // A day, though browsers keep it for less: the answer never changes, and the actual request
+      // checks the site again, so a site removed meanwhile still gets no answer it can read.
+      c.header("access-control-max-age", "86400");
       return c.body(null, 204);
     }
     c.set("workspace", found);
@@ -822,8 +834,8 @@ function widgetAccess(db: Database, ownOrigin: string | undefined, sites: SiteSi
  * Finds or updates a signed-in visitor. The first request for a user creates its row. The token's
  * fields are a write at its issue time, so an older tab's token never overwrites newer data.
  */
-function signedInVisitor(
-  db: Database,
+async function signedInVisitor(
+  tx: Transaction,
   workspaceId: string,
   { userId, name, email, attributes, issuedAt }: HostIdentity,
 ): Promise<string> {
@@ -832,12 +844,8 @@ function signedInVisitor(
     ...(email !== undefined && { email }),
     ...(attributes !== undefined && { attributes }),
   };
-  return withWorkspace(
-    db,
-    workspaceId,
-    async (tx) =>
-      (await upsertContactAndRecheck(tx, workspaceId, userId, fields, issuedAt * 1000)).visitorId,
-  );
+  return (await upsertContactAndRecheck(tx, workspaceId, userId, fields, issuedAt * 1000))
+    .visitorId;
 }
 
 interface Identified {
@@ -876,64 +884,83 @@ export function widgetToken(authorization: string | undefined): WidgetToken {
  * expired. Each use renews it, with one write a day at most, unless `renew` is false.
  */
 async function browserVisitor(
-  db: Database,
+  tx: Transaction,
   workspaceId: string,
   token: string,
   renew = true,
 ): Promise<string | null> {
-  const tokenHash = sha256Hex(token);
-  return withWorkspace(db, workspaceId, async (tx) => {
-    const [row] = await tx
-      .select({
-        id: visitor.id,
-        stale: sql<boolean>`${visitor.tokenUsedAt} < now() - interval '1 day'`,
-      })
-      .from(visitor)
-      .where(
-        and(
-          eq(visitor.workspaceId, workspaceId),
-          eq(visitor.tokenHash, tokenHash),
-          gt(visitor.tokenUsedAt, sql`now() - interval '1 year'`),
-        ),
-      );
-    if (row === undefined) return null;
-    if (renew && row.stale) {
-      await tx
-        .update(visitor)
-        .set({ tokenUsedAt: sql`now()` })
-        .where(and(eq(visitor.workspaceId, workspaceId), eq(visitor.id, row.id)));
-    }
-    return row.id;
-  });
+  const [row] = await tx
+    .select({
+      id: visitor.id,
+      stale: sql<boolean>`${visitor.tokenUsedAt} < now() - interval '1 day'`,
+    })
+    .from(visitor)
+    .where(
+      and(
+        eq(visitor.workspaceId, workspaceId),
+        eq(visitor.tokenHash, sha256Hex(token)),
+        gt(visitor.tokenUsedAt, sql`now() - interval '1 year'`),
+      ),
+    );
+  if (row === undefined) return null;
+  if (renew && row.stale) {
+    await tx
+      .update(visitor)
+      .set({ tokenUsedAt: sql`now()` })
+      .where(and(eq(visitor.workspaceId, workspaceId), eq(visitor.id, row.id)));
+  }
+  return row.id;
 }
 
-async function authenticate(
-  db: Database,
+/** A token whose signature and workspace check out, before any database work. */
+type CheckedToken =
+  | { kind: "browser" | "link"; value: string }
+  | { kind: "host"; identity: NonNullable<Awaited<ReturnType<typeof verifyHostToken>>> };
+
+/**
+ * Checks what a token proves without the database, so a forged, expired or foreign token costs no
+ * transaction and takes none of the workspace's turns. Null when it can prove nothing.
+ */
+async function checkToken(
   found: WidgetWorkspace,
   publicKey: string,
   { value, kind }: WidgetToken,
-): Promise<Identified | null> {
+): Promise<CheckedToken | null> {
   switch (kind) {
     case null:
       return null;
+    case "browser":
+      return { kind, value };
+    case "link":
+      return chatLinkWorkspace(value) === found.id ? { kind, value } : null;
+    case "host": {
+      const identity = await verifyHostToken(value, found.signingSecret, publicKey);
+      return identity === null ? null : { kind, identity };
+    }
+  }
+}
+
+/** The visitor behind a checked token, or null when the database knows no such visitor. */
+async function authenticate(
+  tx: Transaction,
+  found: WidgetWorkspace,
+  token: CheckedToken,
+): Promise<Identified | null> {
+  switch (token.kind) {
     case "browser": {
-      const visitorId = await browserVisitor(db, found.id, value);
+      const visitorId = await browserVisitor(tx, found.id, token.value);
       return visitorId === null ? null : { visitorId, signedIn: false };
     }
     case "link": {
-      if (chatLinkWorkspace(value) !== found.id) return null;
-      const link = await withWorkspace(db, found.id, (tx) => chatLinkVisitor(tx, found.id, value));
+      const link = await chatLinkVisitor(tx, found.id, token.value);
       return link === null ? null : { visitorId: link.visitorId, signedIn: false, link: true };
     }
-    case "host": {
-      const identity = await verifyHostToken(value, found.signingSecret, publicKey);
-      if (identity === null) return null;
+    case "host":
       return {
-        visitorId: await signedInVisitor(db, found.id, identity),
+        visitorId: await signedInVisitor(tx, found.id, token.identity),
         signedIn: true,
-        expiresAt: identity.expiresAt,
+        expiresAt: token.identity.expiresAt,
       };
-    }
   }
 }
 
@@ -947,7 +974,12 @@ async function knownVisitor(
   publicKey: string,
   { value, kind }: WidgetToken,
 ): Promise<string | null | undefined> {
-  if (kind === "browser") return (await browserVisitor(db, found.id, value)) ?? undefined;
+  if (kind === "browser") {
+    const visitorId = await withWorkspace(db, found.id, (tx) =>
+      browserVisitor(tx, found.id, value),
+    );
+    return visitorId ?? undefined;
+  }
   if (kind !== "host") return undefined;
   const identity = await verifyHostToken(value, found.signingSecret, publicKey);
   if (identity === null) return undefined;
@@ -961,26 +993,35 @@ async function knownVisitor(
 }
 
 /**
- * A read-only check of a token that already identified this stream's visitor. It writes nothing,
- * or an older tab's token would overwrite newer user data on every wake.
+ * Whether a stream's client may still read, from current data in the read's own transaction: the
+ * key still opens an active workspace, the site is still allowed, and the token still works. It
+ * writes nothing, or an older tab's token would overwrite newer user data on every wake.
  */
-async function stillValid(
-  db: Database,
-  found: WidgetWorkspace,
+async function mayStillRead(
+  tx: Transaction,
+  workspaceId: string,
   publicKey: string,
+  origin: string,
+  identified: Identified,
   { value, kind }: WidgetToken,
 ): Promise<boolean> {
+  const result = await tx.execute<{
+    id: string;
+    allowed_origins: string[];
+    signing_secret: string;
+  }>(sql`select * from widget_workspace(${publicKey})`);
+  const current = result.rows[0];
+  if (current?.id !== workspaceId) return false;
+  if (!identified.link && !current.allowed_origins.includes(origin)) return false;
   switch (kind) {
     case null:
       return false;
     case "browser":
-      return (await browserVisitor(db, found.id, value, false)) !== null;
+      return (await browserVisitor(tx, workspaceId, value, false)) !== null;
     case "link":
-      return (
-        (await withWorkspace(db, found.id, (tx) => chatLinkVisitor(tx, found.id, value))) !== null
-      );
+      return (await chatLinkVisitor(tx, workspaceId, value)) !== null;
     case "host":
-      return (await verifyHostToken(value, found.signingSecret, publicKey)) !== null;
+      return (await verifyHostToken(value, current.signing_secret, publicKey)) !== null;
   }
 }
 
@@ -1331,23 +1372,27 @@ export function registerWidgetRoutes(
     messageView(uploads, urls, workspaceId, senders, message);
 
   /** A page of the visitor's messages, with the authors of its replies. */
-  const readPage = (
+  const pageOf = async (
+    tx: Transaction,
     workspaceId: string,
     visitorId: string,
     after: Cursor | undefined,
     limit: number,
-  ) =>
-    withWorkspace(db, workspaceId, async (tx) => {
-      const page = await listVisitorMessages(tx, workspaceId, visitorId, after, limit);
-      return { ...page, senders: await sendersOf(tx, urls, workspaceId, page.messages) };
-    });
+  ) => {
+    const page = await listVisitorMessages(tx, workspaceId, visitorId, after, limit);
+    return { ...page, senders: await sendersOf(tx, urls, workspaceId, page.messages) };
+  };
 
   /**
    * The visitor behind the request's token, or null, which each route answers with its own 401.
    * Not a middleware, because creating a visitor needs no token.
    */
-  const identify = <P extends string, I extends Input>(c: Context<AppEnv, P, I>) =>
-    authenticate(db, c.get("workspace"), c.req.param("key") ?? "", c.get("widgetToken"));
+  const identify = async <P extends string, I extends Input>(c: Context<AppEnv, P, I>) => {
+    const found = c.get("workspace");
+    const checked = await checkToken(found, c.req.param("key") ?? "", c.get("widgetToken"));
+    if (checked === null) return null;
+    return withWorkspace(db, found.id, (tx) => authenticate(tx, found, checked));
+  };
 
   app.use("/v1/widget/:key/*", widgetAccess(db, ownOrigin, sites));
   // After the access check, so a refusal here also carries the CORS headers the browser needs.
@@ -1391,12 +1436,15 @@ export function registerWidgetRoutes(
 
   app.openapi(sendMessageRoute, async (c) => {
     const found = c.get("workspace");
-    const identified = await identify(c);
-    if (identified === null) return c.json(UNAUTHORIZED, 401);
+    const checked = await checkToken(found, c.req.param("key"), c.get("widgetToken"));
+    if (checked === null) return c.json(UNAUTHORIZED, 401);
     const ipHash = hashIp(ipSecret, found.id, c.get("clientIp"));
+    // One transaction from the token to the message, so a send costs one round of begin and commit.
     const result = await catchInvalidQuote(
       catchClosed(
         withWorkspace(db, found.id, async (tx) => {
+          const identified = await authenticate(tx, found, checked);
+          if (identified === null) return UNKNOWN_TOKEN;
           if (await isBlocked(tx, found.id, identified, ipHash)) return null;
           await noteVisitorAddress(tx, found.id, identified.visitorId, ipHash);
           const { page, outboundIds, button, pageCampaign, ...input } = c.req.valid("json");
@@ -1411,7 +1459,7 @@ export function registerWidgetRoutes(
             fromPage !== null && pageCampaign?.button !== undefined
               ? { outboundMessageId: fromPage, index: pageCampaign.button }
               : button;
-          return appendVisitorReply(
+          const appended = await appendVisitorReply(
             tx,
             found.id,
             { kind: "visitor", visitorId: identified.visitorId },
@@ -1421,16 +1469,18 @@ export function registerWidgetRoutes(
               button: pressed,
             },
           );
+          return { ...appended, visitorId: identified.visitorId };
         }),
       ),
     );
+    if (result === UNKNOWN_TOKEN) return c.json(UNAUTHORIZED, 401);
     if (result instanceof InvalidReplyToError) return c.json(INVALID_REPLY_TO, 400);
     // Closed since the check at the door: the same answer as an unknown key.
     if (result instanceof WorkspaceClosedError) return c.json(ORIGIN_NOT_ALLOWED, 403);
     if (result === null) return c.json(BLOCKED, 403);
     // After the commit. A lost signal only delays delivery, because a stream reads from Postgres.
     if (result.created) {
-      wakeConversation(live, found.id, identified.visitorId);
+      wakeConversation(live, found.id, result.visitorId);
     }
     return c.json(
       {
@@ -1502,15 +1552,15 @@ export function registerWidgetRoutes(
       notices: (notice) => notice,
       expiresAt,
       after: after === undefined ? undefined : parseCursor(after),
-      authorized: async () => {
-        // Current data, so a changed origin list or signing secret ends the stream.
-        const current = await widgetWorkspace(db, key);
-        if (current === null) return false;
-        if (!identified.link && !current.allowedOrigins.includes(origin)) return false;
-        return stillValid(db, current, key, token);
-      },
       read: async (position) => {
-        const page = await readPage(found.id, visitorId, position, 100);
+        // Checked again before each page, in the page's own transaction, from current data: a
+        // changed origin list or signing secret, a closed workspace or a dead token ends the stream.
+        const page = await withWorkspace(db, found.id, async (tx) =>
+          (await mayStillRead(tx, found.id, key, origin, identified, token))
+            ? pageOf(tx, found.id, visitorId, position, STREAM_PAGE)
+            : null,
+        );
+        if (page === null) return null;
         return {
           ...page,
           items: page.messages.map((message) => ({
@@ -1528,11 +1578,14 @@ export function registerWidgetRoutes(
     const identified = await identify(c);
     if (identified === null) return c.json(UNAUTHORIZED, 401);
     const { after, limit } = c.req.valid("query");
-    const page = await readPage(
-      found.id,
-      identified.visitorId,
-      after === undefined ? undefined : parseCursor(after),
-      limit,
+    const page = await withWorkspace(db, found.id, (tx) =>
+      pageOf(
+        tx,
+        found.id,
+        identified.visitorId,
+        after === undefined ? undefined : parseCursor(after),
+        limit,
+      ),
     );
     return c.json(
       {
@@ -1739,10 +1792,22 @@ export function registerWidgetRoutes(
   // Workspaces this process knows an allowed site has loaded, so a beat writes that once.
   const seenWidget = new Set<string>();
 
+  // The loader sends its beat as text/plain, which needs no CORS preflight, so the beat costs one
+  // request and not two. The body is the same JSON, and the route reads it as JSON. A loader cached
+  // from before sends application/json with a bearer token, which still works.
+  app.use("/v1/widget/:key/beat", async (c, next) => {
+    if (c.req.header("content-type")?.toLowerCase().startsWith("text/plain")) {
+      const headers = new Headers(c.req.raw.headers);
+      headers.set("content-type", "application/json");
+      c.req.raw = new Request(c.req.raw, { headers });
+    }
+    await next();
+  });
+
   app.openapi(beatRoute, async (c) => {
     const found = c.get("workspace");
-    const token = c.get("widgetToken");
-    const { tab, page, title, referrer, timeZone } = c.req.valid("json");
+    const { tab, page, title, referrer, timeZone, token: sent } = c.req.valid("json");
+    const token: WidgetToken = sent ? { value: sent, kind: tokenKind(sent) } : c.get("widgetToken");
     const path = sitePage(page, c.req.header("origin"));
     const nothing = { ok: true as const, waiting: 0, pages: [] };
     // A chat link's page is this server's, not the site's.
