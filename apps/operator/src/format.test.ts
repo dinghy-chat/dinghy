@@ -1,5 +1,13 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { clockTime, dayAndTime, dayTime, shortDate, shortTime, timeOrDate } from "./format.ts";
+import {
+  clockTime,
+  dayAndTime,
+  dayTime,
+  MINUTE_MS,
+  shortDate,
+  shortTime,
+  timeOrDate,
+} from "./format.ts";
 import { t } from "./text.ts";
 
 const AT = "2025-03-04T15:07:00Z";
@@ -51,20 +59,25 @@ test("a bad date reads as the Date methods say, and does not throw", () => {
   }
 });
 
-test("a tab open across a change of the computer's time zone shows the new zone", () => {
+test("a tab open across a change of the computer's time zone shows the new zone within a minute", () => {
   const zone = process.env.TZ;
+  // From the real time, as the cache checked the zone at that time in the tests before.
+  vi.useFakeTimers({ now: Date.now(), toFake: ["Date"] });
+  // Each pair shares its offsets in January and July, and changes its clocks on other dates.
+  const moves = [
+    ["Asia/Tokyo", "America/New_York", AT],
+    ["America/Denver", "America/Phoenix", "2025-07-15T12:00:00Z"],
+    ["Europe/Athens", "Africa/Cairo", "2026-04-10T12:00:00Z"],
+  ];
   try {
-    process.env.TZ = "Asia/Tokyo";
-    expect(clockTime(AT)).toBe(new Date(AT).toLocaleTimeString([], CLOCK));
-    process.env.TZ = "America/New_York";
-    expect(clockTime(AT)).toBe(new Date(AT).toLocaleTimeString([], CLOCK));
-    // Denver in winter and Phoenix all year are both 7 hours behind UTC.
-    const winter = "2025-01-15T12:00:00Z";
-    const summer = "2025-07-15T12:00:00Z";
-    process.env.TZ = "America/Denver";
-    expect(clockTime(winter)).toBe(new Date(winter).toLocaleTimeString([], CLOCK));
-    process.env.TZ = "America/Phoenix";
-    expect(clockTime(summer)).toBe(new Date(summer).toLocaleTimeString([], CLOCK));
+    for (const [from, to, at] of moves) {
+      process.env.TZ = from;
+      vi.advanceTimersByTime(MINUTE_MS);
+      expect(clockTime(at)).toBe(new Date(at).toLocaleTimeString([], CLOCK));
+      process.env.TZ = to;
+      vi.advanceTimersByTime(MINUTE_MS);
+      expect(clockTime(at)).toBe(new Date(at).toLocaleTimeString([], CLOCK));
+    }
   } finally {
     if (zone === undefined) delete process.env.TZ;
     else process.env.TZ = zone;

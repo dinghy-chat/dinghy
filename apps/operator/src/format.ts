@@ -11,6 +11,11 @@ const SHORT_DATE: Intl.DateTimeFormatOptions = { month: "short", day: "numeric",
 // Making a formatter costs about as much as formatting a few hundred dates, and a thread or the
 // inbox list formats a time for every row, so each set of options keeps one formatter.
 const formatters = new Map<string, Intl.DateTimeFormat>();
+// A formatter keeps the time zone it was made in. Reading the zone's name costs a formatter, so the
+// cache checks it once a minute, and a tab open across a change of the computer's zone follows it.
+const ZONE_CHECK_MS = MINUTE_MS;
+let zone = "";
+let zoneCheckedAt = Number.NEGATIVE_INFINITY;
 
 /**
  * A moment in the browser's words for these options, with one formatter per set of options. A bad
@@ -19,11 +24,16 @@ const formatters = new Map<string, Intl.DateTimeFormat>();
 function formatted(options: Intl.DateTimeFormatOptions, at: string | Date): string {
   const date = new Date(at);
   if (Number.isNaN(date.getTime())) return String(date);
-  // With the zone's offsets in winter and summer, which tell apart two zones that share an offset
-  // for part of the year, so a tab open across a change of the computer's time zone follows it.
-  const year = date.getFullYear();
-  const zone = `${new Date(year, 0, 1).getTimezoneOffset()}/${new Date(year, 6, 1).getTimezoneOffset()}`;
-  const key = `${zone} ${JSON.stringify(options)}`;
+  const now = Date.now();
+  if (now - zoneCheckedAt >= ZONE_CHECK_MS) {
+    zoneCheckedAt = now;
+    const current = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (current !== zone) {
+      zone = current;
+      formatters.clear();
+    }
+  }
+  const key = JSON.stringify(options);
   let formatter = formatters.get(key);
   if (formatter === undefined) {
     formatter = new Intl.DateTimeFormat([], options);

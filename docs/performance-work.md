@@ -271,7 +271,7 @@ time for each row.
 
 | Item | Status | Notes |
 |---|---|---|
-| One date formatter per set of options | done | `format.ts`. The same text, tested against the browser's own methods. A bad date still reads "Invalid Date", where a formatter throws. |
+| One date formatter per set of options | done | `format.ts`. The same text, tested against the browser's own methods. A bad date still reads "Invalid Date", where a formatter throws. The cache reads the time zone's name once a minute and empties when it changes, so a tab follows a move of the computer's zone. Keys made of offsets could not tell some zones apart, such as Athens and Cairo. |
 | Code splitting | dropped | Tried and measured: `app.js` fell from 413 to 230 KB gzipped, but 11 shared chunks load with it. The cold transfer fell only from 510 to 466 KB, the cold first row from 690 to 636 ms, and a warm one did not change. A tab open across a release would fail to load a chunk. React, Tiptap and the text table, which the inbox needs, are over half of the bundle. The patch is not kept. |
 | One bootstrap request | todo | The app waits for `/meta` and `/me` before it asks for the lists, so the first row comes after two round trips: 353 ms at 50 ms latency against 195 ms. A bootstrap request would save one round trip, and it needs a new endpoint that repeats the others. |
 | Reloads on a stream's `ready` | todo | Each `ready` reloads the conversations, the team and the campaigns, and the first also `me`, the labels and the saved replies: 6 requests per tab open. A stream ends after 13 to 15 minutes and when the tab hides, so the reload repeats. On a stream that resumed from its cursor, replay covers the events. It does not cover what the stream sends only as a notice, such as receipts, or what changes with no event, such as a visitor's online state, which the reload refreshes now. Skipping it needs that audit first. |
@@ -294,6 +294,14 @@ Measured back to back, 7 runs each, two rounds:
 | Thread switch | 34 and 29 ms | 26 and 25 ms |
 | Script time of a thread switch | 26 and 24 ms | 19 and 18 ms |
 | Thread switch, slow CPU | 99 and 93 ms | 84 and 81 ms |
+
+Measured again after the branch review, with the mouse click and the zone check, 7 runs each:
+
+| Metric | Before | After |
+|---|---|---|
+| Thread switch | 30 and 29 ms | 28 and 26 ms |
+| Script time of a thread switch | 26 and 24 ms | 20 and 18 ms |
+| Thread switch, slow CPU | 105 and 98 ms | 82 and 76 ms |
 
 Review by Gemini 4 Neon (commit 51b208d): not satisfied. It agreed with dropping code splitting,
 the asset cache, the per-key loader and the thread cache, and with the open product decision.
