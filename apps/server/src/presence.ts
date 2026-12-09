@@ -185,6 +185,9 @@ export function createVisitorPresence(
   const renew = () =>
     write(async (client) => {
       const now = Date.now();
+      // Counted when the commands go out: an open or a close during the round trip changes the map
+      // after SCARD ran, and would look like a lost set.
+      const held = streams.size;
       const [, , , , size] =
         (await client
           .multi()
@@ -194,7 +197,7 @@ export function createVisitorPresence(
           .pexpire(ownKey, ttlMs)
           .scard(ownKey)
           .exec()) ?? [];
-      const isMissing = size?.[1] !== streams.size;
+      const isMissing = size?.[1] !== held;
       if (isStale || isMissing) {
         isStale = false;
         await rewrite(client);

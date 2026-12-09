@@ -58,6 +58,13 @@ test("a tab open across a change of the computer's time zone shows the new zone"
     expect(clockTime(AT)).toBe(new Date(AT).toLocaleTimeString([], CLOCK));
     process.env.TZ = "America/New_York";
     expect(clockTime(AT)).toBe(new Date(AT).toLocaleTimeString([], CLOCK));
+    // Denver in winter and Phoenix all year are both 7 hours behind UTC.
+    const winter = "2025-01-15T12:00:00Z";
+    const summer = "2025-07-15T12:00:00Z";
+    process.env.TZ = "America/Denver";
+    expect(clockTime(winter)).toBe(new Date(winter).toLocaleTimeString([], CLOCK));
+    process.env.TZ = "America/Phoenix";
+    expect(clockTime(summer)).toBe(new Date(summer).toLocaleTimeString([], CLOCK));
   } finally {
     if (zone === undefined) delete process.env.TZ;
     else process.env.TZ = zone;

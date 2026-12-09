@@ -19,8 +19,11 @@ const formatters = new Map<string, Intl.DateTimeFormat>();
 function formatted(options: Intl.DateTimeFormatOptions, at: string | Date): string {
   const date = new Date(at);
   if (Number.isNaN(date.getTime())) return String(date);
-  // With the offset, so a tab open across a change of the computer's time zone follows it.
-  const key = `${date.getTimezoneOffset()} ${JSON.stringify(options)}`;
+  // With the zone's offsets in winter and summer, which tell apart two zones that share an offset
+  // for part of the year, so a tab open across a change of the computer's time zone follows it.
+  const year = date.getFullYear();
+  const zone = `${new Date(year, 0, 1).getTimezoneOffset()}/${new Date(year, 6, 1).getTimezoneOffset()}`;
+  const key = `${zone} ${JSON.stringify(options)}`;
   let formatter = formatters.get(key);
   if (formatter === undefined) {
     formatter = new Intl.DateTimeFormat([], options);

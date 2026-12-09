@@ -314,10 +314,12 @@ describe("visitor presence", () => {
         ).then((found) => found.filter((key) => key !== null)),
       );
     if (held === undefined) throw new Error("The visitor's set is missing");
-    // As after a Valkey restart, then a new visitor's stream before the next renewal.
-    await client.del(held);
+    // As after a Valkey restart, then a new visitor's stream before the next renewal. Both go out
+    // on one connection before any timer runs, so no renewal comes between them.
+    const deleted = client.del(held);
     const newer = randomUUID();
     const next = presence.open(workspace, newer);
+    await deleted;
     await wait(120);
     expect(await presence.online(workspace, newer)).toBe(true);
     expect(await presence.online(workspace, earlier)).toBe(true);
