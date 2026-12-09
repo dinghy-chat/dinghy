@@ -100,7 +100,7 @@ Review by Gemini 4 Neon (commit 5c103ff): satisfied with changes. What was done 
 | No test that a plain-text beat from a site that is not allowed gets refused | Added: it gets 403 and records no tab. |
 | Stale draft spread in `thread.tsx` | Not changed: `setDraft` now updates from the latest drafts, which covers the case. |
 | The first `ready` of the operator stream reloads every list | Declined: the lists load before the stream starts, so the reload picks up events between the two. Without it, a change in that gap is lost. |
-| Unhashed `widget.js`, unminified `app.css`, widget keystroke state, `reading.ts`, `compose.ts` merge | Todo: open items for a later pass. |
+| Unhashed `widget.js`, unminified `app.css`, widget keystroke state, `reading.ts`, `compose.ts` merge | `widget.js` and `app.css` done, keystrokes dropped, in the table further down. `reading.ts` and the `compose.ts` merge: todo. |
 | Noisy neighbour and operator fan-out benchmarks before phases 2 and 3 | Todo. |
 
 ### Phase 2: the chat path
@@ -144,7 +144,7 @@ Review by Gemini 4 Neon (commit 2aad4be): satisfied with changes. It found every
 |---|---|
 | A forged or expired host token, or a foreign chat link, opened a transaction and took a workspace turn before its in-memory check refused it | Fixed: `checkToken` runs before the transaction. Tested: a forged token takes no connection. |
 | Reads take the same 3 turns as writes, so a send burst delays stream reads; the worst wait is 5 s for a turn plus 5 s for a connection | Fixed: the three streams read in a read-only transaction with its own 3 turns (`readWorkspace`). Tested: a read in a workspace whose sends queue on its row lock answers at once. The turn's wait still does not count against the pool's: pg takes no shorter timeout per call, and a connect it gives up on still takes a connection later. |
-| No test that a host token's contact update rolls back with a refused send, that a rotated signing secret ends a stream, or that a turn timeout answers 503 | Todo. |
+| No test that a host token's contact update rolls back with a refused send, that a rotated signing secret ends a stream, or that a turn timeout answers 503 | Added: each test fails when the code it covers is broken. |
 
 ### Phase 3: database reads
 

@@ -9,6 +9,7 @@ import { DATABASE_URL } from "../test/env.ts";
 import { type AppOptions, createApp, openApiDocument } from "./app.ts";
 import * as schema from "./db/schema.ts";
 import { workerHeartbeat } from "./db/schema.ts";
+import { inTurn, WORKSPACE_CONNECTIONS } from "./db/workspace-turns.ts";
 import { ERROR_CODES } from "./errors.ts";
 import { startWorker } from "./worker.ts";
 
@@ -201,6 +202,33 @@ describe("/v1", () => {
       taken.release();
     }
     expect((await instance.request("/v1/read")).status).toBe(200);
+    await pool.end();
+  });
+
+  test("a request that waits too long for its workspace's turn gets a 503 busy", async () => {
+    const pool = new pg.Pool({ connectionString: DATABASE_URL, connectionTimeoutMillis: 100 });
+    const workspaceId = crypto.randomUUID();
+    const instance = app();
+    instance.get("/v1/turn", async (c) =>
+      c.json(await inTurn(pool, workspaceId, "write", async () => "ran")),
+    );
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const running = Array.from({ length: WORKSPACE_CONNECTIONS }, () =>
+      inTurn(pool, workspaceId, "write", () => held),
+    );
+    try {
+      const response = await instance.request("/v1/turn");
+      expect(response.status).toBe(503);
+      expect(response.headers.get("retry-after")).toBe("1");
+      expect(((await response.json()) as { error: { code: string } }).error.code).toBe("busy");
+    } finally {
+      release();
+      await Promise.all(running);
+    }
+    expect((await instance.request("/v1/turn")).status).toBe(200);
     await pool.end();
   });
 
