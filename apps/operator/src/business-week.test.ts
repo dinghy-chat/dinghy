@@ -18,14 +18,7 @@ test("a break splits the day's longest range around an hour off, on the hour", (
   ]);
 });
 
-test("a day of short ranges opens again an hour after it closes", () => {
-  expect(withBreak([["09:00", "11:00"]])).toEqual([
-    ["09:00", "11:00"],
-    ["12:00", "24:00"],
-  ]);
-});
-
-test("a day with no room takes no break", () => {
+test("a day with no range of three hours takes no break", () => {
   expect(withBreak([])).toBeNull();
-  expect(withBreak([["22:00", "24:00"]])).toBeNull();
+  expect(withBreak([["09:00", "11:00"]])).toBeNull();
 });

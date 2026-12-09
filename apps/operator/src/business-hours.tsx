@@ -1,13 +1,13 @@
 /** @jsxImportSource react */
-import { type FormEvent, useMemo, useState } from "react";
-import { hoursState } from "../../../packages/widget/src/hours.ts";
+import { type FormEvent, useMemo, useRef, useState } from "react";
+import { hoursState, knownHours } from "../../../packages/widget/src/hours.ts";
 import {
   type BusinessHours,
   DAY_RANGES_MAX,
   WEEKDAYS,
 } from "../../../packages/widget/src/shared.ts";
 import type { BusinessHoursSettings, WorkspaceApi } from "./api.ts";
-import { END_OF_DAY, type Range, withBreak } from "./business-week.ts";
+import { type Range, withBreak } from "./business-week.ts";
 import { browserTimeZone, dayTime, weekdayNames } from "./format.ts";
 import { Icon } from "./icons.tsx";
 import { useLoad } from "./load.ts";
@@ -20,6 +20,7 @@ type Week = BusinessHours["week"];
 
 // A time input has no 24:00, so its midnight ends a day when it closes a range.
 const MIDNIGHT = "00:00";
+const END_OF_DAY = "24:00";
 // A new day's hours, and a weekday's before the first save.
 const DEFAULT_RANGE: Range = ["09:00", "17:00"];
 
@@ -53,11 +54,12 @@ function firstHours(): BusinessHoursSettings {
 
 const DAY_NAMES = weekdayNames("long");
 
-/** Each range ends after it starts, and the next one starts after it ends. */
+/** Each range has both times and ends after it starts, and the next one starts after it ends. */
 const isValidWeek = (week: Week) =>
   WEEKDAYS.every((day) =>
     week[day].every(
-      ([start, end], index, ranges) => start < end && (ranges[index + 1]?.[0] ?? end) >= end,
+      ([start, end], index, ranges) =>
+        start !== "" && start < end && (ranges[index + 1]?.[0] ?? end) >= end,
     ),
   );
 
@@ -91,6 +93,8 @@ function DayHours({
   onChange(ranges: Range[]): void;
 }) {
   const isOpen = ranges.length > 0;
+  // What the day held when its switch closed it, so opening it again brings the same hours back.
+  const closed = useRef<Range[]>([DEFAULT_RANGE]);
   const split = ranges.length < DAY_RANGES_MAX ? withBreak(ranges) : null;
   const set = (index: number, range: Range) =>
     onChange(ranges.map((one, at) => (at === index ? range : one)));
@@ -101,7 +105,10 @@ function DayHours({
           type="checkbox"
           aria-label={t("businessHoursOpenOn", { day: name })}
           checked={isOpen}
-          onChange={(event) => onChange(event.target.checked ? [DEFAULT_RANGE] : [])}
+          onChange={(event) => {
+            if (!event.target.checked) closed.current = ranges;
+            onChange(event.target.checked ? closed.current : []);
+          }}
         />
         <span aria-hidden="true">{name}</span>
       </label>
@@ -144,22 +151,20 @@ function DayHours({
           </span>
         ))}
       </div>
-      {isOpen && (
+      {split !== null && (
         <div className="day-actions">
-          {split !== null && (
-            <Tip text={t("businessHoursBreak")}>
-              {() => (
-                <button
-                  type="button"
-                  className="icon-button"
-                  aria-label={t("businessHoursBreakOn", { day: name })}
-                  onClick={() => onChange(split)}
-                >
-                  <Icon name="plus" size={18} />
-                </button>
-              )}
-            </Tip>
-          )}
+          <Tip text={t("businessHoursBreak")}>
+            {() => (
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={t("businessHoursBreakOn", { day: name })}
+                onClick={() => onChange(split)}
+              >
+                <Icon name="plus" size={18} />
+              </button>
+            )}
+          </Tip>
         </div>
       )}
     </li>
@@ -234,10 +239,11 @@ export function BusinessHoursPage({ api }: { api: WorkspaceApi }) {
             )}
           </SettingRow>
         </div>
-        <section className="week-hours" data-off={!hours.enabled}>
+        <section className="week-hours">
           <div className="week-head">
             <h3>{t("businessHoursWeek")}</h3>
-            {hours.enabled && isValidWeek(week) && (
+            {/* An older browser may not know the zone, and then cannot tell the time there. */}
+            {hours.enabled && isValidWeek(week) && knownHours(hours) !== null && (
               <span className="hint">{nowText({ ...hours, week })}</span>
             )}
           </div>

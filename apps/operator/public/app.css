@@ -5037,11 +5037,6 @@ button.quote:hover {
 .week-days {
   border: 1px solid var(--line);
   border-radius: 16px;
-  transition: opacity 0.15s;
-}
-/* While the hours are off, the week stays editable and reads as not in use. */
-.week-hours[data-off="true"] .week-days {
-  opacity: 0.6;
 }
 .week-day {
   display: grid;
