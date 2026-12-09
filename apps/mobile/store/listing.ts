@@ -51,9 +51,9 @@ SIGN IN AND MAIN FEATURES
 1. Open the app and keep "Dinghy Cloud" selected.
 2. Enter the demo email, then tap "Email me a code".
 3. Enter the demo code, then tap "Continue". The code is fixed for this account, so no email is needed.
-The account belongs to a demo workspace, Harbor Coffee, with conversations, contacts and live visitors.
+The account belongs to a demo workspace, Harbor Coffee, with conversations, contacts and analytics.
 - Inbox: open a chat, write a reply, insert a saved reply, add a photo, or write a private note for the team.
-- Visitors: the people on the website now, and the page each one reads.
+- Visitors: the people on the website now, and the page each one reads. The demo website has no live traffic, so this list is often empty.
 - Contacts: open a contact to see their details and past chats.
 - Analytics: chat volume and reply times.
 - Settings: profile, availability, notifications, sign out and account deletion.
