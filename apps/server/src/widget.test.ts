@@ -175,6 +175,9 @@ describe("host tokens", () => {
       }),
     });
     expect(sent.status).toBe(400);
+    expect(((await sent.json()) as { error: { code: string } }).error.code).toBe(
+      "invalid_reply_to",
+    );
     const [row] = await withWorkspace(db, a.id, (tx) =>
       tx.select().from(visitor).where(eq(visitor.id, visitorId)),
     );

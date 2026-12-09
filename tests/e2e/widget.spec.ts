@@ -1104,6 +1104,23 @@ test("a scroll up just as a reply arrives keeps its place and shows the new repl
   expect(await log.evaluate((element) => element.scrollTop)).toBe(0);
 });
 
+test("a small scroll just as a reply arrives still follows to the reply", async ({ page }) => {
+  await page.goto(`${server.hostOrigin}/plain`);
+  await sendMessage(page, Array.from({ length: 60 }, (_, i) => `Row ${i + 1}`).join("\n"));
+  const log = page.getByRole("log");
+  await expect.poll(() => log.evaluate((element) => element.scrollTop)).toBeGreaterThan(16);
+  // Less than the 16 px that stop following, so the chat still follows.
+  await log.evaluate((element) => {
+    const { Dinghy } = window as Window & { Dinghy: DinghyApi };
+    Dinghy.on("message:received", ({ body }) => {
+      if (body === "Still following") element.scrollTop -= 8;
+    });
+  });
+  await server.reply("Still following");
+  await expect(page.getByText("Still following", { exact: true })).toBeInViewport();
+  await expect(page.getByRole("button", { name: "New reply" })).toHaveCount(0);
+});
+
 test("reconnecting retries a network failure once and leaves a refusal alone", async ({ page }) => {
   await page.goto(`${server.hostOrigin}/plain`);
   await sendMessage(page, "Start a chat");

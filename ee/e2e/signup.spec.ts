@@ -301,10 +301,10 @@ test.describe("with early signup and no Stripe keys", () => {
     // On Dinghy Cloud the switcher starts another workspace, at the signup's second step.
     await picked.click();
     await page.getByRole("menuitem", { name: "Create a workspace" }).click();
-    // The inbox writes its own address once more before the signup screen replaces it.
-    await expect(page).toHaveURL((url) => url.pathname === "/signup");
     // With a workspace already, the setup has Cancel, which goes back to it, and no sign-out.
     await expect(page.getByRole("heading", { name: "Set up your workspace" })).toBeVisible();
+    // The inbox writes its own address once more before the signup screen replaces it.
+    await expect(page).toHaveURL((url) => url.pathname === "/signup");
     await expect(page.getByRole("button", { name: "Sign out" })).toHaveCount(0);
     await page.getByRole("button", { name: "Cancel" }).click();
     await expect(picked).toHaveAccessibleName(/^Workspace: First Shop/);

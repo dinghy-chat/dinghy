@@ -36,24 +36,32 @@ export function useReading(shown: boolean, delivered: bigint) {
       setSeen(seq < delivered ? seq : delivered);
     };
     // Content that grows after a scroll to the bottom, such as an animated card, also leaves a gap
-    // under the view. Only a scroll up from the last position stops following. A layout checks it
-    // too, because the scroll event of a move it would undo has not arrived yet.
-    const track = () => {
+    // under the view. Only a scroll up from the last position stops following.
+    const scroll = () => {
       const top = element.scrollTop;
       if (element.scrollHeight - element.clientHeight - top <= FOLLOW_DISTANCE_PX) {
         follows.current = true;
       } else if (lastTop.current !== null && top < lastTop.current) follows.current = false;
       lastTop.current = top;
       setFollowing(follows.current);
-    };
-    const layout = () => {
-      track();
-      if (follows.current) element.scrollTop = element.scrollHeight;
-      lastTop.current = element.scrollTop;
       measure();
     };
-    const scroll = () => {
-      track();
+    const layout = () => {
+      // A scroll up whose event has not arrived yet, such as just before a reply, still stops
+      // following. It counts against the last position, as the event would have. Content that
+      // shrinks also lowers the position, but leaves it at the bottom.
+      const top = element.scrollTop;
+      if (
+        follows.current &&
+        lastTop.current !== null &&
+        lastTop.current - top > FOLLOW_DISTANCE_PX &&
+        element.scrollHeight - element.clientHeight - top > FOLLOW_DISTANCE_PX
+      ) {
+        follows.current = false;
+        setFollowing(false);
+      }
+      if (follows.current) element.scrollTop = element.scrollHeight;
+      lastTop.current = element.scrollTop;
       measure();
     };
     layout();
