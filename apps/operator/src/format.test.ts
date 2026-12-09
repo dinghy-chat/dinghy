@@ -50,3 +50,16 @@ test("a bad date reads as the Date methods say, and does not throw", () => {
     expect(show("not a date")).toBe("Invalid Date");
   }
 });
+
+test("a tab open across a change of the computer's time zone shows the new zone", () => {
+  const zone = process.env.TZ;
+  try {
+    process.env.TZ = "Asia/Tokyo";
+    expect(clockTime(AT)).toBe(new Date(AT).toLocaleTimeString([], CLOCK));
+    process.env.TZ = "America/New_York";
+    expect(clockTime(AT)).toBe(new Date(AT).toLocaleTimeString([], CLOCK));
+  } finally {
+    if (zone === undefined) delete process.env.TZ;
+    else process.env.TZ = zone;
+  }
+});

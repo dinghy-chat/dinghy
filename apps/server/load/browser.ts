@@ -84,9 +84,15 @@ const openThread = (page: Page, index: number, text: string) =>
           return;
         }
         const started = performance.now();
+        // A thread that fails to load would leave the run waiting for ever.
+        const deadline = setTimeout(() => {
+          observer.disconnect();
+          reject(new Error(`The thread showing "${text}" did not open`));
+        }, 10_000);
         const observer = new MutationObserver(() => {
           if (!shows()) return;
           observer.disconnect();
+          clearTimeout(deadline);
           resolve(performance.now() - started);
         });
         observer.observe(document.body, { childList: true, subtree: true, characterData: true });

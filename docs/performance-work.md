@@ -285,6 +285,7 @@ time for each row.
 | Per-key widget loader with the look inlined | dropped | The launcher waits for `loader.js` then `/appearance`: two round trips. It would save one, only for sites that change their snippet. |
 | Service worker asset cache, `content-visibility` | dropped | The bundles are immutable in the HTTP cache already, and the lists hold 50 rows. |
 | Unhashed `widget.js`, unminified `app.css`, widget keystroke state, from phase 1 | todo | Not in this phase. |
+| Campaign settings and totals go stale in an open Campaigns page | todo | Found by the branch review. Saving the settings, showing a page card and recording a goal record no campaign event, so the page refreshes only on campaign changes. Before phase 1 it refreshed on any chat message by chance. A stale page can send an old pause state with a new gap. |
 
 Measured back to back, 7 runs each, two rounds:
 

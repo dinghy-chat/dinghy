@@ -912,7 +912,6 @@ async function browserVisitor(
   return row.id;
 }
 
-/** The visitor behind a token, in the caller's transaction, so a send needs no transaction of its own. */
 /** A token whose signature and workspace check out, before any database work. */
 type CheckedToken =
   | { kind: "browser" | "link"; value: string }

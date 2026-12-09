@@ -19,7 +19,8 @@ const formatters = new Map<string, Intl.DateTimeFormat>();
 function formatted(options: Intl.DateTimeFormatOptions, at: string | Date): string {
   const date = new Date(at);
   if (Number.isNaN(date.getTime())) return String(date);
-  const key = JSON.stringify(options);
+  // With the offset, so a tab open across a change of the computer's time zone follows it.
+  const key = `${date.getTimezoneOffset()} ${JSON.stringify(options)}`;
   let formatter = formatters.get(key);
   if (formatter === undefined) {
     formatter = new Intl.DateTimeFormat([], options);

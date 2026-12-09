@@ -180,19 +180,21 @@ export function createVisitorPresence(
     return batch.pexpire(ownKey, ttlMs).exec();
   };
   // A renewal costs a few commands however many visitors this process holds. The set is written
-  // whole only after a lost write, or when Valkey lost it, as after a restart.
+  // whole only after a lost write, or when Valkey lost it, as after a restart. Its size tells a lost
+  // set that a new visitor's SADD made again, with only that visitor, from one that is whole.
   const renew = () =>
     write(async (client) => {
       const now = Date.now();
-      const [, , , kept] =
+      const [, , , , size] =
         (await client
           .multi()
           .zremrangebyscore(VISITOR_PROCESSES_KEY, "-inf", now)
           .zadd(VISITOR_PROCESSES_KEY, now + ttlMs, processId)
           .pexpire(VISITOR_PROCESSES_KEY, ttlMs * 2)
           .pexpire(ownKey, ttlMs)
+          .scard(ownKey)
           .exec()) ?? [];
-      const isMissing = streams.size > 0 && kept?.[1] === 0;
+      const isMissing = size?.[1] !== streams.size;
       if (isStale || isMissing) {
         isStale = false;
         await rewrite(client);

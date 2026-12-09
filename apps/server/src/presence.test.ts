@@ -297,6 +297,34 @@ describe("visitor presence", () => {
     stream.release();
   });
 
+  test("a set Valkey lost comes back whole, though a new visitor wrote it again first", async () => {
+    const client = connect();
+    const presence = createVisitorPresence(client, logger, 300);
+    const workspace = space();
+    const earlier = randomUUID();
+    const stream = presence.open(workspace, earlier);
+    await wait(50);
+    const [held] = await client
+      .keys("dinghy:visitors-held:*")
+      .then((keys) =>
+        Promise.all(
+          keys.map(async (key) =>
+            (await client.sismember(key, `${workspace}:${earlier}`)) ? key : null,
+          ),
+        ).then((found) => found.filter((key) => key !== null)),
+      );
+    if (held === undefined) throw new Error("The visitor's set is missing");
+    // As after a Valkey restart, then a new visitor's stream before the next renewal.
+    await client.del(held);
+    const newer = randomUUID();
+    const next = presence.open(workspace, newer);
+    await wait(120);
+    expect(await presence.online(workspace, newer)).toBe(true);
+    expect(await presence.online(workspace, earlier)).toBe(true);
+    stream.release();
+    next.release();
+  });
+
   test("no Valkey means unknown", async () => {
     const none = createVisitorPresence(null, logger);
     none.open(space(), randomUUID()).release();
