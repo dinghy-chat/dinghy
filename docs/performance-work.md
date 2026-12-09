@@ -259,7 +259,7 @@ Measured on the code of phase 4:
 | Thread switch | 30 ms, of which the messages request is 15 ms. 95 ms on a slow CPU. 6 requests |
 | Switch back to the last thread | 30 ms: nothing is kept |
 | Widget for a new visitor | 3 requests, 3.3 KB, launcher in 40 ms |
-| Widget for a returning visitor | 10 requests per page view, one of them a held stream, with the chat closed |
+| Widget for a returning visitor with an open conversation | 10 requests per page view, one of them a held stream, with the chat closed |
 
 A first version of the script timed Playwright's click, which waits for the row to hold still,
 and kept the sign-in tab open beside the measured one. It reported 75 ms switches. The review
@@ -281,7 +281,7 @@ time for each row.
 | Persistent composer | todo | `<Thread key={selected}>` makes a new Tiptap editor for each switch, and ProseMirror is the top script cost left in a switch after the formatter fix. The decision above to keep Tiptap mounted once still stands. |
 | Keep the last threads in memory | dropped | On this machine it would save the 15 ms request on a return to a thread only. On a real network it saves one round trip. It needs care for expired image URLs, edits made meanwhile and a sign-out. |
 | Newest-first thread pages | todo | A thread loads every page of 100 messages, oldest first, before it shows. Not measured: the seeded threads have one message. |
-| Lazy chat for returning visitors | todo, needs a product decision | A returning visitor's every page view loads the chat, makes 7 more requests, one of them a held stream. `/beat` already knows the open conversation and the waiting messages. Loading the chat only then would delay a reply to a reopened conversation by up to a minute. |
+| Lazy chat for returning visitors | dropped | A returning visitor's page view loads the chat. It holds a stream only while the visitor has an open conversation, where the chat must load anyway: the measured visitor had just chatted. With only closed conversations, skipping the chat would save `/me` and `/outbound-messages` and the bundle's run on the host page, and would lose the page journey and `setContext()` values that the chat reports for operators. Moving those reports into the loader costs most of its 452 bytes of headroom. |
 | Per-key widget loader with the look inlined | dropped | The launcher waits for `loader.js` then `/appearance`: two round trips. It would save one, only for sites that change their snippet. |
 | Service worker asset cache, `content-visibility` | dropped | The bundles are immutable in the HTTP cache already, and the lists hold 50 rows. |
 | Unhashed `widget.js`, unminified `app.css`, widget keystroke state, from phase 1 | todo | Not in this phase. |
