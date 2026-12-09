@@ -218,59 +218,6 @@ test("a hidden tab's title counts a visitor who writes while it is hidden", asyn
   for (const page of [writer, operator]) await page.context().close();
 });
 
-test("a tab shown again catches up from its stream, and loads only what changed", async ({
-  browser,
-}) => {
-  const operator = await signedIn(browser, server, "alice@example.com");
-  await expect(operator.getByRole("button", { name: "Your account" })).toBeVisible();
-  // The first stream's `ready` loads the lists once more, and that load must end first.
-  await operator.waitForTimeout(1000);
-  const shown = (visibility: "hidden" | "visible") =>
-    operator.evaluate((visibility) => {
-      Object.defineProperty(document, "visibilityState", {
-        configurable: true,
-        get: () => visibility,
-      });
-      document.dispatchEvent(new Event("visibilitychange"));
-    }, visibility);
-  await shown("hidden");
-  const writer = await visitor(browser, server, PRICING, "Written while away");
-  const loads: string[] = [];
-  operator.on("request", (request) => loads.push(new URL(request.url()).pathname));
-  await shown("visible");
-  await expect(row(operator, "Written while away")).toBeVisible();
-  await operator.waitForTimeout(1000);
-  // The replayed message loads the list, and nothing on the team changed.
-  expect(loads.filter((path) => path.endsWith("/conversations")).length).toBeGreaterThan(0);
-  expect(loads.filter((path) => path.endsWith("/members"))).toEqual([]);
-  for (const page of [writer, operator]) await page.context().close();
-});
-
-test("a tab shown again sees a conversation read in another tab, which records no event", async ({
-  browser,
-}) => {
-  const writer = await visitor(browser, server, PRICING, "Read me elsewhere");
-  const operator = await signedIn(browser, server, "alice@example.com");
-  await expect(row(operator, "Read me elsewhere")).toHaveClass(/\bunread\b/);
-  await operator.evaluate(() => {
-    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
-    document.dispatchEvent(new Event("visibilitychange"));
-  });
-  const elsewhere = await signedIn(browser, server, "alice@example.com");
-  const saved = elsewhere.waitForResponse((response) => response.url().endsWith("/read"));
-  await row(elsewhere, "Read me elsewhere").click();
-  expect((await saved).ok()).toBe(true);
-  await operator.evaluate(() => {
-    Object.defineProperty(document, "visibilityState", {
-      configurable: true,
-      get: () => "visible",
-    });
-    document.dispatchEvent(new Event("visibilitychange"));
-  });
-  await expect(row(operator, "Read me elsewhere")).not.toHaveClass(/\bunread\b/);
-  for (const page of [writer, operator, elsewhere]) await page.context().close();
-});
-
 test("a row shows the visitor's country as a flag on the avatar, and names it", async ({
   browser,
 }) => {

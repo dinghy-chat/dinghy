@@ -333,8 +333,11 @@ export function ThreadLog({
   // biome-ignore lint/correctness/useExhaustiveDependencies: each new line may be the quoted one.
   useEffect(() => {
     if (quoted === null) return;
-    if (jump(quoted)) setQuoted(null);
-    else if (loaded) {
+    // At once, and the log takes its new place now, so the next older page keeps it in view.
+    if (jump(quoted, false)) {
+      onScroll();
+      setQuoted(null);
+    } else if (loaded) {
       toast("quoteMissing", false);
       setQuoted(null);
     }

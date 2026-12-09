@@ -107,8 +107,6 @@ export function useChanges(
     by: {},
   });
   const cursor = useRef<string | null>(null);
-  // The stream may have missed changes: none came yet, or the server no longer had them.
-  const missedChanges = useRef(true);
   const { typing, notice, stop: stopTyping } = useVisitorTyping();
   const { typing: botTyping, notice: botNotice, stop: stopBotTyping } = useBotTyping();
   // Draft changes by conversation: a draft came, went stale, or was sent or discarded.
@@ -201,19 +199,13 @@ export function useChanges(
               setLost(false);
               retryMs = 1000;
               // Anything before this point is in these lists, and anything after is on the stream.
-              // A read, a visitor's receipts and a page card's shows come with no event, so the
-              // lists, the open thread and the campaigns load again on each `ready`.
               setVersion((current) => current + 1);
               setThreads((current) => ({ ...current, all: current.all + 1 }));
+              setTeamVersion((current) => current + 1);
               setCampaignVersion((current) => current + 1);
-              // The team changes only with events, which a stream from a cursor replays.
-              if (missedChanges.current) setTeamVersion((current) => current + 1);
-              missedChanges.current = false;
             },
             resync(next) {
               cursor.current = next;
-              // Kept until a `ready`, as the stream may end before it.
-              missedChanges.current = true;
               // The events after the old cursor are gone, and a billing change may be among them.
               setAccountVersion((current) => current + 1);
             },
