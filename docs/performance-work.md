@@ -316,6 +316,18 @@ Re-check by Gemini 4 Neon (commit e7680cf): satisfied with the code, the results
 | Bytes at the first row can miss a response whose size is still being read | Not changed: the large files finish long before the row, so it misses a few KB at most. |
 | "10 requests and a held stream" read as 11 | Fixed: the stream is one of the 10. |
 
-### Phase 6
+### Phase 6: runtime
 
-Not started. See the plan for the items.
+| Item | Status | Notes |
+|---|---|---|
+| 6.1 a mode with no Valkey | dropped | Decided above: one code path for one server and many. |
+| 6.2 the web role on Bun | todo, needs a quiet server | Bun 1.4.4 runs `main.ts` with no change, through `@hono/node-server`. Two rounds of `bench.sh`, with `oven/bun:1.4.4-slim` in place of `node:24-slim`, disagreed more between rounds than between runtimes: the second Node round delivered at 3.6 s p50, so other work loaded the machine. Deciding needs the CX23 runs of `docs/measurements.md`, and a check of `sharp`, `nodemailer` and memory over a long run. Node stays. |
+
+Measured back to back (labels `phase6-node`, `phase6-bun`, `phase6-node2`, `phase6-bun2`):
+
+| Metric | Node | Bun | Node again | Bun again |
+|---|---|---|---|---|
+| Steady delivery p50 | 15 ms | 38 ms | 3,620 ms | 16 ms |
+| Steady delivery p99 | 91 ms | 581 ms | 5,354 ms | 57 ms |
+| Sends/s at saturation | 116 | 71 | 77 | 148 |
+| SQL statements per message | 36 | 36 | 35.3 | 36 |
