@@ -339,7 +339,7 @@ export function startWorker({
 
   const removeFile = async (from: ObjectStore, row: ClaimedDeletion) => {
     try {
-      // Bounded, because alerts go out in this same pass, and a stalled store must not hold them.
+      // Bounded, because fan-out runs in this same pass, and a stalled store must not hold it.
       const timeout = AbortSignal.timeout(deleteTimeoutMs);
       await Promise.race([from.delete(row.storageKey, timeout), aborted(timeout)]);
       await finishDeletion(db, row);
@@ -509,6 +509,8 @@ export function startWorker({
   const sending = (async () => {
     while (!stopping.signal.aborted) {
       const alerts = await stage("deliveries", startDeliveries);
+      // A stop during the claim above must not start webhooks, which do not stop with the worker.
+      if (stopping.signal.aborted) break;
       const hooks = await stage("webhooks", startWebhooks);
       // A full set of slots waits for a send to finish, which wakes it.
       if (!alerts && !hooks) await sendsIdle.wait(pollMs);

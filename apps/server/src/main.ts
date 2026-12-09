@@ -212,16 +212,22 @@ if (role === "worker" || role === "all") {
   const wakes = new Redis(config.VALKEY_URL, { maxRetriesPerRequest: null });
   wakes.on("error", (err) => logger.error({ err }, "valkey subscriber error"));
   wakes.on("message", () => worker.wake());
-  wakes.subscribe(WORKER_CHANNEL).catch((err: unknown) => {
-    logger.warn({ err }, "the worker could not subscribe to wakes");
+  wakes.on("ready", () => {
+    // autoResubscribe restores only an acknowledged channel, and a fatal error can reject a queued
+    // subscribe. Subscribing twice is harmless. Wakes sent while it was away are gone, so it looks.
+    wakes.subscribe(WORKER_CHANNEL).catch((err: unknown) => {
+      logger.warn({ err }, "the worker could not subscribe to wakes");
+    });
+    worker.wake();
   });
   stops.push(
+    // Wakes first, as the worker no longer needs them while it stops.
+    async () => wakes.disconnect(),
     () => worker.stop(),
     () => pool.end(),
     () => appPool.end(),
     async () => sweep?.pool.end(),
     async () => publisher.disconnect(),
-    async () => wakes.disconnect(),
   );
 }
 

@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
 import { Redis } from "iovalkey";
 import { pino } from "pino";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
-import { event, visitor } from "./db/schema.ts";
+import { operator, pushSubscription, visitor, workspaceMember } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
 import { createSignals, OPERATORS, WORKER_CHANNEL } from "./live.ts";
 import { appendMessage } from "./messages.ts";
+import type { Push } from "./push.ts";
 import { startWorker } from "./worker.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
@@ -27,14 +27,21 @@ beforeAll(async () => {
   app = database.connect("app").db;
   workerDb = database.connect("worker").db;
   space = await createWorkspace(app, "A", ["https://app.example.com"]);
+  const owner = database.connect("migrator").db;
+  const operatorId = randomUUID();
+  await owner.insert(operator).values({ id: operatorId, name: "Anna", email: "anna@example.com" });
+  await owner.insert(workspaceMember).values({ workspaceId: space.id, operatorId, role: "member" });
+  await owner.insert(pushSubscription).values({
+    operatorId,
+    endpoint: "https://push.example.com/anna",
+    p256dh: "key",
+    auth: "auth",
+  });
 });
 
 afterAll(async () => {
   await database.drop();
 });
-
-const waitingAlerts = async () =>
-  (await workerDb.select().from(event).where(eq(event.needsAlert, true))).length;
 
 async function until(check: () => Promise<boolean>) {
   const deadline = Date.now() + 5000;
@@ -45,7 +52,18 @@ async function until(check: () => Promise<boolean>) {
 }
 
 test("a wake ends the idle worker's wait, so a new alert goes out at once", async () => {
+  let pushes = 0;
+  const push: Push = {
+    publicKey: "test",
+    async send() {
+      pushes += 1;
+      return "sent";
+    },
+  };
+  // The wake reaches the pass, whose new delivery rows must then wake the sends, as both loops
+  // would otherwise wait the whole poll.
   const worker = startWorker({
+    push,
     db: workerDb,
     appDb: app,
     logger,
@@ -68,9 +86,9 @@ test("a wake ends the idle worker's wait, so a new alert goes out at once", asyn
         { clientId: randomUUID(), body: "Hello" },
       );
     });
-    expect(await waitingAlerts()).toBe(1);
+    expect(pushes).toBe(0);
     worker.wake();
-    await until(async () => (await waitingAlerts()) === 0);
+    await until(async () => pushes === 1);
   } finally {
     await worker.stop();
   }

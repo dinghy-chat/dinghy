@@ -75,8 +75,9 @@ const WAKE_BATCH_MS = 100;
 
 const channelFor = (workspaceId: string) => `dinghy:signals:${workspaceId}`;
 /**
- * Wakes an idle worker, which otherwise looks for new alerts and webhooks every 2 seconds. Every
- * event an alert or a webhook follows also wakes the operators' streams, so that wake sends it.
+ * Wakes an idle worker, which otherwise looks for new alerts and webhooks every 2 seconds. A new
+ * message, a close and a handoff wake the operators' streams, so that wake sends it. A transcript
+ * request or a webhook replay waits for the worker's next look.
  */
 export const WORKER_CHANNEL = "dinghy:worker";
 

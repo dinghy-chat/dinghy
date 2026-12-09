@@ -222,6 +222,21 @@ Measured back to back with 1,000 messages to 3 operators (labels `old-alerts`, `
 For a 12-megapixel JPEG on one core: the old full-size encode took 145 ms and stored 2.3 MB, and
 the capped encode takes about 90 ms and stores 380 KB.
 
+To time an older commit, copy `alerts.ts` and `alerts.sh` into its checkout first.
+
+Review by Gemini 4 Neon (commit 7987c68): satisfied with the results and the design. It found no
+lost delivery or wake, no race on the in-flight sets, and the 2560 cap right for every caller of
+`processImage`.
+
+| Finding | Outcome |
+|---|---|
+| A subscribe that failed at startup was never retried, so the worker fell back to polling for good | Fixed: it subscribes on every `ready`, and looks once, as wakes sent while it was away are gone. |
+| The wake test checked fan-out only, not that the alert went out | Fixed: it counts pushes. It fails when fan-out no longer wakes the sends. |
+| The send loop could claim webhooks after `stop()` began | Fixed: it checks the stop between the two claims. |
+| The worker stopped before its wakes disconnected | Fixed: wakes disconnect first. |
+| Each alert wake also runs an empty webhook claim | Declined: one indexed query on an empty partial index, during a burst only. |
+| Comments on the store timeout and the wake channel overstated | Fixed. |
+
 ### Phases 5 and 6
 
 Not started. See the plan for the items.
