@@ -71,6 +71,8 @@ COPY apps/server/src apps/server/src
 # The server shares the widget's limits, defaults and firstName from its shared.ts.
 COPY packages/widget/package.json packages/widget/
 COPY packages/widget/src packages/widget/src
+# The server checks a widget.js URL's version with the build's hash.
+COPY packages/widget/content-hash.ts packages/widget/
 # Dinghy Cloud's code, under ee/LICENSE. It stays inactive unless the cloud's settings are set.
 COPY ee/package.json ee/LICENSE ee/
 COPY ee/server ee/server
