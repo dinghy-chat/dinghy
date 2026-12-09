@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.77.0] - 2026-12-09
+
 ### Added
 
 - The operator app's user menu has a theme row: device setting, light or dark in one click. The choice in Settings stays, and the two stay in step.
@@ -1080,7 +1082,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.76.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.77.0...HEAD
+[0.77.0]: https://github.com/dinghy-chat/dinghy/compare/v0.76.0...v0.77.0
 [0.76.0]: https://github.com/dinghy-chat/dinghy/compare/v0.75.1...v0.76.0
 [0.75.1]: https://github.com/dinghy-chat/dinghy/compare/v0.75.0...v0.75.1
 [0.75.0]: https://github.com/dinghy-chat/dinghy/compare/v0.74.0...v0.75.0
