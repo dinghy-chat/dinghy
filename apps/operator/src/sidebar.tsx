@@ -10,7 +10,7 @@ import { THEMES } from "./profile.tsx";
 import { Logo } from "./scene.tsx";
 import { Keys } from "./shortcuts.tsx";
 import { type TextId, t } from "./text.ts";
-import { nextTheme, setTheme, type Theme, useTheme } from "./theme.ts";
+import { setTheme, type Theme, useTheme } from "./theme.ts";
 import { toast } from "./toast.tsx";
 import { Avatar, DOCS_URL, initials, ROLE_TEXT } from "./ui.tsx";
 import { WhatsNew } from "./whats-new.tsx";
@@ -169,6 +169,12 @@ function HelpMenu({ onShortcuts }: { onShortcuts(): void }) {
       <span className="help-text">{t("help")}</span>
     </Menu>
   );
+}
+
+/** The theme after `theme` in the Settings order, back to the first after the last. */
+function nextTheme(theme: Theme): Theme {
+  const at = THEMES.findIndex((option) => option.value === theme);
+  return THEMES[(at + 1) % THEMES.length]?.value ?? "system";
 }
 
 const THEME_ICONS = Object.fromEntries(

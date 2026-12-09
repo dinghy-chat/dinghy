@@ -8,11 +8,10 @@ export type Theme = "system" | "light" | "dark";
 
 const KEY = "dinghy:theme";
 
-/** The order the user menu's theme row steps through with the keys. */
-const THEMES: readonly Theme[] = ["system", "light", "dark"];
-
 /** Settings and the user menu both show the theme, so a change in one redraws the other. */
 const listeners = new Set<() => void>();
+/** The choice applied on this page, which a full storage that refuses the write cannot undo. */
+let current: Theme | undefined;
 
 /** Without a saved choice, or without storage, the device decides. */
 export function savedTheme(): Theme {
@@ -28,12 +27,8 @@ export function applyTheme(theme: Theme): void {
 export function setTheme(theme: Theme): void {
   applyTheme(theme);
   store(KEY, theme === "system" ? null : theme);
+  current = theme;
   for (const listener of listeners) listener();
-}
-
-/** The theme after `theme`, back to the first after the last. */
-export function nextTheme(theme: Theme): Theme {
-  return THEMES[(THEMES.indexOf(theme) + 1) % THEMES.length] ?? "system";
 }
 
 export function subscribeTheme(listener: () => void): () => void {
@@ -41,7 +36,13 @@ export function subscribeTheme(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** The saved theme, which redraws the component when it changes. */
+/** The theme on the page: the last choice, or the saved one. */
+export function currentTheme(): Theme {
+  current ??= savedTheme();
+  return current;
+}
+
+/** The theme on the page, which redraws the component when it changes. */
 export function useTheme(): Theme {
-  return useSyncExternalStore(subscribeTheme, savedTheme);
+  return useSyncExternalStore(subscribeTheme, currentTheme);
 }

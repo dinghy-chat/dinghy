@@ -440,6 +440,8 @@ test("the user menu opens the profile, which saves a new name", async ({ browser
   await account.click();
   await expect(page.getByRole("menu").getByRole("menuitem")).toHaveText([
     "Set yourself as away",
+    // The theme row reads its current choice after its name.
+    /^Theme/,
     "Profile",
     "Sign out",
   ]);
