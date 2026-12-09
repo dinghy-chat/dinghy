@@ -22,6 +22,13 @@ export interface Update {
 /** Newest first. Add a new entry at the top, in the pull request that makes the change. */
 export const UPDATES: Update[] = [
   {
+    id: "theme-in-user-menu",
+    date: "2026-12-09",
+    kind: "feature",
+    title: "Switch the theme from your menu",
+    text: "Open your menu at the foot of the sidebar to switch between light, dark and your device's setting in one click. The menu stays open, so you see the change at once.",
+  },
+  {
     id: "business-hours-week-card",
     date: "2026-12-09",
     kind: "improvement",

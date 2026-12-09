@@ -6,9 +6,11 @@ import { Icon, type IconName } from "./icons.tsx";
 import { ADD_WORKSPACE_ADDRESS, leave, navigate } from "./nav.ts";
 import { leaveDevice } from "./notifications.tsx";
 import { Menu, type MenuItem } from "./popup.tsx";
+import { THEMES } from "./profile.tsx";
 import { Logo } from "./scene.tsx";
 import { Keys } from "./shortcuts.tsx";
 import { type TextId, t } from "./text.ts";
+import { nextTheme, setTheme, type Theme, useTheme } from "./theme.ts";
 import { toast } from "./toast.tsx";
 import { Avatar, DOCS_URL, initials, ROLE_TEXT } from "./ui.tsx";
 import { WhatsNew } from "./whats-new.tsx";
@@ -169,6 +171,37 @@ function HelpMenu({ onShortcuts }: { onShortcuts(): void }) {
   );
 }
 
+const THEME_ICONS = Object.fromEntries(
+  THEMES.map((option) => [option.value, option.icon ?? "monitor"]),
+) as Record<Theme, IconName>;
+
+/**
+ * The user menu's theme row: the three choices as icons, the chosen one raised. A click on an icon
+ * picks it; the keys choose the row, which steps to the next theme, and read the current one.
+ */
+function ThemeSwitch({ theme }: { theme: Theme }) {
+  const current = THEMES.find((option) => option.value === theme);
+  return (
+    <span className="theme-switch">
+      {current !== undefined && <span className="visually-hidden">{t(current.label)}</span>}
+      {THEMES.map((option) => (
+        <span
+          key={option.value}
+          aria-hidden="true"
+          title={t(option.label)}
+          className={option.value === theme ? "on" : undefined}
+          onClick={(event) => {
+            event.stopPropagation();
+            setTheme(option.value);
+          }}
+        >
+          <Icon name={THEME_ICONS[option.value]} size={15} />
+        </span>
+      ))}
+    </span>
+  );
+}
+
 /** The operator at the foot of the sidebar, with their status, their profile and sign out. */
 function UserMenu({
   me,
@@ -193,6 +226,7 @@ function UserMenu({
   const status = t(me.away ? "statusAway" : "statusAvailable");
   const switchStatus = () =>
     void setAway(!me.away).then(onStatusChanged, () => toast("statusFailed", false));
+  const theme = useTheme();
   return (
     <Menu
       label={`${t("userMenu")}, ${status}`}
@@ -205,6 +239,14 @@ function UserMenu({
           label: t(me.away ? "setAvailable" : "setAway"),
           lead: <i className={me.away ? "status-dot" : "status-dot away"} />,
           onSelect: switchStatus,
+        },
+        {
+          divider: true,
+          label: t("theme"),
+          lead: <Icon name={THEME_ICONS[theme]} size={18} />,
+          trail: <ThemeSwitch theme={theme} />,
+          keepsOpen: true,
+          onSelect: () => setTheme(nextTheme(theme)),
         },
         {
           divider: true,

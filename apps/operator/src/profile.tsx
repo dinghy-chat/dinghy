@@ -11,7 +11,7 @@ import {
 import { Icon } from "./icons.tsx";
 import { Confirm } from "./popup.tsx";
 import { type TextId, t } from "./text.ts";
-import { savedTheme, setTheme, type Theme } from "./theme.ts";
+import { setTheme, type Theme, useTheme } from "./theme.ts";
 import { TwoFactorRow } from "./two-factor.tsx";
 import {
   Choices,
@@ -34,7 +34,7 @@ const PICTURE_TEXT: UploadText = {
   tooLarge: "pictureTooLarge",
 };
 
-const THEMES: Option<Theme>[] = [
+export const THEMES: Option<Theme>[] = [
   { value: "system", label: "themeSystem", icon: "monitor" },
   { value: "light", label: "themeLight", icon: "sun" },
   { value: "dark", label: "themeDark", icon: "moon" },
@@ -42,18 +42,7 @@ const THEMES: Option<Theme>[] = [
 
 /** Light, dark, or the device's own setting. It applies at once, on this device only. */
 function ThemeChoice() {
-  const [theme, setThemeState] = useState(savedTheme);
-  return (
-    <Choices
-      label={t("theme")}
-      value={theme}
-      options={THEMES}
-      onChange={(next) => {
-        setTheme(next);
-        setThemeState(next);
-      }}
-    />
-  );
+  return <Choices label={t("theme")} value={useTheme()} options={THEMES} onChange={setTheme} />;
 }
 
 /**
