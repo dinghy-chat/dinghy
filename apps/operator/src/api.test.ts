@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { ApiError, loadInboxEarly, workspaceApi } from "./api.ts";
+import { ApiError, INBOX_PAGE_SIZE, loadInboxEarly, workspaceApi } from "./api.ts";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -38,15 +38,24 @@ test("a test message over the limit fails with the server's 429", async () => {
 
 test("an early inbox page whose body was cut off is asked for again", async () => {
   const page = { conversations: [], hasMore: false, waiting: 0, snoozeEndsInMs: null, openBy: {} };
-  let asked = 0;
-  vi.stubGlobal("fetch", async () => {
-    asked += 1;
-    if (asked > 1) return new Response(JSON.stringify(page));
+  const signals: (AbortSignal | null | undefined)[] = [];
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    signals.push(init.signal);
+    if (signals.length > 1) return new Response(JSON.stringify(page));
     const cut = new ReadableStream({ start: (stream) => stream.error(new TypeError("lost")) });
     return new Response(cut);
   });
   loadInboxEarly(WORKSPACE);
-  const list = await workspaceApi(WORKSPACE).list("open", null, null, false, 50, () => false);
-  expect(asked).toBe(2);
+  const list = await workspaceApi(WORKSPACE).list(
+    "open",
+    null,
+    null,
+    false,
+    INBOX_PAGE_SIZE,
+    () => false,
+  );
+  // The second request is the early one asked again, within its deadline.
+  expect(signals).toHaveLength(2);
+  expect(signals[1]).toBe(signals[0]);
   expect(list.conversations).toEqual([]);
 });
