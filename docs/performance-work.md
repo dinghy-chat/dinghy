@@ -46,7 +46,7 @@ Use `docs/measurements.md` for capacity on a real CX23.
 
 - Workspace write lock (3.3): not decided. Phase 3 starts with the single statement path, then
   measures again before it picks the MVCC cursor or the group commit.
-- Operator composer (5.1): keep Tiptap, mounted once.
+- Operator composer (5.1): keep Tiptap, mounted once. Not built yet: see phase 5.
 - Valkey stays required (6.1 is dropped). One code path for one server and many is fewer moving
   parts than an in-process copy of Valkey.
 - Bun runtime (6.2): dropped until the other phases land.
@@ -241,20 +241,29 @@ lost delivery or wake, no race on the in-flight sets, and the 2560 cap right for
 ### Phase 5: the operator app and the widget in a browser
 
 `node apps/server/load/browser.ts [runs]` starts the e2e server with 40 conversations and drives a
-real Chromium. It times the inbox to its first row with a warm cache, and with an empty cache on a
-CPU slowed 4 times. It times a thread switch, counts its requests, and reads Chrome's script time
-for it. On a host page, it counts the widget's requests and times the launcher.
+real Chromium. It times the inbox to its first row with a warm cache, with 50 ms of latency on each
+request, and with an empty cache on a CPU slowed 4 times. It times a thread switch inside the page,
+counts its requests, and reads Chrome's script time for it. On a host page, it counts the widget's
+requests for a new visitor and for a returning one.
+
+The server runs on the same machine, so outside the latency run a request costs no round trip. A
+real network adds one round trip to each request that waits for another.
 
 Measured on the code of phase 4:
 
 | Metric | Value |
 |---|---|
 | Inbox, first row, warm cache | 195 ms, 22 requests, 16 to the API |
-| Inbox, first row, empty cache, slow CPU | 690 ms, 510 KB |
-| Thread switch | 75 ms, of which the messages request is 17 ms. 205 ms on a slow CPU. 6 requests |
-| Switch back to the last thread | 76 ms: nothing is kept |
+| Inbox, first row, warm cache, 50 ms latency | 353 ms |
+| Inbox, first row, empty cache, slow CPU | 671 to 690 ms, 510 KB transferred, all compressed |
+| Thread switch | 30 ms, of which the messages request is 15 ms. 95 ms on a slow CPU. 6 requests |
+| Switch back to the last thread | 30 ms: nothing is kept |
 | Widget for a new visitor | 3 requests, 3.3 KB, launcher in 40 ms |
 | Widget for a returning visitor | 10 requests per page view and a held stream, with the chat closed |
+
+A first version of the script timed Playwright's click, which waits for the row to hold still,
+and kept the sign-in tab open beside the measured one. It reported 75 ms switches. The review
+caught it, and the numbers above come from the corrected script.
 
 The browser profile of a switch put a third of its script time in one function: `clockTime` made a
 new `Intl.DateTimeFormat` for each time it showed, and the switch renders the inbox list again, a
@@ -262,22 +271,41 @@ time for each row.
 
 | Item | Status | Notes |
 |---|---|---|
-| One date formatter per set of options | done | `format.ts`. The same text, tested against the browser's own methods. |
-| Code splitting | dropped | Tried and measured: `app.js` fell from 413 to 230 KB gzipped, but 11 shared chunks load with it, so the inbox still took 466 KB. The cold first row went from 690 to 636 ms, a warm one did not change, and a tab open across a release would fail to load a chunk. The patch is not kept. |
-| One bootstrap request | dropped | The first row shows after the first round. The second round, 6 requests, is the reload on the stream's `ready`, which covers changes made between the first loads and the stream. A cursor handed from the loads to the stream would skip it only in a quiet workspace, as a busy one replays events anyway. |
-| Patched SSE deltas and a client store, persistent composer, optimistic writes | dropped | The network is 17 ms of a switch, and the profile shows no hot spot in the composer. Deltas would make Valkey carry data, which `AGENTS.md` rules out. |
-| Keep the last threads in memory | dropped | It saves the 17 ms request on a return to a thread only, and needs care for expired image URLs, edits made meanwhile and a sign-out. |
+| One date formatter per set of options | done | `format.ts`. The same text, tested against the browser's own methods. A bad date still reads "Invalid Date", where a formatter throws. |
+| Code splitting | dropped | Tried and measured: `app.js` fell from 413 to 230 KB gzipped, but 11 shared chunks load with it. The cold transfer fell only from 510 to 466 KB, the cold first row from 690 to 636 ms, and a warm one did not change. A tab open across a release would fail to load a chunk. React, Tiptap and the text table, which the inbox needs, are over half of the bundle. The patch is not kept. |
+| One bootstrap request | todo | The app waits for `/meta` and `/me` before it asks for the lists, so the first row comes after two round trips: 353 ms at 50 ms latency against 195 ms. A bootstrap request would save one round trip, and it needs a new endpoint that repeats the others. |
+| Reloads on a stream's `ready` | todo | Each `ready` reloads the conversations, the team and the campaigns, and the first also `me`, the labels and the saved replies: 6 requests per tab open. A stream ends after 13 to 15 minutes and when the tab hides, so the reload repeats. On a stream that resumed from its cursor, replay covers the events. It does not cover what the stream sends only as a notice, such as receipts, or what changes with no event, such as a visitor's online state, which the reload refreshes now. Skipping it needs that audit first. |
+| Contact loads wait for the messages | todo | `/contacts/:id` and `/imported` start after `/messages`, because the thread learns the visitor from it. The list row has the visitor already. On a real network that is one round trip per switch. |
+| Inbox rows render again on each switch | todo | No row is memoized. Not measured apart from the formatter fix. |
+| Patched SSE deltas and a client store, optimistic writes | dropped | Too many moving parts: a second copy of the server's state in the client, kept right by hand for each event kind. The stream already reads events from Postgres, so this is not a Valkey question. |
+| Persistent composer | todo | `<Thread key={selected}>` makes a new Tiptap editor for each switch, and ProseMirror is the top script cost left in a switch after the formatter fix. The decision above to keep Tiptap mounted once still stands. |
+| Keep the last threads in memory | dropped | On this machine it would save the 15 ms request on a return to a thread only. On a real network it saves one round trip. It needs care for expired image URLs, edits made meanwhile and a sign-out. |
 | Newest-first thread pages | todo | A thread loads every page of 100 messages, oldest first, before it shows. Not measured: the seeded threads have one message. |
-| Lazy chat for returning visitors | todo, needs a product decision | A returning visitor's every page view loads the chat, makes 7 more requests and holds a stream. Loading it only when `/beat` reports an open conversation or a waiting reply would delay a reply to a visitor with no open conversation by up to a minute. |
-| Per-key widget loader with the look inlined | dropped | The launcher shows in 40 ms. It saves one request only for sites that change their snippet. |
+| Lazy chat for returning visitors | todo, needs a product decision | A returning visitor's every page view loads the chat, makes 7 more requests and holds a stream. `/beat` already knows the open conversation and the waiting messages. Loading the chat only then would delay a reply to a reopened conversation by up to a minute. |
+| Per-key widget loader with the look inlined | dropped | The launcher waits for `loader.js` then `/appearance`: two round trips. It would save one, only for sites that change their snippet. |
 | Service worker asset cache, `content-visibility` | dropped | The bundles are immutable in the HTTP cache already, and the lists hold 50 rows. |
+| Unhashed `widget.js`, unminified `app.css`, widget keystroke state, from phase 1 | todo | Not in this phase. |
 
 Measured back to back, 7 runs each, two rounds:
 
 | Metric | Before | After |
 |---|---|---|
-| Script time of a thread switch | 30 and 28 ms | 23 and 21 ms |
-| Thread switch, slow CPU | 232 and 213 ms | 214 and 201 ms |
+| Thread switch | 34 and 29 ms | 26 and 25 ms |
+| Script time of a thread switch | 26 and 24 ms | 19 and 18 ms |
+| Thread switch, slow CPU | 99 and 93 ms | 84 and 81 ms |
+
+Review by Gemini 4 Neon (commit 51b208d): not satisfied. It agreed with dropping code splitting,
+the asset cache, the per-key loader and the thread cache, and with the open product decision.
+
+| Finding | Outcome |
+|---|---|
+| The switch timing counted Playwright's click checks, and the script time its injected code | Fixed: the page clicks the row itself and watches for the text. Switches are 30 ms, not 75. |
+| The sign-in tab stayed open, and the slow switch overlapped the loads of the switch before it | Fixed: the tab closes, and the slow switch waits for quiet. |
+| A bad date made the formatter throw, where the Date methods said "Invalid Date" | Fixed and tested. The test fails on 51b208d. |
+| Measured with no round trip, so waits behind other requests did not show | Fixed: a run with 50 ms latency, and the drops that rested on it are now todos with numbers. |
+| The reasons for dropping the bootstrap request and the deltas were wrong | Fixed: the first row needs two round trips, the stream reads Postgres, and the composer remounts. Recorded as todos above. |
+| Cold bytes counted the loads after the first row, and a missing timing could count as -1 | Fixed. |
+| The tracker lacked the returning visitor's measurement, the row renders and the phase 1 todos | Fixed: `browser.ts` measures a returning visitor, and the table lists both. |
 
 ### Phase 6
 
