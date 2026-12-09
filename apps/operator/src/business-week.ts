@@ -3,7 +3,7 @@
 export type Range = [string, string];
 
 const BREAK_MINUTES = 60;
-// A shorter range has no room for a break with an open hour on each side.
+// A shorter range is too short to split around a break.
 const BREAK_ROOM_MINUTES = 180;
 
 const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));

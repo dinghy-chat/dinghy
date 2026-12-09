@@ -295,6 +295,14 @@ test("an owner turns on business hours in Settings, and the widget follows", asy
   await expect(owner.getByRole("button", { name: "Time zone UTC" })).toBeVisible();
   await expect(owner.getByLabel("Monday opens at")).toHaveValue("09:00");
   await expect(owner.getByLabel("Saturday opens at")).toHaveCount(0);
+  // A break splits the day, and a day closed by its switch opens again with the same hours.
+  await owner.getByRole("button", { name: "Add a break on Monday" }).click();
+  await expect(owner.getByLabel("Monday closes at").first()).toHaveValue("12:00");
+  await expect(owner.getByLabel("Monday opens at").nth(1)).toHaveValue("13:00");
+  await owner.getByRole("checkbox", { name: "Open on Monday" }).uncheck();
+  await expect(owner.getByLabel("Monday opens at")).toHaveCount(0);
+  await owner.getByRole("checkbox", { name: "Open on Monday" }).check();
+  await expect(owner.getByLabel("Monday opens at").nth(1)).toHaveValue("13:00");
   await owner.getByRole("checkbox", { name: "Use business hours" }).check();
   await owner.getByRole("button", { name: "Save", exact: true }).click();
   await expect(
