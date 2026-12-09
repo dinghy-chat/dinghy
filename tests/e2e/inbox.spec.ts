@@ -253,6 +253,31 @@ test("a draft stays with its conversation when the operator opens another", asyn
   for (const page of [one, two, operator]) await page.context().close();
 });
 
+test("the inbox asks for its first page beside the account, not after it", async ({ browser }) => {
+  const customer = await visitor(browser, server, PRICING, "Asked for early");
+  const operator = await signedIn(browser, server, "alice@example.com");
+  await expect(row(operator, "Asked for early")).toBeVisible();
+  // The account answers late, so a page asked for once it names the workspace comes after it.
+  await operator.route("**/v1/operator/me", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await route.continue();
+  });
+  let accountAnswered = false;
+  let listedBeforeIt = false;
+  operator.on("response", (response) => {
+    if (new URL(response.url()).pathname === "/v1/operator/me") accountAnswered = true;
+  });
+  operator.on("request", (request) => {
+    if (request.url().includes("/conversations?status=open") && !accountAnswered) {
+      listedBeforeIt = true;
+    }
+  });
+  await operator.goto(new URL("/", operator.url()).href);
+  await expect(row(operator, "Asked for early")).toBeVisible();
+  expect(listedBeforeIt).toBe(true);
+  for (const page of [customer, operator]) await page.context().close();
+});
+
 test("a failed action says so", async ({ browser }) => {
   const customer = await visitor(browser, server, PRICING, "Close me later");
   const operator = await signedIn(browser, server, "alice@example.com");

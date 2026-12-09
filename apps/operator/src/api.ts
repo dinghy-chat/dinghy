@@ -854,14 +854,49 @@ async function failed(response: Response): Promise<never> {
   throw new ApiError(response.status, code, undefined, detail);
 }
 
-async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(path, {
+/** The inbox's page of conversations. */
+export const INBOX_PAGE_SIZE = 50;
+/** How long an answer asked for early waits for the load it stands in for. */
+const EARLY_MAX_AGE_MS = 10_000;
+const early = new Map<string, { at: number; response: Promise<Response> }>();
+
+const get = (path: string) =>
+  fetch(path, {
     cache: "no-store",
     // Loads run one at a time, so one that never answers would freeze the inbox.
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    ...init,
-    headers: init.body === undefined ? {} : { "content-type": "application/json" },
   });
+
+/**
+ * Asks for the remembered workspace's first inbox page beside `/me`, which names the workspace,
+ * so the first row comes after one round trip instead of two. The inbox's first load takes it.
+ */
+export function loadInboxEarly(workspaceId: string) {
+  const path = `/v1/operator/workspaces/${workspaceId}/conversations?status=open&limit=${INBOX_PAGE_SIZE}`;
+  const response = get(path);
+  // A failure reaches the load that takes it, or nothing if none does.
+  response.catch(() => {});
+  early.set(path, { at: Date.now(), response });
+}
+
+/** The answer asked for early for this path, once, unless it is too old to show. */
+function takeEarly(path: string): Promise<Response> | undefined {
+  const found = early.get(path);
+  early.delete(path);
+  return found !== undefined && Date.now() - found.at < EARLY_MAX_AGE_MS
+    ? found.response
+    : undefined;
+}
+
+async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await (init.method === undefined && init.signal === undefined
+    ? (takeEarly(path) ?? get(path))
+    : fetch(path, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        ...init,
+        headers: init.body === undefined ? {} : { "content-type": "application/json" },
+      }));
   if (!response.ok) return failed(response);
   return (await response.json()) as T;
 }

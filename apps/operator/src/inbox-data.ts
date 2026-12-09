@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import {
   ApiError,
   type Conversation,
+  INBOX_PAGE_SIZE,
   type Member,
   type OpenCounts,
   type WorkspaceApi,
@@ -18,7 +19,6 @@ import { readStored, store } from "./stored.ts";
 import { useWaitingBadge } from "./tab-badge.ts";
 import { oneOrMany, t } from "./text.ts";
 
-const PAGE_SIZE = 50;
 /** The longest delay setTimeout keeps: a longer one fires at once. */
 const MAX_TIMER_MS = 2 ** 31 - 1;
 /** Waits this long past a snooze's end, so the server's clock has passed it too. */
@@ -100,11 +100,11 @@ function useConversationList({
   const [conversations, setConversations] = useState<Conversation[]>([]);
   // The first page has arrived, so an empty list means an empty inbox and not one still loading.
   const [listed, setListed] = useState(false);
-  const [limit, setLimit] = useState(PAGE_SIZE);
+  const [limit, setLimit] = useState(INBOX_PAGE_SIZE);
   const [listedFilter, setListedFilter] = useState(filter);
   if (listedFilter !== filter) {
     setListedFilter(filter);
-    setLimit(PAGE_SIZE);
+    setLimit(INBOX_PAGE_SIZE);
     setConversations([]);
     setListed(false);
   }
@@ -172,7 +172,7 @@ function useConversationList({
     const timer = setTimeout(reload, Math.min(snoozeEnd.inMs + SNOOZE_END_MARGIN_MS, MAX_TIMER_MS));
     return () => clearTimeout(timer);
   }, [snoozeEnd, reload]);
-  const loadMore = () => setLimit((current) => current + PAGE_SIZE);
+  const loadMore = () => setLimit((current) => current + INBOX_PAGE_SIZE);
   // Grows with each read, so a search, which is a snapshot, asks again.
   const [reads, setReads] = useState(0);
   /** The operator read this conversation, so its row is read before the next load says so. */
