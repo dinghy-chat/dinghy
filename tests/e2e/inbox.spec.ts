@@ -253,6 +253,27 @@ test("a draft stays with its conversation when the operator opens another", asyn
   for (const page of [one, two, operator]) await page.context().close();
 });
 
+test("an undo after a switch never brings back the text typed in the other conversation", async ({
+  browser,
+}) => {
+  const one = await visitor(browser, server, PRICING, "Undo one");
+  const two = await visitor(browser, server, PRICING, "Undo two");
+  const operator = await signedIn(browser, server, "alice@example.com");
+  const reply = operator.getByRole("textbox", { name: "Your reply" });
+  await row(operator, "Undo one").click();
+  await reply.pressSequentially("Typed in one");
+  await reply.press("ControlOrMeta+a");
+  await reply.press("Backspace");
+  await expect(reply).toHaveText("");
+  // Both drafts are empty, so the switch keeps the same text: the one editor must still forget.
+  await row(operator, "Undo two").click();
+  await reply.click();
+  // One undo would bring back the deleted text.
+  await reply.press("ControlOrMeta+z");
+  await expect(reply).toHaveText("");
+  for (const page of [one, two, operator]) await page.context().close();
+});
+
 test("a failed action says so", async ({ browser }) => {
   const customer = await visitor(browser, server, PRICING, "Close me later");
   const operator = await signedIn(browser, server, "alice@example.com");

@@ -208,18 +208,49 @@ const composerExtension = (latest: RefObject<Latest>) =>
     ],
   });
 
+const NO_LATEST: Latest = {
+  label: "",
+  placeholder: "",
+  setDraft: () => {},
+  send: () => {},
+  onEscape: undefined,
+  onFiles: undefined,
+  openLink: () => {},
+  pick: () => false,
+  picking: {},
+};
+
 /**
- * The rich text editor, kept in step with the draft, which stays Markdown. The editor holds the
- * live text, and a new reply's draft saves once the typing pauses, so a key renders only the
- * composer.
+ * The rich text editor and what it shares with the composer that shows it. The inbox keeps one
+ * for every thread, so a switch moves it instead of building a new one: ProseMirror's setup was
+ * a third of a switch's script time.
+ */
+export interface ComposerEditor {
+  editor: Editor;
+  latest: RefObject<Latest>;
+  /** The Markdown the editor shows, so a draft that changes elsewhere replaces its content. */
+  shown: RefObject<string>;
+  later: ReturnType<typeof laterSave>;
+  /** Whether a composer showed it before, whose text and undo history the next one must drop. */
+  used: RefObject<boolean>;
+}
+
+/**
+ * The editor, kept in step with the draft, which stays Markdown. The editor holds the live text,
+ * and a new reply's draft saves once the typing pauses, so a key renders only the composer.
  * A waiting draft saves at once when the box loses the caret, closes, or the page goes. An edit of
  * a sent reply saves each key, as its cancel closes the box and must not bring the edit back.
  */
-function useComposerEditor(draft: string, latest: RefObject<Latest>, editing: boolean) {
-  // The Markdown the editor shows, so a draft that changes elsewhere replaces its content.
+export function useComposerEditor(editing: boolean, draft = ""): ComposerEditor {
+  const latest = useRef(NO_LATEST);
   const shown = useRef(draft);
-  const [later] = useState(() => laterSave((text) => latest.current.setDraft(text)));
-  const editor = useEditor({
+  const used = useRef(false);
+  // The thread whose keys wait, so a switch within the wait still saves them to that thread.
+  const waitingFor = useRef(NO_LATEST.setDraft);
+  const [later] = useState(() => laterSave((text) => waitingFor.current(text)));
+  // Made once: everything it reads goes through refs, and new options on each render would make
+  // Tiptap set them again on each render of the inbox.
+  const [options] = useState<Parameters<typeof useEditor>[0]>(() => ({
     extensions: [
       StarterKit.configure({
         heading: false,
@@ -282,10 +313,14 @@ function useComposerEditor(draft: string, latest: RefObject<Latest>, editing: bo
     onUpdate: ({ editor }) => {
       shown.current = markdownOf(editor.state.doc);
       if (editing) latest.current.setDraft(shown.current);
-      else later.queue(shown.current);
+      else {
+        waitingFor.current = latest.current.setDraft;
+        later.queue(shown.current);
+      }
     },
     onBlur: later.flush,
-  });
+  }));
+  const editor = useEditor(options);
   useEffect(() => {
     // A reload would lose the last keys. The save stores the draft before it returns.
     const onHide = () => later.flush();
@@ -295,40 +330,52 @@ function useComposerEditor(draft: string, latest: RefObject<Latest>, editing: bo
       later.flush();
     };
   }, [later]);
+  return { editor, latest, shown, later, used };
+}
+
+/** Replaces the editor's text, outside the undo history, so Cmd+Z cannot bring the old text back. */
+const replaceText = (editor: Editor, markdown: string) =>
+  editor
+    .chain()
+    .setMeta("addToHistory", false)
+    .setContent(markdownHtml(markdown), { emitUpdate: false })
+    .run();
+
+/** Shows `draft` in the composer's editor, and keeps the two in step while it shows. */
+function useDraft({ editor, shown, later, used }: ComposerEditor, draft: string) {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the draft it opens with, read once.
+  useEffect(() => {
+    // The keys still waiting belong to the thread before, so they save there first.
+    later.flush();
+    // The thread before left its text and its undo steps, which a full replace makes void.
+    if (used.current || shown.current !== draft) replaceText(editor, draft);
+    shown.current = draft;
+    used.current = true;
+    return () => later.flush();
+  }, [editor, later]);
   useEffect(() => {
     if (draft === shown.current) return;
     // A draft set elsewhere, such as a bot's draft to edit, replaces the keys still waiting.
     later.cancel();
     shown.current = draft;
-    // Outside the undo history, so Cmd+Z after a send cannot bring the sent text back.
-    editor
-      .chain()
-      .setMeta("addToHistory", false)
-      .setContent(markdownHtml(draft), { emitUpdate: false })
-      .run();
-  }, [draft, editor, later]);
+    replaceText(editor, draft);
+  }, [draft, editor, later, shown]);
   // Empties the box after a send. The draft may still be empty, as its save waits for a pause in
   // the typing, so emptying the draft alone would not reach the editor.
-  const clear = () => {
+  return () => {
     later.cancel();
     shown.current = "";
-    editor.chain().setMeta("addToHistory", false).setContent("", { emitUpdate: false }).run();
+    replaceText(editor, "");
   };
-  return { editor, clear };
 }
 
-export function Composer({
-  draft,
-  setDraft,
-  onSend,
-  onFiles,
-  hasFiles = false,
-  onEscape,
-  above,
-  mode,
-  editing = false,
-  picks,
-}: {
+/** The composer that edits a sent reply, in place of its bubble, with an editor of its own. */
+export function EditComposer(props: Omit<ComposerProps, "editing" | "shared">) {
+  const shared = useComposerEditor(true, props.draft);
+  return <Composer {...props} editing shared={shared} />;
+}
+
+interface ComposerProps {
   draft: string;
   setDraft(draft: string): void;
   /** The text, and the teammates `@` wrote in it, by name. */
@@ -347,7 +394,23 @@ export function Composer({
   editing?: boolean;
   /** What `/` and `@` offer here: saved replies, and teammates in a note. */
   picks: PickerSources;
-}) {
+  /** The editor it shows. */
+  shared: ComposerEditor;
+}
+
+export function Composer({
+  draft,
+  setDraft,
+  onSend,
+  onFiles,
+  hasFiles = false,
+  onEscape,
+  above,
+  mode,
+  editing = false,
+  picks,
+  shared,
+}: ComposerProps) {
   const fileInput = useRef<HTMLInputElement>(null);
   // A phone keeps the formatting buttons behind one toggle, so the field gets the row.
   const [showsFormats, setShowsFormats] = useState(false);
@@ -380,9 +443,9 @@ export function Composer({
     pick: (key) => picker.press(key),
     picking: {},
   };
-  const latest = useRef(now);
+  const { editor, latest } = shared;
   latest.current = now;
-  const { editor, clear } = useComposerEditor(draft, latest, editing);
+  const clear = useDraft(shared, draft);
   const picker = usePicker(editor, picks);
   now.picking = { listId: picker.listId, activeId: picker.activeId };
   const active = useEditorState({

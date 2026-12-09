@@ -10,7 +10,7 @@ import type {
   SuggestedReply,
   WorkspaceApi,
 } from "./api.ts";
-import { type ComposeMode, Composer, focusComposer } from "./composer.tsx";
+import { type ComposeMode, Composer, type ComposerEditor, focusComposer } from "./composer.tsx";
 import { useConversationActions } from "./conversation-actions.ts";
 import type { Draft } from "./drafts.ts";
 import { Icon } from "./icons.tsx";
@@ -95,6 +95,7 @@ export function Thread({
   meId,
   conversationId,
   listedVisitorId,
+  composer,
   version,
   members,
   labels,
@@ -154,6 +155,8 @@ export function Thread({
    * conversation is not in the list, as when a link opened it.
    */
   listedVisitorId: string | null;
+  /** The inbox's one editor, which each thread's composer shows in turn. */
+  composer: ComposerEditor;
   /** Goes up on every change, so this loads what it has not seen, in order, with no gaps. */
   version: number;
   /** Goes up when this visitor read replies or got a reply email. */
@@ -561,6 +564,7 @@ export function Thread({
               </p>
             )}
             <Composer
+              shared={composer}
               draft={draft.text}
               setDraft={(text) => setDraft({ ...draft, text, isNote: mode === "note" })}
               onSend={send}
