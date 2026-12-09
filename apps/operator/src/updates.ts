@@ -22,6 +22,14 @@ export interface Update {
 /** Newest first. Add a new entry at the top, in the pull request that makes the change. */
 export const UPDATES: Update[] = [
   {
+    id: "business-hours-week-card",
+    date: "2026-12-09",
+    kind: "improvement",
+    title: "Set your business hours in fewer steps",
+    text: "Settings > Business hours now shows the week on one screen, with a switch to open or close each day. The plus button on a day's line splits a day in two around an hour off, such as lunch.",
+    docs: "operator-guide#business-hours",
+  },
+  {
     id: "faster-inbox-start-and-switch",
     date: "2026-12-09",
     kind: "improvement",

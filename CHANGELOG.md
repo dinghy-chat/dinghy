@@ -10,6 +10,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Changed
 
+- **Settings > Business hours** shows the week as one card, a line per day. A switch opens or closes each day. **Add a break**, the plus button, replaces **Add hours**: it splits the day's longest range around an hour off, where **Add hours** added a range from the last closing time to midnight. While the hours are on, the page says whether they make you open now, and until when.
 - In the operator app, a long conversation opens at its newest 100 messages and loads the older ones above them, without moving what you read. A conversation of 450 messages opens in 80 ms instead of 295 ms over a 50 ms connection.
 - The visitor's details in a conversation load beside its messages, one round trip sooner.
 - An idle worker sends a new alert at once instead of after its next look, which came every 2 seconds: the web role wakes it through Valkey. Alerts also go out while the worker is still making the rows for a burst of messages.
