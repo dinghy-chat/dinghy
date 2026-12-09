@@ -210,8 +210,9 @@ export function createClient(
         keepalive: true,
       }),
     sendUpload: async (token: string, clientId: string, file: File, replyTo?: string) => {
-      const body = await shrinkImage(file);
+      // The page the photo was sent from, before a resize that a navigation could outlast.
       const at = page();
+      const body = await shrinkImage(file);
       const response = await fetch(
         url(
           `uploads?clientId=${clientId}&filename=${encodeURIComponent(file.name)}${replyTo ? `&replyToMessageId=${encodeURIComponent(replyTo)}` : ""}${at === undefined ? "" : `&page=${encodeURIComponent(at)}`}`,

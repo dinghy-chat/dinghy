@@ -1,7 +1,7 @@
 /** @jsxImportSource react */
 import { Placeholder } from "@tiptap/extensions";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { Plugin } from "@tiptap/pm/state";
+import { EditorState, Plugin } from "@tiptap/pm/state";
 import {
   type ChainedCommands,
   type Editor,
@@ -347,8 +347,12 @@ function useDraft({ editor, shown, later, used }: ComposerEditor, draft: string)
   useEffect(() => {
     // The keys still waiting belong to the thread before, so they save there first.
     later.flush();
-    // The thread before left its text and its undo steps, which a full replace makes void.
-    if (used.current || shown.current !== draft) replaceText(editor, draft);
+    if (used.current) {
+      // A new state, as the thread before left its undo steps: Cmd+Z would bring its text here.
+      replaceText(editor, draft);
+      const { doc, plugins } = editor.state;
+      editor.view.updateState(EditorState.create({ doc, plugins }));
+    } else if (shown.current !== draft) replaceText(editor, draft);
     shown.current = draft;
     used.current = true;
     return () => later.flush();

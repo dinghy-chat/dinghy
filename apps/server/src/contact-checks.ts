@@ -140,15 +140,7 @@ export async function recheckCampaigns(
   visitorId: string,
   fields: string[] | "all",
 ): Promise<void> {
-  await recheckFound(tx, workspaceId, visitorId, await campaignsReading(tx, workspaceId, fields));
-}
-
-async function recheckFound(
-  tx: Transaction,
-  workspaceId: string,
-  visitorId: string,
-  found: CampaignRow[],
-): Promise<void> {
+  const found = await campaignsReading(tx, workspaceId, fields);
   let locked: ReturnType<Lock> | undefined;
   const lock = () => {
     locked ??= lockForSend(tx, workspaceId, [visitorId]);
@@ -184,10 +176,8 @@ export async function appendVisitorReply(
   limits?: Reply[5],
 ) {
   await lockVisitors(tx, workspaceId, [author.visitorId]);
-  // Read before the append takes the workspace row lock, which every send waits for until commit.
-  const reading = await campaignsReading(tx, workspaceId, CHAT_FIELDS);
   const appended = await appendVisitorMessage(tx, workspaceId, author, input, answering, limits);
-  if (appended.created) await recheckFound(tx, workspaceId, author.visitorId, reading);
+  if (appended.created) await recheckCampaigns(tx, workspaceId, author.visitorId, CHAT_FIELDS);
   return appended;
 }
 

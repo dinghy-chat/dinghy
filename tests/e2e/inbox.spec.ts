@@ -253,6 +253,43 @@ test("a draft stays with its conversation when the operator opens another", asyn
   for (const page of [one, two, operator]) await page.context().close();
 });
 
+test("an undo after a switch never brings back the text typed in the other conversation", async ({
+  browser,
+}) => {
+  const one = await visitor(browser, server, PRICING, "Undo one");
+  const two = await visitor(browser, server, PRICING, "Undo two");
+  const operator = await signedIn(browser, server, "alice@example.com");
+  const reply = operator.getByRole("textbox", { name: "Your reply" });
+  await row(operator, "Undo one").click();
+  await reply.pressSequentially("Typed in one");
+  // A pause ends the undo step, so the deletion below is a step of its own.
+  await operator.waitForTimeout(700);
+  await reply.press("ControlOrMeta+a");
+  await reply.press("Backspace");
+  await expect(reply).toHaveText("");
+  await row(operator, "Undo two").click();
+  await reply.click();
+  await reply.press("ControlOrMeta+z");
+  await expect(reply).toHaveText("");
+  for (const page of [one, two, operator]) await page.context().close();
+});
+
+test("a row drawn on an earlier day shows its date once the list draws again", async ({
+  browser,
+}) => {
+  const one = await visitor(browser, server, PRICING, "Days ago one");
+  const two = await visitor(browser, server, PRICING, "Days ago two");
+  const operator = await signedIn(browser, server, "alice@example.com");
+  await operator.clock.install();
+  const time = row(operator, "Days ago one").locator("time");
+  const today = await time.textContent();
+  // Two days later, the list draws again for the switch, and the first row did not change.
+  await operator.clock.setSystemTime(Date.now() + 2 * 24 * 60 * 60 * 1000);
+  await row(operator, "Days ago two").click();
+  await expect(time).not.toHaveText(today ?? "");
+  for (const page of [one, two, operator]) await page.context().close();
+});
+
 test("the inbox asks for its first page beside the account, not after it", async ({ browser }) => {
   const customer = await visitor(browser, server, PRICING, "Asked for early");
   const operator = await signedIn(browser, server, "alice@example.com");

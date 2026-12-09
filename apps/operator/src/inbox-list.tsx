@@ -19,7 +19,7 @@ import {
   type PaneLook,
 } from "./empty-look.ts";
 import { aroundWords, wordRanges } from "./find.ts";
-import { dayTime, shortDate, shortTime } from "./format.ts";
+import { currentZone, dayTime, shortDate, shortTime } from "./format.ts";
 import { rowHandler } from "./handler.tsx";
 import { Icon } from "./icons.tsx";
 import { fromTool } from "./import-tools.ts";
@@ -88,6 +88,11 @@ const ConversationRow = memo(function ConversationRow({
   picked: boolean;
   /** Some rows are picked. */
   selecting: boolean;
+  /**
+   * Today's date and the time zone, unused here but by the times the row shows, so a row drawn
+   * yesterday or in another zone draws again.
+   */
+  day: string;
   members: Member[];
   labels: Label[];
   replying: string | null;
@@ -573,6 +578,7 @@ export function InboxList({
     selectAll: () => latest.current.selection.selectAll(),
     onBoxKey: (event) => latest.current.selection.onBoxKey(event),
   }));
+  const day = `${new Date().toDateString()} ${currentZone()}`;
   const [selectRow] = useState(() => (id: string, clicked: boolean) => {
     const { onSelect, matchCounts, words } = latest.current;
     const count = matchCounts?.get(id) ?? 0;
@@ -646,6 +652,7 @@ export function InboxList({
               selection={rowSelection}
               picked={selection.isPicked(conversation.id)}
               selecting={selection.chosen.length > 0}
+              day={day}
               members={members}
               labels={labels}
               replying={replying(conversation.id)}
