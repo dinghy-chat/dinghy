@@ -13,6 +13,8 @@ const SHORT_DATE: Intl.DateTimeFormatOptions = { month: "short", day: "numeric",
 const formatters = new Map<string, Intl.DateTimeFormat>();
 // A formatter keeps the time zone it was made in. Reading the zone's name costs a formatter, so the
 // cache checks it once a minute, and a tab open across a change of the computer's zone follows it.
+// Each formatter is made in the zone last checked, so all of them change zone together, and a clock
+// set back checks again at once.
 const ZONE_CHECK_MS = MINUTE_MS;
 let zone = "";
 let zoneCheckedAt = Number.NEGATIVE_INFINITY;
@@ -25,7 +27,7 @@ function formatted(options: Intl.DateTimeFormatOptions, at: string | Date): stri
   const date = new Date(at);
   if (Number.isNaN(date.getTime())) return String(date);
   const now = Date.now();
-  if (now - zoneCheckedAt >= ZONE_CHECK_MS) {
+  if (now < zoneCheckedAt || now - zoneCheckedAt >= ZONE_CHECK_MS) {
     zoneCheckedAt = now;
     const current = Intl.DateTimeFormat().resolvedOptions().timeZone;
     if (current !== zone) {
@@ -36,7 +38,7 @@ function formatted(options: Intl.DateTimeFormatOptions, at: string | Date): stri
   const key = JSON.stringify(options);
   let formatter = formatters.get(key);
   if (formatter === undefined) {
-    formatter = new Intl.DateTimeFormat([], options);
+    formatter = new Intl.DateTimeFormat([], zone === "" ? options : { timeZone: zone, ...options });
     formatters.set(key, formatter);
   }
   return formatter.format(date);

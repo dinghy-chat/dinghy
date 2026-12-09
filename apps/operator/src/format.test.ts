@@ -59,27 +59,59 @@ test("a bad date reads as the Date methods say, and does not throw", () => {
   }
 });
 
-test("a tab open across a change of the computer's time zone shows the new zone within a minute", () => {
-  const zone = process.env.TZ;
+function inZone(zone: string, run: () => void) {
+  const before = process.env.TZ;
   // From the real time, as the cache checked the zone at that time in the tests before.
   vi.useFakeTimers({ now: Date.now(), toFake: ["Date"] });
-  // Each pair shares its offsets in January and July, and changes its clocks on other dates.
-  const moves: [string, string, string][] = [
-    ["Asia/Tokyo", "America/New_York", AT],
-    ["America/Denver", "America/Phoenix", "2025-07-15T12:00:00Z"],
-    ["Europe/Athens", "Africa/Cairo", "2026-04-10T12:00:00Z"],
-  ];
   try {
-    for (const [from, to, at] of moves) {
-      process.env.TZ = from;
-      vi.advanceTimersByTime(MINUTE_MS);
-      expect(clockTime(at)).toBe(new Date(at).toLocaleTimeString([], CLOCK));
-      process.env.TZ = to;
-      vi.advanceTimersByTime(MINUTE_MS);
-      expect(clockTime(at)).toBe(new Date(at).toLocaleTimeString([], CLOCK));
-    }
+    process.env.TZ = zone;
+    run();
   } finally {
-    if (zone === undefined) delete process.env.TZ;
-    else process.env.TZ = zone;
+    if (before === undefined) delete process.env.TZ;
+    else process.env.TZ = before;
   }
+}
+
+const inBrowserZone = (at: string) => new Date(at).toLocaleTimeString([], CLOCK);
+
+test("a tab open across a change of the computer's time zone shows the new zone within a minute", () => {
+  // A plain move, zones whose offsets match on these dates, and zones that share both offsets.
+  const moves: [string, string][] = [
+    ["Asia/Tokyo", AT],
+    ["America/New_York", AT],
+    ["America/Denver", "2025-01-15T12:00:00Z"],
+    ["America/Phoenix", "2025-07-15T12:00:00Z"],
+    ["Europe/Athens", "2026-04-10T12:00:00Z"],
+    ["Africa/Cairo", "2026-04-10T12:00:00Z"],
+  ];
+  inZone("UTC", () => {
+    for (const [zone, at] of moves) {
+      process.env.TZ = zone;
+      vi.advanceTimersByTime(MINUTE_MS);
+      expect(clockTime(at)).toBe(inBrowserZone(at));
+    }
+  });
+});
+
+test("a formatter made during a brief move to another zone follows the zone back", () => {
+  const at = "2026-04-10T12:00:00Z";
+  inZone("Europe/Athens", () => {
+    vi.advanceTimersByTime(MINUTE_MS);
+    expect(clockTime(at)).toBe(inBrowserZone(at));
+    process.env.TZ = "Africa/Cairo";
+    dayTime(at);
+    process.env.TZ = "Europe/Athens";
+    vi.advanceTimersByTime(MINUTE_MS);
+    expect(dayTime(at)).toBe(new Date(at).toLocaleString([], { weekday: "short", ...CLOCK }));
+  });
+});
+
+test("a clock set back does not hold off the zone check", () => {
+  inZone("Asia/Tokyo", () => {
+    vi.advanceTimersByTime(MINUTE_MS);
+    expect(clockTime(AT)).toBe(inBrowserZone(AT));
+    vi.setSystemTime(Date.now() - 60 * MINUTE_MS);
+    process.env.TZ = "America/New_York";
+    expect(clockTime(AT)).toBe(inBrowserZone(AT));
+  });
 });
