@@ -1121,6 +1121,44 @@ test("a small scroll just as a reply arrives still follows to the reply", async 
   await expect(page.getByRole("button", { name: "New reply" })).toHaveCount(0);
 });
 
+test("a scroll that leaves the bottom in two steps, the second just as a reply arrives, stops following", async ({
+  page,
+}) => {
+  await page.goto(`${server.hostOrigin}/plain`);
+  await sendMessage(page, Array.from({ length: 60 }, (_, i) => `Item ${i + 1}`).join("\n"));
+  const log = page.getByRole("log");
+  // The log settles once the cards under the message stop growing.
+  let bottom = -1;
+  await expect
+    .poll(async () => {
+      const top = await log.evaluate(async (element) => {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        return element.scrollTop;
+      });
+      const settled = top === bottom && top > 16;
+      bottom = top;
+      return settled;
+    })
+    .toBe(true);
+  // 10 px is within the follow distance, and its scroll event arrives.
+  await log.evaluate((element) => {
+    element.scrollTop -= 10;
+  });
+  await expect
+    .poll(() => log.evaluate((element) => element.scrollTop))
+    .toBeCloseTo(bottom - 10, 0);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+  await log.evaluate((element) => {
+    const { Dinghy } = window as Window & { Dinghy: DinghyApi };
+    Dinghy.on("message:received", ({ body }) => {
+      if (body === "Two steps") element.scrollTop -= 10;
+    });
+  });
+  await server.reply("Two steps");
+  await expect(page.getByRole("button", { name: "New reply" })).toBeVisible();
+  expect(await log.evaluate((element) => element.scrollTop)).toBeCloseTo(bottom - 20, 0);
+});
+
 test("reconnecting retries a network failure once and leaves a refusal alone", async ({ page }) => {
   await page.goto(`${server.hostOrigin}/plain`);
   await sendMessage(page, "Start a chat");
