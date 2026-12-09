@@ -49,7 +49,7 @@ Use `docs/measurements.md` for capacity on a real CX23.
 - Operator composer (5.1): keep Tiptap, mounted once. Not built yet: see phase 5.
 - Valkey stays required (6.1 is dropped). One code path for one server and many is fewer moving
   parts than an in-process copy of Valkey.
-- Bun runtime (6.2): dropped until the other phases land.
+- Bun runtime (6.2): Node stays. A trial in phase 6 could not tell the runtimes apart, and a decision needs a quiet server.
 
 ## Status
 
@@ -321,7 +321,7 @@ Re-check by Gemini 4 Neon (commit e7680cf): satisfied with the code, the results
 | Item | Status | Notes |
 |---|---|---|
 | 6.1 a mode with no Valkey | dropped | Decided above: one code path for one server and many. |
-| 6.2 the web role on Bun | todo, needs a quiet server | Bun 1.4.4 runs `main.ts` with no change, through `@hono/node-server`. Two rounds of `bench.sh`, with `oven/bun:1.4.4-slim` in place of `node:24-slim`, disagreed more between rounds than between runtimes: the second Node round delivered at 3.6 s p50, so other work loaded the machine. Deciding needs the CX23 runs of `docs/measurements.md`, and a check of `sharp`, `nodemailer` and memory over a long run. Node stays. |
+| 6.2 Bun as the runtime | todo, needs a quiet server | Bun 1.4.4 runs the web role's `main.ts` with no change, through `@hono/node-server`. Two rounds of `bench.sh`, with `oven/bun:1.4.4-slim` in place of `node:24-slim`, disagreed more between rounds than between runtimes: the second Node round delivered at 3.6 s p50, so other work loaded the machine. Node stays. |
 
 Measured back to back (labels `phase6-node`, `phase6-bun`, `phase6-node2`, `phase6-bun2`):
 
@@ -331,3 +331,21 @@ Measured back to back (labels `phase6-node`, `phase6-bun`, `phase6-node2`, `phas
 | Steady delivery p99 | 91 ms | 581 ms | 5,354 ms | 57 ms |
 | Sends/s at saturation | 116 | 71 | 77 | 148 |
 | SQL statements per message | 36 | 36 | 35.3 | 36 |
+
+The second Node round delivered 908 of 984 messages before the run ended, so 35.3 counts reads
+that had not happened yet, not fewer statements. Under saturation the first Bun round also lost 3
+connections ("socket hang up"). No Node run in `.dev/bench/results.jsonl` has done that.
+
+What a decision on Bun needs:
+
+- `Bun.serve({ fetch: app.fetch, idleTimeout: 0 })` in place of `@hono/node-server`, which is what
+  the plan asked to measure. Bun's default idle timeout would close a stream before its heartbeat.
+- The image's base: the Dockerfile uses Alpine, where `sharp` loads other binaries than on the
+  Debian image of this trial.
+- Every role of the one image: `web`, `worker`, `all`, `chat` and `cli.ts`, as the image cannot
+  run one role on Node and another on Bun.
+- A check of `sharp`, `pg`, `iovalkey`, `better-auth`, `web-push` and `nodemailer`. No load script
+  signs in an operator, so `better-auth` needs its own test.
+- Memory per open stream over a long run. `bench.sh` records no memory, so this comes from the
+  CX23 runs of `docs/measurements.md` and `scripts/capacity-check.sh`, which runs `node` in the
+  container and needs that changed too.
