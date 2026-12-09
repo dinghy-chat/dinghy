@@ -56,6 +56,9 @@ test("a change tells every view that shows the theme", () => {
 });
 
 test("a full storage that refuses the write still shows the theme on the page", () => {
+  stubPage();
+  setTheme("light");
+  expect(currentTheme()).toBe("light");
   vi.stubGlobal("localStorage", {
     getItem: () => "light",
     setItem: () => {
