@@ -35,7 +35,7 @@ import {
   widgetSettings,
   workspace,
 } from "./db/schema.ts";
-import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
+import { type Database, readWorkspace, type Transaction, withWorkspace } from "./db/tenant.ts";
 import { deviceLine } from "./device.ts";
 import {
   BUSY,
@@ -1555,7 +1555,7 @@ export function registerWidgetRoutes(
       read: async (position) => {
         // Checked again before each page, in the page's own transaction, from current data: a
         // changed origin list or signing secret, a closed workspace or a dead token ends the stream.
-        const page = await withWorkspace(db, found.id, async (tx) =>
+        const page = await readWorkspace(db, found.id, async (tx) =>
           (await mayStillRead(tx, found.id, key, origin, identified, token))
             ? pageOf(tx, found.id, visitorId, position, STREAM_PAGE)
             : null,

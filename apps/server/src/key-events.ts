@@ -5,7 +5,7 @@ import { authenticateRequest, keyStillValid } from "./api-keys.ts";
 import { API_KEY } from "./api-security.ts";
 import type { App } from "./app.ts";
 import { apiKey, WEBHOOK_EVENTS, type WebhookEvent } from "./db/schema.ts";
-import { type Database, withWorkspace } from "./db/tenant.ts";
+import { type Database, readWorkspace } from "./db/tenant.ts";
 import { isForKey } from "./draft-changes.ts";
 import { errorAnswer, INVALID, KEY_LIMITED, WRONG_ORIGIN } from "./errors.ts";
 import { type Limits, STREAM_LIMIT, STREAM_RETRY_SECONDS } from "./limits.ts";
@@ -111,7 +111,7 @@ const readPage = (
   position: Cursor | undefined,
   partOf: Position["partOf"],
 ) =>
-  withWorkspace(db, workspaceId, async (tx) => {
+  readWorkspace(db, workspaceId, async (tx) => {
     const [live] = await tx
       .select({ id: apiKey.id })
       .from(apiKey)

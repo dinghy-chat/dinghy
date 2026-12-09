@@ -117,8 +117,8 @@ connection. Pushing payloads past Postgres could lose a message, which AGENTS.md
 | Shorter workspace lock in `appendMessage` | done | Access, retry lookup and the visitor's conversation in one statement after the lock. Message, event and conversation update in one statement. |
 | At most 3 transactions per workspace hold or wait for connections | done | `db/workspace-turns.ts`, inside `withWorkspace`. The rest wait in memory, then get 503 as before. |
 | `keyStillValid` inside the caller's transaction | done | It ran a second transaction of the same workspace inside the first, which the turns could deadlock. |
-| `widgetWorkspace` inside a transaction | todo | Removes a duplicate query in `widget.ts`. |
-| `markAnswered` and `recheckCampaigns` under the lock | todo | One statement each per visitor message. |
+| `widgetWorkspace` inside a transaction | dropped | The middleware runs it as one statement outside any transaction, so moving it in saves a pool checkout, not a round trip. |
+| `markAnswered` and `recheckCampaigns` under the lock | done for `recheckCampaigns` | A visitor's reply reads the live campaigns that read its chat before the append takes the workspace row lock. `markAnswered` stays: its read needs the conversation the append picks, and a read by visitor would need a new index on `outbound_message`. |
 | Cache `widgetWorkspace` and `/appearance` | todo | |
 | Push past Postgres, raw sockets, timing wheel | dropped | Risk of lost messages; the profile shows the database round trips, not the stream, as the cost. |
 
@@ -143,7 +143,7 @@ Review by Gemini 4 Neon (commit 2aad4be): satisfied with changes. It found every
 | Finding | Outcome |
 |---|---|
 | A forged or expired host token, or a foreign chat link, opened a transaction and took a workspace turn before its in-memory check refused it | Fixed: `checkToken` runs before the transaction. Tested: a forged token takes no connection. |
-| Reads take the same 3 turns as writes, so a send burst delays stream reads; the worst wait is 5 s for a turn plus 5 s for a connection | Todo: give reads their own turns, and count the turn's wait against the pool's timeout. |
+| Reads take the same 3 turns as writes, so a send burst delays stream reads; the worst wait is 5 s for a turn plus 5 s for a connection | Fixed: the three streams read in a read-only transaction with its own 3 turns (`readWorkspace`). Tested: a read in a workspace whose sends queue on its row lock answers at once. The turn's wait still does not count against the pool's: pg takes no shorter timeout per call, and a connect it gives up on still takes a connection later. |
 | No test that a host token's contact update rolls back with a refused send, that a rotated signing secret ends a stream, or that a turn timeout answers 503 | Todo. |
 
 ### Phase 3: database reads

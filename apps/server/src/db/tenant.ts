@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 import type * as schema from "./schema.ts";
-import { inTurn } from "./workspace-turns.ts";
+import { inTurn, type TurnLane } from "./workspace-turns.ts";
 
 export type Database = NodePgDatabase<typeof schema> & { $client: Pool };
 export type Transaction = Parameters<Parameters<Database["transaction"]>[0]>[0];
@@ -45,10 +45,32 @@ export function withWorkspace<T>(
   work: (tx: Transaction) => Promise<T>,
   config?: Parameters<Database["transaction"]>[1],
 ): Promise<T> {
+  return inWorkspace(db, workspaceId, "write", work, config);
+}
+
+/**
+ * Runs a stream's page read: a read-only transaction that waits for its own turns, so sends queued
+ * on the workspace row lock never delay the read that delivers them.
+ */
+export function readWorkspace<T>(
+  db: Database,
+  workspaceId: string,
+  work: (tx: Transaction) => Promise<T>,
+): Promise<T> {
+  return inWorkspace(db, workspaceId, "read", work, { accessMode: "read only" });
+}
+
+function inWorkspace<T>(
+  db: Database,
+  workspaceId: string,
+  lane: TurnLane,
+  work: (tx: Transaction) => Promise<T>,
+  config: Parameters<Database["transaction"]>[1],
+): Promise<T> {
   if (!("$client" in db)) {
     return Promise.reject(new Error("withWorkspace cannot run inside a transaction"));
   }
-  return inTurn(db.$client, workspaceId, () =>
+  return inTurn(db.$client, workspaceId, lane, () =>
     db.transaction(async (tx) => {
       await enterWorkspace(tx, workspaceId);
       return work(tx);
