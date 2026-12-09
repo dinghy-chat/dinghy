@@ -19,10 +19,16 @@ export async function buildOperator(outdir: string): Promise<void> {
     logLevel: "silent",
     outdir,
   });
+  // Minified, as its comments and spaces were a third of its compressed size.
+  await build({
+    entryPoints: [here("./public/app.css")],
+    minify: true,
+    logLevel: "silent",
+    outdir,
+  });
   await mkdir(`${outdir}/fonts`, { recursive: true });
   for (const file of [
     "index.html",
-    "app.css",
     "manifest.webmanifest",
     "icon.svg",
     "world.svg",

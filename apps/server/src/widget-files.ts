@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { LOCALES } from "../../../packages/widget/src/shared.ts";
 import type { App } from "./app.ts";
-import { sendStatic, staticFile } from "./static-files.ts";
+import { sendStatic, staticFile, VERSIONED_CACHE } from "./static-files.ts";
 
 const BUNDLES = ["loader.js", "page.js", "widget.js", "gull.js"];
 // English is in the chat bundle. The chat fetches another language's texts from the host page, so
@@ -32,10 +32,13 @@ export function registerWidgetFiles(app: App, directory: string, operatorDirecto
     const contents = await staticFile(at, type(file));
     if (contents === null) return c.notFound();
     // The URLs stay the same in every site's script tag, so a browser checks back with the ETag.
+    // The loader names the chat with its hash, which a browser keeps until a release changes it.
+    // A loader cached from before the release names an old hash, which gets the short cache.
+    const isVersioned = file === "widget.js" && c.req.query("v") === contents.hash;
     return sendStatic(c, contents, {
       "content-type": type(file),
       ...((isTexts || file === "gull.js") && { "access-control-allow-origin": "*" }),
-      "cache-control": "public, max-age=300",
+      "cache-control": isVersioned ? VERSIONED_CACHE : "public, max-age=300",
       "x-content-type-options": "nosniff",
       "cross-origin-resource-policy": "cross-origin",
     });
