@@ -64,7 +64,7 @@ test("a tab open across a change of the computer's time zone shows the new zone 
   // From the real time, as the cache checked the zone at that time in the tests before.
   vi.useFakeTimers({ now: Date.now(), toFake: ["Date"] });
   // Each pair shares its offsets in January and July, and changes its clocks on other dates.
-  const moves = [
+  const moves: [string, string, string][] = [
     ["Asia/Tokyo", "America/New_York", AT],
     ["America/Denver", "America/Phoenix", "2025-07-15T12:00:00Z"],
     ["Europe/Athens", "Africa/Cairo", "2026-04-10T12:00:00Z"],
