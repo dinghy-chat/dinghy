@@ -157,12 +157,23 @@ Prebuild the project again without `EXPO_PUBLIC_DINGHY_ORIGIN` before you build 
 Set these in Play Console under App content before the first review:
 
 - Privacy policy: `https://dinghy.chat/privacy`.
-- App access: all functions need an account. Give the review account `review@dinghy.chat` and the code from Infisical prod, `CLOUD_APP_REVIEW_CODE`, with the sign-in steps from the review notes in `store/listing.ts`.
+- Sign in details, which Play Console called App access before: all functions need an account. Give the review account `review@dinghy.chat` as the username and the code from Infisical prod, `CLOUD_APP_REVIEW_CODE`, as the password, with the instructions below. The App Store review notes do not fit, because Play Console allows 500 characters. After you save, send the change for review in Publishing overview.
 - Ads: the app has no ads.
 - Content rating: answer the questionnaire as for the App Store. Users talk to each other, and the app shares no location.
 - Target audience: 18 and over.
 - Data safety: see below.
 - Countries: the owner picks them under Production, Countries and regions.
+
+The sign-in instructions for Play Console:
+
+```text
+Dinghy is live chat for websites. This app is for the support team.
+1. Open the app and keep "Dinghy Cloud".
+2. Enter the username above and tap "Email me a code".
+3. Enter the password above as the code and tap "Continue". No email is needed.
+The demo workspace has chats, contacts and analytics. The Visitors list is often empty, because the demo site has no live traffic.
+The app creates no accounts. Delete the account in Settings, "Delete my account". It can sign in again 10 minutes later.
+```
 
 The data safety answers match the App Privacy answers. The app collects data, and it shares none with third parties. All data is encrypted in transit. Users can delete their account in the app under Settings, and Play Console also asks for a web link, which is `https://dinghy.chat/privacy`. Every item below is collected, not shared, not processed ephemerally, and used only for app functionality.
 
