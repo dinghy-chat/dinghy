@@ -20,7 +20,7 @@ import { startErrorReports } from "./error-reports.ts";
 import { loadCountries } from "./geo.ts";
 import { createEmailIntake } from "./inbound-email.ts";
 import { NO_LIMITS } from "./limits.ts";
-import { createLive, createSignals, type Signals } from "./live.ts";
+import { createLive, createSignals, type Signals, WORKER_CHANNEL } from "./live.ts";
 import { createMailer } from "./mailer.ts";
 import { createNativePush } from "./native-push.ts";
 import { createPush } from "./push.ts";
@@ -208,12 +208,20 @@ if (role === "worker" || role === "all") {
     sweepMailbox: sweep?.run,
     webhooks,
   });
+  // A wake only shortens the worker's idle wait, so a lost one delays an alert by a poll at most.
+  const wakes = new Redis(config.VALKEY_URL, { maxRetriesPerRequest: null });
+  wakes.on("error", (err) => logger.error({ err }, "valkey subscriber error"));
+  wakes.on("message", () => worker.wake());
+  wakes.subscribe(WORKER_CHANNEL).catch((err: unknown) => {
+    logger.warn({ err }, "the worker could not subscribe to wakes");
+  });
   stops.push(
     () => worker.stop(),
     () => pool.end(),
     () => appPool.end(),
     async () => sweep?.pool.end(),
     async () => publisher.disconnect(),
+    async () => wakes.disconnect(),
   );
 }
 

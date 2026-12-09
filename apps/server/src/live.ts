@@ -74,6 +74,11 @@ const WAKE_BATCH = 50;
 const WAKE_BATCH_MS = 100;
 
 const channelFor = (workspaceId: string) => `dinghy:signals:${workspaceId}`;
+/**
+ * Wakes an idle worker, which otherwise looks for new alerts and webhooks every 2 seconds. Every
+ * event an alert or a webhook follows also wakes the operators' streams, so that wake sends it.
+ */
+export const WORKER_CHANNEL = "dinghy:worker";
 
 /** Publishes signals. Each one follows a commit, so a failure only delays delivery. */
 export function createSignals(publisher: Redis, logger: Logger): Signals {
@@ -85,6 +90,11 @@ export function createSignals(publisher: Redis, logger: Logger): Signals {
   return {
     wake(workspaceId, subscriber) {
       publish(workspaceId, `wake:${subscriber}`);
+      if (subscriber === OPERATORS) {
+        publisher.publish(WORKER_CHANNEL, "").catch((err: unknown) => {
+          logger.warn({ err }, "could not wake the worker");
+        });
+      }
     },
     revoke(workspaceId, subscriber) {
       publish(workspaceId, `revoke:${subscriber}`);

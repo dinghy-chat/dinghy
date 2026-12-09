@@ -21,6 +21,8 @@ The script runs Postgres, Valkey and the web role on CPUs 0 and 1 from
 
 `apps/server/load/reads.sh <label> [repository directory] [conversations]` times the inbox,
 search and analytics reads of one large workspace, into `.dev/bench/reads.jsonl`.
+`apps/server/load/alerts.sh <label> [repository directory] [backlog]` times the worker's push
+alerts, into `.dev/bench/alerts.jsonl`.
 
 Results go to `.dev/bench/results.jsonl`, which git ignores. The numbers come from one shared
 developer machine. Other work on it changed the baseline from 141 to 73 sends/s within an hour, so
@@ -188,6 +190,38 @@ safe as the existing definer functions.
 | Imported history search has the same index problem | Todo, in the table above. |
 | `reads.sh` cannot time a commit from before phase 3 | Noted above. |
 
-### Phases 4 to 6
+### Phase 4: the worker and images
+
+`apps/server/load/alerts.sh <label> [repository] [backlog]` runs the real worker in process with the
+pool sizes of `main.ts`. A local HTTP server stands in for the push service, so each alert is
+encrypted and sent. It writes a backlog of visitor messages to 3 operators with a device each, times
+the drain, then times 30 single messages sent at random moments while the worker is idle.
+
+A profile showed the worker idle for most of a drain: Postgres ran its statements in 2.5 s of the
+13 s. The cost was the order of the work. Each pass made the rows for up to 50 events one by one,
+and only then started sends, so during a burst sends ran at 50 a second while rows came at 400.
+
+| Item | Status | Notes |
+|---|---|---|
+| Wake an idle worker | done | Each operator wake also publishes on `dinghy:worker`, which `main.ts` turns into `worker.wake()`. A lost wake only waits for the 2 s poll. |
+| Sends in their own loop | done | Each event's rows wake the sends at once. A wake during a pass is kept, so the loop looks once more. |
+| Chat images at most 2560 pixels | done | The plan said 2048. 2560 keeps text in a screenshot of a large screen readable. |
+| Set-based fan-out | todo | Fan-out now limits a drain: about 10 statements and 7 ms per event, one event at a time. Batching it means rewriting each event kind's rules, and the email limits that take a lock per workspace. |
+| One query to plan a delivery | todo | About 8 statements per alert. |
+| Resize in the browser before upload | todo | It would cut a 3.9 MB upload to about 300 KB, and adds code to the widget, which has a size budget. |
+| Two images at a time, `worker_threads`, webhook keep-alive, separate maintenance loops | dropped | Unmeasured. One image at a time keeps chat clean on 2 vCPUs, which `docs/measurements.md` shows. |
+
+Measured back to back with 1,000 messages to 3 operators (labels `old-alerts`, `phase4-alerts`):
+
+| Metric | Before | After |
+|---|---|---|
+| New alert while idle, p50 | 954 and 1,116 ms | 22 and 39 ms |
+| New alert while idle, p95 | 1,857 and 1,988 ms | 29 and 70 ms |
+| Drain of 3,000 alerts | 12.8 and 16.5 s | 9.3 and 12.2 s |
+
+For a 12-megapixel JPEG on one core: the old full-size encode took 145 ms and stored 2.3 MB, and
+the capped encode takes about 90 ms and stores 380 KB.
+
+### Phases 5 and 6
 
 Not started. See the plan for the items.
