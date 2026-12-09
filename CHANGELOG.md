@@ -15,6 +15,12 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - An idle worker sends a new alert at once instead of after its next look, which came every 2 seconds: the web role wakes it through Valkey. Alerts also go out while the worker is still making the rows for a burst of messages.
 - A chat image larger than 2560 pixels on its longest side is stored at that size. A 12-megapixel photo is stored as about 380 KB instead of 2.3 MB.
 - The inbox list and search are faster in a large workspace: a page of 50 conversations reads only those 50, and search uses its index. With 50,000 conversations, a list page takes 18 ms instead of 240 ms, and a search 120 ms instead of 580 ms.
+- The operator app shows the inbox's first rows after one round trip instead of two: it asks for the last workspace's conversations beside the account. Over a 50 ms connection, the first row shows after 240 ms instead of 340 ms.
+- Opening another conversation in the operator app takes about a third less script: the message box is built once, and only the rows that changed draw again. On a slow phone, a switch takes 60 ms instead of 80 ms.
+- The operator app's stylesheet is minified, a third smaller to download.
+- The chat widget resizes a photo of 1 MB or more to 2560 pixels on its longest side before it uploads it. A 2 MB photo uploads as a few hundred KB.
+- The chat widget's script carries its hash in the loader's link, so a returning visitor's browser keeps it until a release instead of checking it again every 5 minutes.
+- A live stream's reads no longer wait behind a burst of sends in the same workspace: they have their own 3 connections per workspace, in read-only transactions.
 
 ### Fixed
 

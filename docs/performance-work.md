@@ -209,7 +209,7 @@ and only then started sends, so during a burst sends ran at 50 a second while ro
 | Chat images at most 2560 pixels | done | The plan said 2048. 2560 keeps text in a screenshot of a large screen readable. |
 | Set-based fan-out | todo | Fan-out now limits a drain: about 10 statements and 7 ms per event, one event at a time. Batching it means rewriting each event kind's rules, and the email limits that take a lock per workspace. |
 | One query to plan a delivery | todo | About 8 statements per alert. |
-| Resize in the browser before upload | todo | It would cut a 3.9 MB upload to about 300 KB, and adds code to the widget, which has a size budget. |
+| Resize in the browser before upload | done | A JPEG of 1 MB or more goes at 2560 pixels on its longest side, as JPEG at quality 0.85, with its EXIF orientation. A PNG keeps its transparency and goes as it is. Any failure, or a result that is not smaller, sends the original. It added 170 bytes to `widget.js`, gzipped. |
 | Two images at a time, `worker_threads`, webhook keep-alive, separate maintenance loops | dropped | Unmeasured. One image at a time keeps chat clean on 2 vCPUs, which `docs/measurements.md` shows. |
 
 Measured back to back with 1,000 messages to 3 operators (labels `old-alerts`, `phase4-alerts`):
@@ -273,18 +273,18 @@ time for each row.
 |---|---|---|
 | One date formatter per set of options | done | `format.ts`. The same text, tested against the browser's own methods. A bad date still reads "Invalid Date", where a formatter throws. The cache reads the time zone's name once a minute and empties when it changes, so a tab follows a move of the computer's zone. Keys made of offsets could not tell some zones apart, such as Athens and Cairo. |
 | Code splitting | dropped | Tried and measured: `app.js` fell from 413 to 230 KB gzipped, but 11 shared chunks load with it. The cold transfer fell only from 510 to 466 KB, the cold first row from 690 to 636 ms, and a warm one did not change. A tab open across a release would fail to load a chunk. React, Tiptap and the text table, which the inbox needs, are over half of the bundle. The patch is not kept. |
-| One bootstrap request | todo | The app waits for `/meta` and `/me` before it asks for the lists, so the first row comes after two round trips: 353 ms at 50 ms latency against 195 ms. A bootstrap request would save one round trip, and it needs a new endpoint that repeats the others. |
+| One bootstrap request | done, without a new endpoint | The app remembers the last workspace on this device, so at `/` with no filter it asks for that workspace's first inbox page beside `/me`. The inbox's first load takes that answer if it asks for the same page within 10 seconds. A remembered workspace the account lost answers 403 and nothing takes it. |
 | Reloads on a stream's `ready` | dropped | A stream that resumes from its cursor replays every event since, but a read in another tab, a visitor's receipts, a page card's shows and a member's new name or picture record none. So each `ready` must load the list, the open thread, the campaigns and the team, as it does. Recording events for those writes would let a resumed stream skip them. |
 | Contact loads wait for the messages | done | The thread takes the visitor from the list row, so `/contacts/:id` and `/imported` start beside `/messages`. A conversation opened from a link still waits. |
-| Inbox rows render again on each switch | todo | No row is memoized. Not measured apart from the formatter fix. |
+| Inbox rows render again on each switch | done | Rows are memoized. The list passes them a selection object and a select function that stay the same and read its latest render, so a switch draws the two rows whose selection changed. A switch's script fell from 16 to 12 ms. |
 | Patched SSE deltas and a client store, optimistic writes | dropped | Too many moving parts: a second copy of the server's state in the client, kept right by hand for each event kind. The stream already reads events from Postgres, so this is not a Valkey question. |
-| Persistent composer | todo | `<Thread key={selected}>` makes a new Tiptap editor for each switch, and ProseMirror is the top script cost left in a switch after the formatter fix. The decision above to keep Tiptap mounted once still stands. |
+| Persistent composer | done | The inbox makes one Tiptap editor, and each thread's composer shows it. Measured first with the composer removed: it was 6 of a switch's 18 ms of script, and 32 of 84 ms on a slow CPU. A key's draft save that still waits goes to the thread it was typed in. A switch replaces the text outside the undo history. The editor's options are made once, as Tiptap sets new options again on each render of the inbox. Editing a sent reply keeps an editor of its own. |
 | Keep the last threads in memory | dropped | On this machine it would save the 15 ms request on a return to a thread only. On a real network it saves one round trip. It needs care for expired image URLs, edits made meanwhile and a sign-out. |
 | Newest-first thread pages | done | `GET .../messages?before=end` answers the newest page, and `before=<seq>` the page before it. The thread shows the newest page, then loads the older ones above it. The log keeps the operator's place itself, with `overflow-anchor: none`, as Safari has no scroll anchoring. |
 | Lazy chat for returning visitors | dropped | A returning visitor's page view loads the chat. It holds a stream only while the visitor has an open conversation, where the chat must load anyway: the measured visitor had just chatted. With only closed conversations, skipping the chat would save `/me` and `/outbound-messages` and the bundle's run on the host page, and would lose the page journey and `setContext()` values that the chat reports for operators. Moving those reports into the loader costs most of its 452 bytes of headroom. |
 | Per-key widget loader with the look inlined | dropped | The launcher waits for `loader.js` then `/appearance`: two round trips. It would save one, only for sites that change their snippet. |
 | Service worker asset cache, `content-visibility` | dropped | The bundles are immutable in the HTTP cache already, and the lists hold 50 rows. |
-| Unhashed `widget.js`, unminified `app.css`, widget keystroke state, from phase 1 | todo | Not in this phase. |
+| Unhashed `widget.js`, unminified `app.css`, widget keystroke state, from phase 1 | done, keystrokes dropped | The build hashes the chat and writes the hash into the loader's link, and the server keeps that URL a year. A loader cached from before a release gets the short cache. `app.css` is minified: 35.2 KB brotli before, 23.7 KB after. Each widget line already keeps its parsed Markdown with `useMemo`, so a key parses no message again. Moving the draft out of the chat's root would need a store, for no measured cost. |
 | Campaign settings and totals go stale in an open Campaigns page | done | A settings save records `workspace.changed`, which an open Campaigns page counts as a campaign change. A page card's shows and reads and a reached goal record no event, as one comes with each page view, so an open list reads its totals again each minute. |
 
 Measured back to back, 7 runs each, two rounds:
@@ -337,6 +337,19 @@ The harness now seeds a thread of 450 messages, and times the contact load of a 
 | Inbox, first row | 341 and 339 ms | 356 and 354 ms |
 
 The first row was 15 ms slower in both rounds. No change of this branch runs before the first row, and the gap is under the 50 ms of one round trip, so it is left as noise until a quiet server measures it.
+
+Measured back to back with `browser.ts`, 5 runs each, two rounds, after the composer, the rows, the
+early inbox page and the minified stylesheet:
+
+| Metric | Before | After |
+|---|---|---|
+| First row, 50 ms latency | 346 and 335 ms | 236 and 240 ms |
+| First row, empty cache, slow CPU | 644 and 564 ms | 543 and 535 ms |
+| Bytes before the first row, empty cache | 512,064 | 471,271 |
+| Thread switch | 27 and 28 ms | 23 and 26 ms |
+| Thread switch, slow CPU | 84 and 76 ms | 63 and 59 ms |
+| Script time of a thread switch | 18 and 18 ms | 11 and 12 ms |
+| Thread switch, 50 ms latency | 83 and 80 ms | 69 and 69 ms |
 
 ### Phase 6: runtime
 
