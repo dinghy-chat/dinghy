@@ -156,8 +156,8 @@ const stillMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches
 
 /**
  * Keeps the log at its newest line while the operator is near it, and jumps to the message a copied
- * link names once it loads. Scrolled further up, the log stays put, and `missed` says a line came in
- * below. A reply the operator sends still scrolls down.
+ * link names once it loads. Scrolled further up, the log stays put, also when older lines come in
+ * above, and `missed` says a line came in below. A reply the operator sends still scrolls down.
  */
 function useLogScroll(
   log: RefObject<HTMLDivElement | null>,
@@ -170,21 +170,55 @@ function useLogScroll(
   const { away, onAway } = scrolled;
   const [missed, setMissed] = useState(false);
   const pending = lines.filter((line) => line.seq === null).length;
-  const seen = useRef({ lines: lines.length, pending });
+  const seen = useRef({ lines: lines.length, pending, last: lines.at(-1)?.id });
+  // The line at the top of the view, and its distance below the log's top, while scrolled up.
+  const anchor = useRef<{ id: string; top: number } | null>(null);
+  const remember = () => {
+    const box = log.current;
+    if (box === null) return;
+    const { top } = box.getBoundingClientRect();
+    // The lines go down the log in order, so the first one not above the view is a search away.
+    const shown = box.querySelectorAll("[id^='message-']");
+    let low = 0;
+    let high = shown.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if ((shown[middle]?.getBoundingClientRect().bottom ?? 0) > top) high = middle;
+      else low = middle + 1;
+    }
+    const line = shown[low];
+    anchor.current =
+      line === undefined ? null : { id: line.id, top: line.getBoundingClientRect().top - top };
+  };
+  // Older lines that come in above, or a line above that an edit made longer, would move what the
+  // operator reads, so the line at the top of the view keeps its place. Safari does not do this
+  // itself, so the log turns the browsers' own anchoring off and does it the same everywhere.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: every change of the lines may move them.
+  useLayoutEffect(() => {
+    const box = log.current;
+    const kept = anchor.current;
+    if (!away || box === null || kept === null) return;
+    const line = box.querySelector(`#${CSS.escape(kept.id)}`);
+    if (line === null) return;
+    box.scrollTop += line.getBoundingClientRect().top - box.getBoundingClientRect().top - kept.top;
+  }, [lines]);
   // Before the paint, so the log never shows a frame above its newest line.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a new line or what is under the last one scrolls down.
   useLayoutEffect(() => {
-    const grew = lines.length > seen.current.lines;
-    const sent = pending > seen.current.pending;
-    seen.current = { lines: lines.length, pending };
+    const before = seen.current;
+    const grew = lines.length > before.lines;
+    const sent = pending > before.pending;
+    seen.current = { lines: lines.length, pending, last: lines.at(-1)?.id };
     if (!away || sent) {
       if (log.current !== null) log.current.scrollTop = log.current.scrollHeight;
-    } else if (grew) setMissed(true);
+    } else if (grew && lines.at(-1)?.id !== before.last) setMissed(true);
+    remember();
   }, [lines.length, pending, ...bottom]);
 
   const onScroll = () => {
     const box = log.current;
     if (box === null) return;
+    remember();
     const far = box.scrollHeight - box.scrollTop - box.clientHeight > AWAY_PX;
     onAway(far);
     if (!far) setMissed(false);
@@ -258,8 +292,8 @@ export function ThreadLog({
   /** Every message has loaded once, so the find bar can go to the newest match. */
   loaded: boolean;
   /**
-   * The log shows: every message has loaded once, or a load failed. A long thread loads oldest
-   * first, page by page, and shown at once it would grow and jump.
+   * The log shows: the newest page has loaded, or a load failed. A long thread loads its older
+   * pages after, and they come in above.
    */
   shown: boolean;
   onUploadError(): void;
@@ -289,9 +323,25 @@ export function ThreadLog({
       : lines.findIndex(
           (line) => line.fromVisitor && line.createdAt !== undefined && line.createdAt > before,
         );
+  // A quoted message on an older page that is still loading: the log goes to it once it comes in.
+  const [quoted, setQuoted] = useState<string | null>(null);
   const openQuote = (id: string) => {
-    if (!jump(id)) toast("quoteMissing", false);
+    if (jump(id)) setQuoted(null);
+    else if (loaded) toast("quoteMissing", false);
+    else setQuoted(id);
   };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each new line may be the quoted one.
+  useEffect(() => {
+    if (quoted === null) return;
+    // At once, and the log takes its new place now, so the next older page keeps it in view.
+    if (jump(quoted, false)) {
+      onScroll();
+      setQuoted(null);
+    } else if (loaded) {
+      toast("quoteMissing", false);
+      setQuoted(null);
+    }
+  }, [lines.length, loaded, quoted]);
 
   const renderLine = (line: Line, index: number) => {
     const meta = groupMeta(lines, index, who.meId);

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
-import { say } from "./chat.ts";
+import { openInbox, say } from "./chat.ts";
 
 // The recipes of docs/campaigns.md, against a real server: help on the pricing page with no code,
 // and a campaign that support writes while the customer's code picks the moment.
@@ -139,4 +139,35 @@ test("recipe 5: text in the dashboard, trigger in code", async ({ browser }) => 
   await expect
     .poll(async () => (await resultsOf("onboarding-done"))[0])
     .toMatchObject({ sent: 1, delivered: 1, read: 1, replied: 1 });
+});
+
+test("an open Campaigns page counts a page card's shows, which record no event, within a minute", async ({
+  browser,
+}) => {
+  await liveCampaign({
+    key: "app-hello",
+    name: "App hello",
+    trigger: { type: "page", url: "/app*", seconds: 1 },
+    message: { sender: { email: "julien@shipmail.example" }, body: "Need a hand with setup?" },
+    presentation: { startConversation: "on_reply", show: "preview", ifConversationOpen: "skip" },
+  });
+  const operator = await (await browser.newContext()).newPage();
+  await operator.clock.install();
+  await openInbox(operator, server, "julien@shipmail.example");
+  await operator.getByRole("button", { name: "Campaigns", exact: true }).click();
+  const sent = operator
+    .getByRole("button", { name: /^App hello/ })
+    .locator(".row-stat")
+    .first();
+  await expect(sent).toContainText("0sent");
+  // The first stream's `ready` loads the list once more, and that load must end first.
+  await operator.waitForTimeout(1000);
+
+  const visitor = await newPage(browser, "/app");
+  await expect(visitor.locator(".preview")).toContainText("Need a hand", { timeout: 10_000 });
+  await expect.poll(async () => (await resultsOf("app-hello"))[0]?.sent).toBe(1);
+  await operator.waitForTimeout(1000);
+  await expect(sent).toContainText("0sent");
+  await operator.clock.runFor(60_000);
+  await expect(sent).toContainText("1sent");
 });

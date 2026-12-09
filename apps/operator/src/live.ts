@@ -73,9 +73,14 @@ export function useTabVisible(): boolean {
   return visible;
 }
 
-/** A change to a campaign, or to one of its messages, which the campaign's numbers count. */
+/**
+ * A change to a campaign, or to one of its messages, which the campaign's numbers count. The
+ * settings for every campaign are the workspace's, and change with `workspace.changed`.
+ */
 export const isCampaignChange = (kind: EventKind) =>
-  kind === "campaign.updated" || kind.startsWith("outbound_message.");
+  kind === "campaign.updated" ||
+  kind === "workspace.changed" ||
+  kind.startsWith("outbound_message.");
 
 /**
  * Holds the stream of changes, and counts them. Only a visible tab holds a stream, because browsers

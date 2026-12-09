@@ -240,11 +240,13 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** List one conversation's messages after a position, in commit order */
+    /** List one conversation's messages after or before a position, in commit order */
     get: {
       parameters: {
         query?: {
           after?: string;
+          /** @description The page just before this position instead, still in commit order, with `hasMore` true when older messages exist. Use `end` for the newest page, then the first message's `seq` for the page before it. */
+          before?: "end" | string;
           limit?: number;
           /** @description Use 0 for the initial history, then the returned sync cursor for new and edited messages. */
           changesAfter?: "0" | string;

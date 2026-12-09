@@ -33,7 +33,7 @@ import {
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import { lockForSend } from "./journey.ts";
 import { type Live, OPERATORS, type Signals } from "./live.ts";
-import { lockWorkspace, nextSeq, wantsWebhook } from "./messages.ts";
+import { changeWorkspace, lockWorkspace, nextSeq, wantsWebhook } from "./messages.ts";
 import { outboundView, sendTarget, tellOutbound } from "./outbound.ts";
 import { keyRefusal, sendsAs } from "./outbound-place.ts";
 import { cancelWhere, keyState } from "./outbound-rules.ts";
@@ -533,14 +533,15 @@ export function createCampaigns({ db, live }: { db: Database; live: Live }) {
 
     /**
      * Pauses or resumes every campaign, and sets the gap between two of their messages. A pause
-     * that is already on keeps who started it and when.
+     * that is already on keeps who started it and when. It records `workspace.changed`, so an open
+     * Campaigns page reads the settings again before it saves them.
      */
     async saveSettings(
       workspaceId: string,
       actor: Actor,
       settings: { paused: boolean; gapHours: number },
     ) {
-      const row = await withWorkspace(db, workspaceId, async (tx) => {
+      const row = await changeWorkspace(db, live, workspaceId, async (tx) => {
         const [saved] = await tx
           .update(workspace)
           .set({
@@ -562,7 +563,6 @@ export function createCampaigns({ db, live }: { db: Database; live: Live }) {
         if (!settings.paused) await wakeHeld(tx, workspaceId, undefined);
         return saved;
       });
-      changed(workspaceId);
       return settingsView(row);
     },
   };

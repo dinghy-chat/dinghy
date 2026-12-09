@@ -21,6 +21,7 @@ import {
   campaign,
   campaignRun,
   conversation,
+  event,
   message,
   outboundMessage,
   visitor,
@@ -578,6 +579,21 @@ describe("the workspace's rules", () => {
     expect(await resumed.json()).toMatchObject({ paused: false, pausedBy: null, pausedAt: null });
     await runDueOutbound(workerDb, db, noLive, 50);
     expect((await rowOf(held.outboundMessage.id))?.status).toBe("sent");
+  });
+
+  test("a settings save records workspace.changed, so an open Campaigns page reads them again", async () => {
+    const changes = () =>
+      owner
+        .select({ seq: event.seq })
+        .from(event)
+        .where(and(eq(event.workspaceId, space.id), eq(event.kind, "workspace.changed")));
+    const before = (await changes()).length;
+    const saved = await asOperator(app, boss.cookie, "PUT", inSpace("/campaign-settings"), {
+      paused: false,
+      gapHours: 6,
+    });
+    expect(saved.status).toBe(200);
+    expect(await changes()).toHaveLength(before + 1);
   });
 
   test("outside business hours a message waits until they open", async () => {

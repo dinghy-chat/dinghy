@@ -344,7 +344,7 @@ export function chatTools(options: ChatToolsOptions): Tool[] {
           workspaceId,
           null,
           input.conversationId,
-          BigInt(input.after),
+          { after: BigInt(input.after) },
           input.limit,
         );
         if (found === null) return { error: NOT_FOUND };

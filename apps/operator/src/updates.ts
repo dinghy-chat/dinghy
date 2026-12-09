@@ -22,6 +22,13 @@ export interface Update {
 /** Newest first. Add a new entry at the top, in the pull request that makes the change. */
 export const UPDATES: Update[] = [
   {
+    id: "long-conversations-open-faster",
+    date: "2026-12-09",
+    kind: "improvement",
+    title: "Long conversations open faster",
+    text: "A conversation with a long history now opens at its newest messages, and older ones load above them without moving what you read. The visitor's details appear sooner, and the Campaigns page keeps its numbers and settings up to date.",
+  },
+  {
     id: "faster-alerts-and-inbox",
     date: "2026-12-09",
     kind: "improvement",

@@ -1347,7 +1347,8 @@ export function workspaceApi(workspaceId: string) {
         }
       }
     },
-    messages: (id: string, after: string) =>
+    /** A page after a position, or the page before one: `end` for the newest. */
+    messages: (id: string, page: { after: string } | { before: string }) =>
       call<{
         conversation: Conversation;
         messages: Message[];
@@ -1359,7 +1360,9 @@ export function workspaceApi(workspaceId: string) {
         /** A welcome chat on Dinghy Cloud, which has no visit or pages. Null otherwise. */
         welcome: WelcomeChat | null;
         receipts: ReplyReceipts;
-      }>(`${conversation(id)}/messages?after=${after}`),
+      }>(
+        `${conversation(id)}/messages?${"after" in page ? `after=${page.after}` : `before=${page.before}`}`,
+      ),
     /** Open and closed conversations by visitor or message text. A newer search aborts this one. */
     search: (query: string, signal: AbortSignal) =>
       call<{ conversations: FoundConversation[]; imported: ImportedConversation[] }>(

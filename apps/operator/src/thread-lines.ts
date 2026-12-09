@@ -142,17 +142,20 @@ export function useThreadLines({
   const [lines, setLines] = useState<Line[]>([]);
   // Why the last load failed, shown only while nothing has loaded yet.
   const [loadFailure, setLoadFailure] = useState<TextId | null>(null);
-  // Every page has loaded once. A long thread loads in several pages, oldest first.
+  // Every page has loaded once. A long thread shows its newest page, then loads the older ones.
   const [loaded, setLoaded] = useState(false);
-  // The log shows: every page has loaded once, or a load failed and it shows what it has.
+  // The log shows: the newest page has loaded, or a load failed and it shows what it has.
   const [shown, setShown] = useState(false);
   const lastRefresh = useRef(0);
-  const position = useRef("0");
+  // The newest message loaded, which the next load reads after. Null before the first page.
+  const position = useRef<string | null>(null);
+  // The oldest message loaded while older ones are left to load, so a failed page loads again.
+  const olderBefore = useRef<string | null>(null);
   const pageCameIn = useRef(false);
 
   const load = useLatestLoad(async () => {
-    for (let more = true; more; ) {
-      const page = await api.messages(conversationId, position.current).catch((failure) => {
+    const read = (page: { after: string } | { before: string }) =>
+      api.messages(conversationId, page).catch((failure) => {
         // Another operator deleted this conversation.
         if (failure instanceof ApiError && failure.status === 404) onBack();
         setLoadFailure(failureText(failure, {}, "actionFailed"));
@@ -160,6 +163,7 @@ export function useThreadLines({
         if (pageCameIn.current) setShown(true);
         throw failure;
       });
+    const take = (page: Awaited<ReturnType<typeof read>>) => {
       setLoadFailure(null);
       pageCameIn.current = true;
       setConversation(page.conversation);
@@ -169,9 +173,26 @@ export function useThreadLines({
       setWelcome(page.welcome);
       setReceipts(page.receipts);
       setLines((current) => page.messages.reduce(merge, current));
-      const last = page.messages.at(-1);
-      if (last !== undefined) position.current = last.seq;
-      more = page.hasMore;
+    };
+    if (position.current === null) {
+      const newest = await read({ before: "end" });
+      take(newest);
+      position.current = newest.messages.at(-1)?.seq ?? "0";
+      olderBefore.current = newest.hasMore ? (newest.messages[0]?.seq ?? null) : null;
+      setShown(true);
+    } else {
+      for (let more = true; more; ) {
+        const page = await read({ after: position.current });
+        take(page);
+        const last = page.messages.at(-1);
+        if (last !== undefined) position.current = last.seq;
+        more = page.hasMore;
+      }
+    }
+    while (olderBefore.current !== null) {
+      const page = await read({ before: olderBefore.current });
+      take(page);
+      olderBefore.current = page.hasMore ? (page.messages[0]?.seq ?? null) : null;
     }
     setLoaded(true);
     setShown(true);

@@ -1,7 +1,7 @@
 /** @jsxImportSource react */
 // The Campaigns page: the list with each campaign's sentence, status and results, the templates
 // to start from, and one campaign's editor and results.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CAMPAIGN_GAP_HOURS_MAX, type TeamFace } from "../../../packages/widget/src/shared.ts";
 import type {
   Campaign,
@@ -26,6 +26,7 @@ import { CampaignRow, type RowAction } from "./campaign-row.tsx";
 import { freeKey, TEMPLATES } from "./campaign-templates.ts";
 import { Tile } from "./campaign-tile.tsx";
 import { Icon } from "./icons.tsx";
+import { useTabVisible } from "./live.ts";
 import { useLoad } from "./load.ts";
 import { Menu, type MenuItem } from "./popup.tsx";
 import { TableSkeleton } from "./skeleton.tsx";
@@ -257,6 +258,12 @@ function CampaignRows({
   );
 }
 
+/**
+ * A page card's shows and reads, and a reached goal, change the totals with no event, as one comes
+ * with each page view. An open list reads them again this often.
+ */
+const TOTALS_EVERY_MS = 60_000;
+
 /** A row's action that waits for a dialog. */
 type Asked = { campaign: Campaign; action: "rename" } | { campaign: Campaign; action: Ending };
 
@@ -276,6 +283,13 @@ function CampaignList({
   const list = useLoad(() => api.campaigns(), [api, version]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: version asks for a load.
   const loadedSettings = useLoad(() => api.campaignSettings(), [api, version]);
+  const visible = useTabVisible();
+  const { reload } = list;
+  useEffect(() => {
+    if (!visible) return;
+    const timer = setInterval(reload, TOTALS_EVERY_MS);
+    return () => clearInterval(timer);
+  }, [reload, visible]);
   const [failure, setFailure] = useState<TextId | null>(null);
   const [isGapOpen, setGapOpen] = useState(false);
   const [asked, setAsked] = useState<Asked | null>(null);

@@ -1,7 +1,8 @@
 // Measures the operator app and the widget in a real Chromium on the e2e server, and prints one JSON
 // line: the inbox's requests and time to its first row, warm, warm with network latency, and cold
-// on a slow CPU; a thread switch's time, script time and requests; and the widget's requests for a
-// new and a returning visitor. The server is on this machine, so a request costs no round trip
+// on a slow CPU; a thread switch's time, script time and requests, and with latency its contact
+// load; the time to open a thread of 450 messages; and the widget's requests for a new and a
+// returning visitor. The server is on this machine, so a request costs no round trip
 // unless the latency run adds one. It needs the Postgres and Valkey that the e2e tests use.
 // Usage: node apps/server/load/browser.ts [runs]
 import { type BrowserContext, chromium, type Page, type Request } from "@playwright/test";
@@ -17,12 +18,20 @@ const CPU_SLOWDOWN = 4;
 const LATENCY_MS = 50;
 /** Long enough for a switch's other loads, and shorter than any timer of the app. */
 const SWITCH_SETTLE_MS = 500;
+/** A long support thread: more than four pages of 100 messages. */
+const LONG_THREAD_MESSAGES = 450;
+const LONG_THREAD_LAST = `Perf long ${LONG_THREAD_MESSAGES - 1}`;
 const SNIPPET = '<script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>';
 
 const server = await startE2EServer({
   "/plain": { html: `<!doctype html><title>Host</title><h1>Host</h1>${SNIPPET}` },
 });
 await server.createOperator("perf@example.com");
+// Seeded first, so it is the last row, and the rows the switches use stay short threads.
+await server.seedConversations(1, "Perf long");
+await server.visitorBurst(
+  Array.from({ length: LONG_THREAD_MESSAGES - 1 }, (_, index) => `Perf long ${index + 1}`),
+);
 await server.seedConversations(CONVERSATIONS, "Perf");
 const browser = await chromium.launch();
 
@@ -67,23 +76,26 @@ async function firstRow(context: BrowserContext, appUrl: string, setUp?: (page: 
 
 /**
  * Clicks a row in the page itself and answers the time until the thread shows its text. Playwright's
- * own click waits for the row to hold still, which took more time than the switch.
+ * own click waits for the row to hold still, which took more time than the switch. A negative index
+ * counts from the last row. `shown` is where the text must be: a log that still loads hides it.
  */
-const openThread = (page: Page, index: number, text: string) =>
+const openThread = (page: Page, index: number, text: string, shown = ".thread") =>
   page.evaluate(
-    ([index, text]) =>
+    ([index, text, shown]) =>
       new Promise<number>((resolve, reject) => {
         const shows = () =>
-          [...document.querySelectorAll(".thread")].some((thread) =>
+          [...document.querySelectorAll(shown)].some((thread) =>
             thread.textContent?.includes(text),
           );
-        const row = document.querySelectorAll<HTMLElement>(".row")[index];
+        const rows = document.querySelectorAll<HTMLElement>(".row");
+        const row = rows[index < 0 ? rows.length + index : index];
         // Each would hang or answer at once, so the run stops instead.
         if (row === undefined || text === "" || shows()) {
           reject(new Error(`Row ${index} cannot open a thread showing "${text}"`));
           return;
         }
         const started = performance.now();
+        Reflect.set(window, "perfClickAt", started);
         // A thread that fails to load would leave the run waiting for ever.
         const deadline = setTimeout(() => {
           observer.disconnect();
@@ -99,12 +111,29 @@ const openThread = (page: Page, index: number, text: string) =>
         // A mouse click, with a click count, as the app tells it from a key and focuses the reply.
         row.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
       }),
-    [index, text] as const,
+    [index, text, shown] as const,
   );
+const SHOWN_LOG = ".thread .log:not(.loading)";
+
+/** The time from the last click in `openThread` to the end of the thread's contact load. */
+const contactLoadMs = (page: Page) =>
+  page.evaluate(() => {
+    const clickAt = Number(Reflect.get(window, "perfClickAt"));
+    const ends = performance
+      .getEntriesByType("resource")
+      .filter((entry) => /\/contacts\/[0-9a-f-]{36}$/.test(new URL(entry.name).pathname))
+      .filter((entry) => entry.startTime >= clickAt)
+      .map((entry) => (entry as PerformanceResourceTiming).responseEnd - clickAt);
+    return ends.length === 0 ? Number.NaN : Math.max(...ends);
+  });
 
 const inbox = { requests: [] as number[], apiRequests: [] as number[], bytes: [] as number[] };
 const firstRowMs: number[] = [];
 const latencyFirstRowMs: number[] = [];
+const latencySwitchMs: number[] = [];
+const latencyContactMs: number[] = [];
+const longThreadMs: number[] = [];
+const latencyLongThreadMs: number[] = [];
 const coldFirstRowMs: number[] = [];
 const coldBytes: number[] = [];
 const switchMs: number[] = [];
@@ -147,6 +176,14 @@ for (let run = 0; run < RUNS; run++) {
     });
   });
   latencyFirstRowMs.push(latency.ms);
+  await latency.recorded.quiet();
+  const shortText = ((await latency.page.locator(".row").nth(1).textContent()) ?? "").match(
+    /Perf message \d+/,
+  )?.[0];
+  latencySwitchMs.push(await openThread(latency.page, 1, shortText ?? "", SHOWN_LOG));
+  await latency.recorded.quiet();
+  latencyContactMs.push(await contactLoadMs(latency.page));
+  latencyLongThreadMs.push(await openThread(latency.page, -1, LONG_THREAD_LAST, SHOWN_LOG));
   await latency.page.close();
 
   // Signed in, with a warm HTTP cache, as an operator's next visit is.
@@ -194,6 +231,9 @@ for (let run = 0; run < RUNS; run++) {
   await recorded.quiet();
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU_SLOWDOWN });
   slowSwitchMs.push(await openThread(visit, 1, second));
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  await recorded.quiet();
+  longThreadMs.push(await openThread(visit, -1, LONG_THREAD_LAST, SHOWN_LOG));
   await context.close();
 }
 
@@ -254,6 +294,10 @@ console.log(
       toOtherMs: median(switchMs),
       backMs: median(switchBackMs),
       slowCpuMs: median(slowSwitchMs),
+      latencyMs: median(latencySwitchMs),
+      latencyContactMs: median(latencyContactMs),
+      longThreadMs: median(longThreadMs),
+      latencyLongThreadMs: median(latencyLongThreadMs),
       scriptMs: median(switchScriptMs.map((seconds) => seconds * 1000)),
       requests: median(switchRequests),
       // From the request's start to its last byte: the part of a switch that is the network.
