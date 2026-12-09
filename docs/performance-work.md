@@ -259,7 +259,7 @@ Measured on the code of phase 4:
 | Thread switch | 30 ms, of which the messages request is 15 ms. 95 ms on a slow CPU. 6 requests |
 | Switch back to the last thread | 30 ms: nothing is kept |
 | Widget for a new visitor | 3 requests, 3.3 KB, launcher in 40 ms |
-| Widget for a returning visitor | 10 requests per page view and a held stream, with the chat closed |
+| Widget for a returning visitor | 10 requests per page view, one of them a held stream, with the chat closed |
 
 A first version of the script timed Playwright's click, which waits for the row to hold still,
 and kept the sign-in tab open beside the measured one. It reported 75 ms switches. The review
@@ -281,7 +281,7 @@ time for each row.
 | Persistent composer | todo | `<Thread key={selected}>` makes a new Tiptap editor for each switch, and ProseMirror is the top script cost left in a switch after the formatter fix. The decision above to keep Tiptap mounted once still stands. |
 | Keep the last threads in memory | dropped | On this machine it would save the 15 ms request on a return to a thread only. On a real network it saves one round trip. It needs care for expired image URLs, edits made meanwhile and a sign-out. |
 | Newest-first thread pages | todo | A thread loads every page of 100 messages, oldest first, before it shows. Not measured: the seeded threads have one message. |
-| Lazy chat for returning visitors | todo, needs a product decision | A returning visitor's every page view loads the chat, makes 7 more requests and holds a stream. `/beat` already knows the open conversation and the waiting messages. Loading the chat only then would delay a reply to a reopened conversation by up to a minute. |
+| Lazy chat for returning visitors | todo, needs a product decision | A returning visitor's every page view loads the chat, makes 7 more requests, one of them a held stream. `/beat` already knows the open conversation and the waiting messages. Loading the chat only then would delay a reply to a reopened conversation by up to a minute. |
 | Per-key widget loader with the look inlined | dropped | The launcher waits for `loader.js` then `/appearance`: two round trips. It would save one, only for sites that change their snippet. |
 | Service worker asset cache, `content-visibility` | dropped | The bundles are immutable in the HTTP cache already, and the lists hold 50 rows. |
 | Unhashed `widget.js`, unminified `app.css`, widget keystroke state, from phase 1 | todo | Not in this phase. |
@@ -306,6 +306,15 @@ the asset cache, the per-key loader and the thread cache, and with the open prod
 | The reasons for dropping the bootstrap request and the deltas were wrong | Fixed: the first row needs two round trips, the stream reads Postgres, and the composer remounts. Recorded as todos above. |
 | Cold bytes counted the loads after the first row, and a missing timing could count as -1 | Fixed. |
 | The tracker lacked the returning visitor's measurement, the row renders and the phase 1 todos | Fixed: `browser.ts` measures a returning visitor, and the table lists both. |
+
+Re-check by Gemini 4 Neon (commit e7680cf): satisfied with the code, the results and the tracker.
+
+| Finding | Outcome |
+|---|---|
+| The page's `click()` has no click count, so the app took it for a key and did not focus the reply | Fixed: a mouse event with a click count. The back-to-back table above used the old click. With focus, a switch is 29 ms and 19 ms of script. |
+| A missing row or empty text would hang or answer at once | Fixed: the switch fails with an error instead. |
+| Bytes at the first row can miss a response whose size is still being read | Not changed: the large files finish long before the row, so it misses a few KB at most. |
+| "10 requests and a held stream" read as 11 | Fixed: the stream is one of the 10. |
 
 ### Phase 6
 

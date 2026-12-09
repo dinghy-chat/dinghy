@@ -72,12 +72,17 @@ async function firstRow(context: BrowserContext, appUrl: string, setUp?: (page: 
 const openThread = (page: Page, index: number, text: string) =>
   page.evaluate(
     ([index, text]) =>
-      new Promise<number>((resolve) => {
+      new Promise<number>((resolve, reject) => {
         const shows = () =>
           [...document.querySelectorAll(".thread")].some((thread) =>
             thread.textContent?.includes(text),
           );
         const row = document.querySelectorAll<HTMLElement>(".row")[index];
+        // Each would hang or answer at once, so the run stops instead.
+        if (row === undefined || text === "" || shows()) {
+          reject(new Error(`Row ${index} cannot open a thread showing "${text}"`));
+          return;
+        }
         const started = performance.now();
         const observer = new MutationObserver(() => {
           if (!shows()) return;
@@ -85,7 +90,8 @@ const openThread = (page: Page, index: number, text: string) =>
           resolve(performance.now() - started);
         });
         observer.observe(document.body, { childList: true, subtree: true, characterData: true });
-        row?.click();
+        // A mouse click, with a click count, as the app tells it from a key and focuses the reply.
+        row.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
       }),
     [index, text] as const,
   );
