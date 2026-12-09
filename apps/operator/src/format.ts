@@ -8,6 +8,21 @@ const CLOCK: Intl.DateTimeFormatOptions = { hour: "numeric", minute: "2-digit" }
 const SHORT_DAY: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
 const SHORT_DATE: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", year: "numeric" };
 
+// Making a formatter costs about as much as formatting a few hundred dates, and a thread or the
+// inbox list formats a time for every row, so each set of options keeps one formatter.
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+/** The browser's formatter for these options, the same one each time. */
+function dateFormat(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = JSON.stringify(options);
+  let formatter = formatters.get(key);
+  if (formatter === undefined) {
+    formatter = new Intl.DateTimeFormat([], options);
+    formatters.set(key, formatter);
+  }
+  return formatter;
+}
+
 /** The browser's IANA time zone, or UTC when it names none. */
 export const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
@@ -19,14 +34,14 @@ export const weekdayNames = (weekday: "short" | "long") =>
 
 /** "3:07 PM", in this browser's time zone or in the one given. */
 export const clockTime = (at: string | Date, timeZone?: string) =>
-  new Date(at).toLocaleTimeString([], timeZone === undefined ? CLOCK : { ...CLOCK, timeZone });
+  dateFormat(timeZone === undefined ? CLOCK : { ...CLOCK, timeZone }).format(new Date(at));
 
 /** "Nov 11, 2026". */
-export const shortDate = (iso: string) => new Date(iso).toLocaleDateString([], SHORT_DATE);
+export const shortDate = (iso: string) => dateFormat(SHORT_DATE).format(new Date(iso));
 
 /** "Mon 9:00 AM", for a moment in the coming days. */
 export const dayTime = (iso: string) =>
-  new Date(iso).toLocaleString([], { weekday: "short", ...CLOCK });
+  dateFormat({ weekday: "short", ...CLOCK }).format(new Date(iso));
 
 /** Whether a moment falls on today, in this browser's time zone. */
 export const isToday = (at: Date) => at.toDateString() === new Date().toDateString();
@@ -36,19 +51,19 @@ export function dayAndTime(iso: string): string {
   const at = new Date(iso);
   const time = clockTime(at);
   if (isToday(at)) return t("statsPeakToday", { time });
-  return t("statsPeakOn", { day: at.toLocaleDateString([], SHORT_DAY), time });
+  return t("statsPeakOn", { day: dateFormat(SHORT_DAY).format(at), time });
 }
 
 /** The time today, and the date before today: "Nov 10". */
 export function shortTime(iso: string): string {
   const at = new Date(iso);
-  return isToday(at) ? clockTime(at) : at.toLocaleDateString([], SHORT_DAY);
+  return isToday(at) ? clockTime(at) : dateFormat(SHORT_DAY).format(at);
 }
 
 /** The time today, and the date with the time before today: "Nov 10, 2026, 3:07 PM". */
 export function timeOrDate(iso: string): string {
   const at = new Date(iso);
-  return isToday(at) ? clockTime(at) : at.toLocaleString([], { ...SHORT_DATE, ...CLOCK });
+  return isToday(at) ? clockTime(at) : dateFormat({ ...SHORT_DATE, ...CLOCK }).format(at);
 }
 
 /** "45 sec", "4 min", "1.5 hr", in the browser's words. */

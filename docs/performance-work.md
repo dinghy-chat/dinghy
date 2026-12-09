@@ -22,7 +22,8 @@ The script runs Postgres, Valkey and the web role on CPUs 0 and 1 from
 `apps/server/load/reads.sh <label> [repository directory] [conversations]` times the inbox,
 search and analytics reads of one large workspace, into `.dev/bench/reads.jsonl`.
 `apps/server/load/alerts.sh <label> [repository directory] [backlog]` times the worker's push
-alerts, into `.dev/bench/alerts.jsonl`.
+alerts, into `.dev/bench/alerts.jsonl`. `node apps/server/load/browser.ts [runs]` measures the
+operator app and the widget in Chromium, and prints its results.
 
 Results go to `.dev/bench/results.jsonl`, which git ignores. The numbers come from one shared
 developer machine. Other work on it changed the baseline from 141 to 73 sends/s within an hour, so
@@ -237,6 +238,47 @@ lost delivery or wake, no race on the in-flight sets, and the 2560 cap right for
 | Each alert wake also runs an empty webhook claim | Declined: one indexed query on an empty partial index, during a burst only. |
 | Comments on the store timeout and the wake channel overstated | Fixed. |
 
-### Phases 5 and 6
+### Phase 5: the operator app and the widget in a browser
+
+`node apps/server/load/browser.ts [runs]` starts the e2e server with 40 conversations and drives a
+real Chromium. It times the inbox to its first row with a warm cache, and with an empty cache on a
+CPU slowed 4 times. It times a thread switch, counts its requests, and reads Chrome's script time
+for it. On a host page, it counts the widget's requests and times the launcher.
+
+Measured on the code of phase 4:
+
+| Metric | Value |
+|---|---|
+| Inbox, first row, warm cache | 195 ms, 22 requests, 16 to the API |
+| Inbox, first row, empty cache, slow CPU | 690 ms, 510 KB |
+| Thread switch | 75 ms, of which the messages request is 17 ms. 205 ms on a slow CPU. 6 requests |
+| Switch back to the last thread | 76 ms: nothing is kept |
+| Widget for a new visitor | 3 requests, 3.3 KB, launcher in 40 ms |
+| Widget for a returning visitor | 10 requests per page view and a held stream, with the chat closed |
+
+The browser profile of a switch put a third of its script time in one function: `clockTime` made a
+new `Intl.DateTimeFormat` for each time it showed, and the switch renders the inbox list again, a
+time for each row.
+
+| Item | Status | Notes |
+|---|---|---|
+| One date formatter per set of options | done | `format.ts`. The same text, tested against the browser's own methods. |
+| Code splitting | dropped | Tried and measured: `app.js` fell from 413 to 230 KB gzipped, but 11 shared chunks load with it, so the inbox still took 466 KB. The cold first row went from 690 to 636 ms, a warm one did not change, and a tab open across a release would fail to load a chunk. The patch is not kept. |
+| One bootstrap request | dropped | The first row shows after the first round. The second round, 6 requests, is the reload on the stream's `ready`, which covers changes made between the first loads and the stream. A cursor handed from the loads to the stream would skip it only in a quiet workspace, as a busy one replays events anyway. |
+| Patched SSE deltas and a client store, persistent composer, optimistic writes | dropped | The network is 17 ms of a switch, and the profile shows no hot spot in the composer. Deltas would make Valkey carry data, which `AGENTS.md` rules out. |
+| Keep the last threads in memory | dropped | It saves the 17 ms request on a return to a thread only, and needs care for expired image URLs, edits made meanwhile and a sign-out. |
+| Newest-first thread pages | todo | A thread loads every page of 100 messages, oldest first, before it shows. Not measured: the seeded threads have one message. |
+| Lazy chat for returning visitors | todo, needs a product decision | A returning visitor's every page view loads the chat, makes 7 more requests and holds a stream. Loading it only when `/beat` reports an open conversation or a waiting reply would delay a reply to a visitor with no open conversation by up to a minute. |
+| Per-key widget loader with the look inlined | dropped | The launcher shows in 40 ms. It saves one request only for sites that change their snippet. |
+| Service worker asset cache, `content-visibility` | dropped | The bundles are immutable in the HTTP cache already, and the lists hold 50 rows. |
+
+Measured back to back, 7 runs each, two rounds:
+
+| Metric | Before | After |
+|---|---|---|
+| Script time of a thread switch | 30 and 28 ms | 23 and 21 ms |
+| Thread switch, slow CPU | 232 and 213 ms | 214 and 201 ms |
+
+### Phase 6
 
 Not started. See the plan for the items.
