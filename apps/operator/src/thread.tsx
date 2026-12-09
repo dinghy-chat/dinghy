@@ -273,8 +273,12 @@ export function Thread({
     () => (visitorId === null ? null : api.contact(visitorId)),
     [api, visitorId, version],
   );
+  // Tagged with its visitor, as a visitor who signs in meanwhile makes the conversation another's.
   const history = useLoad(
-    () => (visitorId === null ? null : api.contactHistory(visitorId)),
+    () =>
+      visitorId === null
+        ? null
+        : api.contactHistory(visitorId).then((found) => ({ visitorId, found })),
     [api, visitorId],
   );
   const [earlierId, setEarlierId] = useState<string | null>(null);
@@ -617,7 +621,7 @@ export function Thread({
       {panel.shown && (
         <VisitorPanel
           conversation={conversation}
-          contact={contact.data}
+          contact={contact.data?.id === conversation.visitor.id ? contact.data : null}
           online={online}
           pages={thread.pages}
           members={members}
@@ -630,7 +634,11 @@ export function Thread({
           onGiveBack={() => void change.giveBack()}
           onOpenContact={() => onOpenContact(conversation.visitor.id)}
           onOpenConversation={onOpenConversation}
-          earlier={history.data?.conversations ?? []}
+          earlier={
+            history.data?.visitorId === conversation.visitor.id
+              ? history.data.found.conversations
+              : []
+          }
           onOpenEarlier={setEarlierId}
           onNote={async (note) => {
             contact.setData(await api.changeContact(conversation.visitor.id, { note }));

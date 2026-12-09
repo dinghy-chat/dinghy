@@ -246,6 +246,31 @@ test("a tab shown again catches up from its stream, and loads only what changed"
   for (const page of [writer, operator]) await page.context().close();
 });
 
+test("a tab shown again sees a conversation read in another tab, which records no event", async ({
+  browser,
+}) => {
+  const writer = await visitor(browser, server, PRICING, "Read me elsewhere");
+  const operator = await signedIn(browser, server, "alice@example.com");
+  await expect(row(operator, "Read me elsewhere")).toHaveClass(/\bunread\b/);
+  await operator.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  const elsewhere = await signedIn(browser, server, "alice@example.com");
+  const saved = elsewhere.waitForResponse((response) => response.url().endsWith("/read"));
+  await row(elsewhere, "Read me elsewhere").click();
+  expect((await saved).ok()).toBe(true);
+  await operator.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      get: () => "visible",
+    });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(row(operator, "Read me elsewhere")).not.toHaveClass(/\bunread\b/);
+  for (const page of [writer, operator, elsewhere]) await page.context().close();
+});
+
 test("a row shows the visitor's country as a flag on the avatar, and names it", async ({
   browser,
 }) => {
