@@ -355,6 +355,8 @@ export interface MenuItem {
   danger?: boolean;
   /** A line above this item, to set a group apart. */
   divider?: boolean;
+  /** Choosing it leaves the menu open, for a setting the user sees change, such as the theme. */
+  keepsOpen?: boolean;
   /** Something small after the label, such as a count. */
   trail?: ReactNode;
   /** The key that runs it from anywhere, drawn after the label. */
@@ -502,7 +504,7 @@ export function Menu({
   };
   const run = (item: MenuItem | undefined) => {
     if (item === undefined || item.unavailable !== undefined) return;
-    popup.hide(true);
+    if (item.keepsOpen !== true) popup.hide(true);
     item.onSelect?.();
   };
   const choose = (index: number) => {

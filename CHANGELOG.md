@@ -6,6 +6,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Added
 
+- The operator app's user menu has a theme row: device setting, light or dark in one click. The choice in Settings stays, and the two stay in step.
 - `GET /v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/messages` takes `before`: `end` answers the newest page, and a `seq` the page before it, still in commit order.
 
 ### Changed

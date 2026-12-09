@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { savedTheme, setTheme } from "./theme.ts";
+import { currentTheme, savedTheme, setTheme, subscribeTheme } from "./theme.ts";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -37,4 +37,36 @@ test("storage that throws lets the device decide and still changes the page", ()
   expect(savedTheme()).toBe("system");
   expect(() => setTheme("light")).not.toThrow();
   expect(root.dataset.theme).toBe("light");
+});
+
+test("a change tells every view that shows the theme", () => {
+  vi.stubGlobal("localStorage", {
+    getItem: () => null,
+    setItem: () => undefined,
+    removeItem: () => undefined,
+  });
+  stubPage();
+  const heard = vi.fn();
+  const stop = subscribeTheme(heard);
+  setTheme("light");
+  expect(heard).toHaveBeenCalledTimes(1);
+  stop();
+  setTheme("dark");
+  expect(heard).toHaveBeenCalledTimes(1);
+});
+
+test("a full storage that refuses the write still shows the theme on the page", () => {
+  stubPage();
+  setTheme("light");
+  expect(currentTheme()).toBe("light");
+  vi.stubGlobal("localStorage", {
+    getItem: () => "light",
+    setItem: () => {
+      throw new Error("QuotaExceededError");
+    },
+    removeItem: () => undefined,
+  });
+  stubPage();
+  setTheme("dark");
+  expect(currentTheme()).toBe("dark");
 });

@@ -1401,6 +1401,32 @@ button.workspace[aria-expanded="true"],
   min-height: 56px;
   padding: 10px;
 }
+/* The user menu's theme row: device, light and dark as icons, the chosen one raised. */
+.theme-switch {
+  display: flex;
+  gap: 2px;
+  margin-left: 12px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--soft-hover);
+}
+.theme-switch > span {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 26px;
+  border-radius: 7px;
+  color: var(--mute);
+}
+.theme-switch > span:hover {
+  color: var(--text-strong);
+}
+.theme-switch > .on {
+  /* Lighter than the track in both themes, as a key that stands up. */
+  background: light-dark(#fff, var(--field-line-hover));
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.15);
+  color: var(--text-strong);
+}
 /* Get started, above the operator: a ring that fills, the words and the count. */
 .get-started {
   position: relative;
