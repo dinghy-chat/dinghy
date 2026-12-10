@@ -121,7 +121,7 @@ connection. Pushing payloads past Postgres could lose a message, which AGENTS.md
 | `keyStillValid` inside the caller's transaction | done | It ran a second transaction of the same workspace inside the first, which the turns could deadlock. |
 | `widgetWorkspace` inside a transaction | dropped | The middleware runs it as one statement outside any transaction, so moving it in saves a pool checkout, not a round trip. |
 | `markAnswered` and `recheckCampaigns` under the lock | dropped | Tried for `recheckCampaigns`: a reply read the live campaigns before the append took the workspace row lock. The review found that an edit of a campaign's message committed meanwhile would send the old text, so the read stays under the lock. `markAnswered`'s read needs the conversation the append picks, and a read by visitor would need a new index on `outbound_message`. |
-| Cache `widgetWorkspace` and `/appearance` | todo | |
+| Cache `widgetWorkspace` and `/appearance` | done | See 1.2 in phase 1. |
 | Push past Postgres, raw sockets, timing wheel | dropped | Risk of lost messages; the profile shows the database round trips, not the stream, as the cost. |
 
 Measured back to back on the same machine load (labels `baseline-again`, `phase2-noturns`,
@@ -210,7 +210,7 @@ and only then started sends, so during a burst sends ran at 50 a second while ro
 | Sends in their own loop | done | Each event's rows wake the sends at once. A wake during a pass is kept, so the loop looks once more. |
 | Chat images at most 2560 pixels | done | The plan said 2048. 2560 keeps text in a screenshot of a large screen readable. |
 | Set-based fan-out | todo | Fan-out now limits a drain: about 10 statements and 7 ms per event, one event at a time. Batching it means rewriting each event kind's rules, and the email limits that take a lock per workspace. |
-| One query to plan a delivery | todo | About 8 statements per alert. |
+| One query to plan a delivery | dropped | Tried: one query read the workspace, the message, the handoff note, the member and the visitor, which took 5. Statements per alert went from 18.9 to 15.1, but a drain of 3,000 push alerts got slower. In four runs of `alerts.sh` each, taken in turns, it took 22.4 to 24.4 s against 19.8 to 21.9 s for `main`. The round trips to a local Postgres cost less than the wider query. |
 | Resize in the browser before upload | done | A JPEG of 1 MB or more goes at 2560 pixels on its longest side, as JPEG at quality 0.85, with its EXIF orientation. A PNG keeps its transparency and goes as it is. Any failure, or a result that is not smaller, sends the original. It added 170 bytes to `widget.js`, gzipped. |
 | Two images at a time, `worker_threads`, webhook keep-alive, separate maintenance loops | dropped | Unmeasured. One image at a time keeps chat clean on 2 vCPUs, which `docs/measurements.md` shows. |
 
