@@ -244,7 +244,8 @@ describe("the widget's appearance", () => {
     const first = await appearance(space);
     expect(first.status).toBe(200);
     expect(first.headers.get("access-control-allow-origin")).toBe("*");
-    expect(first.headers.get("cache-control")).toBe("public, max-age=300");
+    // The age rounds up, so the read's own milliseconds may take a second off.
+    expect(first.headers.get("cache-control")).toMatch(/^public, max-age=(29\d|300)$/);
     expect(await first.json()).toEqual({ ...WIDGET_DEFAULTS, faces: expect.any(Array) });
     const tag = first.headers.get("etag") ?? "";
     expect(tag).not.toBe("");
@@ -265,8 +266,11 @@ describe("the widget's appearance", () => {
     vi.useFakeTimers({ toFake: ["Date"], now: readAt });
     try {
       expect((await appearance(space)).headers.get("cache-control")).toBe("public, max-age=300");
-      vi.setSystemTime(readAt + 40_000);
-      expect((await appearance(space)).headers.get("cache-control")).toBe("public, max-age=260");
+      vi.setSystemTime(readAt + 40_500);
+      expect((await appearance(space)).headers.get("cache-control")).toBe("public, max-age=259");
+      // A clock set back never gives more than the 5 minutes.
+      vi.setSystemTime(readAt - 10_000);
+      expect((await appearance(space)).headers.get("cache-control")).toBe("public, max-age=300");
     } finally {
       vi.useRealTimers();
     }
