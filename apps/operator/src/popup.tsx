@@ -19,6 +19,27 @@ import { Modal } from "./ui.tsx";
 type Side = "start" | "end";
 /** Where a pointer event happened. */
 type Pointer = { clientX: number; clientY: number };
+
+/** The pointer's last place in the page. */
+let lastPointer: Pointer | null = null;
+if (typeof document !== "undefined") {
+  // It bubbles to the document after the items' handlers, which compare with the place before.
+  document.addEventListener(
+    "pointermove",
+    (event) => {
+      lastPointer = { clientX: event.clientX, clientY: event.clientY };
+    },
+    { passive: true },
+  );
+}
+
+/**
+ * Runs `act` only when the pointer moved. A layout change under a still pointer sends a
+ * pointermove too, and it must not undo the item that the keys chose.
+ */
+function whenMoved(event: Pointer, act: () => void) {
+  if (lastPointer?.clientX !== event.clientX || lastPointer.clientY !== event.clientY) act();
+}
 /** Where a menu opens: under its button, over it, or placed in the window, out of any scrolling area. */
 type Placement = "down" | "up" | "floating";
 
@@ -53,7 +74,6 @@ function usePopup(labels: string[], start: () => number) {
   const button = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const typed = useRef({ text: "", at: 0 });
-  const pointer = useRef<Pointer | null>(null);
   const id = useId();
 
   const show = (at = start()) => {
@@ -135,19 +155,8 @@ function usePopup(labels: string[], start: () => number) {
     }
   };
 
-  /**
-   * Runs `act` only when the pointer moved. A layout change under a still pointer sends a
-   * pointermove too, and it must not undo the item that the keys chose.
-   */
-  const whenMoved = (event: Pointer, act: () => void) => {
-    const last = pointer.current;
-    pointer.current = { clientX: event.clientX, clientY: event.clientY };
-    if (last?.clientX !== event.clientX || last.clientY !== event.clientY) act();
-  };
-
   const itemId = (index: number) => `${id}-${index}`;
   return {
-    whenMoved,
     open,
     active,
     setActive,
@@ -335,7 +344,7 @@ export function Select<V extends string>({
                   choice.detail === undefined ? undefined : `${popup.itemId(index)}-detail`
                 }
                 className={index === popup.active ? "item active" : "item"}
-                onPointerMove={(event) => popup.whenMoved(event, () => popup.setActive(index))}
+                onPointerMove={(event) => whenMoved(event, () => popup.setActive(index))}
                 onClick={() => choose(index)}
               >
                 {choice.lead}
@@ -604,7 +613,7 @@ export function Menu({
               tabIndex={-1}
               aria-label={t("back")}
               className={popup.active === 0 ? "item submenu-back active" : "item submenu-back"}
-              onPointerMove={(event) => popup.whenMoved(event, () => popup.setActive(0))}
+              onPointerMove={(event) => whenMoved(event, () => popup.setActive(0))}
               onClick={back}
             >
               <Icon name="back" size={16} />
@@ -620,7 +629,7 @@ export function Menu({
                 id={popup.itemId(index)}
                 index={index}
                 active={index === popup.active && (sub === null || index === opened)}
-                onPoint={(event) => popup.whenMoved(event, () => point(index))}
+                onPoint={(event) => whenMoved(event, () => point(index))}
                 onChoose={() => choose(index)}
               />
             );
@@ -638,7 +647,7 @@ export function Menu({
               id={subId(at)}
               index={at}
               active={at === sub}
-              onPoint={(event) => popup.whenMoved(event, () => setSub(at))}
+              onPoint={(event) => whenMoved(event, () => setSub(at))}
               onChoose={() => run(item)}
             />
           ))}

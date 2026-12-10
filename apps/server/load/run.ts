@@ -119,6 +119,8 @@ function openStream(token: string) {
         });
         res.on("close", () => {
           open -= 1;
+          // A stream the server ends before its first ready never opened. After ready, this does nothing.
+          reject(new Error("stream closed before ready"));
         });
       },
     );
@@ -177,6 +179,8 @@ function openOperatorStream(workspaceId: string, cookie: string) {
         });
         res.on("close", () => {
           operatorOpen -= 1;
+          // A stream the server ends before its first ready never opened. After ready, this does nothing.
+          reject(new Error("stream closed before ready"));
         });
       },
     );
