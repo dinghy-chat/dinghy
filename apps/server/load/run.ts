@@ -133,8 +133,12 @@ function openStream(token: string) {
 }
 
 // A change names its conversation but not its message, so each stream's changes for a conversation
-// pair with that conversation's sends in order. Each visitor sends once per streams/rate seconds,
-// so one conversation's sends never overlap.
+// pair with that conversation's sends in order. That holds while one conversation's sends never
+// overlap: each visitor sends once per streams/rate seconds, far longer than a send takes.
+const OPERATOR_SEND_GAP_S = 2;
+if (OPERATOR_STREAMS !== null && STREAMS / RATE < OPERATOR_SEND_GAP_S) {
+  throw new Error(`--operator-streams needs streams/rate of ${OPERATOR_SEND_GAP_S} s or more`);
+}
 const sendsByConversation = new Map<string, number[]>();
 const operatorChanges: Map<string, number[]>[] = [];
 let operatorOpen = 0;
