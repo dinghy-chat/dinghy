@@ -15,7 +15,7 @@ import { newBrowserToken, normalizeOrigin, sha256Hex, verifyHostToken } from "./
 import { editMessage } from "./message-changes.ts";
 import { appendMessage } from "./messages.ts";
 import { tokenKind, widgetToken } from "./widget.ts";
-import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
+import { createWorkspace, type NewWorkspace, widgetWorkspace } from "./workspaces.ts";
 
 const ORIGIN = "https://app.example.com";
 const OTHER_ORIGIN = "https://other.example.com";
@@ -388,6 +388,7 @@ describe("browser tokens", () => {
 
   test("a send reads its token in the message's own transaction", async () => {
     const { token } = (await (await newVisitor()).json()) as { token: string };
+    await widgetWorkspace(db, a.publicKey);
     let checkouts = 0;
     const count = () => {
       checkouts += 1;
@@ -398,11 +399,12 @@ describe("browser tokens", () => {
     } finally {
       db.$client.off("acquire", count);
     }
-    // The key's lookup at the door, then the send.
-    expect(checkouts).toBe(2);
+    // Only the send: the key's lookup at the door is cached.
+    expect(checkouts).toBe(1);
   });
 
   test("a forged host token is refused before the send opens a transaction", async () => {
+    await widgetWorkspace(db, a.publicKey);
     let checkouts = 0;
     const count = () => {
       checkouts += 1;
@@ -413,8 +415,7 @@ describe("browser tokens", () => {
     } finally {
       db.$client.off("acquire", count);
     }
-    // Only the key's lookup at the door.
-    expect(checkouts).toBe(1);
+    expect(checkouts).toBe(0);
   });
 
   test("a send with an expired or unknown token is refused, and writes nothing", async () => {
@@ -942,8 +943,9 @@ describe("the widget files", () => {
 describe("the widget lookup", () => {
   test("the worker role cannot call it", async () => {
     const { db: worker } = database.connect("worker");
-    const { widgetWorkspace } = await import("./workspaces.ts");
-    await expect(widgetWorkspace(worker, a.publicKey)).rejects.toThrow();
+    await expect(
+      worker.execute(sql`select * from widget_workspace(${a.publicKey})`),
+    ).rejects.toThrow();
   });
 
   test("a visitor must have exactly one identity", async () => {

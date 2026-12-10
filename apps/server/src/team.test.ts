@@ -1166,6 +1166,8 @@ describe("settings", () => {
   test("a changed origin list takes effect at once, and a bad origin changes nothing", async () => {
     const boss = await person("owner");
     const token = await widgetToken(space.signingSecret);
+    // The widget's request keeps the key's lookup, and the change must still reach it.
+    expect((await widgetMe(token, SITE)).status).toBe(200);
     const next = "https://new.example.com";
     const saved = await call("PATCH", inSpace("/settings"), boss, {
       allowedOrigins: [`${next}/`, next],

@@ -1,0 +1,2 @@
+CREATE INDEX "imported_contact_search_trgm_idx" ON "imported_contact" USING gin ("workspace_id","name" gin_trgm_ops,"email" gin_trgm_ops);--> statement-breakpoint
+CREATE INDEX "visitor_search_trgm_idx" ON "visitor" USING gin ("workspace_id","name" gin_trgm_ops,"email" gin_trgm_ops,"user_id" gin_trgm_ops);

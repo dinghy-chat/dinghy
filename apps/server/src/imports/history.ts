@@ -399,10 +399,9 @@ export async function searchImported(
   limit: number,
 ) {
   const pattern = containing(text);
-  const hits = tx
-    .select({ id: importedMessage.conversationId })
-    .from(importedMessage)
-    .where(and(eq(importedMessage.workspaceId, workspaceId), ilike(importedMessage.body, pattern)));
+  // The function reads the trigram indexes, which a query under row-level security cannot use for
+  // ILIKE.
+  const hits = sql`(select imported_search_conversations(${pattern}))`;
   const rows = await tx
     .select({
       ...conversationColumns(workspaceId),
@@ -422,11 +421,7 @@ export async function searchImported(
     .where(
       and(
         eq(importedConversation.workspaceId, workspaceId),
-        or(
-          inArray(importedConversation.id, hits),
-          ilike(importedContact.name, pattern),
-          ilike(importedContact.email, pattern),
-        ),
+        inArray(importedConversation.id, hits),
         hasShownMessage(workspaceId),
       ),
     )

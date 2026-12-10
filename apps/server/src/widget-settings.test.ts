@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { Redis } from "iovalkey";
 import { pino } from "pino";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { WIDGET_DEFAULTS } from "../../../packages/widget/src/shared.ts";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
@@ -22,7 +22,6 @@ import {
 } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
 import { visitorAuthorId } from "./identity.ts";
-import { createCache } from "./widget-settings.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
 const ORIGIN = new URL(PUBLIC_URL).origin;
@@ -245,7 +244,8 @@ describe("the widget's appearance", () => {
     const first = await appearance(space);
     expect(first.status).toBe(200);
     expect(first.headers.get("access-control-allow-origin")).toBe("*");
-    expect(first.headers.get("cache-control")).toBe("public, max-age=300");
+    // The age rounds up, so the read's own milliseconds may take a second off.
+    expect(first.headers.get("cache-control")).toMatch(/^public, max-age=(29\d|300)$/);
     expect(await first.json()).toEqual({ ...WIDGET_DEFAULTS, faces: expect.any(Array) });
     const tag = first.headers.get("etag") ?? "";
     expect(tag).not.toBe("");
@@ -258,6 +258,18 @@ describe("the widget's appearance", () => {
     const changed = await appearance(space, { "if-none-match": tag });
     expect(changed.status).toBe(200);
     expect(await changed.json()).toMatchObject({ launcher: "bubble", accent: "#1f6bff" });
+  });
+
+  test("the browser keeps it for what is left of 5 minutes since the server read it", async () => {
+    const { space } = await workspaceWithOwner();
+    vi.useFakeTimers({ toFake: ["performance"] });
+    try {
+      expect((await appearance(space)).headers.get("cache-control")).toBe("public, max-age=300");
+      vi.advanceTimersByTime(40_500);
+      expect((await appearance(space)).headers.get("cache-control")).toBe("public, max-age=259");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test.each([
@@ -511,31 +523,3 @@ describe("a reply in the widget", () => {
 /** A reply from `operatorId`, written as the inbox writes it. */
 const reply = (space: NewWorkspace, operatorId: string, conversationId: string) =>
   sendOperatorMessage(db, space.id, operatorId, conversationId, `From ${operatorId}`);
-
-describe("the reply time cache", () => {
-  const MINUTE = 60_000;
-
-  test("callers at the same time share one load, and the answer lasts its time", async () => {
-    const cached = createCache<number>(MINUTE, 10);
-    let loads = 0;
-    const load = async () => ++loads;
-    const answers = await Promise.all([cached("a", load, 0), cached("a", load, 0)]);
-    expect(answers).toEqual([1, 1]);
-    expect(await cached("a", load, MINUTE - 1)).toBe(1);
-    expect(await cached("a", load, MINUTE)).toBe(2);
-    expect(loads).toBe(2);
-  });
-
-  test("a failed load is not kept", async () => {
-    const cached = createCache<number>(MINUTE, 10);
-    await expect(cached("a", () => Promise.reject(new Error("down")), 0)).rejects.toThrow("down");
-    expect(await cached("a", async () => 7, 1)).toBe(7);
-  });
-
-  test("past its size, the oldest key goes first", async () => {
-    const cached = createCache<string>(MINUTE, 2);
-    for (const key of ["a", "b", "c"]) await cached(key, async () => `${key}1`, 0);
-    expect(await cached("b", async () => "b2", 1)).toBe("b1");
-    expect(await cached("a", async () => "a2", 1)).toBe("a2");
-  });
-});

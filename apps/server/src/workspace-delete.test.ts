@@ -268,11 +268,15 @@ describe("the owner's delete", () => {
     await owner
       .insert(workspaceLogo)
       .values({ workspaceId: created.id, data: Buffer.from("logo") });
+    // The widget's request keeps the key's lookup, and the delete must still reach it.
+    const appearance = () => app.request(`/v1/widget/${created.publicKey}/appearance`);
+    expect((await appearance()).status).toBe(200);
     const response = await request("DELETE", `/v1/operator/workspaces/${created.id}`, {
       cookie,
       body: { name: "Home" },
     });
     expect(response.status).toBe(200);
+    expect((await appearance()).status).toBe(404);
     // No billing to clear, so the real worker's next pass purges it at once.
     await purgeUntilGone(created.id);
     expect(await workspaceRow(created.id)).toBeUndefined();

@@ -251,6 +251,16 @@ describe("allowed sites", () => {
     expect(tool.structuredContent).toMatchObject({ error: { code: "bad_origin" } });
   });
 
+  test("a site loads the widget as soon as it is added, and stops as soon as it is removed", async () => {
+    const later = "https://later.example.com";
+    // The refusal keeps the key's lookup, and the change must still reach it.
+    expect((await beat(later)).status).toBe(403);
+    await withKey(app, setupKey, "POST", inSpace("/sites"), { origin: later });
+    expect((await beat(later)).status).toBe(200);
+    await callTool(app, setupKey, "remove_allowed_site", { origin: later });
+    expect((await beat(later)).status).toBe(403);
+  });
+
   test("a workspace has at most 20", async () => {
     const many = Array.from({ length: 20 }, (_, index) => `https://s${index}.example.com`);
     await asOperator(app, boss.cookie, "PATCH", inSpace("/settings"), { allowedOrigins: many });

@@ -16,6 +16,7 @@ import {
 import { type Live, OPERATORS } from "./live.ts";
 import { OPEN_ALWAYS, workspaceParams } from "./member.ts";
 import { type RateLimit, tooManyRequests } from "./rate-limit.ts";
+import { forgetWidgetWorkspaces } from "./workspaces.ts";
 
 /** Whether `workspaceId` is the only workspace on the server that is not deleted. */
 export async function isOnlyWorkspace(tx: Transaction, workspaceId: string): Promise<boolean> {
@@ -144,6 +145,7 @@ export function registerWorkspaceDelete(
       return true;
     });
     if (!deleted) return c.json(ONLY_WORKSPACE, 409);
+    forgetWidgetWorkspaces();
     logger.info({ workspaceId: id }, "an owner deleted a workspace");
     // Open inboxes reconnect, and find the workspace gone.
     live.wake(id, OPERATORS);

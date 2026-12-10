@@ -13,7 +13,9 @@ import {
 import { medianFirstReplySeconds } from "./analytics.ts";
 import { SESSION, SESSION_OR_SETUP_KEY } from "./api-security.ts";
 import type { App } from "./app.ts";
+import { appearances, forgetAppearances } from "./appearance-cache.ts";
 import { readBusinessHours, WidgetHoursSchema } from "./business-hours.ts";
+import { createCache } from "./cache.ts";
 import {
   message,
   operator,
@@ -49,8 +51,11 @@ import { processLogo, refuseUpload } from "./uploads.ts";
 import { PUBLIC_KEY, widgetWorkspace } from "./workspaces.ts";
 
 const PREFIX = "/v1/operator/workspaces/{workspaceId}/widget";
-/** How long a site keeps the appearance, so a saved change reaches it within 5 minutes. */
-const APPEARANCE_CACHE = "public, max-age=300";
+/**
+ * How long an answer may be old, in this process's cache and then in the browser together, so a
+ * change reaches a site within 5 minutes.
+ */
+const APPEARANCE_MAX_AGE_S = 300;
 /** The days of first replies behind the header's usual reply time, as Analytics' default. */
 const REPLY_TIME_DAYS = 30;
 /** Appearance requests one address may make in a minute: one per page view, cached for 5. */
@@ -131,6 +136,14 @@ const PublicAppearanceSchema = SavedAppearanceSchema.omit({ headerMembers: true 
 );
 
 type OperatorAppearance = z.infer<typeof SavedAppearanceSchema>;
+export type PublicAppearance = z.infer<typeof PublicAppearanceSchema>;
+
+/** Runs a save of what the appearance shows, and forgets the kept appearances once it commits. */
+async function savingAppearance<T>(save: Promise<T>): Promise<T> {
+  const saved = await save;
+  forgetAppearances();
+  return saved;
+}
 
 const appearanceAnswer = {
   description: "The widget's settings, with its logo and the members it shows",
@@ -290,30 +303,6 @@ const REPLY_TIME_CACHE_MS = 5 * 60_000;
 /** Workspaces whose reply time a process keeps at once, so the cache stays bounded. */
 const REPLY_TIME_CACHE_MAX = 10_000;
 
-/**
- * Keeps each key's answer for `ttlMs`, and callers at the same time share one load. A failed load
- * is not kept. Past `max` keys, the oldest goes first.
- */
-export function createCache<T>(ttlMs: number, max: number) {
-  const entries = new Map<string, { value: Promise<T>; until: number }>();
-  return (key: string, load: () => Promise<T>, now = Date.now()): Promise<T> => {
-    const found = entries.get(key);
-    if (found !== undefined && found.until > now) return found.value;
-    entries.delete(key);
-    if (entries.size >= max) {
-      const oldest = entries.keys().next().value;
-      if (oldest !== undefined) entries.delete(oldest);
-    }
-    const value = load();
-    const entry = { value, until: now + ttlMs };
-    entries.set(key, entry);
-    value.catch(() => {
-      if (entries.get(key) === entry) entries.delete(key);
-    });
-    return value;
-  };
-}
-
 // Every open panel asks every 30 seconds, and the median reads 30 days of conversations.
 const replyTimes = createCache<number | null>(REPLY_TIME_CACHE_MS, REPLY_TIME_CACHE_MAX);
 
@@ -352,13 +341,15 @@ export function createAppearance(db: Database, urls: ImageUrls) {
       workspaceId: string,
       fields: { [K in keyof WidgetSettings]?: WidgetSettings[K] | undefined },
     ) =>
-      withWorkspace(db, workspaceId, async (tx) => {
-        await tx
-          .update(widgetSettings)
-          .set({ ...fields, customizedAt: sql`coalesce(${widgetSettings.customizedAt}, now())` })
-          .where(eq(widgetSettings.workspaceId, workspaceId));
-        return readAppearance(tx, urls, workspaceId);
-      }),
+      savingAppearance(
+        withWorkspace(db, workspaceId, async (tx) => {
+          await tx
+            .update(widgetSettings)
+            .set({ ...fields, customizedAt: sql`coalesce(${widgetSettings.customizedAt}, now())` })
+            .where(eq(widgetSettings.workspaceId, workspaceId));
+          return readAppearance(tx, urls, workspaceId);
+        }),
+      ),
   };
 }
 
@@ -391,17 +382,21 @@ export function registerWidgetSettingsRoutes(
 
   /** Runs a change of the logo, which the workspace menu shows too, so open apps read `me` again. */
   const changeLogo = (workspaceId: string, write: (tx: Transaction) => Promise<unknown>) =>
-    changeWorkspace(db, live, workspaceId, async (tx) => {
-      await write(tx);
-      return readAppearance(tx, urls, workspaceId);
-    });
+    savingAppearance(
+      changeWorkspace(db, live, workspaceId, async (tx) => {
+        await write(tx);
+        return readAppearance(tx, urls, workspaceId);
+      }),
+    );
 
   /** Runs a change, and answers with the settings after it. */
   const change = (workspaceId: string, write: (tx: Transaction) => Promise<unknown>) =>
-    withWorkspace(db, workspaceId, async (tx) => {
-      await write(tx);
-      return readAppearance(tx, urls, workspaceId);
-    });
+    savingAppearance(
+      withWorkspace(db, workspaceId, async (tx) => {
+        await write(tx);
+        return readAppearance(tx, urls, workspaceId);
+      }),
+    );
 
   app.openapi(getRoute, async (c) =>
     c.json(await appearance.read(c.get("memberWorkspaceId")), 200),
@@ -477,10 +472,17 @@ export function registerWidgetAppearance(
     const { key } = c.req.valid("param");
     const found = PUBLIC_KEY.test(key) ? await widgetWorkspace(db, key) : null;
     if (found === null) return c.json(NOT_FOUND, 404);
-    const { headerMembers: _ids, ...appearance } = await withWorkspace(db, found.id, (tx) =>
-      readAppearance(tx, urls, found.id),
-    );
-    c.header("cache-control", APPEARANCE_CACHE);
-    return c.json(appearance, 200);
+    const { shown, readAt } = await appearances(found.id, async () => {
+      // Before the read, so a slow read counts toward the age too. Monotonic, as the cache's clock.
+      const readAt = performance.now();
+      const { headerMembers: _ids, ...shown } = await withWorkspace(db, found.id, (tx) =>
+        readAppearance(tx, urls, found.id),
+      );
+      return { shown, readAt };
+    });
+    // The browser keeps it for what is left of the 5 minutes since the read began.
+    const age = Math.ceil((performance.now() - readAt) / 1000);
+    c.header("cache-control", `public, max-age=${Math.max(0, APPEARANCE_MAX_AGE_S - age)}`);
+    return c.json(shown, 200);
   });
 }

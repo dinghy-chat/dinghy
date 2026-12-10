@@ -967,6 +967,20 @@
       "when": 1796768872811,
       "tag": "0137_message_search",
       "breakpoints": true
+    },
+    {
+      "idx": 138,
+      "version": "7",
+      "when": 1796902409886,
+      "tag": "0138_search_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 139,
+      "version": "7",
+      "when": 1796902414698,
+      "tag": "0139_search_functions",
+      "breakpoints": true
     }
   ]
 }
