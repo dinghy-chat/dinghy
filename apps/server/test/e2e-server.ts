@@ -16,6 +16,7 @@ import { buildWidget } from "../../../packages/widget/build.ts";
 import type { BusinessHours, WidgetSettings } from "../../../packages/widget/src/shared.ts";
 import { buildOperator } from "../../operator/build.ts";
 import { createApp } from "../src/app.ts";
+import { forgetAppearances } from "../src/appearance-cache.ts";
 import { createAuth, signInLink } from "../src/auth.ts";
 import { saveBusinessHours } from "../src/business-hours.ts";
 import { chatLinkUrl, createChatLink } from "../src/chat-link.ts";
@@ -494,6 +495,7 @@ export async function startE2EServer(
         .update(widgetSettings)
         .set(change)
         .where(eq(widgetSettings.workspaceId, workspace.id));
+      forgetAppearances();
     },
     /** Turns business hours on with these hours, as an owner does in Settings, or off with null. */
     async setBusinessHours(hours: BusinessHours | null) {
@@ -501,6 +503,7 @@ export async function startE2EServer(
         if (hours !== null) return saveBusinessHours(tx, workspace.id, { enabled: true, ...hours });
         await tx.delete(businessHours).where(eq(businessHours.workspaceId, workspace.id));
       });
+      forgetAppearances();
     },
     async closeConversations() {
       await withWorkspace(db, workspace.id, (tx) =>
