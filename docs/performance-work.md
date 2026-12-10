@@ -60,7 +60,9 @@ Legend: done, in progress, todo, dropped (with the reason).
 | Item | Status | Notes |
 |---|---|---|
 | 0.1 bench.sh, bench-report.ts, `--idle` in run.ts | done | |
-| 0.1 noisy neighbour, operator fan-out, search scenarios | todo | |
+| 0.1 operator fan-out | done | `bench.sh` signs 50 operators in and opens the operator stream for each, with 200 visitors sending 50 messages a second. Two runs: each operator heard of a message after 59 and 79 ms at p50, 148 and 334 ms at p99, with no loss (49,800 and 49,700 of 50 times the sends). Visitor delivery in the same step took 104 and 137 ms at p50, against 14 and 20 ms in the steady step without operators. |
+| 0.1 noisy neighbour | done, finding open | One workspace offers 400 sends a second to 1,000 streams while a second one sends 50 a second to 200. Two runs: the quiet workspace's delivery took 2,858 and 922 ms at p50 and over 5 s at p99, and 189 and 74 of its sends got 503 busy. The turns keep each workspace to 3 connections, so the shared limit is elsewhere. The suspect, not yet measured, is CPU: one web process on the 2 CPUs that Postgres and Valkey share. If a profile confirms it, the next step is a limit on a workspace's requests in flight, before any work. |
+| 0.1 search scenario | todo | |
 
 ### Phase 1: low-risk fixes
 
@@ -101,7 +103,7 @@ Review by Gemini 4 Neon (commit 5c103ff): satisfied with changes. What was done 
 | Stale draft spread in `thread.tsx` | Not changed: `setDraft` now updates from the latest drafts, which covers the case. |
 | The first `ready` of the operator stream reloads every list | Declined: the lists load before the stream starts, so the reload picks up events between the two. Without it, a change in that gap is lost. |
 | Unhashed `widget.js`, unminified `app.css`, widget keystroke state, `reading.ts`, `compose.ts` merge | `widget.js` and `app.css` done, keystrokes dropped, in the table further down. `reading.ts` and the `compose.ts` merge: todo. |
-| Noisy neighbour and operator fan-out benchmarks before phases 2 and 3 | Todo. |
+| Noisy neighbour and operator fan-out benchmarks before phases 2 and 3 | Added to `bench.sh`. Numbers in the phase 0 table: fan-out holds, and a noisy workspace slows the others. |
 
 ### Phase 2: the chat path
 

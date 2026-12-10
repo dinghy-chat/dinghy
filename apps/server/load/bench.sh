@@ -18,6 +18,8 @@ STREAMS=${BENCH_STREAMS:-2000}
 IDLE=${BENCH_IDLE:-20}
 RATE=${BENCH_RATE:-50}
 SATURATE=${BENCH_SATURATE:-400}
+OPERATORS=${BENCH_OPERATORS:-50}
+QUIET_STREAMS=${BENCH_QUIET_STREAMS:-200}
 SECONDS_PER_STEP=${BENCH_SECONDS:-20}
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"; "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 || true' EXIT
@@ -35,7 +37,12 @@ sql() { psql -qtAX "$PG" -c "$1"; }
 
 "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
 "${COMPOSE[@]}" up -d --wait postgres valkey >/dev/null 2>&1
-KEY=$(cd "$REPO" && node apps/server/load/setup.ts "$PG" "$ORIGIN")
+# The first workspace has the operators and the steady load. The second is the noisy neighbour.
+KEYS=$(cd "$REPO" && node apps/server/load/setup.ts "$PG" "$ORIGIN" --workspaces 2 \
+  --operators "$OPERATORS" --cookies "$WORK/operators.json" \
+  --secret a-load-test-secret-with-at-least-32-characters --public-url http://localhost:3100)
+KEY=$(sed -n 1p <<<"$KEYS")
+NOISY_KEY=$(sed -n 2p <<<"$KEYS")
 sql "CREATE EXTENSION IF NOT EXISTS pg_stat_statements" >/dev/null
 "${COMPOSE[@]}" up -d --wait web >/dev/null 2>&1
 until curl -sf "$BASE/readyz" >/dev/null; do sleep 0.2; done
@@ -75,10 +82,23 @@ IDLE_COMMANDS=$(( $(cat "$WORK/v2") - $(cat "$WORK/v1") ))
 # Saturation: as fast as one workspace takes messages.
 SATURATED=$(cd "$REPO" && taskset -c "$LOAD_CPUS" node apps/server/load/run.ts "$BASE" "$KEY" "$ORIGIN" 1000 "$SATURATE" "$SECONDS_PER_STEP")
 
+# Operator fan-out: every operator of the workspace has the app open while visitors write.
+FANOUT=$(cd "$REPO" && taskset -c "$LOAD_CPUS" node apps/server/load/run.ts "$BASE" "$KEY" "$ORIGIN" "$QUIET_STREAMS" "$RATE" "$SECONDS_PER_STEP" \
+  --operator-streams "$WORK/operators.json")
+
+# Noisy neighbour: one workspace sends as fast as it can while the other sends at the steady rate.
+(cd "$REPO" && taskset -c "$LOAD_CPUS" node apps/server/load/run.ts "$BASE" "$NOISY_KEY" "$ORIGIN" 1000 "$SATURATE" $((SECONDS_PER_STEP + 10))) >"$WORK/noisy" &
+NOISY_PID=$!
+sleep 5
+QUIET=$(cd "$REPO" && taskset -c "$LOAD_CPUS" node apps/server/load/run.ts "$BASE" "$KEY" "$ORIGIN" "$QUIET_STREAMS" "$RATE" "$SECONDS_PER_STEP")
+wait "$NOISY_PID"
+NOISY=$(cat "$WORK/noisy")
+
 SHA=$(cd "$REPO" && (git rev-parse --short HEAD 2>/dev/null || echo none))
 DIRTY=$(cd "$REPO" && (git status --porcelain 2>/dev/null | wc -l || echo 0))
 node -e '
-const [label, sha, dirty, assets, steady, statements, top, idleCommands, idle, saturated] = process.argv.slice(1);
+const [label, sha, dirty, assets, steady, statements, top, idleCommands, idle, saturated, fanout, quiet, noisy] =
+  process.argv.slice(1);
 const s = JSON.parse(steady);
 const line = {
   label, sha, dirtyFiles: Number(dirty), at: new Date().toISOString(),
@@ -90,6 +110,12 @@ const line = {
     topStatements: JSON.parse(top) },
   saturated: (({ rate, seconds, sent, failed, delivered, deliveryMs, sendMs, errors }) =>
     ({ rate, sentPerSecond: Math.round(sent / seconds), failed, delivered, deliveryMs, sendMs, errors }))(JSON.parse(saturated)),
+  operatorFanout: (({ rate, sent, failed, operatorStreamsOpen, operatorDeliveries, operatorDeliveryMs, deliveryMs, errors }) =>
+    ({ rate, sent, failed, operators: operatorStreamsOpen, operatorDeliveries, operatorDeliveryMs, visitorDeliveryMs: deliveryMs, errors }))(JSON.parse(fanout)),
+  noisyNeighbour: (({ q, n }) => ({
+    quiet: { rate: q.rate, sent: q.sent, failed: q.failed, deliveryMs: q.deliveryMs, sendMs: q.sendMs, errors: q.errors },
+    noisy: { rate: n.rate, sentPerSecond: Math.round(n.sent / n.seconds), failed: n.failed, deliveryMs: n.deliveryMs, errors: n.errors },
+  }))({ q: JSON.parse(quiet), n: JSON.parse(noisy) }),
 };
 console.log(JSON.stringify(line));
-' "$LABEL" "$SHA" "$DIRTY" "$ASSETS" "$STEADY" "$STATEMENTS" "$TOP" "$IDLE_COMMANDS" "$IDLE" "$SATURATED" | tee -a "$RESULTS"
+' "$LABEL" "$SHA" "$DIRTY" "$ASSETS" "$STEADY" "$STATEMENTS" "$TOP" "$IDLE_COMMANDS" "$IDLE" "$SATURATED" "$FANOUT" "$QUIET" "$NOISY" | tee -a "$RESULTS"

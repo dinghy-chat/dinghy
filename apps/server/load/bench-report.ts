@@ -18,6 +18,15 @@ interface Run {
     sentPerSecond: number;
     deliveryMs: { p50: number | null; p99: number | null };
   };
+  // Runs before the fan-out and noisy neighbour steps have neither.
+  operatorFanout?: {
+    operators: number;
+    operatorDeliveryMs: { p50: number | null; p99: number | null };
+  };
+  noisyNeighbour?: {
+    quiet: { deliveryMs: { p50: number | null; p99: number | null } };
+    noisy: { sentPerSecond: number };
+  };
 }
 
 const file = fileURLToPath(new URL("../../../.dev/bench/results.jsonl", import.meta.url));
@@ -46,6 +55,12 @@ const rows: [string, (run: Run) => string | number | null][] = [
   ["saturated sends/s", (run) => run.saturated.sentPerSecond],
   ["saturated delivery p50 (ms)", (run) => run.saturated.deliveryMs.p50],
   ["saturated delivery p99 (ms)", (run) => run.saturated.deliveryMs.p99],
+  ["operator streams", (run) => run.operatorFanout?.operators ?? null],
+  ["operator delivery p50 (ms)", (run) => run.operatorFanout?.operatorDeliveryMs.p50 ?? null],
+  ["operator delivery p99 (ms)", (run) => run.operatorFanout?.operatorDeliveryMs.p99 ?? null],
+  ["noisy neighbour sends/s", (run) => run.noisyNeighbour?.noisy.sentPerSecond ?? null],
+  ["quiet delivery p50 (ms)", (run) => run.noisyNeighbour?.quiet.deliveryMs.p50 ?? null],
+  ["quiet delivery p99 (ms)", (run) => run.noisyNeighbour?.quiet.deliveryMs.p99 ?? null],
   ...Object.keys(chosen[0]?.assets ?? {}).flatMap(
     (path): [string, (run: Run) => string | number | null][] => [
       [`${path} bytes`, (run) => run.assets[path]?.bytes ?? null],

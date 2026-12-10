@@ -758,10 +758,21 @@ test("the … menu blocks with the keyboard too", async ({ browser }) => {
     "Until tomorrow",
     "Until next week",
   ]);
-  await menu.getByRole("menuitem", { name: "Block" }).hover();
+  const block = menu.getByRole("menuitem", { name: "Block" });
+  const box = await block.boundingBox();
+  const x = Math.round((box?.x ?? 0) + (box?.width ?? 0) / 2);
+  const y = Math.round((box?.y ?? 0) + (box?.height ?? 0) / 2);
+  await operator.mouse.move(x, y);
   await expect(snooze).toHaveCount(0);
   await operator.keyboard.press("End");
   await operator.keyboard.press("ArrowUp");
+  // A layout change under the still mouse sends a pointermove, which must not undo the keys.
+  await block.dispatchEvent("pointermove", { clientX: x, clientY: y });
+  // The move's update renders in a later task, so wait two frames before reading the active item.
+  await operator.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  expect(await menu.getAttribute("aria-activedescendant")).toMatch(/-3$/);
   await operator.keyboard.press("ArrowRight");
   await expect(menu).toHaveAttribute("aria-activedescendant", /-sub-0$/);
   await operator.keyboard.press("ArrowLeft");
