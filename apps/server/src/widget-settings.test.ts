@@ -262,15 +262,11 @@ describe("the widget's appearance", () => {
 
   test("the browser keeps it for what is left of 5 minutes since the server read it", async () => {
     const { space } = await workspaceWithOwner();
-    const readAt = Date.now();
-    vi.useFakeTimers({ toFake: ["Date"], now: readAt });
+    vi.useFakeTimers({ toFake: ["performance"] });
     try {
       expect((await appearance(space)).headers.get("cache-control")).toBe("public, max-age=300");
-      vi.setSystemTime(readAt + 40_500);
+      vi.advanceTimersByTime(40_500);
       expect((await appearance(space)).headers.get("cache-control")).toBe("public, max-age=259");
-      // A clock set back never gives more than the 5 minutes.
-      vi.setSystemTime(readAt - 10_000);
-      expect((await appearance(space)).headers.get("cache-control")).toBe("public, max-age=300");
     } finally {
       vi.useRealTimers();
     }

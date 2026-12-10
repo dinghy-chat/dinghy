@@ -473,16 +473,15 @@ export function registerWidgetAppearance(
     const found = PUBLIC_KEY.test(key) ? await widgetWorkspace(db, key) : null;
     if (found === null) return c.json(NOT_FOUND, 404);
     const { shown, readAt } = await appearances(found.id, async () => {
-      // Before the read, so a slow read counts toward the age too.
-      const readAt = Date.now();
+      // Before the read, so a slow read counts toward the age too. Monotonic, as the cache's clock.
+      const readAt = performance.now();
       const { headerMembers: _ids, ...shown } = await withWorkspace(db, found.id, (tx) =>
         readAppearance(tx, urls, found.id),
       );
       return { shown, readAt };
     });
-    // The browser keeps it for what is left of the 5 minutes since the read began, and never
-    // longer, even if the clock moved back.
-    const age = Math.max(0, Math.ceil((Date.now() - readAt) / 1000));
+    // The browser keeps it for what is left of the 5 minutes since the read began.
+    const age = Math.ceil((performance.now() - readAt) / 1000);
     c.header("cache-control", `public, max-age=${Math.max(0, APPEARANCE_MAX_AGE_S - age)}`);
     return c.json(shown, 200);
   });

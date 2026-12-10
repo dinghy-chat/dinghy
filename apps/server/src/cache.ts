@@ -5,7 +5,8 @@
  */
 export function createCache<T>(ttlMs: number, max: number) {
   const entries = new Map<string, { value: Promise<T>; until: number }>();
-  const get = (key: string, load: () => Promise<T>, now = Date.now()): Promise<T> => {
+  // A monotonic clock, so a clock set back never keeps an entry longer.
+  const get = (key: string, load: () => Promise<T>, now = performance.now()): Promise<T> => {
     const found = entries.get(key);
     if (found !== undefined && found.until > now) return found.value;
     entries.delete(key);
