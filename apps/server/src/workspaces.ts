@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import type pg from "pg";
+import { createCache } from "./cache.ts";
 import { operator, widgetSettings, workspace } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import { normalizeOrigin } from "./identity.ts";
@@ -61,8 +62,34 @@ export interface WidgetWorkspace {
   signingSecret: string;
 }
 
-/** Finds a workspace by its public key. The caller has no workspace context yet. */
-export async function widgetWorkspace(
+/**
+ * How long a process keeps a key's workspace. Every widget request looks its key up, so a busy
+ * widget, or one refused as busy, reads the database once in this time. A change made by another
+ * process, such as `chat suspend`, reaches this one's widget requests within it.
+ */
+const WIDGET_WORKSPACE_CACHE_MS = 5_000;
+/** Keys a process keeps at once. An unknown key is kept too, so a flood of them only evicts. */
+const WIDGET_WORKSPACE_CACHE_MAX = 10_000;
+const widgetWorkspaces = createCache<WidgetWorkspace | null>(
+  WIDGET_WORKSPACE_CACHE_MS,
+  WIDGET_WORKSPACE_CACHE_MAX,
+);
+
+/**
+ * Forgets every key's workspace. Each change of origins, signing secret or access calls it after
+ * its commit, so the process that made the change sees it at once, and the others within 5 seconds.
+ */
+export const forgetWidgetWorkspaces = () => widgetWorkspaces.clear();
+
+/**
+ * Finds an active workspace by its public key, as it was up to 5 seconds ago. The caller has no
+ * workspace context yet.
+ */
+export function widgetWorkspace(db: Database, publicKey: string): Promise<WidgetWorkspace | null> {
+  return widgetWorkspaces(publicKey, () => lookUpWidgetWorkspace(db, publicKey));
+}
+
+async function lookUpWidgetWorkspace(
   db: Database,
   publicKey: string,
 ): Promise<WidgetWorkspace | null> {

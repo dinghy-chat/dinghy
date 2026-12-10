@@ -19,6 +19,7 @@ import {
 } from "../../apps/server/src/member.ts";
 import { recordBillingChange } from "../../apps/server/src/messages.ts";
 import { type RateLimit, tooManyRequests } from "../../apps/server/src/rate-limit.ts";
+import { forgetWidgetWorkspaces } from "../../apps/server/src/workspaces.ts";
 import { BILLING_STATES } from "./billing-states.ts";
 import { billingEmails, billingState, ENDED, FAILING, PAID, queueEmails } from "./lifecycle.ts";
 
@@ -368,8 +369,12 @@ export function createBilling(
 ) {
   const stripe = stripeApi(billing);
   const now = billing.now ?? (() => new Date());
-  /** Wakes the workspace's open operator apps, after a billing change and its event commit. */
+  /**
+   * Wakes the workspace's open operator apps, after a billing change and its event commit. The
+   * change may turn the widget on or off.
+   */
   function changed(workspaceId: string): void {
+    forgetWidgetWorkspaces();
     signals.wake(workspaceId, OPERATORS);
   }
 

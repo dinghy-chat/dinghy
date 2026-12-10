@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { DAY_RANGES_MAX, type Weekday } from "../../../packages/widget/src/shared.ts";
 import { SESSION_OR_SETUP_KEY } from "./api-security.ts";
 import type { App } from "./app.ts";
+import { forgetAppearances } from "./appearance-cache.ts";
 import { businessHours } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import {
@@ -142,8 +143,8 @@ export async function saveBusinessHoursUnlessSet(
 
 /**
  * Settings > Business hours. Every member reads them, and only an owner, an admin or a Setup key
- * changes them. The widget reads them with its appearance, so a save reaches sites as the
- * appearance's cache ends. A save records `workspace.changed`, so open operator apps read them again.
+ * changes them. The widget reads them with its appearance, so a save forgets the appearances this
+ * process keeps, and reaches sites as the browsers' copies end. A save records `workspace.changed`, so open operator apps read them again.
  */
 export function registerBusinessHoursRoutes(app: App, db: Database, live: Live): void {
   app.openapi(getRoute, async (c) => {
@@ -160,6 +161,7 @@ export function registerBusinessHoursRoutes(app: App, db: Database, live: Live):
       await saveBusinessHours(tx, id, hours);
       return hours;
     });
+    forgetAppearances();
     return c.json(hours, 200);
   });
 }

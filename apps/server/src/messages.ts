@@ -2212,22 +2212,17 @@ export async function searchConversations(
   limit: number,
 ): Promise<(ConversationSummary & { matchCount: number })[]> {
   const pattern = containing(text);
-  // The matches first, so the previews below are read for one page of them only. The function
-  // reads the trigram index, which a query under row-level security cannot use for ILIKE.
+  // The matches first, so the previews below are read for one page of them only. The functions
+  // read the trigram indexes, which a query under row-level security cannot use for ILIKE.
+  const ofVisitors = sql`(select visitor_search_ids(${pattern}))`;
   const inMessages = sql`(select message_search_conversations(${pattern}))`;
   const matched = tx
     .select({ id: conversation.id })
     .from(conversation)
-    .innerJoin(visitor, joinVisitor())
     .where(
       and(
         eq(conversation.workspaceId, workspaceId),
-        or(
-          ilike(visitor.name, pattern),
-          ilike(visitor.email, pattern),
-          ilike(visitor.userId, pattern),
-          inArray(conversation.id, inMessages),
-        ),
+        or(inArray(conversation.visitorId, ofVisitors), inArray(conversation.id, inMessages)),
       ),
     )
     .orderBy(desc(conversation.updatedAt), desc(conversation.id))

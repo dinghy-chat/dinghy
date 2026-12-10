@@ -62,7 +62,7 @@ Legend: done, in progress, todo, dropped (with the reason).
 | 0.1 bench.sh, bench-report.ts, `--idle` in run.ts | done | |
 | 0.1 operator fan-out | done | `bench.sh` signs 50 operators in and opens the operator stream for each, with 200 visitors sending 50 messages a second. Two runs: each operator heard of a message after 42 and 39 ms at p50, 88 and 74 ms at p99, and none was lost: each run sent 997 messages, and the 50 streams heard of all 49,850. Visitor delivery in the same step took 73 and 67 ms at p50, against 12 and 11 ms in the steady step without operators. |
 | 0.1 noisy neighbour | done | One workspace offers 400 sends a second to 1,000 streams and takes 111 and 125. A second workspace sends 50 a second to 200 streams in the same window. Two runs: the quiet workspace's delivery took 33 and 26 ms at p50 and 127 and 147 ms at p99, against 12 and 11 ms at p50 alone, and all 995 of its messages arrived. The turns hold: the noisy workspace gets 503 busy, the quiet one does not. Earlier runs while other jobs loaded the machine to 15 on 16 cores showed 0.9 to 3 s at p50, so run this step on an idle machine. |
-| 0.1 search scenario | todo | |
+| 0.1 search scenario | done | `reads.ts` seeds as many imported conversations as live ones, and times a search by a visitor's email, and imported searches by a rare word, a common one and a contact's email. |
 
 ### Phase 1: low-risk fixes
 
@@ -71,7 +71,7 @@ Legend: done, in progress, todo, dropped (with the reason).
 | 1.1 compressed static files in memory, ETag, 304 | done | `app.js` and `app.css` carry `?v=<hash>` and are immutable. Caddy `encode` skipped: it can buffer SSE. |
 | 1.1 font preload | done | |
 | 1.2 cache the reply-time median | done | 5 minutes per workspace, one shared query. |
-| 1.2 cache `widgetWorkspace` and `/appearance` | todo | Moved to phase 2: it needs every revocation path to invalidate it. |
+| 1.2 cache `widgetWorkspace` and `/appearance` | done | A process keeps a key's lookup 5 s and a workspace's appearance 60 s. Postgres `NOTIFY` is ruled out (see `docs/architecture.md`), so no signal reaches every process: a change of origins, signing secret, billing or appearance forgets the cache in the process that made it, and the others follow within the expiry. `chat suspend` and `chat free` run in their own process, so the widget follows them within 5 s, and a send is refused at once because it checks access in its own transaction. Four `bench.sh` runs, `main` and this change in turns, under a machine load of 7 to 23: 36 SQL statements per message before, 33 after. The delivery times moved less between versions than between runs. |
 | 1.3 one presence lease per process, EVALSHA | done | One set per process, renewed every 10 s. `minutePeaks` reads only minute fields. |
 | 1.4 campaign runs, `track` and page views off the workspace lock | done | Runs commit 5 contacts per transaction. `track` locks only when a campaign enters. `last_seen_at` writes at most once a minute per page report. Page-view trim and the `endDueCampaigns` index skipped. |
 | 1.5 widget fixes | done | `/beat` is text/plain with no preflight. Quadratic Markdown fixed. Lazy hydration moved to phase 5. |
@@ -160,8 +160,8 @@ plan's list.
 | Inbox list picks its page before it reads previews | done | One query joined the newest message of every conversation with the status, then sorted them all. The page now comes from `conversation_list_idx` first. No migration. |
 | Message search uses the trigram index | done | Under row-level security Postgres does not use ILIKE in an index scan, so search read every message. Migration 0137 adds `message_search_conversations`, which runs as its owner and filters by the caller's workspace. |
 | 3.2 summary columns on `conversation` | deferred | It would speed up analytics and the waiting count, but every message write, edit, delete and merge must keep the columns right. Measured cost without it: about 5 µs per open conversation for the waiting count (77 ms at 15,000 open, under 10 ms at 1,500), and 640 ms for 90 days of analytics at 50,000 conversations. Worth it when a real workspace reaches those sizes. |
-| Visitor name, email and user ID search | todo | About 60 ms of the 120 ms rare-word search at 50,000 visitors is a scan of the visitors. A trigram index on them has the same row-level security problem, and adds a write to every visitor update. |
-| Imported history search | todo | `searchImported` runs on every search, and `imported_message` has the same row-level security problem. `reads.ts` seeds no imported rows, so it is not measured yet. |
+| Visitor name, email and user ID search | done | Migrations 0138 and 0139: `visitor_search_trgm_idx` and `visitor_search_ids`, which runs as its owner like `message_search_conversations`. At 50,000 visitors, p50: a search by a visitor's email took 12 ms instead of 74, a rare word 15 ms instead of 74. A visitor update writes the index too: 30,000 single-row updates of `last_seen_at` took 2.0 to 2.1 s instead of 1.5 to 1.6 s, about 18 µs each, and the app writes it at most once a minute per visitor. |
+| Imported history search | done | `imported_search_conversations` reads the message index and the new `imported_contact_search_trgm_idx`. At 50,000 imported conversations, p50: a rare word took 9 ms instead of 356, a contact's email 7 ms instead of 349. A common word, which 37,470 of the 50,000 conversations hold, took 446 ms instead of 484: the function finds them in 140 ms, then each one's row and shown-message check take the rest, as in the live search's 161 ms. |
 | 3.1 read pool, prepared statements, session cache | dropped | Phase 2's turns already cap a workspace at 3 connections. A session cache must be invalidated on every sign-out, role change and removal, for 2 short queries per request. |
 | 3.3 PL/pgSQL send, lock-free cursor, group commit | dropped | See phase 2. |
 | 3.4 event partitioning, queue tables, autovacuum settings | dropped | No measurement shows a cost: `pruneOnce` is already linear. Partitions add a maintenance job. |
@@ -190,7 +190,7 @@ safe as the existing definer functions.
 |---|---|
 | The search function's test gave both workspaces the same conversation ID, so a leak could hide behind `DISTINCT` | Fixed: distinct IDs, a search for the other workspace's text, one pooled connection for the search without a context, and a test that the worker role cannot run it. |
 | The plan tests passed on the old list query too | Fixed: they now require the limit right on the index scan. They fail on the old query. |
-| Imported history search has the same index problem | Todo, in the table above. |
+| Imported history search has the same index problem | Fixed, in the table above. |
 | `reads.sh` cannot time a commit from before phase 3 | Noted above. |
 
 ### Phase 4: the worker and images

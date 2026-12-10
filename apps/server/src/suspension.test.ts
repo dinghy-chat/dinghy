@@ -171,13 +171,20 @@ describe("suspending a workspace", () => {
       .where(and(eq(event.workspaceId, space.id), eq(event.kind, "workspace.changed")));
     expect(changes).toHaveLength(1);
 
-    // The widget gets the answer for an unknown key, so it serves nothing.
+    // The widget gets the answer for an unknown key, so it serves nothing. The command ran in its
+    // own process, so this one keeps its lookup of the key for up to 5 seconds. A send checks the
+    // workspace again in its own transaction, so it is refused at once.
     expect(
       (await widget("/messages", { method: "POST", token, body: { clientId: "two", body: "Hi" } }))
         .status,
     ).toBe(403);
+    await expect
+      .poll(async () => (await widget("/visitors", { method: "POST" })).status, {
+        timeout: 6_000,
+        interval: 250,
+      })
+      .toBe(403);
     expect((await widget("/stream", { token })).status).toBe(403);
-    expect((await widget("/visitors", { method: "POST" })).status).toBe(403);
 
     // Operators can read and cannot write.
     const inSpace = `/v1/operator/workspaces/${space.id}`;
@@ -207,15 +214,20 @@ describe("suspending a workspace", () => {
 
     const lifted = await chat("unsuspend", space.id);
     expect(lifted.code).toBe(0);
-    expect(
-      (
-        await widget("/messages", {
-          method: "POST",
-          token,
-          body: { clientId: "three", body: "Back" },
-        })
-      ).status,
-    ).toBe(201);
+    // Again within 5 seconds, once this process's lookup of the key ends.
+    await expect
+      .poll(
+        async () =>
+          (
+            await widget("/messages", {
+              method: "POST",
+              token,
+              body: { clientId: "three", body: "Back" },
+            })
+          ).status,
+        { timeout: 6_000, interval: 250 },
+      )
+      .toBe(201);
     expect(
       (
         await operatorCall("POST", `${inSpace}/conversations/${conversationId}/messages`, {

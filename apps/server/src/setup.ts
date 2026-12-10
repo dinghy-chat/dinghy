@@ -22,6 +22,7 @@ import { OPEN_WHILE_CLOSED, WORKSPACE_PREFIX, workspaceParams } from "./member.t
 import { FRAMEWORKS, IDENTITY_LANGUAGES, identitySetup, installSnippet } from "./setup-code.ts";
 import { badOrigin, MAX_ORIGINS, requireSetUp, SETUP_DENIED } from "./team.ts";
 import { DAY_MS, HOUR_MS } from "./time.ts";
+import { forgetWidgetWorkspaces } from "./workspaces.ts";
 
 /** Refused origins a workspace keeps as a hint, newest first, for a day. */
 const REFUSED_MAX = 20;
@@ -189,6 +190,7 @@ export function createSetup({
         .returning({ sites: workspace.allowedOrigins }),
     );
     if (row === undefined) return null;
+    forgetWidgetWorkspaces();
     // Origins are public, as every page that embeds the widget shows its own.
     audit(logger, "origins.changed", {
       workspaceId,

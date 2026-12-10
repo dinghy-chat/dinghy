@@ -66,6 +66,7 @@ import { limitByIp, type RateLimit, tooManyRequests } from "./rate-limit.ts";
 import { MINUTE_MS } from "./time.ts";
 import { removeTwoFactor, waitingRemoval } from "./two-factor-removal.ts";
 import { isOnlyWorkspace } from "./workspace-delete.ts";
+import { forgetWidgetWorkspaces } from "./workspaces.ts";
 
 export type Role = "owner" | "admin" | "member";
 
@@ -1109,6 +1110,7 @@ export function registerTeamRoutes(
         .where(eq(workspace.id, id));
       return readSettings(tx, sources, id);
     });
+    forgetWidgetWorkspaces();
     // Origins are public, as every page that embeds the widget shows its own.
     auditChange("origins.changed", id, c.get("operatorId"), {
       allowedOrigins: settings.allowedOrigins,
@@ -1126,6 +1128,7 @@ export function registerTeamRoutes(
         .where(eq(workspace.id, id));
       return readSettings(tx, sources, id);
     });
+    forgetWidgetWorkspaces();
     auditChange("signing_secret.rotated", id, c.get("operatorId"));
     return c.json(settings, 200);
   });

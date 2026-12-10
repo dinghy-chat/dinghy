@@ -1,5 +1,6 @@
 // Times the inbox, count, search and analytics reads on one large workspace, and prints one JSON
-// line. It seeds the workspace on a database that setup.ts prepared.
+// line. It seeds the workspace on a database that setup.ts prepared, with as many imported
+// conversations as live ones, as an import from another tool brings.
 // Usage: node apps/server/load/reads.ts <superuser database URL> [conversations] [messages each]
 import { randomUUID } from "node:crypto";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -16,6 +17,10 @@ import {
   waitingSince,
 } from "../src/messages.ts";
 import { createWorkspace } from "../src/workspaces.ts";
+
+// Through the app, as the server loads it: on its own it starts an import cycle.
+await import("../src/app.ts");
+const { searchImported } = await import("../src/imports/history.ts");
 
 const [url, conversationsArg, messagesArg] = process.argv.slice(2);
 if (url === undefined) throw new Error("Usage: reads.ts <url> [conversations] [messages each]");
@@ -85,21 +90,62 @@ await admin.query(
    WHERE c.workspace_id = $1`,
   [workspaceId, MESSAGES_EACH, operatorId],
 );
+// The imported history: one contact per conversation, and messages as above.
+await admin.query(
+  `WITH c AS (
+     INSERT INTO imported_contact (workspace_id, id, source, source_account, source_id, name, email)
+     SELECT $1, gen_random_uuid(), 'intercom', 'reads', 'contact-' || i, 'Imported ' || i,
+            'imported' || i || '@example.com'
+     FROM generate_series(1, $2::int) AS i
+     RETURNING id, substr(source_id, 9)::int AS n
+   )
+   INSERT INTO imported_conversation (workspace_id, id, source, source_account, source_id,
+                                      contact_id, started_at, ended_at)
+   SELECT $1, gen_random_uuid(), 'intercom', 'reads', 'conversation-' || c.n, c.id,
+          now() - interval '1 year' - (c.n % 365) * interval '1 day',
+          now() - interval '1 year' - (c.n % 365) * interval '1 day' + interval '1 hour'
+   FROM c`,
+  [workspaceId, CONVERSATIONS],
+);
+await admin.query(
+  `INSERT INTO imported_message (workspace_id, id, source, source_account, source_id,
+                                 conversation_id, position, side, body, created_at)
+   SELECT c.workspace_id, gen_random_uuid(), 'intercom', 'reads', c.source_id || '-' || k, c.id, k,
+          CASE WHEN k % 2 = 1 THEN 'visitor' ELSE 'teammate' END,
+          'Hello, about order ' || (k * 7919 + (hashtext(c.id::text) & 65535)) % 100000 || ': '
+            || md5(c.id::text || k),
+          c.started_at + k * interval '1 minute'
+   FROM imported_conversation AS c, generate_series(1, $2::int) AS k
+   WHERE c.workspace_id = $1`,
+  [workspaceId, MESSAGES_EACH],
+);
 await admin.query(
   `UPDATE workspace SET event_seq = (SELECT max(seq) FROM message WHERE workspace_id = $1)
    WHERE id = $1`,
   [workspaceId],
 );
-await admin.query("VACUUM ANALYZE visitor, conversation, message");
+await admin.query(
+  "VACUUM ANALYZE visitor, conversation, message, imported_contact, imported_conversation, imported_message",
+);
 const rareWord = (
   await admin.query<{ word: string }>(
     "SELECT substr(md5(id::text || 3), 1, 8) AS word FROM conversation WHERE workspace_id = $1 LIMIT 1",
     [workspaceId],
   )
 ).rows[0]?.word;
+const rareImportedWord = (
+  await admin.query<{ word: string }>(
+    "SELECT substr(md5(id::text || 3), 1, 8) AS word FROM imported_conversation WHERE workspace_id = $1 LIMIT 1",
+    [workspaceId],
+  )
+).rows[0]?.word;
 await admin.end();
 const seedMs = Math.round(performance.now() - seedStarted);
-if (rareWord === undefined) throw new Error("The seed made no conversation");
+if (rareWord === undefined || rareImportedWord === undefined) {
+  throw new Error("The seed made no conversation");
+}
+// One visitor's email, which no message holds, so the search finds it through the visitors only.
+const visitorEmail = `visitor${Math.ceil(CONVERSATIONS / 2)}@`;
 
 async function time(read: (tx: Transaction) => Promise<unknown>) {
   const took: number[] = [];
@@ -144,6 +190,12 @@ const reads = {
   waitingSince: await time((tx) => waitingSince(tx, workspaceId, shownIds)),
   searchRare: await time((tx) => searchConversations(tx, workspaceId, operatorId, rareWord, 20)),
   searchCommon: await time((tx) => searchConversations(tx, workspaceId, operatorId, "order 4", 20)),
+  searchVisitor: await time((tx) =>
+    searchConversations(tx, workspaceId, operatorId, visitorEmail, 20),
+  ),
+  importedRare: await time((tx) => searchImported(tx, workspaceId, rareImportedWord, 20)),
+  importedCommon: await time((tx) => searchImported(tx, workspaceId, "order 4", 20)),
+  importedContact: await time((tx) => searchImported(tx, workspaceId, "imported42@", 20)),
   analytics90: await time((tx) =>
     readAnalytics(tx, workspaceId, { days: 90, timeZone: "UTC", now }),
   ),

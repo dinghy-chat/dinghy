@@ -364,6 +364,15 @@ export const visitor = pgTable(
     check("visitor_country", sql`${table.country} ~ '^[A-Z]{2}$'`),
     check("visitor_time_zone_length", sql`char_length(${table.timeZone}) <= 64`),
     index("visitor_blocked_idx").on(table.workspaceId).where(sql`${table.blockedAt} is not null`),
+    // Search finds a substring of a visitor's name, email or user ID, which only a trigram index can
+    // serve. The workspace leads it, as on messages.
+    index("visitor_search_trgm_idx").using(
+      "gin",
+      table.workspaceId,
+      table.name.op("gin_trgm_ops"),
+      table.email.op("gin_trgm_ops"),
+      table.userId.op("gin_trgm_ops"),
+    ),
     unique("visitor_user_id_key").on(table.workspaceId, table.userId),
     unique("visitor_token_hash_key").on(table.tokenHash),
     // A visitor is signed in or signed out, so one identity can never merge into the other.
@@ -2465,6 +2474,13 @@ export const importedContact = pgTable(
     index("imported_contact_app_user_idx")
       .on(table.workspaceId, table.appUserId)
       .where(sql`${table.appUserId} is not null`),
+    // Search finds a substring of an imported contact's name or email.
+    index("imported_contact_search_trgm_idx").using(
+      "gin",
+      table.workspaceId,
+      table.name.op("gin_trgm_ops"),
+      table.email.op("gin_trgm_ops"),
+    ),
   ],
 );
 

@@ -4,6 +4,11 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- Search in the operator app is faster for a visitor's name, email or user ID, and for history imported from another tool. With 50,000 visitors, a search by email takes 12 ms instead of 74 ms. With 50,000 imported conversations, a search for a rare word in them takes 9 ms instead of 356 ms.
+- The server keeps a widget key's workspace for 5 seconds and a widget's appearance for 60 seconds, so each message reads the database 3 fewer times. A change in Settings, in billing or through the setup tools still reaches the widget at once. `chat suspend` and `chat free` reach it within 5 seconds, and a suspended workspace's sends are refused at once.
+
 ### Fixed
 
 - In the operator app's menus and dropdowns, a mouse that rests on an item no longer takes back the choice made with the arrow keys when the menu changes under it.
