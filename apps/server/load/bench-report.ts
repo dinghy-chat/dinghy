@@ -21,12 +21,18 @@ interface Run {
   // Runs before the fan-out and noisy neighbour steps have neither.
   operatorFanout?: {
     operators: number;
+    operatorConversationsLeftOut?: number;
     operatorDeliveryMs: { p50: number | null; p99: number | null };
-  };
+  } | null;
   noisyNeighbour?: {
-    quiet: { deliveryMs: { p50: number | null; p99: number | null } };
+    quiet: {
+      streamsOpen?: number;
+      sent: number;
+      delivered?: number;
+      deliveryMs: { p50: number | null; p99: number | null };
+    };
     noisy: { sentPerSecond: number };
-  };
+  } | null;
 }
 
 const file = fileURLToPath(new URL("../../../.dev/bench/results.jsonl", import.meta.url));
@@ -56,9 +62,22 @@ const rows: [string, (run: Run) => string | number | null][] = [
   ["saturated delivery p50 (ms)", (run) => run.saturated.deliveryMs.p50],
   ["saturated delivery p99 (ms)", (run) => run.saturated.deliveryMs.p99],
   ["operator streams", (run) => run.operatorFanout?.operators ?? null],
+  [
+    "operator conversations left out",
+    (run) => run.operatorFanout?.operatorConversationsLeftOut ?? null,
+  ],
   ["operator delivery p50 (ms)", (run) => run.operatorFanout?.operatorDeliveryMs.p50 ?? null],
   ["operator delivery p99 (ms)", (run) => run.operatorFanout?.operatorDeliveryMs.p99 ?? null],
   ["noisy neighbour sends/s", (run) => run.noisyNeighbour?.noisy.sentPerSecond ?? null],
+  // A quiet result from fewer streams than it asked for, or with lost messages, shows here.
+  ["quiet streams open", (run) => run.noisyNeighbour?.quiet.streamsOpen ?? null],
+  [
+    "quiet delivered / sent",
+    (run) =>
+      run.noisyNeighbour === undefined || run.noisyNeighbour === null
+        ? null
+        : `${run.noisyNeighbour.quiet.delivered ?? "?"} / ${run.noisyNeighbour.quiet.sent}`,
+  ],
   ["quiet delivery p50 (ms)", (run) => run.noisyNeighbour?.quiet.deliveryMs.p50 ?? null],
   ["quiet delivery p99 (ms)", (run) => run.noisyNeighbour?.quiet.deliveryMs.p99 ?? null],
   ...Object.keys(chosen[0]?.assets ?? {}).flatMap(

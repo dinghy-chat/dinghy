@@ -134,12 +134,15 @@ function openStream(token: string) {
 
 // A change names its conversation but not its message, so each stream's changes for a conversation
 // pair with that conversation's sends in order. That holds while one conversation's sends never
-// overlap: each visitor sends once per streams/rate seconds, far longer than a send takes.
+// overlap: each visitor sends once per streams/rate seconds, far longer than a send takes. A
+// conversation with a send that failed, never answered or overlapped the next is left out.
 const OPERATOR_SEND_GAP_S = 2;
 if (OPERATOR_STREAMS !== null && STREAMS / RATE < OPERATOR_SEND_GAP_S) {
   throw new Error(`--operator-streams needs streams/rate of ${OPERATOR_SEND_GAP_S} s or more`);
 }
-const sendsByConversation = new Map<string, number[]>();
+/** Each visitor's sends, by token, with the answer's time, or null while unanswered or refused. */
+const sendsByVisitor = new Map<string, { started: number; answered: number | null }[]>();
+const visitorOfConversation = new Map<string, string>();
 const operatorChanges: Map<string, number[]>[] = [];
 let operatorOpen = 0;
 
@@ -318,6 +321,10 @@ await new Promise<void>((resolve) => {
       const token = tokens[sequence % tokens.length];
       sequence += 1;
       const started = Date.now();
+      const visitorSend: { started: number; answered: number | null } = { started, answered: null };
+      if (OPERATOR_STREAMS !== null && token !== undefined) {
+        sendsByVisitor.set(token, [...(sendsByVisitor.get(token) ?? []), visitorSend]);
+      }
       const body = JSON.stringify({ clientId: `load-${sequence}`, body: `t:${started}` });
       request("POST", `/v1/widget/${key}/messages`, token, body)
         .then(({ status, text }) => {
@@ -326,9 +333,8 @@ await new Promise<void>((resolve) => {
             sendTimes.push(Date.now() - started);
             if (OPERATOR_STREAMS !== null) {
               const { conversationId } = JSON.parse(text) as { conversationId: string };
-              const times = sendsByConversation.get(conversationId) ?? [];
-              times.push(started);
-              sendsByConversation.set(conversationId, times);
+              visitorSend.answered = Date.now();
+              if (token !== undefined) visitorOfConversation.set(conversationId, token);
             }
           } else {
             failed += 1;
@@ -349,12 +355,21 @@ await new Promise((resolve) => setTimeout(resolve, 3000));
 
 const delivered = [...latencies].sort((a, b) => a - b);
 const toOperators: number[] = [];
+const leftOut = new Set<string>();
 for (const changes of operatorChanges) {
   for (const [conversation, times] of changes) {
-    const sends = (sendsByConversation.get(conversation) ?? []).sort((a, b) => a - b);
+    const visitor = visitorOfConversation.get(conversation);
+    const sends = visitor === undefined ? [] : (sendsByVisitor.get(visitor) ?? []);
+    const clean = sends.every(
+      (send, i) => send.answered !== null && send.answered <= (sends[i + 1]?.started ?? Infinity),
+    );
+    if (!clean) {
+      leftOut.add(conversation);
+      continue;
+    }
     times.forEach((at, i) => {
-      const started = sends[i];
-      if (started !== undefined) toOperators.push(at - started);
+      const send = sends[i];
+      if (send !== undefined) toOperators.push(at - send.started);
     });
   }
 }
@@ -383,6 +398,7 @@ console.log(
     sendMs: { p50: percentile(sends, 0.5), p95: percentile(sends, 0.95) },
     operatorStreamsOpen: operatorOpen,
     operatorDeliveries: toOperators.length,
+    operatorConversationsLeftOut: leftOut.size,
     operatorDeliveryMs: {
       p50: percentile(toOperators, 0.5),
       p95: percentile(toOperators, 0.95),

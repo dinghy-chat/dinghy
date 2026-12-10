@@ -98,13 +98,12 @@ FANOUT=$(taskset -c "$LOAD_CPUS" node "$RUN" "$BASE" "$KEY" "$ORIGIN" "$QUIET_ST
   --operator-streams "$WORK/operators.json")
 
 # Noisy neighbour: one workspace sends as fast as it can while the other sends at the steady rate.
-# Both open their streams first. The quiet workspace sends once the noisy one does, and stops
-# 10 s before it.
+# Both open their streams, and each waits for the other. The quiet workspace then sends 10 s less.
 (taskset -c "$LOAD_CPUS" node "$RUN" "$BASE" "$NOISY_KEY" "$ORIGIN" 1000 "$SATURATE" $((SECONDS_PER_STEP + 10)) \
-  --before-send "touch $WORK/noisy-sending") >"$WORK/noisy" &
+  --before-send "until [ -e $WORK/quiet-ready ]; do kill -0 $$ 2>/dev/null || exit 1; sleep 0.2; done; touch $WORK/noisy-sending") >"$WORK/noisy" &
 NOISY_PID=$!
 QUIET=$(taskset -c "$LOAD_CPUS" node "$RUN" "$BASE" "$KEY" "$ORIGIN" "$QUIET_STREAMS" "$RATE" "$SECONDS_PER_STEP" \
-  --before-send "until [ -e $WORK/noisy-sending ]; do kill -0 $NOISY_PID 2>/dev/null || exit 1; sleep 0.2; done")
+  --before-send "touch $WORK/quiet-ready; until [ -e $WORK/noisy-sending ]; do kill -0 $NOISY_PID 2>/dev/null || exit 1; sleep 0.2; done")
 wait "$NOISY_PID"
 NOISY=$(cat "$WORK/noisy")
 fi
@@ -125,8 +124,8 @@ const line = {
     topStatements: JSON.parse(top) },
   saturated: (({ rate, seconds, sent, failed, delivered, deliveryMs, sendMs, errors }) =>
     ({ rate, sentPerSecond: Math.round(sent / seconds), failed, delivered, deliveryMs, sendMs, errors }))(JSON.parse(saturated)),
-  operatorFanout: fanout === "null" ? null : (({ rate, sent, failed, streamsOpen, delivered, operatorStreamsOpen, operatorDeliveries, operatorDeliveryMs, deliveryMs, errors }) =>
-    ({ rate, sent, failed, streamsOpen, delivered, operators: operatorStreamsOpen, operatorDeliveries, operatorDeliveryMs, visitorDeliveryMs: deliveryMs, errors }))(JSON.parse(fanout)),
+  operatorFanout: fanout === "null" ? null : (({ rate, sent, failed, streamsOpen, delivered, operatorStreamsOpen, operatorDeliveries, operatorConversationsLeftOut, operatorDeliveryMs, deliveryMs, errors }) =>
+    ({ rate, sent, failed, streamsOpen, delivered, operators: operatorStreamsOpen, operatorDeliveries, operatorConversationsLeftOut, operatorDeliveryMs, visitorDeliveryMs: deliveryMs, errors }))(JSON.parse(fanout)),
   noisyNeighbour: quiet === "null" ? null : (({ q, n }) => ({
     quiet: { rate: q.rate, streamsOpen: q.streamsOpen, sent: q.sent, failed: q.failed, delivered: q.delivered,
       deliveryMs: q.deliveryMs, sendMs: q.sendMs, errors: q.errors },

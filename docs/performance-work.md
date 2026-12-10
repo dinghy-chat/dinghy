@@ -60,8 +60,8 @@ Legend: done, in progress, todo, dropped (with the reason).
 | Item | Status | Notes |
 |---|---|---|
 | 0.1 bench.sh, bench-report.ts, `--idle` in run.ts | done | |
-| 0.1 operator fan-out | done | `bench.sh` signs 50 operators in and opens the operator stream for each, with 200 visitors sending 50 messages a second. Two runs: each operator heard of a message after 71 and 61 ms at p50, 303 and 195 ms at p99, and none was lost: each run sent 995 messages, and the 50 streams heard of all 49,750. Visitor delivery in the same step took 127 and 104 ms at p50, against 14 and 16 ms in the steady step without operators. |
-| 0.1 noisy neighbour | done, finding open | One workspace offers 400 sends a second to 1,000 streams. A second workspace opens 200 streams beside it and sends 50 a second while the first one sends. Two runs: the quiet workspace's delivery took 3,057 and 891 ms at p50 and 5,247 and 2,204 ms at p99, against 14 and 16 ms at p50 alone, and 95 and 0 of its sends got 503 busy. The turns keep each workspace to 3 connections, so the shared limit is elsewhere. The suspect, not yet measured, is CPU: one web process on the 2 CPUs that Postgres and Valkey share. If a profile confirms it, the next step is a limit on a workspace's requests in flight, before any work. |
+| 0.1 operator fan-out | done | `bench.sh` signs 50 operators in and opens the operator stream for each, with 200 visitors sending 50 messages a second. Two runs: each operator heard of a message after 42 and 39 ms at p50, 88 and 74 ms at p99, and none was lost: each run sent 997 messages, and the 50 streams heard of all 49,850. Visitor delivery in the same step took 73 and 67 ms at p50, against 12 and 11 ms in the steady step without operators. |
+| 0.1 noisy neighbour | done | One workspace offers 400 sends a second to 1,000 streams and takes 111 and 125. A second workspace sends 50 a second to 200 streams in the same window. Two runs: the quiet workspace's delivery took 33 and 26 ms at p50 and 127 and 147 ms at p99, against 12 and 11 ms at p50 alone, and all 995 of its messages arrived. The turns hold: the noisy workspace gets 503 busy, the quiet one does not. Earlier runs while other jobs loaded the machine to 15 on 16 cores showed 0.9 to 3 s at p50, so run this step on an idle machine. |
 | 0.1 search scenario | todo | |
 
 ### Phase 1: low-risk fixes
@@ -103,7 +103,7 @@ Review by Gemini 4 Neon (commit 5c103ff): satisfied with changes. What was done 
 | Stale draft spread in `thread.tsx` | Not changed: `setDraft` now updates from the latest drafts, which covers the case. |
 | The first `ready` of the operator stream reloads every list | Declined: the lists load before the stream starts, so the reload picks up events between the two. Without it, a change in that gap is lost. |
 | Unhashed `widget.js`, unminified `app.css`, widget keystroke state, `reading.ts`, `compose.ts` merge | `widget.js` and `app.css` done, keystrokes dropped, in the table further down. `reading.ts` and the `compose.ts` merge: todo. |
-| Noisy neighbour and operator fan-out benchmarks before phases 2 and 3 | Added to `bench.sh`. Numbers in the phase 0 table: fan-out holds, and a noisy workspace slows the others. |
+| Noisy neighbour and operator fan-out benchmarks before phases 2 and 3 | Added to `bench.sh`. Numbers in the phase 0 table: fan-out holds, and a noisy workspace adds about 20 ms at p50 to the others. |
 
 ### Phase 2: the chat path
 
