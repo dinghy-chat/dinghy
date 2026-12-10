@@ -198,7 +198,11 @@ describe("a sole owner", () => {
       createdBy: solo.id,
       expiresAt: new Date(Date.now() + 3_600_000),
     });
+    // The widget's request keeps the key's lookup, and the delete must still reach it.
+    const appearance = () => app.request(`/v1/widget/${space.publicKey}/appearance`);
+    expect((await appearance()).status).toBe(200);
     expect((await pressLinkButton(app, await deleteLink(solo))).status).toBe(200);
+    expect((await appearance()).status).toBe(404);
     expect(await operatorRow(solo.id)).toMatchObject({ name: FORMER_MEMBER_NAME });
     expect((await workspaceRow(space.id))?.deletedAt).toBeInstanceOf(Date);
     const [pending] = await owner.select().from(invite).where(eq(invite.workspaceId, space.id));

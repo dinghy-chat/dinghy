@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { Redis } from "iovalkey";
 import { pino } from "pino";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { WIDGET_DEFAULTS } from "../../../packages/widget/src/shared.ts";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
@@ -257,6 +257,19 @@ describe("the widget's appearance", () => {
     const changed = await appearance(space, { "if-none-match": tag });
     expect(changed.status).toBe(200);
     expect(await changed.json()).toMatchObject({ launcher: "bubble", accent: "#1f6bff" });
+  });
+
+  test("the browser keeps it for what is left of 5 minutes since the server read it", async () => {
+    const { space } = await workspaceWithOwner();
+    const readAt = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"], now: readAt });
+    try {
+      expect((await appearance(space)).headers.get("cache-control")).toBe("public, max-age=300");
+      vi.setSystemTime(readAt + 40_000);
+      expect((await appearance(space)).headers.get("cache-control")).toBe("public, max-age=260");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test.each([

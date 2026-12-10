@@ -146,6 +146,7 @@ if (rareWord === undefined || rareImportedWord === undefined) {
 }
 // One visitor's email, which no message holds, so the search finds it through the visitors only.
 const visitorEmail = `visitor${Math.ceil(CONVERSATIONS / 2)}@`;
+const importedEmail = `imported${Math.ceil(CONVERSATIONS / 2)}@`;
 
 async function time(read: (tx: Transaction) => Promise<unknown>) {
   const took: number[] = [];
@@ -195,7 +196,7 @@ const reads = {
   ),
   importedRare: await time((tx) => searchImported(tx, workspaceId, rareImportedWord, 20)),
   importedCommon: await time((tx) => searchImported(tx, workspaceId, "order 4", 20)),
-  importedContact: await time((tx) => searchImported(tx, workspaceId, "imported42@", 20)),
+  importedContact: await time((tx) => searchImported(tx, workspaceId, importedEmail, 20)),
   analytics90: await time((tx) =>
     readAnalytics(tx, workspaceId, { days: 90, timeZone: "UTC", now }),
   ),

@@ -46,6 +46,7 @@ import { limitByIp, type RateLimit, tooManyRequests } from "./rate-limit.ts";
 import { leaveWorkspace, type Role } from "./team.ts";
 import { MINUTE_MS } from "./time.ts";
 import { isOnlyWorkspace } from "./workspace-delete.ts";
+import { forgetWidgetWorkspaces } from "./workspaces.ts";
 
 /** The name a deleted account's old replies show. */
 export const FORMER_MEMBER_NAME = "Former team member";
@@ -402,6 +403,7 @@ export function registerAccountDelete(
   const remove = async (operatorId: string) => {
     const deletion = await deleteAccount(db, logger, operatorId, rules);
     if (deletion.kind !== "deleted") return deletion;
+    if (deletion.deletedWorkspaceIds.length > 0) forgetWidgetWorkspaces();
     for (const workspaceId of deletion.leftWorkspaceIds) {
       // Open inboxes load the team again, and the next drain ends this operator's streams.
       live.wake(workspaceId, OPERATORS);

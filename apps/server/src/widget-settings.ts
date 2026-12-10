@@ -51,8 +51,11 @@ import { processLogo, refuseUpload } from "./uploads.ts";
 import { PUBLIC_KEY, widgetWorkspace } from "./workspaces.ts";
 
 const PREFIX = "/v1/operator/workspaces/{workspaceId}/widget";
-/** How long a site keeps the appearance, so a saved change reaches it within 5 minutes. */
-const APPEARANCE_CACHE = "public, max-age=300";
+/**
+ * How long an answer may be old, in this process's cache and then in the browser together, so a
+ * change reaches a site within 5 minutes.
+ */
+const APPEARANCE_MAX_AGE_S = 300;
 /** The days of first replies behind the header's usual reply time, as Analytics' default. */
 const REPLY_TIME_DAYS = 30;
 /** Appearance requests one address may make in a minute: one per page view, cached for 5. */
@@ -469,13 +472,15 @@ export function registerWidgetAppearance(
     const { key } = c.req.valid("param");
     const found = PUBLIC_KEY.test(key) ? await widgetWorkspace(db, key) : null;
     if (found === null) return c.json(NOT_FOUND, 404);
-    const appearance = await appearances(found.id, async () => {
+    const { shown, readAt } = await appearances(found.id, async () => {
       const { headerMembers: _ids, ...shown } = await withWorkspace(db, found.id, (tx) =>
         readAppearance(tx, urls, found.id),
       );
-      return shown;
+      return { shown, readAt: Date.now() };
     });
-    c.header("cache-control", APPEARANCE_CACHE);
-    return c.json(appearance, 200);
+    // The browser keeps it for what is left of the 5 minutes since it was read.
+    const age = Math.floor((Date.now() - readAt) / 1000);
+    c.header("cache-control", `public, max-age=${Math.max(0, APPEARANCE_MAX_AGE_S - age)}`);
+    return c.json(shown, 200);
   });
 }
