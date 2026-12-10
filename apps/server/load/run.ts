@@ -3,8 +3,11 @@
 // Usage: node apps/server/load/run.ts <base URL> <public key> <origin> <streams> <messages per second> <seconds>
 //   [--image <JPEG file> --image-rate <uploads per second>]
 //   [--idle <seconds> --after-open <command> --before-send <command>]
+//   [--operator-streams <file from setup.ts --cookies>]
 // --idle holds the open streams with no traffic before the sends. The two commands run at the
 // start and the end of that wait, so bench.sh can count what the server does while idle.
+// --operator-streams opens one operator app stream per session in the file, and reports the time
+// from a send to each stream's change for it.
 import { execSync } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -20,6 +23,7 @@ const { positionals, values } = parseArgs({
     idle: { type: "string" },
     "after-open": { type: "string" },
     "before-send": { type: "string" },
+    "operator-streams": { type: "string" },
   },
 });
 const [base, key, origin, streamsArg, rateArg, secondsArg] = positionals;
@@ -32,6 +36,13 @@ const SECONDS = Number(secondsArg);
 const SETUP_CONCURRENCY = 25;
 const IMAGE = values.image === undefined ? null : readFileSync(values.image);
 const IMAGE_RATE = Number(values["image-rate"] ?? 0);
+const OPERATOR_STREAMS =
+  values["operator-streams"] === undefined
+    ? null
+    : (JSON.parse(readFileSync(values["operator-streams"], "utf8")) as {
+        workspaceId: string;
+        cookies: string[];
+      });
 
 const url = new URL(base);
 const client = url.protocol === "https:" ? https : http;
@@ -108,6 +119,75 @@ function openStream(token: string) {
         });
         res.on("close", () => {
           open -= 1;
+          // A stream the server ends before its first ready never opened. After ready, this does nothing.
+          reject(new Error("stream closed before ready"));
+        });
+      },
+    );
+    req.on("error", (error) => {
+      count(errors, error.message);
+      reject(error);
+    });
+    req.end();
+  });
+}
+
+// A change names its conversation but not its message, so each stream's changes for a conversation
+// pair with that conversation's sends in order. That holds while one conversation's sends never
+// overlap: each visitor sends once per streams/rate seconds, far longer than a send takes. A
+// conversation with a send that failed, never answered or overlapped the next is left out.
+const OPERATOR_SEND_GAP_S = 2;
+if (OPERATOR_STREAMS !== null && STREAMS / RATE < OPERATOR_SEND_GAP_S) {
+  throw new Error(`--operator-streams needs streams/rate of ${OPERATOR_SEND_GAP_S} s or more`);
+}
+/** Each visitor's sends, by token, with the answer's time, or null while unanswered or refused. */
+const sendsByVisitor = new Map<string, { started: number; answered: number | null }[]>();
+const visitorOfConversation = new Map<string, string>();
+const operatorChanges: Map<string, number[]>[] = [];
+let operatorOpen = 0;
+
+function openOperatorStream(workspaceId: string, cookie: string) {
+  const changes = new Map<string, number[]>();
+  operatorChanges.push(changes);
+  return new Promise<void>((resolve, reject) => {
+    const req = client.request(
+      {
+        host: url.hostname,
+        port: url.port,
+        agent: false,
+        path: `/v1/operator/workspaces/${workspaceId}/stream`,
+        headers: { cookie },
+      },
+      (res) => {
+        if (res.statusCode !== 200) {
+          res.resume();
+          reject(new Error(`operator stream status ${res.statusCode}`));
+          return;
+        }
+        operatorOpen += 1;
+        let buffer = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk: string) => {
+          buffer += chunk;
+          for (;;) {
+            const end = buffer.indexOf("\n\n");
+            if (end === -1) break;
+            const block = buffer.slice(0, end);
+            buffer = buffer.slice(end + 2);
+            if (block.startsWith("event: ready")) resolve();
+            if (!block.startsWith("event: change") || !block.includes('"message.created"'))
+              continue;
+            const conversation = /"conversationId":"([^"]+)"/.exec(block)?.[1];
+            if (conversation === undefined) continue;
+            const times = changes.get(conversation) ?? [];
+            times.push(Date.now());
+            changes.set(conversation, times);
+          }
+        });
+        res.on("close", () => {
+          operatorOpen -= 1;
+          // A stream the server ends before its first ready never opened. After ready, this does nothing.
+          reject(new Error("stream closed before ready"));
         });
       },
     );
@@ -150,6 +230,13 @@ await inBatches(tokens.length, async (index) => {
   if (token !== undefined) await openStream(token);
 });
 const streamsMs = Date.now() - streamsStarted;
+if (OPERATOR_STREAMS !== null) {
+  const { workspaceId, cookies } = OPERATOR_STREAMS;
+  await inBatches(cookies.length, async (index) => {
+    const cookie = cookies[index];
+    if (cookie !== undefined) await openOperatorStream(workspaceId, cookie);
+  });
+}
 
 const IDLE_SECONDS = Number(values.idle ?? 0);
 if (values["after-open"] !== undefined) execSync(values["after-open"], { stdio: "inherit" });
@@ -234,12 +321,21 @@ await new Promise<void>((resolve) => {
       const token = tokens[sequence % tokens.length];
       sequence += 1;
       const started = Date.now();
+      const visitorSend: { started: number; answered: number | null } = { started, answered: null };
+      if (OPERATOR_STREAMS !== null && token !== undefined) {
+        sendsByVisitor.set(token, [...(sendsByVisitor.get(token) ?? []), visitorSend]);
+      }
       const body = JSON.stringify({ clientId: `load-${sequence}`, body: `t:${started}` });
       request("POST", `/v1/widget/${key}/messages`, token, body)
-        .then(({ status }) => {
+        .then(({ status, text }) => {
           if (status === 201) {
             sent += 1;
             sendTimes.push(Date.now() - started);
+            if (OPERATOR_STREAMS !== null) {
+              const { conversationId } = JSON.parse(text) as { conversationId: string };
+              visitorSend.answered = Date.now();
+              if (token !== undefined) visitorOfConversation.set(conversationId, token);
+            }
           } else {
             failed += 1;
             count(errors, `send status ${status}`);
@@ -258,6 +354,26 @@ await imagesFinished;
 await new Promise((resolve) => setTimeout(resolve, 3000));
 
 const delivered = [...latencies].sort((a, b) => a - b);
+const toOperators: number[] = [];
+const leftOut = new Set<string>();
+for (const changes of operatorChanges) {
+  for (const [conversation, times] of changes) {
+    const visitor = visitorOfConversation.get(conversation);
+    const sends = visitor === undefined ? [] : (sendsByVisitor.get(visitor) ?? []);
+    const clean = sends.every(
+      (send, i) => send.answered !== null && send.answered <= (sends[i + 1]?.started ?? Infinity),
+    );
+    if (!clean) {
+      leftOut.add(conversation);
+      continue;
+    }
+    times.forEach((at, i) => {
+      const send = sends[i];
+      if (send !== undefined) toOperators.push(at - send.started);
+    });
+  }
+}
+toOperators.sort((a, b) => a - b);
 const sends = [...sendTimes].sort((a, b) => a - b);
 const imagesDone = [...imageTimes].sort((a, b) => a - b);
 console.log(
@@ -280,6 +396,15 @@ console.log(
       max: delivered.at(-1) ?? null,
     },
     sendMs: { p50: percentile(sends, 0.5), p95: percentile(sends, 0.95) },
+    operatorStreamsOpen: operatorOpen,
+    operatorDeliveries: toOperators.length,
+    operatorConversationsLeftOut: leftOut.size,
+    operatorDeliveryMs: {
+      p50: percentile(toOperators, 0.5),
+      p95: percentile(toOperators, 0.95),
+      p99: percentile(toOperators, 0.99),
+      max: toOperators.at(-1) ?? null,
+    },
     imageRate: IMAGE_RATE,
     imageStatuses,
     imageMs: { p50: percentile(imagesDone, 0.5), p95: percentile(imagesDone, 0.95) },

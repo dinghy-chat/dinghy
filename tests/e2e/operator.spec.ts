@@ -758,15 +758,35 @@ test("the … menu blocks with the keyboard too", async ({ browser }) => {
     "Until tomorrow",
     "Until next week",
   ]);
-  await menu.getByRole("menuitem", { name: "Block" }).hover();
+  const block = menu.getByRole("menuitem", { name: "Block" });
+  const box = await block.boundingBox();
+  const x = Math.round((box?.x ?? 0) + (box?.width ?? 0) / 2);
+  const y = Math.round((box?.y ?? 0) + (box?.height ?? 0) / 2);
+  await operator.mouse.move(x, y);
+  // Chromium sends the move with the next frame: wait until it has chosen Block.
+  await expect(menu).toHaveAttribute("aria-activedescendant", /-1$/);
   await expect(snooze).toHaveCount(0);
   await operator.keyboard.press("End");
   await operator.keyboard.press("ArrowUp");
+  // A layout change under the still mouse sends a pointermove, which must not undo the keys.
+  await block.dispatchEvent("pointermove", { clientX: x, clientY: y });
+  // The move's update renders in a later task, so wait two frames before reading the active item.
+  await operator.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  expect(await menu.getAttribute("aria-activedescendant")).toMatch(/-3$/);
   await operator.keyboard.press("ArrowRight");
   await expect(menu).toHaveAttribute("aria-activedescendant", /-sub-0$/);
   await operator.keyboard.press("ArrowLeft");
   await expect(snooze).toHaveCount(0);
   await expect(menu.getByRole("menuitem")).toHaveCount(5);
+  // A mouse that leaves the closed menu and comes back to the same spot moves, and chooses again.
+  await operator.keyboard.press("Escape");
+  await operator.mouse.move(0, 0);
+  await operator.keyboard.press("Enter");
+  await expect(menu).toHaveAttribute("aria-activedescendant", /-0$/);
+  await operator.mouse.move(x, y);
+  await expect(menu).toHaveAttribute("aria-activedescendant", /-1$/);
   await operator.keyboard.press("Home");
   await operator.keyboard.press("ArrowDown");
   await operator.keyboard.press("Enter");

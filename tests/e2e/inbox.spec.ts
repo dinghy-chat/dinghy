@@ -561,30 +561,38 @@ for (const order of ["a reply, then a close", "a close, then a reply"]) {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
+    let sending = () => {};
+    const replySent = new Promise<void>((resolve) => {
+      sending = resolve;
+    });
     let saved = () => {};
     const savedOnServer = new Promise<void>((resolve) => {
       saved = resolve;
     });
-    await alice.route(closing ? /\/conversations\/[^/]+$/ : /\/messages$/, async (route) => {
-      if (route.request().method() !== (closing ? "PATCH" : "POST")) return route.continue();
-      if (!closing) {
-        await held;
-        return route.continue();
-      }
-      // The server closes the conversation now, and the app hears of it once released.
-      const response = await route.fetch();
-      saved();
-      await held;
-      await route.fulfill({ response });
+    await alice.route(/\/messages$/, async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      if (!closing) await held;
+      sending();
+      await savedOnServer;
+      await route.continue();
     });
+    if (closing) {
+      // The close reaches the server only once the reply is on its way: the stream tells the app of
+      // the close at once, and a reply typed after that would be a note.
+      await alice.route(/\/conversations\/[^/]+$/, async (route) => {
+        if (route.request().method() !== "PATCH") return route.continue();
+        await replySent;
+        const response = await route.fetch();
+        saved();
+        await held;
+        await route.fulfill({ response });
+      });
+    } else saved();
     await row(alice, texts[0] ?? "").click();
     const reply = alice.getByRole("textbox", { name: "Your reply" });
     const close = alice.getByRole("button", { name: "Close", exact: true });
     const reopen = alice.getByRole("button", { name: "Reopen" });
-    if (closing) {
-      await close.click();
-      await savedOnServer;
-    }
+    if (closing) await close.click();
     await reply.fill("Sent around the close");
     await reply.press("Enter");
     if (!closing) {

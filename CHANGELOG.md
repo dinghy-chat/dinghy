@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- In the operator app's menus and dropdowns, a mouse that rests on an item no longer takes back the choice made with the arrow keys when the menu changes under it.
+
 ## [0.77.0] - 2026-12-09
 
 ### Added
