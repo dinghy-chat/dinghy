@@ -8,6 +8,7 @@ import { leaveDevice } from "./notifications.tsx";
 import { Menu, type MenuItem } from "./popup.tsx";
 import { THEMES } from "./profile.tsx";
 import { Logo } from "./scene.tsx";
+import { type SettingsPage, settingsPagesFor } from "./settings.tsx";
 import { Keys } from "./shortcuts.tsx";
 import { type TextId, t } from "./text.ts";
 import { setTheme, type Theme, useTheme } from "./theme.ts";
@@ -304,7 +305,7 @@ export function Sidebar({
   steps,
   onView,
   onShortcuts,
-  onProfileOpen,
+  onSettings,
   onSwitch,
   onStatusChanged,
   onLeavePresence,
@@ -333,7 +334,7 @@ export function Sidebar({
   onView(view: View): void;
   /** Opens the sheet of keyboard shortcuts. */
   onShortcuts(): void;
-  onProfileOpen(): void;
+  onSettings(page: SettingsPage): void;
   onSwitch(id: string): void;
   onStatusChanged(): void;
   onLeavePresence(): Promise<void>;
@@ -393,14 +394,18 @@ export function Sidebar({
           {waitingText}
         </span>
       )}
-      <WhatsNew operatorId={me.id} />
+      <WhatsNew
+        operatorId={me.id}
+        settingsPages={settingsPagesFor(me, role)}
+        onOpen={(place) => ("settings" in place ? onSettings(place.settings) : onView(place.view))}
+      />
       <HelpMenu onShortcuts={onShortcuts} />
       {steps}
       <UserMenu
         me={me}
         role={role}
         current={isProfile}
-        onProfile={onProfileOpen}
+        onProfile={() => onSettings("profile")}
         onStatusChanged={onStatusChanged}
         onLeavePresence={onLeavePresence}
         onSignedOut={onSignedOut}

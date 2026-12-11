@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- Each entry in What's new that lives on one page has a button that opens it, such as "Open Settings > Business hours". The button shows only when the operator can open that page. Older entries now say what the operator can do, such as "Get new messages in Telegram" in place of "Alerts in Telegram".
+
 ## [0.78.0] - 2026-12-10
 
 ### Changed

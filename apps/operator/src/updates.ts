@@ -1,8 +1,13 @@
+import type { SettingsPage } from "./settings.tsx";
+import type { View } from "./sidebar.tsx";
 import { readStored, store } from "./stored.ts";
 
 // The changes an operator sees under What's new in the sidebar, and dinghy.chat/changelog shows.
 // CHANGELOG.md lists every change for self-hosters, with the API and the settings. This list keeps
 // the ones a team notices, in plain words. The entries are in English only, as the site is.
+
+/** Where a change lives in the app: a page in the sidebar, or a page of Settings. */
+export type UpdatePlace = { view: Exclude<View, "settings"> } | { settings: SettingsPage };
 
 /** What an update is, shown as a tag beside it. */
 export type UpdateKind = "feature" | "improvement" | "fix";
@@ -17,10 +22,25 @@ export interface Update {
   text: string;
   /** A docs page with more, such as "campaigns" or "agents#ask-to-change". */
   docs?: string;
+  /** The page with the change, which a button in What's new opens. */
+  opens?: UpdatePlace;
 }
 
-/** Newest first. Add a new entry at the top, in the pull request that makes the change. */
+/**
+ * Newest first. Add a new entry at the top, in the pull request that makes the change.
+ *
+ * The title says what the operator can now do, not the feature's name: "Get alerts in Telegram",
+ * not "Telegram alerts". The text says where to find it and, when the change could worry someone,
+ * what stays as it was. Set `opens` when the change lives on one page.
+ */
 export const UPDATES: Update[] = [
+  {
+    id: "whats-new-opens-the-page",
+    date: "2026-12-11",
+    kind: "improvement",
+    title: "Go from What's new straight to each change",
+    text: "An entry here now has a button that opens the page with the change, such as Settings > Business hours, so you can try it at once. Opening a page changes nothing on it.",
+  },
   {
     id: "theme-in-user-menu",
     date: "2026-12-09",
@@ -35,6 +55,7 @@ export const UPDATES: Update[] = [
     title: "Set your business hours in fewer steps",
     text: "Settings > Business hours now shows the week on one screen, with a switch to open or close each day. The plus button on a day's line splits a day in two around an hour off, such as lunch.",
     docs: "operator-guide#business-hours",
+    opens: { settings: "business-hours" },
   },
   {
     id: "faster-inbox-start-and-switch",
@@ -82,9 +103,10 @@ export const UPDATES: Update[] = [
     id: "message-sound",
     date: "2026-12-05",
     kind: "improvement",
-    title: "A new message sound",
+    title: "Hear a new message with a short chord",
     text: "A new message now plays a short rising chord of three notes, in the app and in the widget.",
     docs: "operator-guide#get-alerts",
+    opens: { settings: "notifications" },
   },
   {
     id: "import-from-another-tool",
@@ -93,6 +115,7 @@ export const UPDATES: Update[] = [
     title: "Bring your history from another chat tool",
     text: "Settings > Import brings your contacts, past conversations, saved replies and labels from Crisp, Intercom, Help Scout, Front, Drift, Zendesk, Freshdesk, Freshchat, Gorgias, LiveChat, Chatwoot, Papercups, Tidio, tawk.to or Olark, or from CSV files for any tool. Imported history is for your team. It shows read-only beside a contact's chat, on their contact page and in search.",
     docs: "operator-guide#import-from-another-chat-tool",
+    opens: { settings: "import" },
   },
   {
     id: "widget-conversation-ux",
@@ -112,9 +135,10 @@ export const UPDATES: Update[] = [
     id: "telegram-alerts",
     date: "2026-12-03",
     kind: "feature",
-    title: "Alerts in Telegram",
+    title: "Get new messages in Telegram",
     text: "Get visitors' messages and mentions in your own Telegram chat. Open Settings, then Notifications, and select Connect Telegram. The button shows when your server has a Telegram bot. Each message has a button that opens the conversation.",
     docs: "operator-guide#get-alerts",
+    opens: { settings: "notifications" },
   },
   {
     id: "find-in-conversation",
@@ -171,7 +195,7 @@ export const UPDATES: Update[] = [
     id: "link-previews",
     date: "2026-11-25",
     kind: "feature",
-    title: "Link previews",
+    title: "Show a page's title and picture under a link",
     text: "When a reply has a link, the box shows the page's title and picture before you send it. Remove it with ✕, or send it, and the visitor sees it under your reply. Only the first link gets one, so a reply with many links stays short.",
   },
   {
@@ -216,6 +240,7 @@ export const UPDATES: Update[] = [
     title: "A Billing page in Settings",
     text: "On Dinghy Cloud, owners see the plan, its price, the usage, the card that pays and the recent invoices in Settings > Billing. Each invoice opens on Stripe, with its PDF.",
     docs: "operator-guide#billing",
+    opens: { settings: "billing" },
   },
   {
     id: "get-started-next-step",
@@ -252,6 +277,7 @@ export const UPDATES: Update[] = [
     title: "Ask a bot to change its draft",
     text: 'Under a bot\'s draft, type what to change, such as "shorter" or "in Spanish", and the bot answers with a new draft. An owner or admin turns it on for a key in Settings > API & webhooks.',
     docs: "agents#ask-to-change",
+    opens: { settings: "developers" },
   },
   {
     id: "site-analytics",
@@ -259,6 +285,7 @@ export const UPDATES: Update[] = [
     kind: "improvement",
     title: "Your site's numbers in Analytics",
     text: "Analytics shows visits, page views, the chat rate, the busiest moment, top pages and sources for 7, 30 or 90 days, next to the support numbers. Dinghy counts them with no cookie and no stored ID.",
+    opens: { view: "analytics" },
   },
   {
     id: "visitors-waiting",
@@ -266,6 +293,7 @@ export const UPDATES: Update[] = [
     kind: "improvement",
     title: "See who waits in Visitors",
     text: "Visitors has a Waiting filter, and a visitor whose message has no reply shows how long they have waited. New tiles count countries and devices.",
+    opens: { view: "visitors" },
   },
   {
     id: "filter-card-edge",
@@ -287,6 +315,7 @@ export const UPDATES: Update[] = [
     kind: "feature",
     title: "Duplicate a campaign",
     text: "Duplicate saves a copy of a campaign as a new draft and opens it. It is the main button on an ended campaign.",
+    opens: { view: "campaigns" },
   },
   {
     id: "contact-fields",
@@ -294,14 +323,16 @@ export const UPDATES: Update[] = [
     kind: "feature",
     title: "The attributes and events your app sends",
     text: "Contacts > Attributes and events lists what your app sends about the 1,000 contacts seen last, how many of them have each one, and the campaigns that read it.",
+    opens: { view: "contacts" },
   },
   {
     id: "campaigns",
     date: "2026-11-16",
     kind: "feature",
-    title: "Campaigns",
+    title: "Send messages to visitors by a rule",
     text: "Send messages by a rule: who gets them, when, what they say and how often. A campaign starts on a page visit, an event from your server, a schedule or a contact who starts to match, and counts its results per day and per A/B variant.",
     docs: "campaigns",
+    opens: { view: "campaigns" },
   },
   {
     id: "outbound-messages",
@@ -336,15 +367,17 @@ export const UPDATES: Update[] = [
     id: "saved-replies",
     date: "2026-11-13",
     kind: "feature",
-    title: "Saved replies",
+    title: "Write common answers once and insert them with /",
     text: "Write common answers once in Settings > Saved replies. Type / in the reply box to insert one, and change it before you send.",
+    opens: { settings: "saved-replies" },
   },
   {
     id: "files",
     date: "2026-11-13",
     kind: "feature",
-    title: "Files in the chat",
+    title: "Send PDFs, documents and short videos in the chat",
     text: "Visitors and your team can send PDFs, documents, spreadsheets, ZIP files and short videos of up to 10 MB. Turn on visitors' files in Settings > Appearance.",
+    opens: { settings: "appearance" },
   },
   {
     id: "mentions",
@@ -357,8 +390,9 @@ export const UPDATES: Update[] = [
     id: "business-hours",
     date: "2026-11-13",
     kind: "feature",
-    title: "Business hours",
+    title: "Tell visitors when you are back",
     text: "Set your hours in Settings > Business hours. Outside them, the chat says when you are back, on the visitor's own clock, and asks for an email.",
+    opens: { settings: "business-hours" },
   },
   {
     id: "widget-languages",
@@ -366,6 +400,7 @@ export const UPDATES: Update[] = [
     kind: "feature",
     title: "The chat speaks French and Spanish",
     text: "Pick a language in Settings > Appearance, or let the chat follow the visitor's browser. Reply emails and transcripts follow it too.",
+    opens: { settings: "appearance" },
   },
   {
     id: "email-replies",
@@ -378,15 +413,17 @@ export const UPDATES: Update[] = [
     id: "two-factor",
     date: "2026-11-13",
     kind: "feature",
-    title: "Two-step sign-in",
+    title: "Protect your sign-in with a 6-digit code",
     text: "Turn it on in Profile with an authenticator app. Each new sign-in then asks for a 6-digit code after the email link, and Settings > Team shows who has it on.",
+    opens: { settings: "profile" },
   },
   {
     id: "labels",
     date: "2026-11-13",
     kind: "feature",
-    title: "Labels",
+    title: "Sort conversations with colored labels",
     text: "Press L to put a colored label such as billing or bugs on a conversation. The Inbox filters by label, and Analytics counts conversations by label.",
+    opens: { settings: "labels" },
   },
   {
     id: "bulk-actions",
@@ -399,7 +436,7 @@ export const UPDATES: Update[] = [
     id: "keyboard-shortcuts",
     date: "2026-11-13",
     kind: "feature",
-    title: "Keyboard shortcuts",
+    title: "Work through the Inbox from the keyboard",
     text: "Press ? to see them all. / searches, J and K move through the Inbox, R replies, N writes a note, and G then a letter opens a page. A switch in the list turns the single keys off.",
     docs: "operator-guide#keyboard-shortcuts",
   },
@@ -417,26 +454,27 @@ export const UPDATES: Update[] = [
     title: "Connect Claude Code and other AI agents",
     text: "An AI agent connects with OAuth in the browser, with no secret to copy. It can write drafts for your team to send, hand a chat to a person, and stop when you pause every bot with one switch.",
     docs: "agents",
+    opens: { settings: "developers" },
   },
   {
     id: "notes",
     date: "2026-11-12",
     kind: "feature",
-    title: "Internal notes",
+    title: "Write notes only your team sees",
     text: "Choose Note above the reply box to write something only your team sees.",
   },
   {
     id: "snooze",
     date: "2026-11-12",
     kind: "feature",
-    title: "Snooze",
+    title: "Snooze a conversation until later",
     text: "Snooze a conversation until the visitor replies, until tomorrow or until next Monday. It does not count as waiting until then.",
   },
   {
     id: "unread",
     date: "2026-11-12",
     kind: "feature",
-    title: "Unread conversations",
+    title: "See which conversations you have not read",
     text: "The Inbox shows the conversations you have not read in bold, with a blue dot. Each teammate reads on their own.",
   },
   {
@@ -445,6 +483,7 @@ export const UPDATES: Update[] = [
     kind: "improvement",
     title: "Your team's faces in the chat",
     text: "The chat's header shows the teammates online now, or the ones you choose, and can say how fast you usually reply.",
+    opens: { settings: "appearance" },
   },
   {
     id: "away",
@@ -459,13 +498,15 @@ export const UPDATES: Update[] = [
     kind: "feature",
     title: "Visitors: who is on your site now",
     text: "See everyone on your site on a world map, with their page, local time, device and where they came from. Click a country to zoom in.",
+    opens: { view: "visitors" },
   },
   {
     id: "contacts",
     date: "2026-11-12",
     kind: "feature",
-    title: "Contacts",
+    title: "Find everyone who has chatted in Contacts",
     text: "Contacts lists everyone who has chatted, with search and a CSV export. A contact's page shows every conversation, the pages they visited and a private note.",
+    opens: { view: "contacts" },
   },
   {
     id: "typing-preview",
@@ -473,19 +514,20 @@ export const UPDATES: Update[] = [
     kind: "feature",
     title: "See what a visitor types",
     text: "Read a visitor's message while they type it, before they send. Dinghy stores none of it, and Settings > Workspace turns it off.",
+    opens: { settings: "workspace" },
   },
   {
     id: "formatting",
     date: "2026-11-12",
     kind: "feature",
-    title: "Formatting in messages",
+    title: "Use bold, links and lists in your replies",
     text: "Bold, italic, code, links and lists show in the chat, in the app and in reply emails. The reply box has a button for each.",
   },
   {
     id: "receipts",
     date: "2026-11-12",
     kind: "feature",
-    title: "Read receipts",
+    title: "See when a visitor read your reply",
     text: "Under your last reply, the thread shows whether it was sent, emailed or read in the chat, and it changes as the visitor reads.",
   },
   {
@@ -499,14 +541,15 @@ export const UPDATES: Update[] = [
     id: "transcripts",
     date: "2026-11-12",
     kind: "feature",
-    title: "Transcripts by email",
+    title: "Send visitors their conversation by email",
     text: "A visitor who gave an email can get the conversation by email 5 minutes after it closes, once your team has replied. Settings > Appearance turns it off.",
+    opens: { settings: "appearance" },
   },
   {
     id: "get-started",
     date: "2026-11-12",
     kind: "feature",
-    title: "Get started",
+    title: "Set up Dinghy in six steps",
     text: "Owners and admins see six first steps at the foot of the sidebar, from installing the chat to sending a test chat.",
   },
   {
@@ -522,42 +565,48 @@ export const UPDATES: Update[] = [
     kind: "feature",
     title: "Change the chat's look without code",
     text: "Settings > Appearance sets the words, the colors, the side, the theme and the chat button, with a live preview.",
+    opens: { settings: "appearance" },
   },
   {
     id: "pictures",
     date: "2026-11-11",
     kind: "improvement",
-    title: "Profile pictures",
+    title: "Show visitors your face on your replies",
     text: "Add a picture in Profile. Visitors see it with your first name on each of your replies.",
+    opens: { settings: "profile" },
   },
   {
     id: "api",
     date: "2026-11-10",
     kind: "feature",
-    title: "API keys, webhooks and MCP",
+    title: "Connect your own tools and bots",
     text: "Connect your own tools and bots from Settings > API & webhooks. An AI agent can answer chats through the MCP server, and its replies show the key's name.",
     docs: "api",
+    opens: { settings: "developers" },
   },
   {
     id: "invites",
     date: "2026-11-10",
     kind: "feature",
-    title: "Invite by email",
+    title: "Invite teammates by email",
     text: "Invite a teammate with their email address. Someone new joins with only their name.",
+    opens: { settings: "team" },
   },
   {
     id: "dark-theme",
     date: "2026-11-09",
     kind: "feature",
-    title: "Dark theme",
+    title: "Use the app in a dark theme",
     text: "The app follows your device's theme, or stays light or dark.",
+    opens: { settings: "profile" },
   },
   {
     id: "search-analytics",
     date: "2026-11-09",
     kind: "feature",
-    title: "Search and Analytics",
+    title: "Search conversations and see your support numbers",
     text: "Search conversations by name, email or message text. Analytics shows conversations per day, the first reply time and the busiest hours.",
+    opens: { view: "analytics" },
   },
   {
     id: "sign-in-links",
@@ -567,6 +616,16 @@ export const UPDATES: Update[] = [
     text: "Dinghy has no passwords. Each sign-in link works once, for 15 minutes.",
   },
 ];
+
+/** The page an update's button opens for an operator, or null on a Settings page they cannot open. */
+export function placeFor(
+  update: Update,
+  settingsPages: readonly SettingsPage[],
+): UpdatePlace | null {
+  const place = update.opens;
+  if (place === undefined) return null;
+  return "settings" in place && !settingsPages.includes(place.settings) ? null : place;
+}
 
 /** Each operator has their own, as two can share one browser. */
 const seenKey = (operatorId: string) => `dinghy.updates.seen.${operatorId}`;

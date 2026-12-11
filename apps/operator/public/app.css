@@ -8368,8 +8368,17 @@ button.quote:hover {
   font-size: 14px;
   line-height: 1.55;
 }
-.update p.update-docs {
+/* The button to the page, then the docs, on one line while they fit. */
+.update p.update-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
   margin-top: 6px;
+}
+/* Lined up with the text above it. */
+.update-links .text-button {
+  padding: 0;
 }
 .update p.update-tags {
   display: flex;
