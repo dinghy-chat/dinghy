@@ -1,9 +1,9 @@
 ---
-title: Open-source live chat: the options in 2026 | Dinghy
+title: Best open-source live chat to self-host in 2026: 7 options | Dinghy
 nav: Open-source options
 description: The open-source live chats you can self-host in 2026, with their licenses, the server each one needs per its docs, and who it's for.
 date: 2026-11-09
-updated: 2026-11-22
+updated: 2026-12-11
 order: 1
 card: Seven self-hosted chats, their licenses and server needs
 stat: 7 projects
