@@ -1,5 +1,12 @@
 import { expect, test } from "vitest";
-import { markUpdatesSeen, UPDATES, unseenCount, updatesAfter } from "./updates.ts";
+import {
+  markUpdatesSeen,
+  placeFor,
+  UPDATES,
+  type Update,
+  unseenCount,
+  updatesAfter,
+} from "./updates.ts";
 
 test("each update has its own ID, and the list goes newest first", () => {
   expect(new Set(UPDATES.map((update) => update.id)).size).toBe(UPDATES.length);
@@ -22,4 +29,21 @@ test("opening the updates marks them seen for that operator only", () => {
   markUpdatesSeen("alice");
   expect(unseenCount("alice")).toBe(0);
   expect(unseenCount("bob")).toBe(UPDATES.length);
+});
+
+test("an update opens its page only for an operator who can open that page", () => {
+  const update: Update = {
+    id: "test",
+    date: "2026-12-11",
+    kind: "feature",
+    title: "Test",
+    text: "Test.",
+  };
+  const billing: Update = { ...update, opens: { settings: "billing" } };
+  const analytics: Update = { ...update, opens: { view: "analytics" } };
+  expect(placeFor(billing, ["profile", "billing"])).toEqual({ settings: "billing" });
+  // A member, or an admin on a server without payments, has no Billing page.
+  expect(placeFor(billing, ["profile"])).toBeNull();
+  expect(placeFor(analytics, ["profile"])).toEqual({ view: "analytics" });
+  expect(placeFor(update, ["profile", "billing"])).toBeNull();
 });

@@ -3,14 +3,17 @@ import { useEffect, useId, useState } from "react";
 
 import { dayName } from "./analytics.tsx";
 import { Icon } from "./icons.tsx";
+import { PAGE_TEXT, type SettingsPage } from "./settings.tsx";
 import { type TextId, t } from "./text.ts";
 import { DocLink, Modal } from "./ui.tsx";
 import {
   markUpdatesSeen,
   onSeenElsewhere,
+  placeFor,
   UPDATES,
   type Update,
   type UpdateKind,
+  type UpdatePlace,
   unseenCount,
 } from "./updates.ts";
 
@@ -25,6 +28,13 @@ const KIND_TEXT: Record<UpdateKind, TextId> = {
   fix: "updateFix",
 };
 
+/** The button's words, which name where it goes: "Open Settings > Business hours". */
+const openText = (place: UpdatePlace) =>
+  "settings" in place
+    ? t("updatesOpenSettings", { page: t(PAGE_TEXT[place.settings]) })
+    : // Each sidebar page's name has the page's own key, such as "analytics".
+      t("updatesOpen", { page: t(place.view) });
+
 /** The updates in runs of one day, newest first. */
 function byDay(): { date: string; updates: (Update & { index: number })[] }[] {
   const days: { date: string; updates: (Update & { index: number })[] }[] = [];
@@ -36,8 +46,22 @@ function byDay(): { date: string; updates: (Update & { index: number })[] }[] {
   return days;
 }
 
+/** The pages an operator can open, and a way to open one. */
+interface Places {
+  settingsPages: readonly SettingsPage[];
+  onOpen(place: UpdatePlace): void;
+}
+
 /** A sheet on the right with the updates by day, newest first. The first `freshCount` get a New tag. */
-function UpdatesSheet({ freshCount, onClose }: { freshCount: number; onClose(): void }) {
+function UpdatesSheet({
+  freshCount,
+  places,
+  onClose,
+}: {
+  freshCount: number;
+  places: Places;
+  onClose(): void;
+}) {
   const titleId = useId();
   return (
     <Modal className="dialog updates" labelledBy={titleId} onClose={onClose}>
@@ -56,25 +80,43 @@ function UpdatesSheet({ freshCount, onClose }: { freshCount: number; onClose(): 
                   <time dateTime={day.date}>{longDay(day.date)}</time>
                 </h3>
                 <ul>
-                  {day.updates.map((update) => (
-                    <li key={update.id} className="update">
-                      <p className="update-tags">
-                        <span className={`update-kind ${update.kind}`}>
-                          {t(KIND_TEXT[update.kind])}
-                        </span>
-                        {update.index < freshCount && (
-                          <span className="update-new">{t("updatesNew")}</span>
-                        )}
-                      </p>
-                      <h4>{update.title}</h4>
-                      <p>{update.text}</p>
-                      {update.docs !== undefined && (
-                        <p className="update-docs">
-                          <DocLink path={update.docs} text="updatesDocs" />
+                  {day.updates.map((update) => {
+                    const place = placeFor(update, places.settingsPages);
+                    return (
+                      <li key={update.id} className="update">
+                        <p className="update-tags">
+                          <span className={`update-kind ${update.kind}`}>
+                            {t(KIND_TEXT[update.kind])}
+                          </span>
+                          {update.index < freshCount && (
+                            <span className="update-new">{t("updatesNew")}</span>
+                          )}
                         </p>
-                      )}
-                    </li>
-                  ))}
+                        <h4>{update.title}</h4>
+                        <p>{update.text}</p>
+                        {(place !== null || update.docs !== undefined) && (
+                          <p className="update-links">
+                            {place !== null && (
+                              <button
+                                type="button"
+                                className="text-button"
+                                onClick={() => {
+                                  close();
+                                  places.onOpen(place);
+                                }}
+                              >
+                                {openText(place)}
+                                <Icon name="chevronRight" size={14} />
+                              </button>
+                            )}
+                            {update.docs !== undefined && (
+                              <DocLink path={update.docs} text="updatesDocs" />
+                            )}
+                          </p>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               </section>
             ))}
@@ -91,8 +133,11 @@ function UpdatesSheet({ freshCount, onClose }: { freshCount: number; onClose(): 
   );
 }
 
-/** What's new, above Help, with a red dot until the operator opens the newest updates. */
-export function WhatsNew({ operatorId }: { operatorId: string }) {
+/**
+ * What's new, above Help, with a red dot until the operator opens the newest updates. An update
+ * with a page has a button that opens it, so the operator tries the change where it lives.
+ */
+export function WhatsNew({ operatorId, ...places }: { operatorId: string } & Places) {
   const [unseen, setUnseen] = useState(() => unseenCount(operatorId));
   // Null while closed. An operator who never opened it sees no New tags, as all would have one.
   const [freshCount, setFreshCount] = useState<number | null>(null);
@@ -119,7 +164,7 @@ export function WhatsNew({ operatorId }: { operatorId: string }) {
         {unseen > 0 && <i className="whats-new-dot" aria-hidden="true" />}
       </button>
       {freshCount !== null && (
-        <UpdatesSheet freshCount={freshCount} onClose={() => setFreshCount(null)} />
+        <UpdatesSheet freshCount={freshCount} places={places} onClose={() => setFreshCount(null)} />
       )}
     </div>
   );

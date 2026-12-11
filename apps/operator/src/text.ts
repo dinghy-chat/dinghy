@@ -1498,6 +1498,8 @@ Ask me before you change anything outside the install. Never ask for a secret or
   updateFix: "Fix",
   updatesAll: "Full changelog",
   updatesDocs: "Read the docs",
+  updatesOpen: "Open {page}",
+  updatesOpenSettings: "Open Settings > {page}",
   keysGroupAnywhere: "Anywhere",
   keysGroupInbox: "Inbox",
   keysGroupConversation: "Conversation",

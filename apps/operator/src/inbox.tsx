@@ -348,7 +348,7 @@ export function Inbox({
           }
           onView={openView}
           onShortcuts={openKeys}
-          onProfileOpen={() => openSettings("profile")}
+          onSettings={openSettings}
           onSwitch={onSwitch}
           onStatusChanged={onAccountChanged}
           onLeavePresence={data.leavePresence}

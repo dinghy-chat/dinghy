@@ -45,7 +45,7 @@ const GROUPS: { label: TextId; pages: SettingsPage[] }[] = [
   { label: "settingsGroupDevelopers", pages: ["developers"] },
 ];
 
-const PAGE_TEXT: Record<SettingsPage, TextId> = {
+export const PAGE_TEXT: Record<SettingsPage, TextId> = {
   profile: "pageProfile",
   notifications: "pageNotifications",
   workspace: "pageWorkspace",
@@ -74,6 +74,12 @@ const MEMBER_PAGES: readonly SettingsPage[] = [
 
 const isSettingsPage = (value: string): value is SettingsPage =>
   PAGES.some((page) => page === value);
+
+/** The pages an operator can open. Only an owner pays, and only on a server that takes payments. */
+export const settingsPagesFor = (me: Me, role: Role): readonly SettingsPage[] =>
+  role === "member"
+    ? MEMBER_PAGES
+    : PAGES.filter((page) => page !== "billing" || (me.billing && role === "owner"));
 
 /**
  * The address of a page, or of the list alone, which is what a phone shows first. It names the
@@ -190,10 +196,8 @@ export function Settings({
   onAccountDeleted(): void;
 }) {
   const team = useTeam(api, role, members, onMembersChanged);
-  // Only an owner pays, and only on a server that takes payments.
-  const hasBilling = me.billing && role === "owner";
-  const pages =
-    role === "member" ? MEMBER_PAGES : PAGES.filter((page) => page !== "billing" || hasBilling);
+  const pages = settingsPagesFor(me, role);
+  const hasBilling = pages.includes("billing");
   const current = page !== null && pages.includes(page) ? page : null;
   const shown = current ?? "profile";
   // Owners and admins read them, and only on a page that shows them.
