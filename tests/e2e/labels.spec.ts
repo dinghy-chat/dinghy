@@ -40,6 +40,7 @@ test("L adds a new label by its name, and the filter lists only the conversation
 
   await page.getByRole("button", { name: /^Filter conversations/ }).click();
   const filters = page.getByRole("dialog", { name: "Filter conversations" });
+  expect(await filters.evaluate((panel) => panel.scrollHeight <= panel.clientHeight)).toBe(true);
   await filters.getByRole("button", { name: /^Label/ }).click();
   await page.getByRole("option", { name: "Billing" }).click();
   await expect(page.locator(".rows .row")).toHaveCount(1);
