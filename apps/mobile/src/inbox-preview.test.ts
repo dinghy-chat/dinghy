@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { inboxPreview } from "./inbox-preview.ts";
+import { inboxPaging, inboxPreview } from "./inbox-preview.ts";
 import type { Conversation } from "./types.ts";
 
 const lastMessage = {
@@ -19,4 +19,15 @@ test("the preview shows an attachment label when the latest message has no text"
 
 test("a conversation without a message has no preview", () => {
   expect(inboxPreview(null)).toBeNull();
+});
+
+test("short searches can load more local matches until the server takes over", () => {
+  expect(inboxPaging("Jo", true, false)).toEqual({ notice: "mobileSearchLoaded", more: true });
+  expect(inboxPaging("Jon", true, false)).toEqual({ notice: null, more: false });
+  expect(inboxPaging("Jo", false, false)).toEqual({ notice: null, more: false });
+});
+
+test("an offline inbox explains its partial list without offering a network request", () => {
+  expect(inboxPaging("", true, true)).toEqual({ notice: "mobileOfflineRows", more: false });
+  expect(inboxPaging("", true, false)).toEqual({ notice: "mobileRecentConversations", more: true });
 });

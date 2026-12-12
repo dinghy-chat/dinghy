@@ -246,6 +246,9 @@ const en = {
   mobileQueueCount: " · {count} need reply",
   mobileRecentConversations:
     "Showing the {count} most recent conversations. Load more below to see older ones.",
+  mobileSearchLoaded:
+    "Searching the {count} loaded conversations. Enter at least 3 characters to search all conversations.",
+  mobileOfflineRows: "Only the {count} conversations already on this phone are available offline.",
   mobileHarborQueue: " · {count} need reply · longest {longest}",
   mobileHarborYou: "You",
   mobileHarborBotHandoff: "Bot handoff",

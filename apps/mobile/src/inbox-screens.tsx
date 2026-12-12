@@ -22,7 +22,7 @@ import { Avatar, elapsedLabel, readableError, visitorName } from "./common";
 import { DeleteAccountSheet } from "./delete-account-sheet";
 import { fonts } from "./fonts";
 import { Icon } from "./icon";
-import { inboxPreview } from "./inbox-preview";
+import { inboxPaging, inboxPreview, SEARCH_MIN } from "./inbox-preview";
 import { inboxStyles as screen } from "./inbox-styles";
 import { markedParts } from "./marked-text";
 import type { PushStatus } from "./notifications";
@@ -43,8 +43,6 @@ import type {
 
 import type { InboxScope as Scope } from "./use-inbox";
 
-/** The server searches message text and closed conversations from this many characters. */
-const SEARCH_MIN = 3;
 const SEARCH_WAIT_MS = 250;
 
 /** A search result's words, and how many of its messages hold them. */
@@ -655,7 +653,8 @@ export function InboxScreen({
       ? null
       : { words: answer.words, count: found.matchCount };
   };
-  const searching = query.trim().length > 0;
+  const searching = wanted.length > 0;
+  const paging = inboxPaging(wanted, hasMore, isOffline);
   const visibleCount = groupOrder.reduce((count, group) => count + groups[group].length, 0);
 
   async function pullToRefresh() {
@@ -707,9 +706,9 @@ export function InboxScreen({
         scrollIndicatorInsets={{ bottom: dockInset }}
         contentContainerStyle={[screen.inboxContent, { paddingBottom: 16 + dockInset }]}
       >
-        {!searching && hasMore && (
+        {paging.notice && (
           <Text style={[screen.pageNote, { color: palette.sub }]}>
-            {t("mobileRecentConversations", { count: conversations.length })}
+            {t(paging.notice, { count: conversations.length })}
           </Text>
         )}
         {!searching && pendingByConversation.length > 0 && (
@@ -835,7 +834,7 @@ export function InboxScreen({
             </View>
           ))
         )}
-        {!searching && hasMore && !isOffline && (
+        {paging.more && (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t("loadMore")}
