@@ -77,7 +77,7 @@ test("calculator links restore exponents and small decimals", async ({ page }) =
     ["1e-8", "0.00000001"],
     [".5", "0.5"],
     ["0.0000001", "0.0000001"],
-  ]) {
+  ] as const) {
     await chat.fill(input);
     await page.locator('[data-share="link"]').click();
     await page.reload();
