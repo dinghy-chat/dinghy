@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "@hono/zod-openapi";
 import {
-  type AnyColumn,
   and,
   asc,
   desc,
@@ -25,6 +24,7 @@ import {
   attachment,
   CHAT_KINDS,
   type ChosenButton,
+  campaignTrigger,
   conversation,
   conversationRead,
   draftChangeRequest,
@@ -35,6 +35,7 @@ import {
   message,
   type OutboundButton,
   operator,
+  outboundMessage,
   type VISITOR_KINDS,
   visitor,
   WRITTEN_KINDS,
@@ -703,7 +704,12 @@ export async function appendMessage(
     | { attachment?: undefined; note: true; mentions?: string[] | undefined }
   ),
   limits: Pick<Limits, "mayStore"> = NO_LIMITS,
-): Promise<{ message: StoredMessage; created: boolean; conversationStarted: boolean }> {
+): Promise<{
+  message: StoredMessage;
+  created: boolean;
+  conversationStarted: boolean;
+  visitorChecks?: { outbound: boolean; campaigns: boolean };
+}> {
   const seq = await nextSeq(tx, workspaceId);
   const sender =
     author.kind === "visitor"
@@ -859,6 +865,9 @@ export async function appendMessage(
   );
   // One statement for the message, its event and the conversation's activity, so the workspace
   // lock waits on one round trip for the three. Each part writes another table.
+  // Check for follow-up work in the insert, after taking the workspace lock. Most visitor
+  // messages have none. A positive probe leaves the full rules to the owner of each check.
+  const visitorReply = author.kind === "visitor";
   const [row] = await tx
     .with(...(isNote ? [noted] : [noted, touched]))
     .insert(message)
@@ -878,8 +887,24 @@ export async function appendMessage(
           ? { authorOperatorId: author.operatorId }
           : { authorApiKeyId: author.apiKeyId }),
     })
-    .returning(messageColumns);
+    .returning({
+      ...messageColumns,
+      drafts:
+        visitorReply && !created
+          ? sql<boolean>`exists (select 1 from ${draftReply} where workspace_id = ${workspaceId}
+            and conversation_id = ${conversationId} and resolved is null and stale_at is null)`
+          : sql<boolean>`false`,
+      outbound:
+        visitorReply && !created
+          ? sql<boolean>`exists (select 1 from ${outboundMessage} where workspace_id = ${workspaceId}
+            and conversation_id = ${conversationId})`
+          : sql<boolean>`false`,
+      campaigns: visitorReply
+        ? sql<boolean>`exists (select 1 from ${campaignTrigger} where workspace_id = ${workspaceId})`
+        : sql<boolean>`false`,
+    });
   if (row === undefined) throw new Error("The message insert returned no row");
+  const { drafts, outbound, campaigns, ...written } = row;
   if (kept !== undefined) {
     await tx.insert(attachment).values({
       workspaceId,
@@ -900,11 +925,16 @@ export async function appendMessage(
   }
   // A new visitor message, or a person's answer, leaves the drafts that wait behind. A note reaches
   // no visitor, so it answers nothing. A reopened conversation keeps its drafts, so they go stale too.
-  if ((author.kind === "visitor" && !created) || (author.kind === "operator" && !isNote)) {
+  if (drafts || (author.kind === "operator" && !isNote)) {
     const sentDraftId = input.source?.via === "draft" ? input.source.draftId : undefined;
     await markDraftsStale(tx, workspaceId, conversationId, sentDraftId);
   }
-  return { message: stored(row), created: true, conversationStarted: created };
+  return {
+    message: stored(written),
+    created: true,
+    conversationStarted: created,
+    ...(visitorReply && { visitorChecks: { outbound, campaigns } }),
+  };
 }
 
 /**
@@ -1149,42 +1179,37 @@ export async function listVisitorMessages(
   }
 
   const position = after ?? start;
-  // An edit or a delete sends the message again, at its change's position. New rows and changed
-  // rows are read apart, so each read follows an index: message_seq_key and message_changed_idx.
-  // A note is the team's own, so the visitor never gets it.
-  const read = (condition: SQL | undefined, order: AnyColumn) =>
-    tx
-      .select({
-        ...messageColumns,
-        read: sql<boolean>`${message.readAt} is not null or ${message.seq} <= ${conversation.visitorReadSeq}`,
-      })
-      .from(message)
-      .innerJoin(
-        conversation,
-        and(
-          eq(conversation.workspaceId, message.workspaceId),
-          eq(conversation.id, message.conversationId),
-        ),
-      )
-      .where(
-        and(
-          eq(message.workspaceId, workspaceId),
-          eq(conversation.visitorId, visitorId),
-          ne(message.kind, "note"),
-          condition,
-        ),
-      )
-      .orderBy(asc(order))
-      .limit(limit + 1);
-  const fresh = await read(
-    and(gt(message.seq, position.seq), isNull(message.changedSeq)),
-    message.seq,
-  );
-  const changed = await read(gt(message.changedSeq, position.seq), message.changedSeq);
-  const rows = [...fresh, ...changed]
-    .map(({ read, ...row }) => ({ ...visitorMessage(stored(row)), ...(read && { read }) }))
-    .sort((one, other) => (one.changeSeq < other.changeSeq ? -1 : 1));
-  const page = rows.slice(0, limit);
+  // Bound each conversation's scan with message_conversation_change_idx. A visitor can have
+  // several conversations after a merge, so take the earliest changes across them as one page.
+  const change = sql<bigint>`coalesce(${message.changedSeq}, ${message.seq})`;
+  const changes = tx
+    .select()
+    .from(message)
+    .where(
+      and(
+        eq(message.workspaceId, workspaceId),
+        eq(message.conversationId, conversation.id),
+        ne(message.kind, "note"),
+        gt(change, position.seq),
+      ),
+    )
+    .orderBy(asc(change))
+    .limit(limit + 1)
+    .as("message");
+  const rows = await tx
+    .select({
+      ...messageColumns,
+      read: sql<boolean>`${message.readAt} is not null or ${message.seq} <= ${conversation.visitorReadSeq}`,
+    })
+    .from(conversation)
+    .innerJoinLateral(changes, sql`true`)
+    .where(and(eq(conversation.workspaceId, workspaceId), eq(conversation.visitorId, visitorId)))
+    .orderBy(asc(change))
+    .limit(limit + 1);
+  const page = rows.slice(0, limit).map(({ read, ...row }) => ({
+    ...visitorMessage(stored(row)),
+    ...(read && { read }),
+  }));
   const last = page.at(-1);
   return {
     messages: page,

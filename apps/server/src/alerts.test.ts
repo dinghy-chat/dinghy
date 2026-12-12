@@ -13,7 +13,7 @@ import { lockWaiters, untilWaiting } from "../test/locks.ts";
 import { deletedDuring, signedInOperator } from "../test/operators.ts";
 import { claimDeliveries, finishDelivery } from "./alert-queue.ts";
 import {
-  fanOutOne,
+  fanOutAlerts,
   MAX_ATTEMPTS,
   planDelivery,
   pruneOnce,
@@ -217,7 +217,7 @@ const deliveries = () =>
   owner.select().from(alertDelivery).orderBy(alertDelivery.eventSeq, alertDelivery.id);
 const planOptions = { publicUrl: PUBLIC_URL, secret: AUTH_SECRET, uploadsOrigin: PUBLIC_URL };
 const fanOutAll = async (channels = { push: true, telegram: false, email: true }) => {
-  while (await fanOutOne(workerDb, channels));
+  while (await fanOutAlerts(workerDb, channels));
 };
 
 /** The state a dead worker leaves behind, once its claim has run out. */
@@ -665,6 +665,45 @@ describe("web push", () => {
 });
 
 describe("claims", () => {
+  test("a burst shares recipients but keeps each conversation's email gap and each message's push", async () => {
+    const anna = await addOperator(`anna-${randomUUID()}@example.com`, { alertEmail: true });
+    const ben = await addOperator(`ben-${randomUUID()}@example.com`, { alertEmail: true });
+    await addDevice(anna, "anna");
+    const from = await addVisitor();
+    const first = await visitorWrites(from, "First");
+    const second = await visitorWrites(from, "Second");
+    const third = await visitorWrites(await addVisitor(), "Another conversation");
+    await operatorWrites(ben, first.message.conversationId, "Answer");
+    const channels = { push: true, telegram: false, email: true };
+    expect(await fanOutAlerts(workerDb, channels)).toBe(3);
+    const rows = await deliveries();
+    expect(
+      rows.filter((row) => row.channel === "push").map((row) => [row.operatorId, row.messageId]),
+    ).toEqual([
+      [anna, first.message.id],
+      [anna, second.message.id],
+      [anna, third.message.id],
+    ]);
+    for (const id of [anna, ben]) {
+      expect(
+        rows
+          .filter((row) => row.channel === "email" && row.operatorId === id)
+          .map((row) => row.messageId),
+      ).toEqual([first.message.id, third.message.id]);
+    }
+    // The operator's answer has a different audience and gets its own turn.
+    expect(await fanOutAlerts(workerDb, channels)).toBe(1);
+    expect(await fanOutAlerts(workerDb, channels)).toBe(0);
+  });
+
+  test("the last alert batch of a pass respects its remaining event budget", async () => {
+    const from = await addVisitor();
+    for (let i = 0; i < 4; i++) await visitorWrites(from, String(i));
+    const channels = { push: true, telegram: false, email: false };
+    expect(await fanOutAlerts(workerDb, channels, 3)).toBe(3);
+    expect(await fanOutAlerts(workerDb, channels)).toBe(1);
+  });
+
   test("two workers never hold the same claim", async () => {
     const anna = await addOperator(`anna-${randomUUID()}@example.com`);
     await addDevice(anna, "claims");
@@ -690,7 +729,7 @@ describe("claims", () => {
     for (let index = 0; index < 20; index++) await visitorWrites(from, `Message ${index}`);
     const second = database.connect("worker").db;
     const run = async (db: Database) => {
-      while (await fanOutOne(db, { push: true, telegram: false, email: true }));
+      while (await fanOutAlerts(db, { push: true, telegram: false, email: true }));
     };
     await Promise.all([run(workerDb), run(second)]);
     expect(await deliveries()).toHaveLength(20);
@@ -1392,7 +1431,7 @@ describe("email", () => {
     for (let index = 0; index < 30; index++) await visitorWrites(from, `Message ${index}`);
     const others = [database.connect("worker").db, database.connect("worker").db];
     const run = async (db: Database) => {
-      while (await fanOutOne(db, { push: true, telegram: false, email: true }));
+      while (await fanOutAlerts(db, { push: true, telegram: false, email: true }));
     };
     await Promise.all([run(workerDb), ...others.map(run)]);
     expect(await deliveries()).toHaveLength(1);

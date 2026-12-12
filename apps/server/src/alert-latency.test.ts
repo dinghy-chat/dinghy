@@ -11,7 +11,7 @@ import {
   releaseDelivery,
   retryDelivery,
 } from "./alert-queue.ts";
-import { fanOutOne } from "./alerts.ts";
+import { fanOutAlerts } from "./alerts.ts";
 import { createApp } from "./app.ts";
 import {
   alertDelivery,
@@ -103,7 +103,7 @@ test("the web role sees aggregate queue ages, first claims, retries and final fa
     where workspace_id = ${workspaceId} and seq = ${message.seq}`),
   );
   expect((await scrape())("oldest_event_seconds")).toBeGreaterThanOrEqual(10);
-  await fanOutOne(workerDb, channels);
+  await fanOutAlerts(workerDb, channels);
   await withWorkspace(owner, workspaceId, (tx) =>
     tx
       .update(alertDelivery)
@@ -145,7 +145,7 @@ test("the web role sees aggregate queue ages, first claims, retries and final fa
   expect(sent("retries_waiting")).toBe(0);
   expect(sent("retried_5m")).toBe(1);
   await write();
-  await fanOutOne(workerDb, channels);
+  await fanOutAlerts(workerDb, channels);
   await finishDelivery(workerDb, await claim(), "failed");
   const failed = await scrape();
   expect(failed("failures_5m")).toBe(1);
@@ -168,7 +168,7 @@ test("two channels for the same visitor message count once, at the first success
       .where(eq(workspaceMember.workspaceId, workspaceId));
   });
   const { message } = await write();
-  await fanOutOne(workerDb, { ...channels, email: true });
+  await fanOutAlerts(workerDb, { ...channels, email: true });
   const rows = await claimDeliveries(workerDb, 2, 60_000);
   expect(rows.map((one) => one.channel).sort()).toEqual(["email", "push"]);
   await withWorkspace(owner, workspaceId, async (tx) => {
@@ -195,7 +195,7 @@ test("a workspace with stalled pushes leaves room for a different workspace", as
   const quiet = await inbox("quiet");
   // Start with more due deliveries than one worker can send at once.
   for (let n = 0; n < 24; n++) await busy.write();
-  while (await fanOutOne(workerDb, channels));
+  while (await fanOutAlerts(workerDb, channels));
   const release = Promise.withResolvers<void>();
   let waiting = 0;
   let received = 0;
@@ -243,7 +243,7 @@ test("two workspaces can use all 20 slots together", async () => {
     await first.write();
     await second.write();
   }
-  while (await fanOutOne(workerDb, channels));
+  while (await fanOutAlerts(workerDb, channels));
   const release = Promise.withResolvers<void>();
   let waiting = 0;
   const worker = startWorker({

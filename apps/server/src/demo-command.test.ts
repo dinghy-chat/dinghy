@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
-import { fanOutOne } from "./alerts.ts";
+import { fanOutAlerts } from "./alerts.ts";
 import {
   invite,
   label,
@@ -138,7 +138,7 @@ describe("chat demo", () => {
     const first = await chat(review.id, "--yes");
     expect(first.code, first.out).toBe(0);
     // The worker's step that turns events into pushes and emails finds nothing to send.
-    while (await fanOutOne(worker, { push: true, telegram: false, email: true }));
+    while (await fanOutAlerts(worker, { push: true, telegram: false, email: true }));
     const filled = await contents(review.id);
     expect(filled).toMatchObject({
       conversations: STORY_CONVERSATIONS,

@@ -12,7 +12,7 @@ import { setReplyMode } from "../test/keys.ts";
 import { signedInOperator } from "../test/operators.ts";
 import { asOperator, withKey } from "../test/requests.ts";
 import { SITE, visitorSays, visitorStarts } from "../test/visitors.ts";
-import { fanOutOne } from "./alerts.ts";
+import { fanOutAlerts } from "./alerts.ts";
 import { type App, createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
 import {
@@ -719,7 +719,7 @@ describe("handoff", () => {
     expect(retry.status).toBe(200);
     expect(await notesOf(chat.conversationId)).toHaveLength(1);
 
-    while (await fanOutOne(workerDb, { push: true, telegram: false, email: true }));
+    while (await fanOutAlerts(workerDb, { push: true, telegram: false, email: true }));
     const alerts = await owner
       .select()
       .from(alertDelivery)
@@ -760,7 +760,7 @@ describe("handoff", () => {
       reason: "Angry customer",
     });
     expect(await done.json()).toEqual({ visitorMessage: null });
-    while (await fanOutOne(workerDb, { push: true, telegram: false, email: true }));
+    while (await fanOutAlerts(workerDb, { push: true, telegram: false, email: true }));
     const alerts = await owner
       .select()
       .from(alertDelivery)

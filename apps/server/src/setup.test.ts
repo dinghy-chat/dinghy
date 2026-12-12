@@ -7,7 +7,7 @@ import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { signedInOperator } from "../test/operators.ts";
 import { asOperator, callTool, ORIGIN, withKey } from "../test/requests.ts";
 import { newVisitor, SITE, visitorStarts } from "../test/visitors.ts";
-import { fanOutOne } from "./alerts.ts";
+import { fanOutAlerts } from "./alerts.ts";
 import { type App, createApp } from "./app.ts";
 import { type Auth, createAuth } from "./auth.ts";
 import {
@@ -464,7 +464,7 @@ describe("test visitors", () => {
     const steps = await asOperator(app, boss.cookie, "GET", inSpace("/get-started"));
     expect(await steps.json()).toMatchObject({ chat: false });
     const worker = database.connect("worker", 2).db;
-    while (await fanOutOne(worker, { push: true, telegram: false, email: true }));
+    while (await fanOutAlerts(worker, { push: true, telegram: false, email: true }));
     const alerts = await owner
       .select()
       .from(alertDelivery)

@@ -2,6 +2,7 @@ import {
   and,
   desc,
   eq,
+  exists,
   gt,
   inArray,
   isNotNull,
@@ -260,64 +261,65 @@ async function alertReach(
   workspaceId: string,
   picked: SQL | undefined,
 ) {
-  const members = await tx
+  // One row per member, however many devices they use. Check only enabled channels.
+  const id = workspaceMember.operatorId;
+  const providers = channels.nativePushProviders ?? [];
+  const reachable = or(
+    channels.push
+      ? exists(
+          tx
+            .select({ id: pushSubscription.operatorId })
+            .from(pushSubscription)
+            .where(eq(pushSubscription.operatorId, id)),
+        )
+      : undefined,
+    providers.length > 0
+      ? exists(
+          tx
+            .select({ id: nativePushDevice.operatorId })
+            .from(nativePushDevice)
+            .innerJoin(
+              session,
+              and(
+                eq(session.id, nativePushDevice.sessionId),
+                eq(session.userId, nativePushDevice.operatorId),
+                gt(session.expiresAt, new Date()),
+              ),
+            )
+            .innerJoin(
+              operator,
+              and(
+                eq(operator.id, session.userId),
+                or(eq(operator.twoFactorOn, false), isNotNull(session.twoFactorAt)),
+              ),
+            )
+            .where(
+              and(
+                eq(nativePushDevice.operatorId, id),
+                inArray(nativePushDevice.provider, [...providers]),
+              ),
+            ),
+        )
+      : undefined,
+    channels.telegram
+      ? exists(
+          tx
+            .select({ id: telegramChat.operatorId })
+            .from(telegramChat)
+            .where(eq(telegramChat.operatorId, id)),
+        )
+      : undefined,
+  );
+  return tx
     .select({
-      operatorId: workspaceMember.operatorId,
-      email: workspaceMember.alertEmail,
+      operatorId: id,
+      email: channels.email ? workspaceMember.alertEmail : sql<boolean>`false`,
+      push: sql<boolean>`${reachable ?? sql`false`}`,
     })
     .from(workspaceMember)
     .where(
       and(eq(workspaceMember.workspaceId, workspaceId), isNull(workspaceMember.removedAt), picked),
     );
-  const ids = members.map((member) => member.operatorId);
-  const withDevice =
-    channels.push && ids.length > 0
-      ? await tx
-          .selectDistinct({ operatorId: pushSubscription.operatorId })
-          .from(pushSubscription)
-          .where(inArray(pushSubscription.operatorId, ids))
-      : [];
-  const withNativeDevice =
-    (channels.nativePushProviders?.length ?? 0) > 0 && ids.length > 0
-      ? await tx
-          .selectDistinct({ operatorId: nativePushDevice.operatorId })
-          .from(nativePushDevice)
-          .innerJoin(
-            session,
-            and(
-              eq(session.id, nativePushDevice.sessionId),
-              eq(session.userId, nativePushDevice.operatorId),
-              gt(session.expiresAt, new Date()),
-            ),
-          )
-          .innerJoin(
-            operator,
-            and(
-              eq(operator.id, session.userId),
-              or(eq(operator.twoFactorOn, false), isNotNull(session.twoFactorAt)),
-            ),
-          )
-          .where(
-            and(
-              inArray(nativePushDevice.operatorId, ids),
-              inArray(nativePushDevice.provider, [...(channels.nativePushProviders ?? [])]),
-            ),
-          )
-      : [];
-  const withChat =
-    channels.telegram && ids.length > 0
-      ? await tx
-          .select({ operatorId: telegramChat.operatorId })
-          .from(telegramChat)
-          .where(inArray(telegramChat.operatorId, ids))
-      : [];
-  return members.map(({ operatorId, email }) => ({
-    operatorId,
-    push: [withDevice, withNativeDevice, withChat].some((reached) =>
-      reached.some((target) => target.operatorId === operatorId),
-    ),
-    email: channels.email && email,
-  }));
 }
 
 /**
@@ -327,10 +329,12 @@ async function alertReach(
 async function operatorAlertRows(
   tx: Transaction,
   channels: Channels,
-  base: DeliveryBase,
+  bases: DeliveryBase[],
   assignee: string | null = null,
 ): Promise<DeliveryRow[]> {
-  const { workspaceId, conversationId } = base;
+  const first = bases[0];
+  if (!first) return [];
+  const { workspaceId } = first;
   const rows: DeliveryRow[] = [];
   const members = await alertReach(
     tx,
@@ -340,22 +344,33 @@ async function operatorAlertRows(
   );
   const recentEmails = channels.email
     ? await tx
-        .select({ operatorId: alertDelivery.operatorId })
+        .select({
+          operatorId: alertDelivery.operatorId,
+          conversationId: alertDelivery.conversationId,
+        })
         .from(alertDelivery)
         .where(
           and(
             eq(alertDelivery.workspaceId, workspaceId),
-            eq(alertDelivery.conversationId, conversationId),
+            inArray(
+              alertDelivery.conversationId,
+              bases.map((base) => base.conversationId),
+            ),
             eq(alertDelivery.channel, "email"),
             isNotNull(alertDelivery.operatorId),
             gt(alertDelivery.createdAt, new Date(Date.now() - OPERATOR_EMAIL_GAP_MS)),
           ),
         )
     : [];
-  for (const member of members) {
-    const { operatorId } = member;
-    if (member.push) rows.push({ ...base, operatorId, channel: "push" });
-    if (member.email && !recentEmails.some((recent) => recent.operatorId === operatorId)) {
+  // The gap is per operator and conversation, including emails made earlier in this batch.
+  const emailed = new Set(recentEmails.map((row) => `${row.conversationId}:${row.operatorId}`));
+  for (const base of bases) {
+    for (const { operatorId, push, email } of members) {
+      if (push) rows.push({ ...base, operatorId, channel: "push" });
+      if (!email) continue;
+      const key = `${base.conversationId}:${operatorId}`;
+      if (emailed.has(key)) continue;
+      emailed.add(key);
       rows.push({ ...base, operatorId, channel: "email" });
     }
   }
@@ -430,13 +445,19 @@ async function replyEmailRows(tx: Transaction, base: DeliveryBase): Promise<Deli
   return [row];
 }
 
-/**
- * Creates the delivery rows for one event, in one transaction with clearing its flag, so a crash
- * here repeats the whole step and the unique key stops a second row. Returns false with no work.
- */
-export function fanOutOne(db: Database, channels: Channels): Promise<boolean> {
+// A small burst shares one recipient lookup. Never wait for more messages to fill it.
+const ALERT_BATCH_SIZE = 8;
+// Bound the number of Postgres parameters even for a team with thousands of recipients.
+const DELIVERY_INSERT_SIZE = 1000;
+
+/** Clear the flags and create the deliveries together, so a crash repeats the whole step. */
+export function fanOutAlerts(
+  db: Database,
+  channels: Channels,
+  remaining = ALERT_BATCH_SIZE,
+): Promise<number> {
   return db.transaction(async (tx) => {
-    const [found] = await tx
+    const pending = await tx
       .select({
         workspaceId: event.workspaceId,
         seq: event.seq,
@@ -446,46 +467,92 @@ export function fanOutOne(db: Database, channels: Channels): Promise<boolean> {
       .from(event)
       .where(eq(event.needsAlert, true))
       .orderBy(event.createdAt)
-      .limit(1)
+      .limit(Math.min(remaining, ALERT_BATCH_SIZE))
       .for("update", { skipLocked: true });
-    if (found === undefined) return false;
-    const { workspaceId, seq } = found;
+    const first = pending[0];
+    if (!first) return 0;
+    const { workspaceId } = first;
     await enterWorkspace(tx, workspaceId);
     // The email limits read past rows and then write new ones, so two workers must take turns.
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${workspaceId}))`);
-    // Only a message.created event, an edit that newly mentions members, a close, a transcript
-    // request and a handoff set needsAlert. Each names a message: the new or edited one, the
-    // close's status line, or the newest message when it was asked for or handed off.
-    const { messageId, conversationId } = found.payload as
-      | MessagePayload
-      | StatusPayload
-      | Extract<HandledPayload, { change: "handoff" }>;
-    const base = { workspaceId, eventSeq: seq, conversationId, messageId };
+    if (channels.email)
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${workspaceId}))`);
 
-    const [written] = await tx
+    // Only consecutive visitor messages in this workspace have the same audience. A handoff,
+    // a note, a transcript or an operator reply still takes its own turn.
+    const bases: DeliveryBase[] = [];
+    for (const next of pending) {
+      const payload = next.payload as
+        | MessagePayload
+        | StatusPayload
+        | Extract<HandledPayload, { change: "handoff" }>;
+      if (next.workspaceId !== workspaceId || next.kind !== first.kind) break;
+      bases.push({
+        workspaceId,
+        eventSeq: next.seq,
+        conversationId: payload.conversationId,
+        messageId: payload.messageId,
+      });
+      if (first.kind !== "message.created") break;
+    }
+
+    const written = await tx
       .select({
+        id: message.id,
         kind: message.kind,
         authorVisitorId: message.authorVisitorId,
         deletedAt: message.deletedAt,
-        // A bot's simulated visitor: nobody is told about it.
         fromTest: sql<boolean>`exists (select 1 from conversation c
           where c.workspace_id = message.workspace_id and c.id = message.conversation_id
             and ${conversationHasTestVisitor(sql`c`)})`,
       })
       .from(message)
-      .where(and(eq(message.workspaceId, workspaceId), eq(message.id, messageId)));
-    const mentioned = (found.payload as MessagePayload).mentions ?? [];
-    // A message whose row was deleted before this step has nothing to alert about.
-    const rows =
-      written === undefined
-        ? []
-        : await eventRows(tx, found.kind, written, mentioned, channels, base);
-    if (rows.length > 0) await tx.insert(alertDelivery).values(rows).onConflictDoNothing();
+      .where(
+        and(
+          eq(message.workspaceId, workspaceId),
+          inArray(
+            message.id,
+            bases.map((base) => base.messageId),
+          ),
+        ),
+      );
+    const byId = new Map(written.map((row) => [row.id, row]));
+    const visitorMessages: DeliveryBase[] = [];
+    const completed: bigint[] = [];
+    let rows: DeliveryRow[] = [];
+    for (const base of bases) {
+      const row = byId.get(base.messageId);
+      // The message is authoritative, even if an old event describes a different author.
+      if (
+        row &&
+        (first.kind !== "message.created" || row.kind === "note" || row.authorVisitorId === null)
+      ) {
+        if (completed.length > 0) break;
+        rows = await eventRows(
+          tx,
+          first.kind,
+          row,
+          (first.payload as MessagePayload).mentions ?? [],
+          channels,
+          base,
+        );
+        completed.push(base.eventSeq);
+        break;
+      }
+      if (row && !row.fromTest && row.deletedAt === null) visitorMessages.push(base);
+      completed.push(base.eventSeq);
+    }
+    if (visitorMessages.length) rows = await operatorAlertRows(tx, channels, visitorMessages);
+    for (let i = 0; i < rows.length; i += DELIVERY_INSERT_SIZE) {
+      await tx
+        .insert(alertDelivery)
+        .values(rows.slice(i, i + DELIVERY_INSERT_SIZE))
+        .onConflictDoNothing();
+    }
     await tx
       .update(event)
       .set({ needsAlert: false })
-      .where(and(eq(event.workspaceId, workspaceId), eq(event.seq, seq)));
-    return true;
+      .where(and(eq(event.workspaceId, workspaceId), inArray(event.seq, completed)));
+    return completed.length;
   });
 }
 
@@ -497,7 +564,7 @@ async function handoffRows(tx: Transaction, channels: Channels, base: DeliveryBa
     .where(
       and(eq(conversation.workspaceId, base.workspaceId), eq(conversation.id, base.conversationId)),
     );
-  return row === undefined ? [] : operatorAlertRows(tx, channels, base, row.assignee);
+  return row === undefined ? [] : operatorAlertRows(tx, channels, [base], row.assignee);
 }
 
 /**
@@ -509,7 +576,6 @@ async function eventRows(
   kind: EventKind,
   written: {
     kind: (typeof MESSAGE_KINDS)[number];
-    authorVisitorId: string | null;
     deletedAt: Date | null;
     fromTest: boolean;
   },
@@ -533,7 +599,6 @@ async function eventRows(
       // A message deleted before this step has nothing to alert about.
       if (written.deletedAt !== null) return [];
       if (written.kind === "note") return mentionRows(tx, channels, base, mentioned);
-      if (written.authorVisitorId !== null) return operatorAlertRows(tx, channels, base);
       return channels.email ? replyEmailRows(tx, base) : [];
     default:
       return [];

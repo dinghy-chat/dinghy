@@ -76,7 +76,10 @@ sampler=""
 peak_mb="$(sort -n "$work/memory" | tail -1)"
 
 # The worker's backlog when the load ends, and how long it takes to finish.
-backlog_query="select count(*) from alert_delivery where finished_at is null"
+# An empty delivery table can still have events waiting for recipients. Read both counts in
+# one snapshot so a worker moving an event into the delivery queue cannot hide it.
+backlog_query="select (select count(*) from event where needs_alert)
+                    + (select count(*) from alert_delivery where finished_at is null)"
 alerts_waiting="$(sql "$backlog_query")"
 drain_started=$SECONDS
 drained=1
@@ -89,6 +92,11 @@ until [ "$(sql "$backlog_query")" = 0 ]; do
 done
 drain_seconds=$((SECONDS - drain_started))
 alert_outcomes="$(sql "select coalesce(json_object_agg(coalesce(outcome::text, 'waiting'), n), '{}') from (select outcome, count(*) n from alert_delivery group by outcome) t")"
+# The database clock covers both fan-out and delivery, through the push service's reply.
+push_p99_ms="$(sql "select coalesce(round(extract(epoch from percentile_disc(0.99)
+  within group (order by d.finished_at - e.created_at)) * 1000)::text, 'null')
+  from event e join alert_delivery d on d.workspace_id = e.workspace_id and d.event_seq = e.seq
+  where d.channel = 'push' and d.outcome = 'sent'")"
 pushes="$("${compose[@]}" exec -T fakepush node -e "fetch('http://127.0.0.1:8080/').then((r)=>r.text()).then((t)=>console.log(Number(t)-1))")"
 
 # Anything that ran out of memory or restarted.
@@ -104,7 +112,7 @@ for container in $("${compose[@]}" ps -q); do
   esac
 done
 
-echo "{\"idleMb\":$idle_mb,\"peakMb\":$peak_mb,\"photoBytes\":$photo_bytes,\"alertsWaitingAtEnd\":$alerts_waiting,\"drainSeconds\":$drain_seconds,\"alertOutcomes\":$alert_outcomes,\"pushes\":$pushes,\"load\":$result}"
+echo "{\"idleMb\":$idle_mb,\"peakMb\":$peak_mb,\"photoBytes\":$photo_bytes,\"alertsWaitingAtEnd\":$alerts_waiting,\"drainSeconds\":$drain_seconds,\"alertOutcomes\":$alert_outcomes,\"pushP99Ms\":$push_p99_ms,\"pushes\":$pushes,\"load\":$result}"
 
 node_check() { # node_check <description> <JavaScript expression over load>
   if DOCKER_HOST='' docker run --rm -e "RESULT=$result" node:24-slim node -e "
@@ -123,8 +131,10 @@ node_check "every sent message was delivered" "load.delivered === load.sent"
 # At least, because alert delivery is at-least-once.
 node_check "every message and image made a push" "$pushes >= load.sent + (load.imageStatuses['201'] ?? 0)"
 node_check "no upload failed" "Object.keys(load.imageStatuses).every((status) => status === '201')"
-[ "$drained" = 1 ] && echo "ok - the worker finished its backlog" >&2 || {
+if [ "$drained" = 1 ]; then
+  echo "ok - the worker finished its backlog" >&2
+else
   echo "FAILED - the worker still had a backlog after 300 seconds" >&2
   problems=$((problems + 1))
-}
+fi
 [ "$problems" = 0 ]
