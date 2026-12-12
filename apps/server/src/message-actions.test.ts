@@ -5,6 +5,11 @@ import { join } from "node:path";
 import { and, eq, sql } from "drizzle-orm";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import {
+  type ForwardPosition,
+  mergeMessages,
+  readMessageChanges,
+} from "../../operator/src/message-history.ts";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL } from "../test/env.ts";
 import { setReplyMode } from "../test/keys.ts";
@@ -26,7 +31,8 @@ import {
 } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import type { Live } from "./live.ts";
-import { appendMessage, listConversationMessages } from "./messages.ts";
+import { listConversationMessages } from "./message-history.ts";
+import { appendMessage } from "./messages.ts";
 import { localStore } from "./storage.ts";
 import type { Role } from "./team.ts";
 import { DAY_MS, RETENTION_MS } from "./time.ts";
@@ -165,6 +171,57 @@ afterAll(async () => {
   await database.drop();
 });
 
+test.each(["before=end", "changesAfter=0"])(
+  "operator history from %s keeps edits, quotes and deletions in order across a retry and restore",
+  async (start) => {
+    const { conversationId } = await visitorStarts(app, space.publicKey, "Question");
+    const original = await reply(ana.cookie, conversationId, "Six");
+    const quote = await reply(ana.cookie, conversationId, "On Fridays", original.id);
+    const path = thread(conversationId);
+    type Page = { messages: Line[]; hasMore: boolean; sync: { cursor: string; resync: boolean } };
+    const get = async (query: string) => {
+      const response = await asOperator(app, ana.cookie, "GET", `${path}?${query}`);
+      expect(response.status).toBe(200);
+      return (await response.json()) as Page;
+    };
+    const initial = await get(start);
+    let lines = initial.messages;
+    let cursor = initial.sync.cursor;
+    const read = (position: ForwardPosition) => get(`limit=1&${new URLSearchParams(position)}`);
+    const take = (page: Page, reset: boolean) => {
+      lines = mergeMessages(reset ? [] : lines, page.messages);
+      cursor = page.sync.cursor;
+    };
+
+    // The edit and the updated quote arrive on separate pages. Resume after the edit.
+    const target = `${path}/${original.id}`;
+    expect((await asOperator(app, ana.cookie, "PATCH", target, { body: "Seven" })).status).toBe(
+      200,
+    );
+    const interrupted = async (position: ForwardPosition) => {
+      if (cursor !== initial.sync.cursor) throw new Error("Offline");
+      return read(position);
+    };
+    await expect(readMessageChanges(cursor, interrupted, take)).rejects.toThrow("Offline");
+    expect(lines[1]?.body).toBe("Seven");
+    await readMessageChanges(cursor, read, take);
+    expect(lines[2]).toMatchObject({ id: quote.id, replyTo: { text: "Seven" } });
+
+    expect((await asOperator(app, ana.cookie, "DELETE", target)).status).toBe(200);
+    await readMessageChanges(cursor, read, take);
+    expect(lines).toMatchObject([
+      { body: "Question" },
+      { id: original.id, deleted: true, body: null },
+      { id: quote.id, replyTo: { id: null, text: "" } },
+    ]);
+
+    // A cached row from a previous generation must disappear even if the server never names it.
+    lines.push({ ...quote, id: "absent-from-backup" });
+    await readMessageChanges("999999999.999999999999999999", read, take);
+    expect(lines).toEqual(await operatorLines(conversationId));
+  },
+);
+
 describe("a reply with a quote", () => {
   test("an operator quotes a visitor's message, and both sides show the quote", async () => {
     const { token, conversationId, first } = await visitorStarts(
@@ -291,7 +348,7 @@ describe("a reply with a quote", () => {
           return typeof value === "function" ? value.bind(target) : value;
         },
       }) as Transaction;
-      return listConversationMessages(counted, space.id, conversationId, 0n, 100);
+      return listConversationMessages(counted, space.id, conversationId, { after: 0n }, 100);
     });
     expect(statements).toBe(1);
     expect(page.messages.filter((line) => line.replyTo?.id === first.id)).toHaveLength(3);

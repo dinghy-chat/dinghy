@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  inCommitOrder,
   isImage,
   newClientId,
   REFRESH_LIMIT_MS,
@@ -22,6 +21,12 @@ import {
 import { type LinkCard, type LinkPreview, previewCard } from "./link-preview.ts";
 import { useTabVisible } from "./live.ts";
 import { useLatestLoad } from "./load.ts";
+import {
+  type ForwardPosition,
+  fromStart,
+  mergeMessages,
+  readMessageChanges,
+} from "./message-history.ts";
 import type { Outbox } from "./outbox.ts";
 import type { TextId } from "./text.ts";
 import { failureText } from "./ui.tsx";
@@ -77,9 +82,10 @@ interface LineFields {
 
 export type Line = LineFields & MessageVia;
 
-/** Adds or replaces a confirmed message in commit order. */
-function merge(lines: Line[], message: Message): Line[] {
-  const line: Line = {
+type Confirmed = Line & { seq: bigint };
+
+function confirmedLine(message: Message): Confirmed {
+  return {
     id: message.id,
     seq: BigInt(message.seq),
     body: message.body ?? "",
@@ -102,10 +108,6 @@ function merge(lines: Line[], message: Message): Line[] {
     sender: message.sender,
     button: message.button,
   };
-  return inCommitOrder(
-    lines.filter((other) => other.id !== message.id),
-    line,
-  );
 }
 
 /** A visitor's online state changes with no event, so views that show it read it this often. */
@@ -141,7 +143,7 @@ export function useThreadLines({
   const [pages, setPages] = useState<PageView[]>([]);
   const [welcome, setWelcome] = useState<WelcomeChat | null>(null);
   const [receipts, setReceipts] = useState<ReplyReceipts | null>(null);
-  const [confirmed, setConfirmed] = useState<Line[]>([]);
+  const [confirmed, setConfirmed] = useState<Confirmed[]>([]);
   const [historyVersion, setHistoryVersion] = useState(0);
   // A send may finish after the operator left this thread and opened a new copy of it.
   const { open } = outbox;
@@ -151,7 +153,9 @@ export function useThreadLines({
       confirm(message) {
         // A later edit may have reached the thread before the send response.
         setConfirmed((current) =>
-          current.some((line) => line.id === message.id) ? current : merge(current, message),
+          current.some((line) => line.id === message.id)
+            ? current
+            : mergeMessages(current, [confirmedLine(message)]),
         );
       },
     };
@@ -178,7 +182,7 @@ export function useThreadLines({
   const pageCameIn = useRef(false);
 
   const load = useLatestLoad(async () => {
-    const read = async (page: { changesAfter: string } | { before: string }) => {
+    const read = async (page: ForwardPosition | { before: string }) => {
       const answer = await api.messages(conversationId, page).catch((failure) => {
         // Another operator deleted this conversation.
         if (failure instanceof ApiError && failure.status === 404) onBack();
@@ -191,7 +195,11 @@ export function useThreadLines({
       await outbox.ready.current;
       return answer;
     };
-    const take = (page: Awaited<ReturnType<typeof read>>) => {
+    const take = (page: Awaited<ReturnType<typeof read>>, reset = false) => {
+      if (reset) {
+        olderBefore.current = null;
+        setHistoryVersion((current) => current + 1);
+      }
       setLoadFailure(null);
       pageCameIn.current = true;
       setConversation(page.conversation);
@@ -200,7 +208,8 @@ export function useThreadLines({
       setPages(page.visitorPages);
       setWelcome(page.welcome);
       setReceipts(page.receipts);
-      setConfirmed((current) => page.messages.reduce(merge, page.sync?.resync ? [] : current));
+      const incoming = page.messages.map(confirmedLine);
+      setConfirmed((current) => mergeMessages(reset ? [] : current, incoming));
       // A stream can confirm a send whose HTTP response never arrived.
       if (page.messages.length > 0) {
         const sent = new Set(
@@ -212,7 +221,7 @@ export function useThreadLines({
     // Only the running load changes the cursors. A refresh during a read waits for the next load.
     if (refreshAll.current) {
       refreshAll.current = false;
-      changesAfter.current = "0";
+      changesAfter.current = fromStart(changesAfter.current ?? "0");
       olderBefore.current = null;
     }
     if (changesAfter.current === null) {
@@ -223,17 +232,10 @@ export function useThreadLines({
       olderBefore.current = newest.hasMore ? (newest.messages[0]?.seq ?? null) : null;
       setShown(true);
     } else {
-      for (let more = true; more; ) {
-        const page = await read({ changesAfter: changesAfter.current });
-        if (!page.sync) throw new Error("Missing message change cursor");
-        if (page.sync.resync) {
-          olderBefore.current = null;
-          setHistoryVersion((current) => current + 1);
-        }
-        take(page);
-        changesAfter.current = page.sync.cursor;
-        more = page.hasMore;
-      }
+      await readMessageChanges(changesAfter.current, read, (page, reset) => {
+        take(page, reset);
+        changesAfter.current = page.sync?.cursor ?? "0";
+      });
     }
     while (olderBefore.current !== null) {
       const page = await read({ before: olderBefore.current });
@@ -350,7 +352,8 @@ export function useThreadLines({
   };
 
   /** Puts a line the server sent back in its place. */
-  const keep = (message: Message) => setConfirmed((current) => merge(current, message));
+  const keep = (message: Message) =>
+    setConfirmed((current) => mergeMessages(current, [confirmedLine(message)]));
 
   return {
     conversation,

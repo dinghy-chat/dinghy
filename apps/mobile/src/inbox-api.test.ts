@@ -19,7 +19,9 @@ const conversation = {
 };
 const answer = (body: unknown) => Response.json(body);
 
-beforeEach(() => mockedFetch.mockReset());
+beforeEach(() => {
+  mockedFetch.mockReset();
+});
 
 test("a phone keeps loaded filters and saved reply names within one workspace", async () => {
   const lists = inboxLists(api);
@@ -86,6 +88,56 @@ test("thread refresh applies edited messages and retains the unchanged history",
   expect(result.messages.map((message) => message.body)).toEqual(["Edited", "Unchanged"]);
   const url = new URL(String(mockedFetch.mock.calls[1]?.[0]));
   expect(url.searchParams.get("changesAfter")).toBe("1.2");
+});
+
+test("a phone retries an interrupted load from its cache and drops all earlier pages on restore", async () => {
+  const page = (cursor: string, hasMore = false, resync = false) =>
+    answer({
+      conversation,
+      messages: [{ id: cursor, seq: cursor.split(".")[1], kind: "text", body: cursor }],
+      hasMore,
+      sync: { cursor, resync },
+    });
+  mockedFetch
+    .mockResolvedValueOnce(page("1.8"))
+    .mockResolvedValueOnce(page("1.9", true))
+    .mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValueOnce(page("1.9", true))
+    .mockResolvedValueOnce(page("2.1", true, true))
+    .mockResolvedValueOnce(page("2.2"));
+  const cached = await api.thread(conversation.id);
+  await expect(api.thread(conversation.id, cached)).rejects.toThrow();
+  expect(cached.messages.map((one) => one.id)).toEqual(["1.8"]);
+  const restored = await api.thread(conversation.id, cached);
+  expect(restored.messages.map((one) => one.id)).toEqual(["2.1", "2.2"]);
+  expect(restored.conversation.subject).toBe("2.1");
+  expect(
+    mockedFetch.mock.calls.map(([url]) => new URL(String(url)).searchParams.get("changesAfter")),
+  ).toEqual(["0", "1.8", "1.9", "1.8", "1.9", "2.1"]);
+});
+
+test("a server that stops sending change cursors mid-load restarts at the first message", async () => {
+  const first = { id: "first", seq: "1", kind: "text", body: "First" };
+  const last = { id: "last", seq: "9", kind: "text", body: "Last" };
+  mockedFetch
+    .mockResolvedValueOnce(
+      answer({
+        conversation,
+        messages: [last],
+        hasMore: true,
+        sync: { cursor: "1.9", resync: false },
+      }),
+    )
+    .mockImplementation(async (input) => {
+      // This server ignores changesAfter and pages in display order.
+      const after = new URL(String(input)).searchParams.get("after") ?? "0";
+      if (after === "0") return answer({ conversation, messages: [first], hasMore: true });
+      return answer({ conversation, messages: after === "1" ? [last] : [], hasMore: false });
+    });
+  const result = await api.thread(conversation.id);
+  expect(result.messages).toEqual([first, last]);
+  expect(result.sync).toBeUndefined();
+  expect(mockedFetch).toHaveBeenCalledTimes(3);
 });
 
 test("the waiting counts come back by workspace", async () => {

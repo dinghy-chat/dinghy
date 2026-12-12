@@ -35,6 +35,14 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "restored-conversation-history",
+    date: "2026-12-12",
+    kind: "fix",
+    title: "See the right messages after a restore",
+    text: "If an image link expires while your team restores a backup, the web inbox now removes replies missing from that backup. On the phone, switching to an older server during a load no longer hides earlier messages.",
+    opens: { view: "inbox" },
+  },
+  {
     id: "inbox-pages",
     date: "2026-12-12",
     kind: "improvement",

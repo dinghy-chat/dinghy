@@ -75,10 +75,16 @@ I timed the database work until the phone could show rows. The old phone waited 
 
 The count still examines the whole workspace. The first page carries one extra cursor read. The small run shows no improvement at 100 conversations.
 
+### Conversation history
+
+The [history query](../apps/server/src/message-history.ts) now owns paging in both directions and the change cursor. The [web and phone reader](../apps/operator/src/message-history.ts) replaces messages by ID and orders them by their original position. The web inbox shows each page as it arrives. The phone keeps the previous conversation until all pages arrive.
+
+The [shared test](../apps/server/src/message-actions.test.ts) starts from each client's first request. It interrupts the load between an edit and the updated quote, resumes, deletes the original and checks a stale generation. The [browser test](../tests/e2e/images.spec.ts) also checks a restore during an image refresh. The [phone tests](../apps/mobile/src/inbox-api.test.ts) cover a restore or a switch to an older server during a load.
+
 ## Remaining work, in order
 
-1. **Separate the contracts that change for different reasons.** [messages.ts](../apps/server/src/messages.ts) holds send rules, query construction, display fields and cursor logic. Move the read queries behind the existing history and inbox callers as those callers change. Start with a shared contract test for web and mobile covering a late edit, deletion, updated quote, interrupted page and restore. Keep platform storage and rendering local. Avoid a new client framework or general event bus.
-2. **Measure time to the first alert.** A completed worker pass cannot establish delivery. Track the oldest due alert, time to claim, retries and final failures using existing local metrics. Test a slow provider and a quiet workspace beside a busy one. Batch fan-out only if it reduces end-to-end delay without changing recipients or email limits.
+1. **Measure time to the first alert.** A completed worker pass cannot establish delivery. Track the oldest due alert, time to claim, retries and final failures using existing local metrics. Test a slow provider and a quiet workspace beside a busy one. Batch fan-out only if it reduces end-to-end delay without changing recipients or email limits.
+2. **Separate inbox list queries as they change.** [messages.ts](../apps/server/src/messages.ts) still holds list filters, counts and display fields alongside send rules. Keep the existing [inbox page](../apps/server/src/inbox-page.ts) as the caller and preserve the query plan tests.
 
 ## Rollout and limits
 

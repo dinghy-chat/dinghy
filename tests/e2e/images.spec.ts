@@ -340,26 +340,31 @@ test("an expired image URL is replaced in the widget", async ({ browser }) => {
   await context.close();
 });
 
-test("an expired image URL is replaced in the operator app", async ({ browser }) => {
+test("refreshing an expired image in the inbox respects a restore", async ({ browser }) => {
   const widgetContext = await browser.newContext();
   const widget = await widgetContext.newPage();
   await openWidget(widget, server);
   await widget.getByLabel("Attach an image").first().setInputFiles(pngFile());
   await widget.getByRole("button", { name: "Send", exact: true }).click();
   await expectLoaded(widget.locator(".shot.mine img").first());
+  const later = await server.reply("Sent after the backup");
   const operatorContext = await browser.newContext();
   const operator = await operatorContext.newPage();
   await openInbox(operator, server, "anna@example.com");
   let requests = 0;
   await operator.route("**/v1/files/**", async (route) => {
     requests += 1;
-    // The first URL has expired by the time it reaches the server.
-    if (requests === 1) server.expireUploadUrls();
+    if (requests === 1) {
+      await expect(operator.locator(".log")).toContainText("Sent after the backup");
+      await server.restoreBeforeReply(later);
+      server.expireUploadUrls();
+    }
     return route.continue();
   });
   await operator.locator(".row").first().click();
   await expectLoaded(operator.locator(".shot.visitor img").first());
   expect(requests).toBeGreaterThan(1);
+  await expect(operator.locator(".log")).not.toContainText("Sent after the backup");
   await widgetContext.close();
   await operatorContext.close();
 });

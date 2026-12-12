@@ -12,7 +12,6 @@ import {
   MESSAGE_KINDS,
   session,
   welcomeLink,
-  workspace,
 } from "./db/schema.ts";
 import {
   type Database,
@@ -56,6 +55,7 @@ import {
   workspaceParams,
 } from "./member.ts";
 import { deleteMessage, editMessage, emailedAt, replyReceipts } from "./message-changes.ts";
+import { type HistoryPosition, listConversationMessages } from "./message-history.ts";
 import {
   type AssigneeFilter,
   type Author,
@@ -66,18 +66,14 @@ import {
   type ConversationRow,
   type ConversationSummary,
   CURSOR_PATTERN,
-  type Cursor,
   catchClosed,
   findConversation,
   findMessage,
-  formatCursor,
   InvalidReplyToError,
   isUnread,
   type KeySource,
   type LastMessage,
   type ListFilter,
-  listConversationMessages,
-  listMessagesBefore,
   listWorkspaceEvents,
   markConversationRead,
   memberSender,
@@ -1323,61 +1319,21 @@ export function createInbox({
       workspaceId: string,
       operatorId: string | null,
       conversationId: string,
-      from: { after: bigint } | { before: bigint | null },
+      from: HistoryPosition,
       limit: number,
-      changes?: Cursor | "start",
     ) {
       const result = await withWorkspace(db, workspaceId, async (tx) => {
         const found = await findConversation(tx, workspaceId, conversationId);
         if (found === null) return null;
         const unread = await isUnread(tx, workspaceId, conversationId, operatorId);
-        // Take the cursor before the newest page. A concurrent write may appear twice, but
-        // taking it after the page could skip a write that the page did not see.
-        const newest = "before" in from && from.before === null;
-        const [feed] =
-          changes === undefined && !newest
-            ? []
-            : await tx
-                .select({ generation: workspace.feedGeneration, seq: workspace.eventSeq })
-                .from(workspace)
-                .where(eq(workspace.id, workspaceId));
-        const resync = typeof changes === "object" && changes.generation !== feed?.generation;
-        const position =
-          changes !== undefined
-            ? typeof changes === "object" && !resync
-              ? changes.seq
-              : 0n
-            : "after" in from
-              ? from.after
-              : 0n;
-        const page =
-          changes === undefined && "before" in from
-            ? await listMessagesBefore(tx, workspaceId, conversationId, from.before, limit)
-            : await listConversationMessages(
-                tx,
-                workspaceId,
-                conversationId,
-                position,
-                limit,
-                changes !== undefined,
-              );
-        const sync =
-          feed === undefined
-            ? undefined
-            : {
-                cursor: formatCursor({
-                  generation: feed.generation,
-                  seq: newest ? feed.seq : (page.messages.at(-1)?.changeSeq ?? position),
-                }),
-                resync,
-              };
+        const page = await listConversationMessages(tx, workspaceId, conversationId, from, limit);
         const names = await authorNames(tx, workspaceId, page.messages);
         const pages = await visitorPages(tx, workspaceId, found.visitorId);
         const welcome = found.welcome
           ? await welcomeChat(tx, conversationId, founderPicture)
           : null;
         const receipts = await replyReceipts(tx, workspaceId, conversationId, found.visitorId);
-        return { found, unread, page, names, pages, welcome, receipts, sync };
+        return { found, unread, page, names, pages, welcome, receipts };
       });
       if (result === null) return null;
       const view = {
@@ -1398,7 +1354,7 @@ export function createInbox({
           ),
         ),
         hasMore: result.page.hasMore,
-        ...(result.sync === undefined ? {} : { sync: result.sync }),
+        ...(result.page.sync === undefined ? {} : { sync: result.page.sync }),
         visitorOnline: await visitorPresence.online(workspaceId, result.found.visitorId),
         visitorPages: result.pages.map((row) => ({
           ...row,
@@ -1655,15 +1611,12 @@ export function registerInboxRoutes(app: App, options: InboxOptions & { imageUrl
       c.get("memberWorkspaceId"),
       readerId(c.get("actor")),
       conversationId,
-      before === undefined
-        ? { after: BigInt(after) }
-        : { before: before === "end" ? null : BigInt(before) },
+      changesAfter !== undefined
+        ? { changesAfter: changesAfter === "0" ? null : parseCursor(changesAfter) }
+        : before !== undefined
+          ? { before: before === "end" ? null : BigInt(before) }
+          : { after: BigInt(after) },
       limit,
-      changesAfter === undefined
-        ? undefined
-        : changesAfter === "0"
-          ? "start"
-          : parseCursor(changesAfter),
     );
     if (result === null) return c.json(NOT_FOUND, 404);
     return c.json(result.view, 200);
