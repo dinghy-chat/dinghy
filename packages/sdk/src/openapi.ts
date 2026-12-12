@@ -82,11 +82,13 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** List conversations, newest activity first */
+    /** List conversations by activity, wait time or snooze end */
     get: {
       parameters: {
         query?: {
           status?: "open" | "closed";
+          /** @description Open conversations only. personal matches the operator’s waiting count. waiting includes teammates. Both list oldest waits first. snoozed lists earliest returns first. For these views use queueAt and id as beforeUpdatedAt and beforeId. */
+          queue?: "personal" | "waiting" | "snoozed";
           /** @description `me`: assigned to the signed-in operator. `none`: assigned to no one. Leave it out for all. An API key has no assignments, so it may pass `none` only. */
           assignee?: "me" | "none";
           /** @description A label's ID: only the conversations with that label. */
@@ -998,7 +1000,14 @@ export interface paths {
           };
           content: {
             "application/json": {
-              webhooks: components["schemas"]["Webhook"][];
+              webhooks: (components["schemas"]["Webhook"] & {
+                latestDelivery: {
+                  /** @enum {string} */
+                  status: "pending" | "sent" | "failed";
+                  at: string;
+                  lastStatus: number | null;
+                } | null;
+              })[];
             };
           };
         };
@@ -3144,7 +3153,7 @@ export interface paths {
     };
     /**
      * Support numbers for the last 7, 30 or 90 days
-     * @description Computed from the stored conversations and messages, for any member. A period runs from the start of the day, `days - 1` days ago, in `tz`, to now. Every number is about the conversations that started in it: a conversation's first reply time runs from the visitor's first message to the next reply from an operator or an API key, and `startedByTeam` counts those that an outbound message started, and `repliers` counts conversations by who sent that reply, and `fast` counts those whose first reply came within 5 minutes. `labels` counts them by the labels they have now. `previous` gives `started` and the first reply numbers for a period of the same length just before, which ends `days` days ago. A welcome chat on Dinghy Cloud counts nowhere.
+     * @description Computed from the stored conversations and messages, for any member. A period runs from the start of the day, `days - 1` days ago, in `tz`, to now. Every number is about the conversations that started in it: a conversation's first reply time runs from the visitor's first message to the next reply from an operator or an API key, and `startedByTeam` counts those that an outbound message started, and `repliers` counts conversations by who sent that reply, and `fast` counts those whose first reply came within 5 minutes. `withVisitor` is the denominator for first reply rates. `noReplyClosed` counts closed chats with a visitor message but no first reply. `automated` counts first replies by API keys. `labels` counts them by the labels they have now. `previous` gives `started` and the first reply numbers for a period of the same length just before, which ends `days` days ago. A welcome chat on Dinghy Cloud counts nowhere.
      */
     get: {
       parameters: {
@@ -3171,6 +3180,10 @@ export interface paths {
              *       "days": 7,
              *       "timeZone": "Europe/Paris",
              *       "started": 12,
+             *       "asOf": "2026-11-08T12:00:00Z",
+             *       "withVisitor": 12,
+             *       "noReplyClosed": 0,
+             *       "automated": 0,
              *       "startedByTeam": 2,
              *       "closed": 9,
              *       "answered": 11,
@@ -3180,6 +3193,7 @@ export interface paths {
              *         "fast": 8
              *       },
              *       "previous": {
+             *         "withVisitor": 9,
              *         "started": 9,
              *         "firstReply": {
              *           "medianSeconds": 180,
@@ -7589,7 +7603,7 @@ export interface paths {
         };
       };
     };
-    /** Replace the business hours. Outside these hours the widget shows the away message and when the team is back, and asks for an email: before the first message, or after it for a visitor who has chatted. Sites show it within 5 minutes. Owners, admins and Full access (`setup`) API keys only */
+    /** Replace the business hours. Outside these hours the widget shows the away message and when the team is back. If email delivery is available, it asks for an address before the first message or after it for a returning visitor. Sites show it within 5 minutes. Owners, admins and Full access (`setup`) API keys only */
     put: {
       parameters: {
         query?: never;
@@ -7865,6 +7879,8 @@ export interface components {
       hours: {
         timeZone: string;
         week: components["schemas"]["BusinessWeek"];
+        /** @description Dates closed all day in the workspace time zone, overriding the weekly hours. */
+        holidays?: string[];
       } | null;
     };
     BusinessWeek: {
@@ -8075,6 +8091,8 @@ export interface components {
       /** @enum {string} */
       status: "open" | "closed";
       updatedAt: string;
+      waitingSince?: string;
+      queueAt?: string;
       assigneeOperatorId: string | null;
       startedPage: string | null;
       /** @enum {string} */
@@ -8480,6 +8498,11 @@ export interface components {
       days: number;
       timeZone: string;
       started: number;
+      /** Format: date-time */
+      asOf: string;
+      withVisitor: number;
+      noReplyClosed: number;
+      automated: number;
       startedByTeam: number;
       closed: number;
       answered: number;
@@ -8489,6 +8512,7 @@ export interface components {
         fast: number;
       };
       previous: {
+        withVisitor: number;
         started: number;
         firstReply: {
           medianSeconds: number | null;
@@ -8861,6 +8885,7 @@ export interface components {
       /** @enum {string} */
       status: "draft" | "live" | "paused" | "ended";
       version: number;
+      savedByName: string | null;
       definition: components["schemas"]["CampaignDefinition"];
       totals: {
         entered: number;
@@ -9275,6 +9300,7 @@ export interface components {
       )[];
     };
     CampaignResults: {
+      waitingNow: number;
       days: {
         entered: number;
         sent: number;
@@ -9345,6 +9371,7 @@ export interface components {
         userId: string | null;
         conversationId: string | null;
         waitingSince: string | null;
+        assigneeOperatorId?: string | null;
       } | null;
     };
     GetStarted: {
@@ -9418,6 +9445,17 @@ export interface components {
         }
       | {
           /** @enum {string} */
+          action: "handoff";
+          /** @description 1 to 100 conversation IDs. A repeated ID counts once. */
+          conversationIds: string[];
+          /** Format: uuid */
+          operatorId: string | null;
+          note: string;
+          /** Format: uuid */
+          clientId: string;
+        }
+      | {
+          /** @enum {string} */
           action: "label";
           /** @description 1 to 100 conversation IDs. A repeated ID counts once. */
           conversationIds: string[];
@@ -9442,6 +9480,7 @@ export interface components {
       email: string;
       /** @enum {string} */
       role: "owner" | "admin" | "member";
+      away: boolean;
       pictureUrl: string | null;
       /** @enum {string} */
       twoFactor: "off" | "on" | "removal_requested";
@@ -9491,6 +9530,8 @@ export interface components {
       hours: {
         timeZone: string;
         week: components["schemas"]["BusinessWeek"];
+        /** @description Dates closed all day in the workspace time zone, overriding the weekly hours. */
+        holidays?: string[];
       } | null;
     };
     WidgetSettings: {
@@ -9570,6 +9611,8 @@ export interface components {
       enabled: boolean;
       timeZone: string;
       week: components["schemas"]["BusinessWeek"];
+      /** @description Dates closed all day in the workspace time zone, overriding the weekly hours. */
+      holidays?: string[];
     } | null;
     AlertSettings: {
       email: boolean;

@@ -26,6 +26,7 @@ import type { Outbox } from "./outbox.ts";
 import { composerPicks, mentionsIn } from "./picker.tsx";
 import { Confirm } from "./popup.tsx";
 import { hasReceipt, receiptOf } from "./receipts.tsx";
+import { SaveReplyDialog } from "./saved-replies.tsx";
 import { useShortcuts } from "./shortcuts.tsx";
 import { ThreadSkeleton } from "./skeleton.tsx";
 import { type StagedFile, StagedFiles } from "./staged-files.tsx";
@@ -105,6 +106,7 @@ export function Thread({
   onLabelAdded,
   replying,
   mayDeleteAnyone,
+  setupHint,
   emailAvailable,
   readOnly,
   suspended,
@@ -148,6 +150,7 @@ export function Thread({
   replying: string | null;
   /** An admin of a writable workspace: deletes the conversation and anyone's message in it. */
   mayDeleteAnyone: boolean;
+  setupHint: React.ReactNode;
   /** This server sends email, so a transcript can go. */
   emailAvailable: boolean;
   /** The subscription ended: replies are off, except text in the welcome chat. */
@@ -501,6 +504,13 @@ export function Thread({
             onCancel={() => change.setConfirming(false)}
           />
         )}
+        {actions.replyDraft !== null && (
+          <SaveReplyDialog
+            api={api}
+            source={{ kind: "message", body: actions.replyDraft }}
+            onClose={() => actions.setReplyDraft(null)}
+          />
+        )}
         {deleting !== null && (
           <Confirm
             title={t("messageDeleteTitle")}
@@ -518,9 +528,19 @@ export function Thread({
             onClose={() => setInfo(null)}
           />
         )}
+        {conversation.visitor.isTest && setupHint}
         {conversation.visitor.blocked && (
           <p className="replying blocked" role="status">
-            {t("blockedNote")}
+            {t("blockedNote")}{" "}
+            {!readOnly && !suspended && (
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => void change.setBlocked(false)}
+              >
+                {t("undoBlock")}
+              </button>
+            )}
           </p>
         )}
         {replying !== null && (

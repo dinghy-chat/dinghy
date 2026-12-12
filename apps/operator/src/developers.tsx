@@ -4,6 +4,7 @@ import {
   type ApiKey,
   type ApiKeyPermission,
   type KeyAccess,
+  type ListedWebhook,
   WEBHOOK_EVENTS,
   type Webhook,
   type WebhookDelivery,
@@ -21,8 +22,8 @@ import { ListSkeleton } from "./skeleton.tsx";
 import { plural, type TextId, t } from "./text.ts";
 import { toast } from "./toast.tsx";
 import {
-  AddForm,
   CopyField,
+  DeleteButton,
   ErrorNote,
   Field,
   FormDialog,
@@ -38,26 +39,33 @@ const MAX_WEBHOOKS = 5;
 const API_KEY_NAME_MAX_LENGTH = 60;
 const WEBHOOK_URL_MAX_LENGTH = 2000;
 
-const EVENT_TEXT: Record<WebhookEvent, TextId> = {
-  "conversation.created": "webhookEventCreated",
-  "message.created": "webhookEventMessage",
-  "message.updated": "webhookEventEdited",
-  "message.deleted": "webhookEventDeleted",
-  "conversation.closed": "webhookEventClosed",
-  "conversation.reopened": "webhookEventReopened",
-  "conversation.assigned": "webhookEventAssigned",
-  "conversation.handoff": "webhookEventHandoff",
-  "conversation.given_back": "webhookEventGivenBack",
-  "conversation.labeled": "webhookEventLabeled",
-  "draft.change_requested": "webhookEventChangeRequested",
-  "outbound_message.sent": "webhookEventOutboundSent",
-  "outbound_message.delivered": "webhookEventOutboundDelivered",
-  "outbound_message.read": "webhookEventOutboundRead",
-  "outbound_message.clicked": "webhookEventOutboundClicked",
-  "outbound_message.replied": "webhookEventOutboundReplied",
-  "outbound_message.dismissed": "webhookEventOutboundDismissed",
-  "outbound_message.cancelled": "webhookEventOutboundCancelled",
-  "outbound_message.expired": "webhookEventOutboundExpired",
+const EVENT_GROUPS = [
+  "webhookConversations",
+  "webhookMessages",
+  "webhookBots",
+  "webhookOutbound",
+] as const;
+type EventGroup = (typeof EVENT_GROUPS)[number];
+const EVENT_DETAILS: Record<WebhookEvent, [EventGroup, TextId]> = {
+  "conversation.created": ["webhookConversations", "webhookEventCreated"],
+  "conversation.closed": ["webhookConversations", "webhookEventClosed"],
+  "conversation.reopened": ["webhookConversations", "webhookEventReopened"],
+  "conversation.assigned": ["webhookConversations", "webhookEventAssigned"],
+  "conversation.labeled": ["webhookConversations", "webhookEventLabeled"],
+  "message.created": ["webhookMessages", "webhookEventMessage"],
+  "message.updated": ["webhookMessages", "webhookEventEdited"],
+  "message.deleted": ["webhookMessages", "webhookEventDeleted"],
+  "conversation.handoff": ["webhookBots", "webhookEventHandoff"],
+  "conversation.given_back": ["webhookBots", "webhookEventGivenBack"],
+  "draft.change_requested": ["webhookBots", "webhookEventChangeRequested"],
+  "outbound_message.sent": ["webhookOutbound", "webhookEventOutboundSent"],
+  "outbound_message.delivered": ["webhookOutbound", "webhookEventOutboundDelivered"],
+  "outbound_message.read": ["webhookOutbound", "webhookEventOutboundRead"],
+  "outbound_message.clicked": ["webhookOutbound", "webhookEventOutboundClicked"],
+  "outbound_message.replied": ["webhookOutbound", "webhookEventOutboundReplied"],
+  "outbound_message.dismissed": ["webhookOutbound", "webhookEventOutboundDismissed"],
+  "outbound_message.cancelled": ["webhookOutbound", "webhookEventOutboundCancelled"],
+  "outbound_message.expired": ["webhookOutbound", "webhookEventOutboundExpired"],
 };
 
 const DELIVERY_TEXT: Record<WebhookDelivery["status"], TextId> = {
@@ -91,10 +99,12 @@ function madeLine(key: ApiKey): string {
 /** A key's or an app's row: its mark, name, access, who made it and when it was last used. */
 function KeyItem({
   apiKey,
+  paused,
   tools,
   children,
 }: {
   apiKey: ApiKey;
+  paused: boolean;
   tools: ReactNode;
   children?: ReactNode;
 }) {
@@ -111,6 +121,7 @@ function KeyItem({
         <strong className="item-name">{apiKey.name}</strong>
         <span className="item-line">
           <span className="lvl">{t(LEVEL_LABEL[apiKey.level])}</span>
+          {paused && <span className="chip warn">{t("botsPausedTag")}</span>}
           <span>{accessLine(apiKey)}</span>
           <span className="sep" aria-hidden="true">
             ·
@@ -283,7 +294,56 @@ function PermissionsDialog({
       }
       onClose={onClose}
     >
-      <AccessFields access={access} hasLevel={!app} onChange={setAccess} />
+      <div className="dialog-fields">
+        <AccessFields access={access} hasLevel={!app} onChange={setAccess} />
+      </div>
+    </FormDialog>
+  );
+}
+
+type CreatedKey = { id: string; name: string; token: string };
+
+function NewKeyDialog({
+  api,
+  onCreated,
+  onClose,
+}: {
+  api: WorkspaceApi;
+  onCreated(key: CreatedKey): void;
+  onClose(): void;
+}) {
+  const [name, setName] = useState("");
+  const [access, setAccess] = useState<KeyAccess>(NEW_KEY_ACCESS);
+  const { busy, failure, run } = useAction(() => {});
+  return (
+    <FormDialog
+      title={t("apiKeyNew")}
+      failure={failure}
+      submitLabel={t("apiKeyCreate")}
+      submitDisabled={busy || name.trim() === ""}
+      onSubmit={(close) =>
+        void run(async () => {
+          const key = await api.createApiKey(name.trim(), access);
+          onCreated({ id: key.id, name: key.name, token: key.token });
+          close();
+        })
+      }
+      onClose={onClose}
+    >
+      <div className="dialog-fields">
+        <Field
+          data-autofocus
+          label={t("apiKeyName")}
+          hint={t("apiKeyNameHint")}
+          placeholder={t("apiKeyNamePlaceholder")}
+          maxLength={API_KEY_NAME_MAX_LENGTH}
+          required
+          autoComplete="off"
+          value={name}
+          onChange={setName}
+        />
+        <AccessFields access={access} hasLevel onChange={setAccess} />
+      </div>
     </FormDialog>
   );
 }
@@ -306,19 +366,16 @@ function KeyTools({
       <button
         type="button"
         className="pill small"
+        aria-haspopup="dialog"
         aria-label={t("apiKeyPermissionsOf", { name: apiKey.name })}
         onClick={onEdit}
       >
         {t("apiKeyPermissions")}
       </button>
-      <button
-        type="button"
-        className="pill small danger-soft"
-        aria-label={t(app ? "appDisconnectLabel" : "apiKeyRevokeLabel", { name: apiKey.name })}
+      <DeleteButton
+        label={t(app ? "appDisconnectLabel" : "apiKeyRevokeLabel", { name: apiKey.name })}
         onClick={onRevoke}
-      >
-        {t(app ? "appDisconnect" : "apiKeyRevoke")}
-      </button>
+      />
     </>
   );
 }
@@ -330,34 +387,23 @@ function KeyTools({
 function KeysSection({
   api,
   keys,
+  paused,
   source,
 }: {
   api: WorkspaceApi;
   keys: LoadedKeys;
+  paused: boolean;
   source: ApiKey["source"];
 }) {
   const app = source === "oauth";
-  const [name, setName] = useState("");
-  const [access, setAccess] = useState<KeyAccess>(NEW_KEY_ACCESS);
   // The new key's token, shown once in the key's own row.
-  const [made, setMade] = useState<{ id: string; name: string; token: string } | null>(null);
-  const { busy, failure, setFailure, run: act } = useAction(keys.reload);
+  const [made, setMade] = useState<CreatedKey | null>(null);
+  const { busy, failure, run: act } = useAction(keys.reload);
   const [revoking, setRevoking] = useState<ApiKey | null>(null);
   const [editing, setEditing] = useState<ApiKey | null>(null);
   // The new key's form shows only once the owner asks for it.
   const [adding, setAdding] = useState(false);
 
-  const resetForm = () => {
-    setAdding(false);
-    setName("");
-    setAccess(NEW_KEY_ACCESS);
-  };
-  const create = () =>
-    act(async () => {
-      const { token, ...key } = await api.createApiKey(name.trim(), access);
-      setMade({ id: key.id, name: key.name, token });
-      resetForm();
-    });
   const revoke = (key: ApiKey) =>
     act(async () => {
       await api.revokeApiKey(key.id);
@@ -376,6 +422,7 @@ function KeysSection({
     <button
       type="button"
       className="pill dark"
+      aria-haspopup="dialog"
       onClick={() => {
         setMade(null);
         setAdding(true);
@@ -389,7 +436,7 @@ function KeysSection({
     <Section
       title={t(app ? "appsTitle" : "apiKeysTitle")}
       help={t(app ? "appsHelp" : "apiKeysHelp")}
-      action={app || adding ? undefined : newKey}
+      action={app ? undefined : newKey}
     >
       {list.length === 0 && keys.data !== null ? (
         <p className="sec-empty">{t(app ? "appsNone" : "apiKeysNone")}</p>
@@ -399,6 +446,7 @@ function KeysSection({
             <KeyItem
               key={key.id}
               apiKey={key}
+              paused={paused}
               tools={
                 <KeyTools
                   apiKey={key}
@@ -419,30 +467,14 @@ function KeysSection({
         </ul>
       )}
       {adding && (
-        <AddForm
-          isOpen
-          newLabel={t("apiKeyNew")}
-          submitLabel={t("apiKeyCreate")}
-          canSubmit={!busy && name.trim() !== ""}
-          onOpen={() => setAdding(true)}
-          onCancel={() => {
-            resetForm();
-            setFailure(null);
+        <NewKeyDialog
+          api={api}
+          onCreated={(key) => {
+            setMade(key);
+            keys.reload();
           }}
-          onSubmit={() => void create()}
-        >
-          <Field
-            label={t("apiKeyName")}
-            hint={t("apiKeyNameHint")}
-            placeholder={t("apiKeyNamePlaceholder")}
-            maxLength={API_KEY_NAME_MAX_LENGTH}
-            required
-            autoComplete="off"
-            value={name}
-            onChange={setName}
-          />
-          <AccessFields access={access} hasLevel onChange={setAccess} />
-        </AddForm>
+          onClose={() => setAdding(false)}
+        />
       )}
       <ErrorNote text={failure ?? keys.failure} />
       {editing !== null && (
@@ -467,7 +499,7 @@ function KeysSection({
   );
 }
 
-/** The checkboxes that pick a new webhook's events. Nothing is saved until the form is sent. */
+/** Selection and expansion are independent. Changing a category keeps the API's event order. */
 function EventPicker({
   events,
   onChange,
@@ -475,28 +507,78 @@ function EventPicker({
   events: WebhookEvent[];
   onChange(events: WebhookEvent[]): void;
 }) {
+  const [expanded, setExpanded] = useState<EventGroup[]>([]);
+  const all = events.length === WEBHOOK_EVENTS.length;
+  const choose = (kinds: WebhookEvent[], checked: boolean) =>
+    onChange(
+      WEBHOOK_EVENTS.filter((kind) => (kinds.includes(kind) ? checked : events.includes(kind))),
+    );
   return (
-    <fieldset className="events">
-      <legend>{t("webhookEvents")}</legend>
-      {WEBHOOK_EVENTS.map((kind) => (
-        <label className="event-option" key={kind}>
-          <input
-            type="checkbox"
-            checked={events.includes(kind)}
-            onChange={(event) =>
-              onChange(
-                event.target.checked
-                  ? WEBHOOK_EVENTS.filter((one) => one === kind || events.includes(one))
-                  : events.filter((one) => one !== kind),
-              )
-            }
-          />
-          <span className="event-text">
-            {t(EVENT_TEXT[kind])}
-            <code>{kind}</code>
-          </span>
-        </label>
-      ))}
+    <fieldset className="events" aria-label={t("webhookEvents")}>
+      <legend>
+        {t("webhookEvents")}
+        <button
+          type="button"
+          className="link event-all"
+          onClick={() => onChange(all ? [] : [...WEBHOOK_EVENTS])}
+        >
+          {t(all ? "webhookClearAll" : "selectAll")}
+        </button>
+      </legend>
+      <div className="event-groups">
+        {EVENT_GROUPS.map((group) => {
+          const kinds = WEBHOOK_EVENTS.filter((kind) => EVENT_DETAILS[kind][0] === group);
+          const count = kinds.filter((kind) => events.includes(kind)).length;
+          const open = expanded.includes(group);
+          return (
+            <div className="event-group" key={group}>
+              <div className="event-head">
+                <label className="event-option">
+                  <input
+                    type="checkbox"
+                    aria-label={t(group)}
+                    ref={(box) => {
+                      if (box) box.indeterminate = count > 0 && count < kinds.length;
+                    }}
+                    checked={count === kinds.length}
+                    onChange={(event) => choose(kinds, event.target.checked)}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="event-expand"
+                  aria-expanded={open}
+                  onClick={() =>
+                    setExpanded(
+                      open ? expanded.filter((one) => one !== group) : [...expanded, group],
+                    )
+                  }
+                >
+                  {t(group)}
+                  <span className="event-count">
+                    {count} / {kinds.length}
+                  </span>
+                  <Icon name="chevron" size={15} />
+                </button>
+              </div>
+              {open &&
+                kinds.map((kind) => (
+                  <label className="event-option" key={kind}>
+                    <input
+                      type="checkbox"
+                      checked={events.includes(kind)}
+                      onChange={(event) => choose([kind], event.target.checked)}
+                    />
+                    <span className="event-text">
+                      {t(EVENT_DETAILS[kind][1])}
+                      <code>{kind}</code>
+                    </span>
+                  </label>
+                ))}
+            </div>
+          );
+        })}
+      </div>
     </fieldset>
   );
 }
@@ -564,7 +646,15 @@ function DeliveryItem({ row, onReplay }: { row: WebhookDelivery; onReplay(): voi
   );
 }
 
-function Deliveries({ api, webhookId }: { api: WorkspaceApi; webhookId: string }) {
+function Deliveries({
+  api,
+  webhookId,
+  onReplay,
+}: {
+  api: WorkspaceApi;
+  webhookId: string;
+  onReplay(): void;
+}) {
   const deliveries = useLoad(() => api.webhookDeliveries(webhookId), [api, webhookId]);
   const [failure, setFailure] = useState<TextId | null>(null);
   const rows = deliveries.data?.deliveries ?? null;
@@ -574,6 +664,7 @@ function Deliveries({ api, webhookId }: { api: WorkspaceApi; webhookId: string }
       () => {
         toast("deliveryReplayDone");
         deliveries.reload();
+        onReplay();
       },
       (error: unknown) => setFailure(failureText(error, {})),
     );
@@ -595,19 +686,18 @@ function Deliveries({ api, webhookId }: { api: WorkspaceApi; webhookId: string }
 
 type Asking = { kind: "rotate" | "delete"; hook: Webhook } | null;
 
-/** A webhook's events, which Save changes, and its actions: test, deliveries, new secret, delete. */
-function WebhookEdit({
+/** Actions that use the saved webhook, even while the operator chooses events. */
+function WebhookActions({
+  onReplay,
   api,
   hook,
-  onChanged,
   onAsk,
 }: {
   api: WorkspaceApi;
   hook: Webhook;
-  onChanged(hook: Webhook): void;
+  onReplay(): void;
   onAsk(asking: Asking): void;
 }) {
-  const [events, setEvents] = useState<WebhookEvent[]>(hook.events);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [failure, setFailure] = useState<TextId | null>(null);
   const [showing, setShowing] = useState(false);
@@ -620,24 +710,9 @@ function WebhookEdit({
       setFailure(failureText(error, { 400: "webhookBadUrl" }));
     }
   };
-  const isChanged = events.join() !== hook.events.join();
   return (
-    <div className="hook-edit">
-      <EventPicker events={events} onChange={setEvents} />
+    <>
       <div className="hook-actions">
-        <button
-          type="button"
-          className="pill dark small"
-          disabled={!isChanged || events.length === 0}
-          onClick={() =>
-            void run(async () => {
-              onChanged(await api.changeWebhook(hook.id, { events }));
-              toast("saved");
-            })
-          }
-        >
-          {t("save")}
-        </button>
         <button
           type="button"
           className="pill small"
@@ -667,14 +742,10 @@ function WebhookEdit({
         >
           {t("webhookRotate")}
         </button>
-        <button
-          type="button"
-          className="pill small danger-soft"
-          aria-label={t("webhookDeleteLabel", { url: hook.url })}
+        <DeleteButton
+          label={t("webhookDeleteLabel", { url: hook.url })}
           onClick={() => onAsk({ kind: "delete", hook })}
-        >
-          {t("webhookDelete")}
-        </button>
+        />
       </div>
       {result !== null && (
         <p className={result.ok ? "note" : "bad"} role="status">
@@ -684,11 +755,77 @@ function WebhookEdit({
       <ErrorNote text={failure} />
       {showing && (
         <>
-          <Deliveries api={api} webhookId={hook.id} />
+          <Deliveries api={api} webhookId={hook.id} onReplay={onReplay} />
           <p className="hint">{t("deliveriesNote")}</p>
         </>
       )}
-    </div>
+    </>
+  );
+}
+
+function WebhookDialog({
+  api,
+  hook,
+  onReplay,
+  onAsk,
+  onSave,
+  onClose,
+}: {
+  api: WorkspaceApi;
+  hook: Webhook | null;
+  onReplay(): void;
+  onAsk(asking: Asking): void;
+  onSave(url: string, events: WebhookEvent[]): Promise<void>;
+  onClose(): void;
+}) {
+  const [url, setUrl] = useState(hook?.url ?? "");
+  const [events, setEvents] = useState<WebhookEvent[]>(hook?.events ?? [...WEBHOOK_EVENTS]);
+  const { busy, failure, run } = useAction(() => {}, { 400: "webhookBadUrl", 409: "webhookLimit" });
+  return (
+    <FormDialog
+      title={t(hook === null ? "webhookNew" : "webhookEditTitle")}
+      failure={failure}
+      submitLabel={t(hook === null ? "webhookAdd" : "save")}
+      submitDisabled={
+        busy ||
+        url.trim() === "" ||
+        events.length === 0 ||
+        (events.length === hook?.events.length &&
+          events.every((kind) => hook.events.includes(kind)))
+      }
+      onSubmit={(close) =>
+        void run(async () => {
+          await onSave(url.trim(), events);
+          close();
+        })
+      }
+      onClose={onClose}
+    >
+      <div className="dialog-fields">
+        {hook === null ? (
+          <Field
+            data-autofocus
+            label={t("webhookUrl")}
+            hint={t("webhookUrlHint")}
+            type="url"
+            inputMode="url"
+            autoComplete="off"
+            spellCheck={false}
+            required
+            maxLength={WEBHOOK_URL_MAX_LENGTH}
+            value={url}
+            onChange={setUrl}
+          />
+        ) : (
+          <>
+            <strong className="hook-url">{hook.url}</strong>
+            <WebhookActions api={api} hook={hook} onReplay={onReplay} onAsk={onAsk} />
+          </>
+        )}
+        <EventPicker events={events} onChange={setEvents} />
+        {hook === null && <p className="hint">{t("webhookVerifyNote")}</p>}
+      </div>
+    </FormDialog>
   );
 }
 
@@ -697,14 +834,14 @@ function WebhookItem({
   api,
   hook,
   onChanged,
-  onAsk,
+  onEdit,
 }: {
   api: WorkspaceApi;
-  hook: Webhook;
+  hook: ListedWebhook;
   onChanged(hook: Webhook): void;
-  onAsk(asking: Asking): void;
+  onEdit(): void;
 }) {
-  const [isEditing, setIsEditing] = useState(false);
+  const latest = hook.latestDelivery;
   const [failure, setFailure] = useState<TextId | null>(null);
   return (
     <li className="item-row hook">
@@ -715,6 +852,19 @@ function WebhookItem({
         <strong className="item-name" title={hook.url}>
           {bare(hook.url)}
         </strong>
+        <span className="item-line">
+          {latest === null ? (
+            t("deliveriesNone")
+          ) : (
+            <>
+              <span className={latest.status === "failed" ? "chip warn" : "chip"}>
+                {t(DELIVERY_TEXT[latest.status])}
+              </span>
+              <time dateTime={latest.at}>{when(latest.at)}</time>
+              {latest.lastStatus !== null && <span>{`HTTP ${latest.lastStatus}`}</span>}
+            </>
+          )}
+        </span>
         <span className="item-line">
           <EventsSummary events={hook.events} />
           {hook.createdBy !== null && (
@@ -749,15 +899,14 @@ function WebhookItem({
         <button
           type="button"
           className="pill small"
-          aria-expanded={isEditing}
+          aria-haspopup="dialog"
           aria-label={t("webhookEditLabel", { url: hook.url })}
-          onClick={() => setIsEditing((current) => !current)}
+          onClick={onEdit}
         >
           {t("webhookEdit")}
         </button>
       </div>
       <ErrorNote text={failure} />
-      {isEditing && <WebhookEdit api={api} hook={hook} onChanged={onChanged} onAsk={onAsk} />}
     </li>
   );
 }
@@ -765,34 +914,20 @@ function WebhookItem({
 /** Owners and admins send the workspace's events to their own servers. */
 function WebhooksSection({ api }: { api: WorkspaceApi }) {
   const loaded = useLoad(() => api.webhooks(), [api]);
-  const [url, setUrl] = useState("");
-  const [events, setEvents] = useState<WebhookEvent[]>([...WEBHOOK_EVENTS]);
+  const [editing, setEditing] = useState<Webhook | "new" | null>(null);
   const [secret, setSecret] = useState<{ url: string; secret: string } | null>(null);
-  const {
-    busy,
-    failure,
-    setFailure,
-    run: act,
-  } = useAction(loaded.reload, {
-    400: "webhookBadUrl",
-    409: "webhookLimit",
-  });
+  const { busy, failure, setFailure, run: act } = useAction(loaded.reload);
   const [asking, setAsking] = useState<Asking>(null);
-  // The new webhook's form shows only once the owner asks for it.
-  const [adding, setAdding] = useState(false);
   const hooks = loaded.data?.webhooks ?? [];
-
-  const closeForm = () => {
-    setAdding(false);
-    setUrl("");
-    setEvents([...WEBHOOK_EVENTS]);
-  };
-  const add = () =>
-    act(async () => {
-      const made = await api.createWebhook(url.trim(), events);
-      setSecret({ url: made.url, secret: made.secret });
-      closeForm();
-    });
+  const changed = (updated: Webhook) =>
+    loaded.setData(
+      (current) =>
+        current && {
+          webhooks: current.webhooks.map((one) =>
+            one.id === updated.id ? { ...one, ...updated } : one,
+          ),
+        },
+    );
 
   const confirmAsked = (current: NonNullable<Asking>) =>
     act(async () => {
@@ -804,6 +939,7 @@ function WebhooksSection({ api }: { api: WorkspaceApi }) {
         if (secret?.url === current.hook.url) setSecret(null);
       }
       setAsking(null);
+      setEditing(null);
     });
 
   const isFull = hooks.length >= MAX_WEBHOOKS;
@@ -811,9 +947,10 @@ function WebhooksSection({ api }: { api: WorkspaceApi }) {
     <button
       type="button"
       className="pill"
+      aria-haspopup="dialog"
       onClick={() => {
         setSecret(null);
-        setAdding(true);
+        setEditing("new");
       }}
     >
       <Icon name="plusBold" size={14} />
@@ -824,7 +961,7 @@ function WebhooksSection({ api }: { api: WorkspaceApi }) {
     <Section
       title={t("webhooksTitle")}
       help={t("webhooksHelp")}
-      action={isFull || adding ? undefined : newHook}
+      action={isFull ? undefined : newHook}
     >
       {hooks.length === 0 && loaded.data !== null ? (
         <p className="sec-empty">{t("webhooksNone")}</p>
@@ -835,18 +972,8 @@ function WebhooksSection({ api }: { api: WorkspaceApi }) {
               key={hook.id}
               api={api}
               hook={hook}
-              onAsk={setAsking}
-              // From the latest list, so two saves that finish together both show.
-              onChanged={(changed) =>
-                loaded.setData(
-                  (current) =>
-                    current && {
-                      webhooks: current.webhooks.map((one) =>
-                        one.id === changed.id ? changed : one,
-                      ),
-                    },
-                )
-              }
+              onEdit={() => setEditing(hook)}
+              onChanged={changed}
             />
           ))}
         </ul>
@@ -859,36 +986,29 @@ function WebhooksSection({ api }: { api: WorkspaceApi }) {
         />
       )}
       {isFull && <StatusNote text="webhookLimit" />}
-      {adding && !isFull && (
-        <AddForm
-          isOpen
-          newLabel={t("webhookNew")}
-          submitLabel={t("webhookAdd")}
-          canSubmit={!busy && url.trim() !== "" && events.length > 0}
-          onOpen={() => setAdding(true)}
-          onCancel={() => {
-            closeForm();
+      {editing !== null && (
+        <WebhookDialog
+          api={api}
+          hook={editing === "new" ? null : editing}
+          onReplay={loaded.reload}
+          onAsk={(question) => {
             setFailure(null);
+            setAsking(question);
           }}
-          onSubmit={() => void add()}
-        >
-          <Field
-            label={t("webhookUrl")}
-            hint={t("webhookUrlHint")}
-            type="url"
-            inputMode="url"
-            autoComplete="off"
-            spellCheck={false}
-            required
-            maxLength={WEBHOOK_URL_MAX_LENGTH}
-            value={url}
-            onChange={setUrl}
-          />
-          <EventPicker events={events} onChange={setEvents} />
-          <p className="hint">{t("webhookVerifyNote")}</p>
-        </AddForm>
+          onSave={async (url, events) => {
+            if (editing === "new") {
+              const made = await api.createWebhook(url, events);
+              setSecret({ url: made.url, secret: made.secret });
+              loaded.reload();
+            } else {
+              changed(await api.changeWebhook(editing.id, { events }));
+              toast("saved");
+            }
+          }}
+          onClose={() => setEditing(null)}
+        />
       )}
-      <ErrorNote text={failure ?? loaded.failure} />
+      <ErrorNote text={loaded.failure} />
       {asking !== null && (
         <Confirm
           title={t(asking.kind === "rotate" ? "webhookRotateTitle" : "webhookDeleteTitle", {
@@ -899,7 +1019,9 @@ function WebhooksSection({ api }: { api: WorkspaceApi }) {
           disabled={busy}
           onConfirm={() => void confirmAsked(asking)}
           onCancel={() => setAsking(null)}
-        />
+        >
+          <ErrorNote text={failure} />
+        </Confirm>
       )}
     </Section>
   );
@@ -988,16 +1110,21 @@ export function DevelopersPage({
   onBotsPaused: ((paused: boolean) => void) | null;
 }) {
   const keys = useLoad(() => api.apiKeys(), [api]);
+  const setupFirst = !botsPaused && keys.data?.apiKeys.length === 0;
+  const status = (
+    <BotsStatus
+      keys={keys.data?.apiKeys ?? null}
+      paused={botsPaused}
+      pausedBy={botsPausedBy}
+      onChange={onBotsPaused}
+    />
+  );
   return (
     <Page title={t("pageDevelopers")} context={t("developersContext")}>
-      <BotsStatus
-        keys={keys.data?.apiKeys ?? null}
-        paused={botsPaused}
-        pausedBy={botsPausedBy}
-        onChange={onBotsPaused}
-      />
-      <KeysSection api={api} keys={keys} source="oauth" />
-      <KeysSection api={api} keys={keys} source="static" />
+      {!setupFirst && status}
+      <KeysSection api={api} keys={keys} paused={botsPaused} source="static" />
+      <KeysSection api={api} keys={keys} paused={botsPaused} source="oauth" />
+      {setupFirst && status}
       <WebhooksSection api={api} />
     </Page>
   );

@@ -1,6 +1,6 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { and, eq } from "drizzle-orm";
-import { BULK_MAX } from "../../../packages/widget/src/shared.ts";
+import { BULK_MAX, MESSAGE_MAX } from "../../../packages/widget/src/shared.ts";
 import { SESSION } from "./api-security.ts";
 import type { App } from "./app.ts";
 import { type ConversationRow, findConversations } from "./conversation-rows.ts";
@@ -15,10 +15,16 @@ import {
   NOT_FOUND,
   ROLE_WRITE_ERRORS,
 } from "./errors.ts";
+import { waitingSince } from "./inbox-queries.ts";
 import { setLabel } from "./labels.ts";
 import { type Live, OPERATORS } from "./live.ts";
 import { closedFailure, OPEN_WHILE_CLOSED, WORKSPACE_PREFIX, workspaceParams } from "./member.ts";
-import { lockWorkspace, markConversationsRead, setConversationStatus } from "./messages.ts";
+import {
+  appendMessage,
+  lockWorkspace,
+  markConversationsRead,
+  setConversationStatus,
+} from "./messages.ts";
 import { deleteConversations } from "./moderation.ts";
 import { allowed, assignIn, isActiveMember, NOT_A_MEMBER } from "./team.ts";
 
@@ -44,6 +50,13 @@ const BulkRequest = z
       action: z.literal("assign"),
       conversationIds: Ids,
       operatorId: z.uuid().nullable().openapi({ description: "A member, or null for nobody" }),
+    }),
+    z.strictObject({
+      action: z.literal("handoff"),
+      conversationIds: Ids,
+      operatorId: z.uuid().nullable(),
+      note: z.string().trim().max(MESSAGE_MAX),
+      clientId: z.uuid(),
     }),
     z.strictObject({ action: z.literal("label"), conversationIds: Ids, labelId: z.uuid() }),
     z.strictObject({ action: z.literal("mark_read"), conversationIds: Ids }),
@@ -72,8 +85,8 @@ const bulkRoute = createRoute({
   ...OPEN_WHILE_CLOSED,
   path: `${WORKSPACE_PREFIX}/{workspaceId}/conversations/bulk`,
   security: SESSION,
-  summary: "Close, assign, label, mark read or delete several conversations",
-  description: `Each conversation changes as the single action would, with its own event, so webhooks and alerts behave as if done one by one. They change in transactions of ${BATCH}, so a failure partway keeps the batches before it. \`mark_read\` reads each one up to its newest message, for the signed-in operator, and is the only action a read-only or suspended workspace allows. \`delete\` is for owners and admins, and answers 403 for a member. There is no bulk reply.`,
+  summary: "Close, assign, hand off, label, mark read or delete several conversations",
+  description: `Each conversation changes as the single action would, with its own event, so webhooks and alerts behave as if done one by one. They change in transactions of ${BATCH}, so a failure partway keeps the batches before it. \`mark_read\` reads each one up to its newest message, for the signed-in operator, and is the only action a read-only or suspended workspace allows. \`delete\` is for owners and admins, and answers 403 for a member. A handoff changes only conversations assigned to the caller that still wait for a reply. Its optional note is private. There is no bulk reply.`,
   request: { params: workspaceParams, body: jsonBody(BulkRequest) },
   responses: {
     200: jsonAnswer("A result for each conversation", BulkResults),
@@ -161,6 +174,47 @@ async function changeFor(
           }),
         ),
       );
+    case "handoff": {
+      const target = request.operatorId;
+      if (
+        target !== null &&
+        !(await withWorkspace(db, workspaceId, (tx) => isActiveMember(tx, workspaceId, target)))
+      )
+        return { refused: NOT_A_MEMBER, status: 400 };
+      return async (tx, found) => {
+        await lockWorkspace(tx, workspaceId);
+        if (
+          target === operatorId ||
+          (target !== null && !(await isActiveMember(tx, workspaceId, target)))
+        )
+          return found.map(() => "unchanged");
+        // Ownership and the last public message can both change while the dialog is open.
+        const waiting = await waitingSince(
+          tx,
+          workspaceId,
+          found.map((row) => row.id),
+        );
+        const results: Result[] = [];
+        for (const row of found) {
+          if (
+            waiting.get(row.id)?.assigneeOperatorId !== operatorId ||
+            !(await assignIn(tx, workspaceId, row.id, target, true))
+          ) {
+            results.push("unchanged");
+            continue;
+          }
+          if (request.note)
+            await appendMessage(
+              tx,
+              workspaceId,
+              { kind: "operator", operatorId, conversationId: row.id },
+              { note: true, body: request.note, clientId: `handoff-${request.clientId}-${row.id}` },
+            );
+          results.push("ok");
+        }
+        return results;
+      };
+    }
     case "assign": {
       const assignee = request.operatorId;
       if (assignee !== null) {

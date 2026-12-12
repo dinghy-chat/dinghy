@@ -1,4 +1,16 @@
-import { and, desc, eq, ilike, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  ilike,
+  inArray,
+  isNull,
+  or,
+  type SQL,
+  type SQLWrapper,
+  sql,
+} from "drizzle-orm";
 import {
   type ConversationRow,
   conversationColumns,
@@ -55,6 +67,8 @@ const hasReadyDraft = (operatorId: string | null) =>
 )`;
 
 export interface ConversationSummary extends ConversationRow {
+  waitingSince?: string;
+  queueAt?: string;
   hasReadyDraft: boolean;
   subject: string | null;
   lastMessage: LastMessage | null;
@@ -109,6 +123,7 @@ export type AssigneeFilter =
  */
 export interface ListFilter {
   assignee: AssigneeFilter;
+  queue?: "personal" | "waiting" | "snoozed" | undefined;
   labelId?: string | undefined;
   startedByTeam?: boolean | undefined;
 }
@@ -136,7 +151,17 @@ function assigneeCondition(assignee: AssigneeFilter) {
   return eq(conversation.assigneeOperatorId, assignee.operatorId);
 }
 
-/** A page of conversations, newest activity first. */
+/** A follow-up from the visitor does not restart the wait. Read through message_conversation_idx. */
+function firstUnanswered(row: SQLWrapper) {
+  return sql<string>`(select date_trunc('milliseconds', v.created_at) from ${message} as v
+    where ${chatMessageOf("v", row)} and v.author_visitor_id is not null
+      and v.seq > coalesce((
+        select r.seq from ${message} as r where ${chatMessageOf("r", row)}
+        and r.author_visitor_id is null order by r.seq desc limit 1), -1)
+    order by v.seq limit 1)`;
+}
+
+/** Queues use ascending time and ID. Indefinite snoozes sort after every scheduled return. */
 export async function listConversations(
   tx: Transaction,
   workspaceId: string,
@@ -170,23 +195,34 @@ export async function listConversations(
   // The page first, through conversation_list_idx, so the joins below read its rows only. Joined
   // in one query, Postgres read the newest message of every conversation with the status, then
   // sorted them: 190 ms for 35,000 closed ones.
+  const queue = filter.queue;
+  const waiting = queue === "waiting" || queue === "personal";
+  const orderTime = waiting
+    ? firstUnanswered(conversation)
+    : queue === "snoozed"
+      ? sql`coalesce(date_trunc('milliseconds', ${conversation.snoozedUntil}), '9999-12-31 23:59:59+00'::timestamptz)`
+      : sql`${conversation.updatedAt}`;
+  const order = queue ? asc : desc;
   const page = tx
-    .select({ id: conversation.id, updatedAt: conversation.updatedAt })
+    .select({ id: conversation.id, sortAt: orderTime.as("sort_at") })
     .from(conversation)
     .where(
       and(
         eq(conversation.workspaceId, workspaceId),
         eq(conversation.status, status),
         assigneeCondition(filter.assignee),
+        queue ? eq(conversation.status, "open") : undefined,
+        queue === "personal" ? canAnswer(conversation, operatorId) : undefined,
+        waiting ? waitsForReply(conversation) : queue === "snoozed" ? snoozedNow() : undefined,
         labelCondition(workspaceId, filter.labelId),
         filter.startedByTeam === true ? startedByTeam() : undefined,
         // A row comparison bounds the scan of conversation_list_idx, where an OR would not.
         before === undefined
           ? undefined
-          : sql`(${conversation.updatedAt}, ${conversation.id}) < (${before.updatedAt.toISOString()}::timestamptz, ${before.id}::uuid)`,
+          : sql`(${orderTime}, ${conversation.id}) ${queue ? sql`>` : sql`<`} (${before.updatedAt.toISOString()}::timestamptz, ${before.id}::uuid)`,
       ),
     )
-    .orderBy(desc(conversation.updatedAt), desc(conversation.id))
+    .orderBy(order(orderTime), order(conversation.id))
     .limit(limit + 1)
     .as("page");
   const rows = await tx
@@ -195,6 +231,12 @@ export async function listConversations(
       subject: conversationSubject,
       hasReadyDraft: hasReadyDraft(operatorId),
       unread: unreadBy(operatorId),
+      sortAt: page.sortAt,
+      waitStart: waiting
+        ? page.sortAt
+        : status === "open" && !queue
+          ? sql`case when ${newest.authorVisitorId} is not null and not ${snoozedNow()} then ${firstUnanswered(conversation)} end`
+          : sql`null`,
       lastBody: previewBody(newest.body, newest.metadata),
       lastKind: newest.kind,
       lastAuthorVisitorId: newest.authorVisitorId,
@@ -208,22 +250,34 @@ export async function listConversations(
     .innerJoin(visitor, joinVisitor())
     .leftJoinLateral(newest, sql`true`)
     // The page's own columns, so the rows keep its index order with no second sort.
-    .orderBy(desc(page.updatedAt), desc(page.id));
+    .orderBy(order(page.sortAt), order(page.id));
   return {
     conversations: rows
       .slice(0, limit)
-      .map(({ lastBody, lastKind, lastAuthorVisitorId, lastCreatedAt, ...row }) => ({
-        ...withSnooze(row),
-        lastMessage:
-          lastCreatedAt === null || lastKind === null
-            ? null
-            : {
-                body: lastBody,
-                kind: lastKind,
-                fromVisitor: lastAuthorVisitorId !== null,
-                createdAt: lastCreatedAt,
-              },
-      })),
+      .map(
+        ({
+          lastBody,
+          lastKind,
+          lastAuthorVisitorId,
+          lastCreatedAt,
+          sortAt,
+          waitStart,
+          ...row
+        }) => ({
+          ...withSnooze(row),
+          ...(queue && { queueAt: new Date(String(sortAt)).toISOString() }),
+          ...(waitStart != null && { waitingSince: new Date(String(waitStart)).toISOString() }),
+          lastMessage:
+            lastCreatedAt === null || lastKind === null
+              ? null
+              : {
+                  body: lastBody,
+                  kind: lastKind,
+                  fromVisitor: lastAuthorVisitorId !== null,
+                  createdAt: lastCreatedAt,
+                },
+        }),
+      ),
     hasMore: rows.length > limit,
   };
 }
@@ -252,9 +306,9 @@ export async function countOpenByAssignee(
 }
 
 /** A chat message, as `alias`, of the conversation `c` in a statement written by hand. */
-function chatMessageOf(alias: string): SQL {
+function chatMessageOf(alias: string, row: SQLWrapper = sql`c`): SQL {
   const m = sql.identifier(alias);
-  return sql`${m}.workspace_id = c.workspace_id and ${m}.conversation_id = c.id
+  return sql`${m}.workspace_id = ${row}.workspace_id and ${m}.conversation_id = ${row}.id
     and ${isChat(sql`${m}.kind`)} and ${m}.deleted_at is null`;
 }
 
@@ -262,9 +316,16 @@ function chatMessageOf(alias: string): SQL {
  * Whether the conversation `c` waits for a reply: it is open, not snoozed, and its newest chat
  * message is from the visitor.
  */
-const waitsForReply = sql`c.status = 'open' and not ${snoozedNow(sql`c`)} and (
+const waitsForReply = (
+  row: SQLWrapper,
+) => sql`${row}.status = 'open' and not ${snoozedNow(row)} and (
   select m.author_visitor_id is not null from ${message} as m
-  where ${chatMessageOf("m")} order by m.seq desc limit 1)`;
+  where ${chatMessageOf("m", row)} order by m.seq desc limit 1)`;
+
+const canAnswer = (row: SQLWrapper, operatorId: string | null) =>
+  operatorId === null
+    ? sql`true`
+    : sql`(${row}.assignee_operator_id is null or ${row}.assignee_operator_id = ${operatorId})`;
 
 /**
  * How many open conversations wait for a reply. For an operator, only the ones assigned to them or
@@ -279,8 +340,7 @@ export async function countWaiting(
   const result = await tx.execute<{ count: number }>(sql`
     select count(*)::int as count
     from ${conversation} as c
-    where c.workspace_id = ${workspaceId} and ${waitsForReply}
-      ${operatorId === null ? sql`` : sql`and (c.assignee_operator_id is null or c.assignee_operator_id = ${operatorId})`}`);
+    where c.workspace_id = ${workspaceId} and ${waitsForReply(sql`c`)} and ${canAnswer(sql`c`, operatorId)}`);
   return result.rows[0]?.count ?? 0;
 }
 
@@ -288,23 +348,16 @@ export async function countWaiting(
  * When each of these conversations that waits for a reply started to wait: the visitor's first
  * message since the team's latest one. The ones that do not wait are left out.
  */
-export async function waitingSince(
-  tx: Transaction,
-  workspaceId: string,
-  ids: string[],
-): Promise<Map<string, string>> {
-  if (ids.length === 0) return new Map();
-  const result = await tx.execute<{ id: string; since: string }>(sql`
-    select c.id, (
-      select min(v.created_at) from ${message} as v
-      where ${chatMessageOf("v")} and v.author_visitor_id is not null
-        and v.seq > coalesce((
-          select max(r.seq) from ${message} as r
-          where ${chatMessageOf("r")} and r.author_visitor_id is null), -1)
-    ) as since
+export async function waitingSince(tx: Transaction, workspaceId: string, ids: string[]) {
+  const waiting = new Map<string, { since: string; assigneeOperatorId: string | null }>();
+  if (ids.length === 0) return waiting;
+  const result = await tx.execute<{ id: string; since: string; assignee: string | null }>(sql`
+    select c.id, c.assignee_operator_id as assignee, ${firstUnanswered(sql`c`)} as since
     from ${conversation} as c
-    where c.workspace_id = ${workspaceId} and ${inArray(sql`c.id`, ids)} and ${waitsForReply}`);
-  return new Map(result.rows.map(({ id, since }) => [id, new Date(since).toISOString()]));
+    where c.workspace_id = ${workspaceId} and ${inArray(sql`c.id`, ids)} and ${waitsForReply(sql`c`)}`);
+  for (const { id, since, assignee } of result.rows)
+    waiting.set(id, { since: new Date(since).toISOString(), assigneeOperatorId: assignee });
+  return waiting;
 }
 
 /**

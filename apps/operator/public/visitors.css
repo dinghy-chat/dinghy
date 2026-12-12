@@ -1,0 +1,521 @@
+/* Visitors: the map and the tiles on the left, the people on the right in a column that stays in
+   view. On a narrow screen the people come between the map and the tiles. */
+.live-count {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.live-pulse {
+  position: relative;
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--green);
+}
+.live-pulse::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--green);
+  animation: live-ping 1.8s ease-out infinite;
+}
+@keyframes live-ping {
+  to {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+}
+.live-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 420px;
+  gap: 24px;
+  padding-top: 10px;
+}
+.live-side {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* The world on a navy sea, which pans and zooms inside its box. */
+.live-map {
+  position: relative;
+  margin: 0;
+  aspect-ratio: 360 / 150;
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--map-sea);
+  cursor: grab;
+  user-select: none;
+  touch-action: pan-y;
+}
+/* Zoomed, a drag pans the map, so it no longer scrolls the page. */
+.live-map.zoomed {
+  touch-action: none;
+}
+.live-map.dragging {
+  cursor: grabbing;
+}
+.live-zoom {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.live-map.dragging .live-zoom {
+  transition: none;
+}
+/* The land starts a little below the top, as WORLD_TOP in visitors.tsx says. */
+.live-world {
+  position: absolute;
+  inset: 4% 0 0;
+}
+.live-land {
+  position: absolute;
+  inset: 0;
+  background: var(--map-land);
+  mask: url("world.svg") center / 100% 100% no-repeat;
+}
+.live-dot {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 11px;
+  height: 11px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--map-dot);
+  color: var(--map-ink);
+  font: 700 10.5px / 1 var(--body);
+  box-shadow: 0 0 0 3px rgb(255 201 23 / 0.22);
+  transition:
+    box-shadow 0.15s,
+    transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.live-dot.group {
+  width: 18px;
+  height: 18px;
+}
+.live-dot::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border: 1.5px solid var(--map-dot);
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+  animation: live-ring 2.4s ease-out infinite;
+}
+@keyframes live-ring {
+  from {
+    opacity: 0.7;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(2.4);
+  }
+}
+.live-dot:hover,
+.live-dot.lit {
+  box-shadow:
+    0 0 0 3px rgb(255 201 23 / 0.35),
+    0 0 0 7px rgb(255 201 23 / 0.16);
+}
+.live-dot.dim {
+  opacity: 0.35;
+}
+.live-dot:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+.live-tools {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: grid;
+  gap: 4px;
+}
+.live-tool {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.1);
+  color: #fff;
+}
+.live-tool:hover {
+  background: rgb(255 255 255 / 0.2);
+}
+.live-reset {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--map-ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.25);
+}
+.live-hint {
+  position: absolute;
+  bottom: 12px;
+  left: 14px;
+  max-width: calc(100% - 80px);
+  color: rgb(255 255 255 / 0.55);
+  font-size: 12px;
+}
+/* Keep the whole card inside the map, including a 12px gutter at either edge. */
+.live-card {
+  position: absolute;
+  z-index: 3;
+  --card-edge: min(50%, 152px);
+  width: min(280px, 100% - 24px);
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--raised);
+  color: var(--navy);
+  font-size: 13px;
+  box-shadow:
+    0 0 0 1px var(--raised-edge),
+    0 8px 20px rgb(0 0 0 / 0.22);
+  transform: translate(-50%, calc(-100% - 16px));
+  pointer-events: none;
+}
+.live-card.below {
+  transform: translate(-50%, 16px);
+}
+.live-card b {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 14px;
+}
+.live-card ul {
+  padding: 0;
+  list-style: none;
+}
+.live-card-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 2px 0;
+  color: var(--text);
+}
+.live-card-row > span {
+  flex: none;
+  max-width: 48%;
+}
+.live-card-row > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.live-card em {
+  font-style: normal;
+  font-weight: 600;
+  color: var(--navy);
+}
+
+/* The last hour beside the count in the page's head, as the Analytics spark draws it. */
+.live-spark {
+  flex: none;
+  width: 120px;
+  height: 24px;
+  margin-left: 4px;
+  overflow: visible;
+}
+.live-summary {
+  margin: -4px 0 12px;
+  color: var(--mute);
+  font-size: 13px;
+}
+
+/* Pages, Came from, Countries and Devices now, and the top pages and sources of a period, as bars
+   behind the counts, two to a row. */
+.live-tiles {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+}
+.live-tile {
+  min-width: 0;
+  padding: 16px 18px;
+  border-radius: 18px;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.live-tile h3,
+.live-people > h3 {
+  margin-bottom: 10px;
+  color: var(--navy);
+  font: 700 16px / 1.2 var(--display);
+}
+/* One column as wide as the tile: an auto column would grow to fit a label that does not wrap. */
+.live-bars {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+.live-bars-row {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 10px;
+  color: var(--navy);
+  font-size: 13.5px;
+}
+.live-bars span {
+  position: relative;
+}
+/* The label shrinks to its ellipsis, as a flex item is otherwise as wide as its words. */
+.live-bars span:nth-child(2) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.live-bars span:last-child {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.live-bars .live-bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 9px;
+  background: var(--tile-blue);
+}
+
+/* The people, in a column as tall as the map and its tiles, which scrolls on its own. Its size
+   containment keeps a long list from making the row taller. */
+.live-people {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 420px;
+  contain: size;
+}
+.live-list {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.live-row {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 10px 12px;
+  padding: 12px;
+  border-radius: 16px;
+  transition:
+    background 0.12s,
+    box-shadow 0.12s;
+}
+.live-row:hover,
+.live-row.lit {
+  background: var(--row-hover);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.live-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--soft);
+  color: var(--mute);
+  font-size: 21px;
+}
+.live-face.known {
+  background: var(--tile-yellow);
+  color: var(--navy);
+  font: 700 14px var(--body);
+}
+.live-who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.live-who b {
+  overflow: hidden;
+  color: var(--navy);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chip.live-chatting,
+.chip.live-waiting,
+.chip.campaign-live {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+.chip.live-chatting,
+.chip.campaign-live {
+  background: color-mix(in srgb, var(--green) 14%, transparent);
+  color: var(--green);
+}
+.chip.live-chatting::before,
+.chip.campaign-live::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+/* A live campaign's dot sits in a soft ring, with room for it. */
+.chip.campaign-live {
+  gap: 8px;
+}
+.chip.campaign-live::before {
+  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 25%, transparent);
+}
+.live-page {
+  margin-top: 2px;
+  overflow: hidden;
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.live-page a {
+  font-weight: 500;
+}
+.live-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 4px;
+  color: var(--mute);
+  font-size: 12.5px;
+}
+.live-row .live-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.live-actions {
+  grid-column: 2;
+  display: flex;
+  gap: 6px;
+  container-type: inline-size;
+}
+.live-actions .pill.small {
+  min-height: 30px;
+  padding-inline: 9px;
+  gap: 5px;
+  font-size: 13px;
+}
+@media (max-width: 500px) {
+  .live-actions {
+    grid-column: 1 / -1;
+  }
+}
+@container (max-width: 340px) {
+  .live-actions:has(> button:nth-child(3)) .live-message svg {
+    display: none;
+  }
+}
+@container (max-width: 305px) {
+  .live-actions .pill.small {
+    padding-inline: 6px;
+    font-size: 12.5px;
+  }
+}
+@container (max-width: 278px) {
+  .live-actions:has(> button:nth-child(3)) .live-message svg {
+    display: block;
+  }
+  .live-actions:has(> button:nth-child(3)) .live-message span {
+    display: none;
+  }
+  .live-actions .live-message {
+    min-width: 40px;
+  }
+}
+.live-credit {
+  margin-top: 10px;
+  font-size: 12px;
+}
+.live-credit a {
+  color: var(--mute);
+}
+
+@media (max-width: 1100px) {
+  .live-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .live-side {
+    display: contents;
+  }
+  .live-side > .live-tiles {
+    order: 3;
+  }
+  .live-people {
+    min-height: 0;
+    contain: none;
+  }
+}
+@media (max-width: 640px) {
+  .live-tiles {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .live-map {
+    aspect-ratio: 360 / 190;
+  }
+  .live-hint {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-pulse::after,
+  .live-dot::before {
+    animation: none;
+  }
+  .live-zoom,
+  .live-dot {
+    transition: none;
+  }
+}
+.live-bars-row button {
+  position: absolute;
+  inset: 0;
+  background: transparent;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.live-bars-row button:hover,
+.live-bars-row button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--navy);
+}
+.live-bars-row span:nth-child(3) {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.clear-live {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+}
+.live-owner {
+  font-size: 13px;
+  color: var(--text-strong);
+  margin-top: 4px;
+}
+@media (max-width: 1100px) {
+  .live-layout[data-waiting="true"] .live-people {
+    order: -1;
+  }
+}

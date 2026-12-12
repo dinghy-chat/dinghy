@@ -9,7 +9,14 @@ import { asOperator } from "../test/requests.ts";
 import { SITE, visitorSays, visitorStarts } from "../test/visitors.ts";
 import { type App, createApp } from "./app.ts";
 import { type Auth, createAuth } from "./auth.ts";
-import { conversation, type EventKind, event, subscription, workspace } from "./db/schema.ts";
+import {
+  conversation,
+  type EventKind,
+  event,
+  message,
+  subscription,
+  workspace,
+} from "./db/schema.ts";
 import type { Database } from "./db/tenant.ts";
 import { noLive, OPERATORS } from "./live.ts";
 import { createWorkspace } from "./workspaces.ts";
@@ -98,6 +105,37 @@ describe("bulk actions", () => {
     expect(await eventsOf(space.id, "conversation.closed")).toHaveLength(2);
   });
 
+  test("handoff rechecks ownership and waiting status and adds one private note on retry", async () => {
+    const { space, boss, member, ids, results } = await team(3);
+    await results(member.cookie, {
+      action: "assign",
+      operatorId: member.id,
+      conversationIds: ids.slice(0, 2),
+    });
+    await results(member.cookie, { action: "close", conversationIds: ids.slice(1, 2) });
+    const request = {
+      action: "handoff",
+      operatorId: boss.id,
+      conversationIds: ids,
+      note: "Check with the courier",
+      clientId: randomUUID(),
+    };
+    expect(await results(member.cookie, request)).toEqual(["ok", "unchanged", "unchanged"]);
+    expect(await results(member.cookie, request)).toEqual(["unchanged", "unchanged", "unchanged"]);
+    const notes = await owner
+      .select({ kind: message.kind, id: message.conversationId })
+      .from(message)
+      .where(and(eq(message.workspaceId, space.id), eq(message.body, request.note)));
+    expect(notes).toEqual([{ kind: "note", id: ids[0] }]);
+    expect(
+      await results(boss.cookie, {
+        ...request,
+        clientId: randomUUID(),
+        operatorId: null,
+        note: "",
+      }),
+    ).toEqual(["ok", "unchanged", "unchanged"]);
+  });
   test("assign sets a member, and refuses someone who is not one", async () => {
     const { space, boss, member, ids, bulk, results } = await team(2);
     const assign = (operatorId: string | null) =>

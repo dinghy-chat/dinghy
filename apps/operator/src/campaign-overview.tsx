@@ -22,7 +22,7 @@ import { t } from "./text.ts";
 type Message = CampaignDefinition["message"];
 
 /** Who it comes from, as the editor's sender list names them. */
-function senderWords(sender: Message["sender"], members: Member[]): string {
+export function senderWords(sender: Message["sender"], members: Member[]): string {
   if (sender === undefined) return t("senderAuthor");
   if (sender === "team") return t("outboundTeam");
   const member = senderMember(sender, members);

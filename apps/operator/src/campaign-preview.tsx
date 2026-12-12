@@ -10,6 +10,7 @@ import {
 import { renderTemplate } from "../../../packages/widget/src/template.ts";
 import type { CampaignDefinition, Me, Member, OperatorAppearance } from "./api.ts";
 import { type Language, LOCALE_TEXT, messageIn } from "./campaign-message.tsx";
+import { previewAddress } from "./campaign-summary.ts";
 import { Icon } from "./icons.tsx";
 import { t } from "./text.ts";
 import { Choices, type Option } from "./ui.tsx";
@@ -66,6 +67,7 @@ export const CampaignPreview = memo(function CampaignPreview({
   definition,
   appearance,
   me,
+  savedByName,
   members,
   workspace,
   language,
@@ -74,6 +76,7 @@ export const CampaignPreview = memo(function CampaignPreview({
   definition: CampaignDefinition;
   appearance: OperatorAppearance;
   me: Me;
+  savedByName: string | null;
   members: Member[];
   /** The workspace's name and logo, for a message from the team. */
   workspace: TeamFace;
@@ -81,7 +84,9 @@ export const CampaignPreview = memo(function CampaignPreview({
   onLanguage(language: Language): void;
 }) {
   const [theme, setTheme] = useState<"light" | "dark">("light");
-  const [device, setDevice] = useState<Device>("desktop");
+  const [device, setDevice] = useState<Device>(() =>
+    window.matchMedia("(max-width: 760px)").matches ? "phone" : "desktop",
+  );
   const { message, presentation } = definition;
   const translated = LOCALES.filter((one) => message.translations?.[one] !== undefined);
   const { body, buttons } = messageIn(message, language);
@@ -128,7 +133,7 @@ export const CampaignPreview = memo(function CampaignPreview({
       <div className={device === "phone" ? "browser-frame preview-phone" : "browser-frame"}>
         <div className="browser-bar" aria-hidden="true">
           <span className={device === "phone" ? "phone-island" : "browser-dots"} />
-          <span className="browser-address">{t("previewSampleAddress")}</span>
+          <span className="browser-address">{previewAddress(definition.trigger)}</span>
         </div>
         <div className="sample-page">
           <div className="sample-lines" aria-hidden="true">
@@ -151,7 +156,10 @@ export const CampaignPreview = memo(function CampaignPreview({
               // The same buttons: the server's type spells the kinds another way.
               buttons: buttons as OutboundButton[],
               show,
-              author: senderFace(message.sender, { me, members, workspace }),
+              author:
+                message.sender === undefined && savedByName !== null
+                  ? { id: savedByName, name: firstName(savedByName), pictureUrl: null }
+                  : senderFace(message.sender, { me, members, workspace }),
             }}
           />
         </div>

@@ -46,7 +46,15 @@ const who = { meId: "me", mayDeleteAnyone: false, canWrite: true, canReply: true
 // The visitor read past the line.
 const readPast = { readSeq: "9", emails: [], notEmailed: [] };
 const noop = () => {};
-const act = { reply: noop, copyText: noop, edit: noop, info: noop, copyLink: noop, remove: noop };
+const act = {
+  saveReply: noop,
+  reply: noop,
+  copyText: noop,
+  edit: noop,
+  info: noop,
+  copyLink: noop,
+  remove: noop,
+};
 const menuOf = (line: Line) =>
   lineMenu(line, who, readPast, act).map(({ label, unavailable }) => ({ label, unavailable }));
 
@@ -66,6 +74,21 @@ test("a reply the visitor read offers a quote, and no longer an edit", () => {
   const items = menuOf(mine("text"));
   expect(items.map((item) => item.label)).toContain("Reply");
   expect(items.find((item) => item.label === "Edit")?.unavailable).toBe("Already read");
+});
+
+test("only my sent public answers can start a saved reply", () => {
+  const answer = mine("text");
+  const offers = (line: Line) => menuOf(line).some((item) => item.label === "Save as reply");
+  expect(offers(answer)).toBe(true);
+  expect(offers({ ...answer, seq: null })).toBe(false);
+  expect(offers({ ...answer, deleted: true })).toBe(false);
+  expect(offers({ ...answer, authorOperatorId: "other" })).toBe(false);
+  expect(offers(mine("note"))).toBe(false);
+  expect(
+    lineMenu(answer, { ...who, canWrite: false }, null, act).some(
+      (item) => item.label === "Save as reply",
+    ),
+  ).toBe(false);
 });
 
 test("a file's quote shows its name", () => {

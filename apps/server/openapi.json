@@ -321,6 +321,15 @@
               },
               "week": {
                 "$ref": "#/components/schemas/BusinessWeek"
+              },
+              "holidays": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "maxItems": 60,
+                "description": "Dates closed all day in the workspace time zone, overriding the weekly hours."
               }
             },
             "required": ["timeZone", "week"]
@@ -1088,6 +1097,12 @@
             "enum": ["open", "closed"]
           },
           "updatedAt": {
+            "type": "string"
+          },
+          "waitingSince": {
+            "type": "string"
+          },
+          "queueAt": {
             "type": "string"
           },
           "assigneeOperatorId": {
@@ -2269,6 +2284,19 @@
           "started": {
             "type": "integer"
           },
+          "asOf": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "withVisitor": {
+            "type": "integer"
+          },
+          "noReplyClosed": {
+            "type": "integer"
+          },
+          "automated": {
+            "type": "integer"
+          },
           "startedByTeam": {
             "type": "integer"
           },
@@ -2296,6 +2324,9 @@
           "previous": {
             "type": "object",
             "properties": {
+              "withVisitor": {
+                "type": "integer"
+              },
               "started": {
                 "type": "integer"
               },
@@ -2312,7 +2343,7 @@
                 "required": ["medianSeconds", "fast"]
               }
             },
-            "required": ["started", "firstReply"]
+            "required": ["withVisitor", "started", "firstReply"]
           },
           "perDay": {
             "type": "array",
@@ -2423,6 +2454,10 @@
           "days",
           "timeZone",
           "started",
+          "asOf",
+          "withVisitor",
+          "noReplyClosed",
+          "automated",
           "startedByTeam",
           "closed",
           "answered",
@@ -3377,6 +3412,9 @@
           "version": {
             "type": "integer"
           },
+          "savedByName": {
+            "type": ["string", "null"]
+          },
           "definition": {
             "$ref": "#/components/schemas/CampaignDefinition"
           },
@@ -3443,6 +3481,7 @@
           "id",
           "status",
           "version",
+          "savedByName",
           "definition",
           "totals",
           "createdAt",
@@ -4260,6 +4299,9 @@
       "CampaignResults": {
         "type": "object",
         "properties": {
+          "waitingNow": {
+            "type": "integer"
+          },
           "days": {
             "type": "array",
             "items": {
@@ -4371,7 +4413,7 @@
             }
           }
         },
-        "required": ["days", "variants"]
+        "required": ["waitingNow", "days", "variants"]
       },
       "VisitorStats": {
         "type": "object",
@@ -4509,6 +4551,9 @@
                 "type": ["string", "null"]
               },
               "waitingSince": {
+                "type": ["string", "null"]
+              },
+              "assigneeOperatorId": {
                 "type": ["string", "null"]
               }
             },
@@ -4675,6 +4720,39 @@
             "properties": {
               "action": {
                 "type": "string",
+                "enum": ["handoff"]
+              },
+              "conversationIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "minItems": 1,
+                "maxItems": 100,
+                "description": "1 to 100 conversation IDs. A repeated ID counts once."
+              },
+              "operatorId": {
+                "type": ["string", "null"],
+                "format": "uuid"
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 10000
+              },
+              "clientId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": ["action", "conversationIds", "operatorId", "note", "clientId"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "action": {
+                "type": "string",
                 "enum": ["label"]
               },
               "conversationIds": {
@@ -4759,6 +4837,9 @@
             "type": "string",
             "enum": ["owner", "admin", "member"]
           },
+          "away": {
+            "type": "boolean"
+          },
           "pictureUrl": {
             "type": ["string", "null"]
           },
@@ -4770,7 +4851,16 @@
             "type": "boolean"
           }
         },
-        "required": ["id", "name", "email", "role", "pictureUrl", "twoFactor", "canResetTwoFactor"]
+        "required": [
+          "id",
+          "name",
+          "email",
+          "role",
+          "away",
+          "pictureUrl",
+          "twoFactor",
+          "canResetTwoFactor"
+        ]
       },
       "PendingInvite": {
         "type": "object",
@@ -4915,6 +5005,15 @@
                   },
                   "week": {
                     "$ref": "#/components/schemas/BusinessWeek"
+                  },
+                  "holidays": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "date"
+                    },
+                    "maxItems": 60,
+                    "description": "Dates closed all day in the workspace time zone, overriding the weekly hours."
                   }
                 },
                 "required": ["timeZone", "week"]
@@ -5049,6 +5148,15 @@
           },
           "week": {
             "$ref": "#/components/schemas/BusinessWeek"
+          },
+          "holidays": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "date"
+            },
+            "maxItems": 60,
+            "description": "Dates closed all day in the workspace time zone, overriding the weekly hours."
           }
         },
         "required": ["enabled", "timeZone", "week"],
@@ -10204,7 +10312,7 @@
             "apiKey": []
           }
         ],
-        "summary": "List conversations, newest activity first",
+        "summary": "List conversations by activity, wait time or snooze end",
         "parameters": [
           {
             "schema": {
@@ -10223,6 +10331,17 @@
             },
             "required": false,
             "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["personal", "waiting", "snoozed"],
+              "description": "Open conversations only. personal matches the operator’s waiting count. waiting includes teammates. Both list oldest waits first. snoozed lists earliest returns first. For these views use queueAt and id as beforeUpdatedAt and beforeId."
+            },
+            "required": false,
+            "description": "Open conversations only. personal matches the operator’s waiting count. waiting includes teammates. Both list oldest waits first. snoozed lists earliest returns first. For these views use queueAt and id as beforeUpdatedAt and beforeId.",
+            "name": "queue",
             "in": "query"
           },
           {
@@ -13572,7 +13691,33 @@
                     "webhooks": {
                       "type": "array",
                       "items": {
-                        "$ref": "#/components/schemas/Webhook"
+                        "allOf": [
+                          {
+                            "$ref": "#/components/schemas/Webhook"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "latestDelivery": {
+                                "type": ["object", "null"],
+                                "properties": {
+                                  "status": {
+                                    "type": "string",
+                                    "enum": ["pending", "sent", "failed"]
+                                  },
+                                  "at": {
+                                    "type": "string"
+                                  },
+                                  "lastStatus": {
+                                    "type": ["integer", "null"]
+                                  }
+                                },
+                                "required": ["status", "at", "lastStatus"]
+                              }
+                            },
+                            "required": ["latestDelivery"]
+                          }
+                        ]
                       }
                     }
                   },
@@ -17084,6 +17229,176 @@
         }
       }
     },
+    "/v1/operator/workspaces/{workspaceId}/analytics/conversations": {
+      "get": {
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Inspect conversations behind a support outcome or a campaign's replies",
+        "description": "Use the report's days, tz and asOf for support outcomes. Status and replies reflect the latest data. For campaign, supply campaignId for all retained reply conversations.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "workspaceId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "default": 30
+            },
+            "required": false,
+            "name": "days",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "default": "UTC"
+            },
+            "required": false,
+            "name": "tz",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "asOf",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "started",
+                "answered",
+                "fast",
+                "closed",
+                "noReply",
+                "noReplyOpen",
+                "noReplyClosed",
+                "outreach",
+                "campaign"
+              ]
+            },
+            "required": true,
+            "name": "group",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "campaignId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": ["integer", "null"],
+              "minimum": 0,
+              "maximum": 2147483647,
+              "default": 0
+            },
+            "required": false,
+            "name": "offset",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Newest conversations first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "rows": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "visitorId": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": ["string", "null"]
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["id", "visitorId", "name", "createdAt", "status"]
+                      }
+                    },
+                    "more": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["rows", "more"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "payment_required: the workspace waits for payment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: it does not exist, or this operator is not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/operator/workspaces/{workspaceId}/analytics": {
       "get": {
         "security": [
@@ -17095,7 +17410,7 @@
           }
         ],
         "summary": "Support numbers for the last 7, 30 or 90 days",
-        "description": "Computed from the stored conversations and messages, for any member. A period runs from the start of the day, `days - 1` days ago, in `tz`, to now. Every number is about the conversations that started in it: a conversation's first reply time runs from the visitor's first message to the next reply from an operator or an API key, and `startedByTeam` counts those that an outbound message started, and `repliers` counts conversations by who sent that reply, and `fast` counts those whose first reply came within 5 minutes. `labels` counts them by the labels they have now. `previous` gives `started` and the first reply numbers for a period of the same length just before, which ends `days` days ago. A welcome chat on Dinghy Cloud counts nowhere.",
+        "description": "Computed from the stored conversations and messages, for any member. A period runs from the start of the day, `days - 1` days ago, in `tz`, to now. Every number is about the conversations that started in it: a conversation's first reply time runs from the visitor's first message to the next reply from an operator or an API key, and `startedByTeam` counts those that an outbound message started, and `repliers` counts conversations by who sent that reply, and `fast` counts those whose first reply came within 5 minutes. `withVisitor` is the denominator for first reply rates. `noReplyClosed` counts closed chats with a visitor message but no first reply. `automated` counts first replies by API keys. `labels` counts them by the labels they have now. `previous` gives `started` and the first reply numbers for a period of the same length just before, which ends `days` days ago. A welcome chat on Dinghy Cloud counts nowhere.",
         "parameters": [
           {
             "schema": {
@@ -17134,6 +17449,10 @@
                   "days": 7,
                   "timeZone": "Europe/Paris",
                   "started": 12,
+                  "asOf": "2026-11-08T12:00:00Z",
+                  "withVisitor": 12,
+                  "noReplyClosed": 0,
+                  "automated": 0,
                   "startedByTeam": 2,
                   "closed": 9,
                   "answered": 11,
@@ -17143,6 +17462,7 @@
                     "fast": 8
                   },
                   "previous": {
+                    "withVisitor": 9,
                     "started": 9,
                     "firstReply": {
                       "medianSeconds": 180,
@@ -18047,10 +18367,10 @@
             "schema": {
               "type": "string",
               "maxLength": 100,
-              "description": "Matches the name, email or user ID, ignoring case."
+              "description": "Matches the name, email, company or user ID, ignoring case."
             },
             "required": false,
-            "description": "Matches the name, email or user ID, ignoring case.",
+            "description": "Matches the name, email, company or user ID, ignoring case.",
             "name": "q",
             "in": "query"
           },
@@ -18126,6 +18446,14 @@
                     },
                     "next": {
                       "type": ["string", "null"]
+                    },
+                    "total": {
+                      "type": "integer",
+                      "description": "Matching contacts on all pages. Included on the first page."
+                    },
+                    "chattedTotal": {
+                      "type": "integer",
+                      "description": "All contacts who chatted. Included on the first page."
                     }
                   },
                   "required": ["contacts", "next"]
@@ -18183,7 +18511,7 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Download every contact who has a conversation, as CSV",
+        "summary": "Download all matching contacts as CSV",
         "parameters": [
           {
             "schema": {
@@ -18193,6 +18521,51 @@
             "required": true,
             "name": "workspaceId",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "Matches the name, email, company or user ID, ignoring case."
+            },
+            "required": false,
+            "description": "Matches the name, email, company or user ID, ignoring case.",
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["true", "false"],
+              "default": "true",
+              "description": "True by default: only people who have a conversation. False adds the people your server created or sent an outbound message to."
+            },
+            "required": false,
+            "description": "True by default: only people who have a conversation. False adds the people your server created or sent an outbound message to.",
+            "name": "hasChatted",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Only the contacts that match this condition, as JSON text.",
+              "example": "{\"field\":\"attributes.plan\",\"op\":\"eq\",\"value\":\"pro\"}"
+            },
+            "required": false,
+            "description": "Only the contacts that match this condition, as JSON text.",
+            "name": "filter",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["true"],
+              "description": "Only imported contacts who have not visited yet. Accepts a name or email search."
+            },
+            "required": false,
+            "description": "Only imported contacts who have not visited yet. Accepts a name or email search.",
+            "name": "imported",
+            "in": "query"
           }
         ],
         "responses": {
@@ -18202,6 +18575,16 @@
               "text/csv": {
                 "schema": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -19611,6 +19994,10 @@
                     },
                     "next": {
                       "type": ["string", "null"]
+                    },
+                    "total": {
+                      "type": "integer",
+                      "description": "Matching contacts on all pages. Included on the first page."
                     }
                   },
                   "required": ["contacts", "next"]
@@ -25359,6 +25746,99 @@
         }
       }
     },
+    "/v1/operator/workspaces/{workspaceId}/labels/usage": {
+      "get": {
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List labels with open and total conversation counts",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "workspaceId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Label usage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "labels": {
+                      "type": "array",
+                      "items": {
+                        "allOf": [
+                          {
+                            "$ref": "#/components/schemas/Label"
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "openCount": {
+                                "type": "integer"
+                              },
+                              "totalCount": {
+                                "type": "integer"
+                              }
+                            },
+                            "required": ["openCount", "totalCount"]
+                          }
+                        ],
+                        "example": {
+                          "id": "9b1f4c2e-6d3a-4e8b-a7c5-2f0d1e3b4a69",
+                          "name": "Billing",
+                          "color": "blue"
+                        }
+                      }
+                    }
+                  },
+                  "required": ["labels"]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "payment_required: the workspace waits for payment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: it does not exist, or this operator is not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/operator/workspaces/{workspaceId}/labels/{labelId}": {
       "patch": {
         "security": [
@@ -25910,8 +26390,8 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Close, assign, label, mark read or delete several conversations",
-        "description": "Each conversation changes as the single action would, with its own event, so webhooks and alerts behave as if done one by one. They change in transactions of 25, so a failure partway keeps the batches before it. `mark_read` reads each one up to its newest message, for the signed-in operator, and is the only action a read-only or suspended workspace allows. `delete` is for owners and admins, and answers 403 for a member. There is no bulk reply.",
+        "summary": "Close, assign, hand off, label, mark read or delete several conversations",
+        "description": "Each conversation changes as the single action would, with its own event, so webhooks and alerts behave as if done one by one. They change in transactions of 25, so a failure partway keeps the batches before it. `mark_read` reads each one up to its newest message, for the signed-in operator, and is the only action a read-only or suspended workspace allows. `delete` is for owners and admins, and answers 403 for a member. A handoff changes only conversations assigned to the caller that still wait for a reply. Its optional note is private. There is no bulk reply.",
         "parameters": [
           {
             "schema": {
@@ -28434,7 +28914,7 @@
             "setupKey": []
           }
         ],
-        "summary": "Replace the business hours. Outside these hours the widget shows the away message and when the team is back, and asks for an email: before the first message, or after it for a visitor who has chatted. Sites show it within 5 minutes. Owners, admins and Full access (`setup`) API keys only",
+        "summary": "Replace the business hours. Outside these hours the widget shows the away message and when the team is back. If email delivery is available, it asks for an address before the first message or after it for a returning visitor. Sites show it within 5 minutes. Owners, admins and Full access (`setup`) API keys only",
         "parameters": [
           {
             "schema": {

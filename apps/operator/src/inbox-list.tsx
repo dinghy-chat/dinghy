@@ -19,7 +19,7 @@ import {
   type PaneLook,
 } from "./empty-look.ts";
 import { aroundWords, wordRanges } from "./find.ts";
-import { currentZone, dayTime, shortDate, shortTime } from "./format.ts";
+import { currentZone, dayTime, duration, MINUTE_MS, shortDate, shortTime } from "./format.ts";
 import { rowHandler } from "./handler.tsx";
 import { Icon } from "./icons.tsx";
 import { fromTool } from "./import-tools.ts";
@@ -28,8 +28,11 @@ import {
   ALL_OPEN,
   emptyLook,
   type Filter,
+  filterName,
+  InboxViews,
   isFiltered,
   ListFilters,
+  NEEDS_REPLY,
   type Status,
 } from "./inbox-filters.tsx";
 import { InboxRows } from "./inbox-rows.tsx";
@@ -70,6 +73,7 @@ function Marked({ text, words }: { text: string; words: string }) {
  */
 const ConversationRow = memo(function ConversationRow({
   conversation,
+  minute,
   selected,
   selection,
   picked,
@@ -85,6 +89,7 @@ const ConversationRow = memo(function ConversationRow({
   onSelect,
 }: {
   conversation: Conversation;
+  minute: number;
   selected: boolean;
   /** The list's selection, the same object on each render. */
   selection: Selection;
@@ -118,7 +123,8 @@ const ConversationRow = memo(function ConversationRow({
   const assignee = members.find((member) => member.id === conversation.assigneeOperatorId);
   const last = conversation.lastMessage;
   const preview = last === null ? "" : messagePreview(last.body, last.kind);
-  const waits = isWaiting(conversation);
+  const waits = match === null && isWaiting(conversation);
+  const elapsed = conversation.waitingSince ? minute - Date.parse(conversation.waitingSince) : null;
   const { snooze } = conversation;
   const closed = match !== null && conversation.status === "closed";
   const isTest = conversation.visitor.isTest;
@@ -205,7 +211,15 @@ const ConversationRow = memo(function ConversationRow({
             labelIds.length > 0) && (
             <span className="row-meta">
               {issue && <span className="chip warn">{t(issue)}</span>}
-              {waits && <span className="chip warn">{t("waiting")}</span>}
+              {waits && (
+                <span className="chip warn" title={t("waiting")}>
+                  {elapsed === null
+                    ? t("waiting")
+                    : elapsed < MINUTE_MS
+                      ? t("queueNew")
+                      : t("waitingFor", { time: duration(elapsed / 1000) })}
+                </span>
+              )}
               {snooze !== null && (
                 <span className="chip">
                   {snooze.until === null
@@ -474,7 +488,11 @@ function EmptyBlock({
     case "board":
     case "waitingSetup":
       return (
-        <ListEmpty tone="waiting" title={t("noConversationsYet")} hint={t("firstLandsHere")} />
+        <ListEmpty
+          tone="waiting"
+          title={t("noConversationsYet")}
+          hint={t(look.kind === "waitingSetup" ? "waitingSetupHint" : "firstLandsHere")}
+        />
       );
     case "live":
       return (
@@ -495,6 +513,9 @@ function EmptyBlock({
  */
 export function InboxList({
   api,
+  storageKey,
+  query,
+  setQuery,
   filter,
   isTeam,
   openBy,
@@ -523,6 +544,9 @@ export function InboxList({
   onLook,
 }: {
   api: WorkspaceApi;
+  storageKey: string;
+  query: string;
+  setQuery(query: string): void;
   filter: Filter;
   isTeam: boolean;
   openBy: OpenCounts | null;
@@ -561,7 +585,15 @@ export function InboxList({
   /** The empty state changed, so the pane beside the list can follow. */
   onLook(look: PaneLook): void;
 }) {
-  const [query, setQuery] = useState("");
+  const [minute, setMinute] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setMinute(Date.now()), MINUTE_MS);
+    return () => clearInterval(timer);
+  }, []);
+  const switchView = (next: Filter) => {
+    setQuery("");
+    onFilter(next);
+  };
   // Grows with each bulk action, so a search shows its changes too.
   const [bulkRuns, setBulkRuns] = useState(0);
   const {
@@ -612,11 +644,38 @@ export function InboxList({
     <section className="list" aria-label={t("inbox")}>
       <PageHead
         title={t("inbox")}
+        actions={
+          <InboxViews
+            storageKey={storageKey}
+            filter={filter}
+            labels={labels}
+            isTeam={isTeam}
+            onChange={switchView}
+          />
+        }
         context={
           found !== null ? (
-            foundContext(found.length)
+            <>
+              {foundContext(found.length)} <span className="search-scope">{t("queueSearch")}</span>
+            </>
+          ) : isFiltered(filter) ? (
+            <span className="active-filter">
+              <b>
+                {filterName(filter, labels)}
+                {listed && ` · ${rows.length}${hasMore ? "+" : ""}`}
+              </b>
+              <button type="button" className="text-button" onClick={() => switchView(ALL_OPEN)}>
+                {t("queueReset")}
+              </button>
+            </span>
           ) : listed ? (
-            listContext(status, waiting)
+            waiting > 0 ? (
+              <button type="button" className="text-button" onClick={() => switchView(NEEDS_REPLY)}>
+                {listContext(status, waiting)}
+              </button>
+            ) : (
+              listContext(status, waiting)
+            )
           ) : listFailed ? null : (
             <Bone width={170} height={14} />
           )
@@ -644,7 +703,7 @@ export function InboxList({
             isTeam={isTeam}
             openBy={openBy}
             labels={labels}
-            onChange={onFilter}
+            onChange={switchView}
           />
         </div>
       )}
@@ -662,6 +721,15 @@ export function InboxList({
         </div>
       )}
       {found === null && !listed && !listFailed && <RowsSkeleton />}
+      {listed &&
+        !listFailed &&
+        !hasMore &&
+        selected &&
+        !found &&
+        isFiltered(filter) &&
+        !rows.some((row) => row.id === selected) && (
+          <p className="outside-view">{t("queueOutside")}</p>
+        )}
       <InboxRows rows={rows} selecting={selection.chosen.length > 0} searching={searching}>
         {rows.map((conversation) => {
           return (
@@ -673,6 +741,7 @@ export function InboxList({
               picked={selection.isPicked(conversation.id)}
               selecting={selection.chosen.length > 0}
               day={day}
+              minute={conversation.waitingSince ? minute : 0}
               members={members}
               labels={labels}
               replying={replying(conversation.id)}

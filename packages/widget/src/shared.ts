@@ -88,12 +88,15 @@ export type Weekday = (typeof WEEKDAYS)[number];
 
 /** The most opening ranges one day holds. */
 export const DAY_RANGES_MAX = 3;
+export const HOLIDAYS_MAX = 60;
 
 /**
  * When the team answers: each day's ranges, such as `["09:00", "18:00"]`, in order and apart, in
  * the workspace's IANA time zone. A range may end at "24:00". A day with none is closed.
  */
 export interface BusinessHours {
+  /** Dates closed all day on the workspace clock, as YYYY-MM-DD. */
+  holidays?: string[] | undefined;
   timeZone: string;
   week: Record<Weekday, [string, string][]>;
 }

@@ -210,16 +210,19 @@ describe("a workspace with conversations", () => {
     const week = (await analytics(space.id, sam.cookie, "days=7&tz=UTC")).body;
     expect(week.previous).toEqual({
       started: 1,
+      withVisitor: 1,
       firstReply: { medianSeconds: 240, fast: 1 },
     });
     const month = (await analytics(space.id, sam.cookie, "days=30&tz=UTC")).body;
     expect(month.previous).toEqual({
       started: 0,
+      withVisitor: 0,
       firstReply: { medianSeconds: null, fast: 0 },
     });
     const quarter = (await analytics(space.id, sam.cookie, "days=90&tz=UTC")).body;
     expect(quarter.previous).toEqual({
       started: 1,
+      withVisitor: 1,
       firstReply: { medianSeconds: 1, fast: 1 },
     });
   });
@@ -315,6 +318,7 @@ test("a first reply sent with an API key counts under the key's name", async () 
   });
   const { body } = await analytics(space.id, owen.cookie, "days=7&tz=UTC");
   expect(body.answered).toBe(1);
+  expect(body.automated).toBe(1);
   expect(body.firstReply.medianSeconds).toBe(60);
   expect(body.repliers).toEqual([
     { kind: "api_key", apiKeyId: keyId, name: "Helper bot", conversations: 1 },
@@ -368,4 +372,53 @@ test("a time zone is an IANA name that this Node knows", () => {
   expect(isTimeZone("+01:00")).toBe(false);
   expect(isTimeZone("Mars/Olympus")).toBe(false);
   expect(isTimeZone("")).toBe(false);
+});
+
+test("service rates and report links exclude outreach without a visitor message", async () => {
+  const { id } = await createWorkspace(db, "Service", []);
+  const { cookie } = await person(id, "Jo");
+  const startedAt = new Date(Date.now() - DAY);
+  const open = await seed(id, { startedAt });
+  const closed = await seed(id, { startedAt, status: "closed" });
+  const outreach = await seed(id, { startedAt });
+  await owner.delete(message).where(eq(message.conversationId, outreach));
+  await owner.update(conversation).set({ startedBy: "team" }).where(eq(conversation.id, outreach));
+  await seed(id, { startedAt: new Date(Date.now() - 10 * DAY) });
+  const query = "days=7&tz=America/New_York";
+  const { body } = await analytics(id, cookie, query);
+  expect(body).toMatchObject({ started: 3, withVisitor: 2, noReplyClosed: 1, answered: 0 });
+  const inspect = async (group: string) => {
+    const response = await app.request(
+      `/v1/operator/workspaces/${id}/analytics/conversations?${query}&asOf=${body.asOf}&group=${group}`,
+      { headers: { cookie, origin: ORIGIN } },
+    );
+    expect(response.status).toBe(200);
+    return ((await response.json()) as { rows: { id: string }[] }).rows.map((row) => row.id).sort();
+  };
+  expect(await inspect("noReply")).toEqual([open, closed].sort());
+  expect(await inspect("noReplyOpen")).toEqual([open]);
+  expect(await inspect("noReplyClosed")).toEqual([closed]);
+  expect(await inspect("outreach")).toEqual([outreach]);
+});
+
+test("the results list keeps the report's local midnight and end time", async () => {
+  const { id } = await createWorkspace(db, "Midnight", []);
+  const { cookie } = await person(id, "Eva");
+  const now = new Date("2026-03-10T02:00:00Z");
+  // March 9 in New York. The first day is March 3, before the clock change.
+  await seed(id, { startedAt: new Date("2026-03-03T04:59:59Z") });
+  const first = await seed(id, { startedAt: new Date("2026-03-03T05:00:00Z") });
+  await seed(id, { startedAt: new Date("2026-03-10T02:00:01Z") });
+  const report = await withWorkspace(db, id, (tx) =>
+    readAnalytics(tx, id, { days: 7, timeZone: "America/New_York", now }),
+  );
+  expect(report.started).toBe(1);
+  const response = await app.request(
+    `/v1/operator/workspaces/${id}/analytics/conversations?group=noReply&days=${report.days}&tz=${report.timeZone}&asOf=${report.asOf}`,
+    { headers: { cookie, origin: ORIGIN } },
+  );
+  expect(await response.json()).toMatchObject({
+    rows: [{ id: first, visitorId: expect.any(String) }],
+    more: false,
+  });
 });

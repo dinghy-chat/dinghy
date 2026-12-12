@@ -572,8 +572,9 @@ test("on a phone, the sections sit in a tab bar and the reply text takes the ful
   expect(Math.round((box?.y ?? 0) + (box?.height ?? 0))).toBe(844);
   // Every section fits in one row.
   const tops = await tabs
-    .getByRole("button")
+    .locator(".nav-row > button:first-child")
     .evaluateAll((buttons) => buttons.map((one) => one.getBoundingClientRect().top));
+  expect(tops).toHaveLength(6);
   expect(new Set(tops).size).toBe(1);
   await tabs.getByRole("button", { name: "Contacts" }).click();
   await expect(operator.getByRole("heading", { name: "Contacts" })).toBeVisible();
@@ -635,7 +636,7 @@ test("an operator blocks a visitor, who then sees why they cannot send", async (
   const operator = await signedIn(browser, server, "anna@example.com");
   const widget = await visitor(browser, server, "/plain", "Please block me");
   await row(operator, "Please block me").click();
-  await moreAction(operator, "Block");
+  await moreAction(operator, "Block visitor");
   await expect(operator.getByText("This visitor is blocked")).toBeVisible();
 
   await widget.getByRole("textbox", { name: "Your message" }).fill("Still here");
@@ -679,7 +680,7 @@ test("a block shows in another open thread of the same visitor", async ({ browse
 
   const second = await signedIn(browser, server, "anna@example.com");
   await row(second, "My second visit").click();
-  await moreAction(second, "Block");
+  await moreAction(second, "Block visitor");
   await expect(second.getByText("This visitor is blocked")).toBeVisible();
   // The first operator still has the closed conversation open, and sees the block there too.
   await expect(first.getByText("This visitor is blocked")).toBeVisible();
@@ -836,9 +837,9 @@ test("the … menu blocks with the keyboard too", async ({ browser }) => {
   // Email transcript says why it is unavailable: this visitor gave no email.
   await expect(menu.getByRole("menuitem")).toHaveText([
     "Find in this conversation",
-    "Block",
     "Email transcriptThe visitor gave no email",
     "Snooze",
+    "Block visitor",
     "Delete",
   ]);
   // With a mouse, Snooze opens its choices beside the menu, on hover or with the right arrow,
@@ -856,9 +857,10 @@ test("the … menu blocks with the keyboard too", async ({ browser }) => {
   const y = Math.round((box?.y ?? 0) + (box?.height ?? 0) / 2);
   await operator.mouse.move(x, y);
   // Chromium sends the move with the next frame: wait until it has chosen Block.
-  await expect(menu).toHaveAttribute("aria-activedescendant", /-1$/);
+  await expect(menu).toHaveAttribute("aria-activedescendant", /-3$/);
   await expect(snooze).toHaveCount(0);
   await operator.keyboard.press("End");
+  await operator.keyboard.press("ArrowUp");
   await operator.keyboard.press("ArrowUp");
   // A layout change under the still mouse sends a pointermove, which must not undo the keys.
   await block.dispatchEvent("pointermove", { clientX: x, clientY: y });
@@ -866,7 +868,7 @@ test("the … menu blocks with the keyboard too", async ({ browser }) => {
   await operator.evaluate(
     () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
   );
-  expect(await menu.getAttribute("aria-activedescendant")).toMatch(/-3$/);
+  expect(await menu.getAttribute("aria-activedescendant")).toMatch(/-2$/);
   await operator.keyboard.press("ArrowRight");
   await expect(menu).toHaveAttribute("aria-activedescendant", /-sub-0$/);
   await operator.keyboard.press("ArrowLeft");
@@ -878,9 +880,9 @@ test("the … menu blocks with the keyboard too", async ({ browser }) => {
   await operator.keyboard.press("Enter");
   await expect(menu).toHaveAttribute("aria-activedescendant", /-0$/);
   await operator.mouse.move(x, y);
-  await expect(menu).toHaveAttribute("aria-activedescendant", /-1$/);
-  await operator.keyboard.press("Home");
-  await operator.keyboard.press("ArrowDown");
+  await expect(menu).toHaveAttribute("aria-activedescendant", /-3$/);
+  await operator.keyboard.press("End");
+  await operator.keyboard.press("ArrowUp");
   await operator.keyboard.press("Enter");
   await expect(operator.getByText("This visitor is blocked")).toBeVisible();
   await expect(more).toBeFocused();
@@ -904,33 +906,66 @@ test("the install code is one colored line, and a webhook's events are checkboxe
 
   await page
     .getByRole("navigation", { name: "Settings" })
-    .getByRole("link", { name: "API & webhooks" })
+    .getByRole("link", { name: "Bots, API & webhooks" })
     .click();
-  const add = page.getByRole("button", { name: "Add webhook" });
-  const events = page.getByRole("group", { name: "Send an update when" }).getByRole("checkbox");
+  const dialog = page.getByRole("dialog", { name: "New webhook" });
+  const add = dialog.getByRole("button", { name: "Add webhook" });
+  const events = dialog.getByRole("group", { name: "Events", exact: true });
   // The form shows only once asked for, and Cancel puts it away.
   await expect(events).toHaveCount(0);
-  await page.getByRole("button", { name: "New webhook" }).click();
-  await page.getByRole("button", { name: "Cancel" }).click();
+  const open = page.getByRole("button", { name: "New webhook" });
+  await open.click();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(open).toBeFocused();
   await expect(events).toHaveCount(0);
-  await page.getByRole("button", { name: "New webhook" }).click();
-  await expect(events).toHaveCount(WEBHOOK_EVENTS.length);
-  await expect(
-    page.getByRole("checkbox", { name: /A message is sent\s*message\.created/ }),
-  ).toBeChecked();
+  await open.click();
+  await expect(dialog.getByRole("textbox", { name: "Webhook URL" })).toBeFocused();
+  const groups = ["Conversations", "Messages", "Bots and drafts", "Outbound messages"];
+  await expect(events.getByRole("checkbox")).toHaveCount(groups.length);
+  for (const group of groups) {
+    await expect(events.getByRole("checkbox", { name: group, exact: true })).toBeChecked();
+    await events.getByRole("button", { name: new RegExp(`^${group} `) }).click();
+  }
+  await expect(events.getByRole("checkbox")).toHaveCount(WEBHOOK_EVENTS.length + groups.length);
+  for (const kind of WEBHOOK_EVENTS) {
+    await expect(events.getByRole("checkbox", { name: new RegExp(`${kind}$`) })).toBeChecked();
+  }
   await expect(add).toBeDisabled();
   const url = "https://hooks.example.com/dinghy/with/a/rather/long/path/for/the/row";
-  await page.getByRole("textbox", { name: "Webhook URL" }).fill(url);
-  for (const box of await events.all()) await box.uncheck();
+  const address = dialog.getByRole("textbox", { name: "Webhook URL" });
+  await address.fill("ftp://example.com/events");
+  await add.click();
+  await expect(dialog.getByRole("alert")).toBeInViewport();
+  await address.fill(url);
+  await events.getByRole("button", { name: "Clear all" }).click();
   await expect(add).toBeDisabled();
-  await events.nth(1).check();
-  await events.nth(2).check();
-  await events.nth(3).check();
+  await expect(add).toBeInViewport({ ratio: 1 });
+  const messages = events.getByRole("checkbox", { name: "Messages", exact: true });
+  const sent = events.getByRole("checkbox", { name: /A message is sent\s*message\.created/ });
+  await messages.check();
+  await expect(sent).toBeChecked();
+  await sent.uncheck();
+  await expect(messages).toBeChecked({ indeterminate: true });
+  await events.getByRole("button", { name: "Messages 2 / 3" }).click();
+  await messages.click();
+  await expect(events.getByRole("button", { name: "Messages 3 / 3" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  await expect(events.getByRole("checkbox", { name: "Conversations" })).not.toBeChecked();
   await add.click();
   const hook = page.locator(".hook", { hasText: url });
   await expect(hook.locator(".item-name")).toHaveAttribute("title", url);
   await expect(hook).toContainText("3 events");
   await expect(page.getByRole("checkbox", { name: `Send events to ${url}` })).toBeChecked();
-  // Once added, the form closes.
+  // Once added, the form closes. Editing restores the saved selection.
   await expect(events).toHaveCount(0);
+  await hook.getByRole("button", { name: /Edit the webhook/ }).click();
+  const edit = page.getByRole("dialog", { name: "Edit webhook" });
+  await expect(edit.getByRole("button", { name: "Messages 3 / 3" })).toBeVisible();
+  await expect(edit.getByRole("button", { name: "Conversations 0 / 5" })).toBeVisible();
+  await edit.getByRole("button", { name: "Select all" }).click();
+  await expect(edit.getByRole("button", { name: "Outbound messages 8 / 8" })).toBeVisible();
+  await edit.getByRole("button", { name: "Cancel" }).click();
+  await expect(hook).toContainText("3 events");
 });

@@ -1,0 +1,304 @@
+.duration-control {
+  display: grid;
+  grid-template-columns: minmax(54px, 1fr) 100px;
+  align-items: center;
+  max-width: 188px;
+  background: var(--surface);
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 1.5px var(--field-line);
+}
+.duration-control:hover {
+  box-shadow: inset 0 0 0 1.5px var(--field-line-hover);
+}
+.duration-control:has(input:focus-visible) {
+  box-shadow:
+    inset 0 0 0 1.5px var(--focus),
+    0 0 0 4px var(--focus-halo);
+}
+.duration-control input:not([type="checkbox"]) {
+  min-width: 0;
+  background: transparent;
+  border: none;
+  padding-inline: 8px;
+  outline: none;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.duration-control .select-button {
+  justify-content: space-between;
+  background: transparent;
+  border-radius: 0 12px 12px 0;
+  min-height: 46px;
+  font-weight: 500;
+  gap: 4px;
+  padding: 0 12px;
+}
+.duration-control .select {
+  box-shadow: -1px 0 0 var(--line);
+}
+.duration-control .popup {
+  min-width: 144px;
+}
+.schedule-control {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr);
+}
+.schedule-control > input:not([type="checkbox"]) {
+  grid-area: 1 / 1;
+  padding-inline-end: 44px;
+  min-width: 0;
+}
+.schedule-control > input::-webkit-calendar-picker-indicator {
+  display: none;
+}
+.schedule-control > .popup-wrap {
+  grid-area: 1 / 1;
+  justify-self: end;
+}
+.schedule-toggle,
+:where(.schedule-calendar) .schedule-heading button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  color: var(--text);
+  border-radius: 10px;
+}
+.schedule-control .schedule-toggle {
+  width: 44px;
+  height: 46px;
+  border: 6px solid transparent;
+  border-radius: 16px;
+  background-clip: padding-box;
+}
+.schedule-control .popup:has(.schedule-calendar) {
+  padding-block: 8px;
+}
+.schedule-calendar,
+.schedule-clock {
+  font-variant-numeric: tabular-nums;
+}
+.schedule-heading,
+.schedule-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.schedule-heading strong {
+  margin: 0 auto 0 6px;
+  font: 650 17px / 1.2 var(--display);
+}
+.schedule-back svg,
+.schedule-calendar .schedule-heading button:first-of-type svg {
+  flex: none;
+  transform: rotate(180deg);
+}
+.schedule-week,
+.schedule-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  justify-items: center;
+}
+.schedule-week,
+.schedule-columns {
+  color: var(--mute);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: center;
+  margin: 6px 0 4px;
+}
+.schedule-days button {
+  height: 32px;
+  width: min(100%, 32px);
+  border-radius: 50%;
+  font-size: 14px;
+  font-weight: 550;
+}
+@media (max-width: 760px) {
+  .schedule-days button {
+    height: 30px;
+    width: 30px;
+  }
+}
+.schedule-actions {
+  margin-top: 6px;
+  padding: 8px 4px 0;
+  border-top: 1px solid var(--line);
+}
+.schedule-actions .pill {
+  margin-left: auto;
+}
+.schedule-control .popup:has(.schedule-clock) {
+  width: 236px;
+}
+.schedule-clock .schedule-heading strong {
+  font-size: 23px;
+}
+.schedule-columns {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  margin: 0 0 12px;
+  gap: 10px;
+}
+.schedule-columns fieldset {
+  overflow-y: auto;
+  position: relative;
+  height: 180px;
+  margin-top: 6px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.schedule-columns fieldset::-webkit-scrollbar {
+  width: 10px;
+}
+.schedule-columns fieldset::-webkit-scrollbar-track {
+  margin-block: 6px;
+}
+.schedule-columns fieldset::-webkit-scrollbar-thumb {
+  min-height: 28px;
+}
+.schedule-columns label {
+  display: grid;
+  place-items: center;
+  height: 34px;
+  color: var(--navy);
+  font-size: 15px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.schedule-columns label input[type="radio"] {
+  position: absolute;
+  height: 34px;
+  min-height: 0;
+  width: 1px;
+  opacity: 0;
+}
+.schedule-days button.adjacent {
+  color: var(--mute);
+}
+.schedule-toggle:hover,
+.schedule-toggle[aria-expanded="true"],
+:where(.schedule-calendar) .schedule-heading button:hover,
+.schedule-days button:hover,
+.schedule-columns label:hover {
+  background-color: var(--soft);
+  color: var(--navy);
+}
+.schedule-days button[aria-current="date"] {
+  box-shadow: inset 0 0 0 1px var(--blue-deep);
+  color: var(--blue-deep);
+}
+.schedule-days button[aria-pressed="true"],
+.schedule-columns label:has(:checked) {
+  color: var(--on-fill);
+  background: var(--fill);
+  box-shadow: none;
+  font-weight: 700;
+}
+.schedule-columns label:has(:focus-visible),
+.schedule-days button:focus-visible {
+  outline: 2px solid var(--blue-deep);
+  outline-offset: 0;
+}
+.schedule-field > .hint,
+.duration-field > .hint {
+  display: block;
+  margin-top: 8px;
+}
+.schedule-field:has([aria-invalid="true"]) > .hint,
+.duration-field:has([aria-invalid="true"]) > .hint {
+  color: var(--bad);
+}
+.schedule-control .popup:has(.schedule-combined) {
+  width: 300px;
+  padding-block: 8px;
+}
+.schedule-back {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 6px;
+  margin-bottom: 4px;
+  border-radius: 9px;
+  font-weight: 600;
+  color: var(--navy);
+}
+.schedule-back:hover {
+  background: var(--soft);
+}
+.schedule-combined .schedule-columns fieldset {
+  height: 172px;
+}
+.condition-rule .schedule-field {
+  flex: 1 1 272px;
+  min-width: 0;
+}
+.condition-rule .schedule-control > input:not([type="checkbox"]),
+.condition-rule .schedule-toggle {
+  min-height: 36px;
+  height: 36px;
+}
+@media (min-width: 761px) {
+  .condition-rule .duration-control input:not([type="checkbox"]),
+  .condition-rule .duration-control .select-button {
+    min-height: 36px;
+  }
+}
+@media (max-width: 760px) {
+  .condition-rule .schedule-field {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .condition-rule .schedule-control > input:not([type="checkbox"]),
+  .condition-rule .schedule-toggle {
+    height: 44px;
+  }
+}
+
+/* Business hours keeps the clock aligned with the day switch. */
+.day-range .schedule-field {
+  width: 128px;
+  min-width: 0;
+}
+.day-range .schedule-control > input:not([type="checkbox"]) {
+  min-height: 40px;
+  padding-inline: 9px 36px;
+  font-variant-numeric: tabular-nums;
+}
+.day-range .schedule-toggle {
+  width: 38px;
+  height: 40px;
+  border-width: 4px;
+  border-radius: 12px;
+}
+.week-hours .widget-jumps .schedule-field {
+  width: 190px;
+}
+@container (max-width: 560px) {
+  .day-range .schedule-control > input:not([type="checkbox"]) {
+    padding-inline: 6px 32px;
+  }
+  .day-range .schedule-toggle {
+    width: 32px;
+  }
+}
+/* Keep the AM/PM segments and the remove button reachable on small phones. */
+@container (max-width: 302px) {
+  .day-range:has(.icon-button) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .day-range:has(.icon-button) > span {
+    display: none;
+  }
+  .day-range .icon-button {
+    grid-area: 1 / 2 / 3;
+  }
+  .day-range:has(.icon-button) .schedule-field {
+    width: 100%;
+  }
+}

@@ -93,6 +93,7 @@ export function DeleteAccount({ me, onDeleted }: { me: Me; onDeleted(): void }) 
           setOpen(true);
         }}
       >
+        <Icon name="trash" size={17} />
         {t("deleteAccountOpen")}
       </button>
       {open && (
@@ -148,6 +149,7 @@ export function ProfilePage({
 }) {
   return (
     <Page title={t("pageProfile")} context={t("profileContext")}>
+      <h3 className="settings-group">{t("scopeAll")}</h3>
       <PageRow title={t("accountName")} help={t("accountHelp")}>
         <NameField
           label={t("accountName")}
@@ -176,9 +178,6 @@ export function ProfilePage({
           }}
         />
       </PageRow>
-      <PageRow title={t("theme")} help={t("themeHelp")}>
-        <ThemeChoice />
-      </PageRow>
       <PageRow
         title={t("twoFactorTitle")}
         help={t("twoFactorHelp")}
@@ -186,6 +185,11 @@ export function ProfilePage({
       >
         <TwoFactorRow me={me} onChanged={onChanged} />
       </PageRow>
+      <h3 className="settings-group">{t("scopeBrowser")}</h3>
+      <PageRow title={t("theme")} help={t("themeHelp")}>
+        <ThemeChoice />
+      </PageRow>
+      <h3 className="settings-group">{t("permanentActions")}</h3>
       <PageRow
         title={t("deleteAccountTitle")}
         help={t("deleteAccountHelp")}

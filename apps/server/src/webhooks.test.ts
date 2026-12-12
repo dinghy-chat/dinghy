@@ -446,6 +446,15 @@ describe("delivery", () => {
     ).json()) as {
       deliveries: unknown[];
     };
+    const hooks = await asOperator(app, boss.cookie, "GET", inSpace("/webhooks"));
+    expect(await hooks.json()).toMatchObject({
+      webhooks: expect.arrayContaining([
+        expect.objectContaining({
+          id: hook.id,
+          latestDelivery: { status: "sent", at: expect.any(String), lastStatus: done?.lastStatus },
+        }),
+      ]),
+    });
     expect(listed.deliveries).toEqual([
       expect.objectContaining({ type: "message.created", status: "sent", attempts: 2 }),
     ]);
@@ -473,6 +482,15 @@ describe("delivery", () => {
       ["failed", 500],
       ["failed", 500],
     ]);
+    const hooks = await asOperator(app, boss.cookie, "GET", inSpace("/webhooks"));
+    expect(await hooks.json()).toMatchObject({
+      webhooks: expect.arrayContaining([
+        expect.objectContaining({
+          id: hook.id,
+          latestDelivery: { status: "failed", at: expect.any(String), lastStatus: 500 },
+        }),
+      ]),
+    });
   });
 
   test("a send to a private address is refused when it is made, whatever the address was at save", async () => {

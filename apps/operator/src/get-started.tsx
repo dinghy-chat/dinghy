@@ -14,8 +14,8 @@ type StepName = Exclude<keyof Steps, "dismissed">;
  */
 const STEPS: { name: StepName; text: TextId; page: SettingsPage; optional?: true }[] = [
   { name: "install", text: "stepInstall", page: "install" },
-  { name: "logo", text: "stepLogo", page: "workspace" },
-  { name: "widget", text: "stepWidget", page: "appearance" },
+  { name: "logo", text: "stepLogo", page: "workspace", optional: true },
+  { name: "widget", text: "stepWidget", page: "appearance", optional: true },
   { name: "notifications", text: "stepNotifications", page: "notifications" },
   { name: "chat", text: "stepChat", page: "install" },
   { name: "team", text: "stepTeam", page: "team", optional: true },
@@ -54,7 +54,7 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
 }
 
 /**
- * "Get started 2/6" at the foot of the sidebar, for owners and admins. It opens the steps, which the
+ * "Get started 2/3" at the foot of the sidebar, for owners and admins. It opens the steps, which the
  * server checks, until all are done or the member hides them, on every device.
  */
 export function GetStarted({
@@ -90,6 +90,23 @@ export function GetStarted({
     };
   }, [open]);
 
+  const [channelsOff, setChannelsOff] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    let current = true;
+    void api.alerts().then(
+      (alerts) => {
+        if (current)
+          setChannelsOff(!alerts.pushKey && !alerts.emailAvailable && !alerts.telegramAvailable);
+      },
+      () => {
+        if (current) setChannelsOff(false);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, [api, open]);
   const state = steps.data;
   if (state === null || state.dismissed) return null;
   const done = REQUIRED.filter((step) => state[step.name]).length;
@@ -115,6 +132,7 @@ export function GetStarted({
             </button>
           </header>
           <p className="hint">{t("getStartedHelp")}</p>
+          {channelsOff && !state.notifications && <p className="hint">{t("setupChannelsOff")}</p>}
           <ol>
             {STEPS.map((step) => (
               <li key={step.name} className={state[step.name] ? "done" : undefined}>
@@ -154,6 +172,7 @@ export function GetStarted({
       <button
         type="button"
         className="get-started-button"
+        aria-label={`${t("getStarted")} · ${t("getStartedProgress", { done, total })} · ${t("getStartedNext", { step: t(next.text) })}`}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >

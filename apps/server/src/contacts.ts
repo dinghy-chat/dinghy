@@ -2,13 +2,7 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { and, desc, eq, inArray, isNotNull, or, type SQL, sql } from "drizzle-orm";
 import { SESSION, SESSION_OR_KEY } from "./api-security.ts";
 import type { App } from "./app.ts";
-import {
-  type Condition,
-  ConditionSchema,
-  conversationCount,
-  hasChatted,
-  toSql,
-} from "./conditions.ts";
+import { ConditionSchema, conversationCount, hasChatted, toSql } from "./conditions.ts";
 import { upsertContactAndRecheck } from "./contact-checks.ts";
 import { CHAT_KINDS, conversation, outboundMessage, visitor, welcomeLink } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
@@ -24,6 +18,7 @@ import {
   okContent,
   ROLE_WRITE_ERRORS,
 } from "./errors.ts";
+import { listImportedContacts } from "./imports/history.ts";
 import { deleteMatchedImported } from "./imports/index.ts";
 import type { FounderPicture } from "./inbox.ts";
 import { ContactFields, UserId } from "./inputs.ts";
@@ -124,7 +119,7 @@ type Sort = (typeof SORTS)[number];
 /** A page of the contact list, as the route's query and MCP's `list_contacts` share it. */
 const ContactPage = z.object({
   q: z.string().trim().max(100).optional().openapi({
-    description: "Matches the name, email or user ID, ignoring case.",
+    description: "Matches the name, email, company or user ID, ignoring case.",
   }),
   sort: z.enum(SORTS).default("lastSeen"),
   before: TimeCursor.optional().openapi({
@@ -180,7 +175,18 @@ const listRoute = createRoute({
       description: "A page of contacts",
       content: {
         "application/json": {
-          schema: z.object({ contacts: z.array(ContactSchema), next: z.string().nullable() }),
+          schema: z.object({
+            contacts: z.array(ContactSchema),
+            next: z.string().nullable(),
+            total: z.number().int().optional().openapi({
+              description: "Matching contacts on all pages. Included on the first page.",
+            }),
+            chattedTotal: z
+              .number()
+              .int()
+              .optional()
+              .openapi({ description: "All contacts who chatted. Included on the first page." }),
+          }),
         },
       },
     },
@@ -193,11 +199,23 @@ const exportRoute = createRoute({
   method: "get",
   path: `${PREFIX}/{workspaceId}/contacts/export`,
   security: SESSION,
-  summary: "Download every contact who has a conversation, as CSV",
-  request: { params: workspaceParams },
+  summary: "Download all matching contacts as CSV",
+  request: {
+    params: workspaceParams,
+    query: ContactListParams.omit({ before: true, limit: true, sort: true })
+      .extend({
+        imported: z.literal("true").optional().openapi({
+          description:
+            "Only imported contacts who have not visited yet. Accepts a name or email search.",
+        }),
+      })
+      .strict()
+      .refine((query) => !query.imported || (query.hasChatted && query.filter === undefined)),
+  },
   responses: {
     200: { description: "The CSV file", content: { "text/csv": { schema: z.string() } } },
     ...MEMBER_ERRORS,
+    ...INVALID,
   },
 });
 
@@ -342,50 +360,77 @@ const sortKey = (sort: Sort) =>
 
 const wasSentTo = sql`exists (select 1 from ${outboundMessage} where ${outboundMessage.workspaceId} = ${visitor.workspaceId} and ${outboundMessage.visitorId} = ${visitor.id})`;
 
-/**
- * A page of contacts, newest first by the sort, in one statement: a bounded scan of the sort's
- * index, with one probe of the conversation index per visitor for its count.
- */
-export async function listContacts(
-  tx: Transaction,
-  workspaceId: string,
-  options: {
-    q?: string | undefined;
-    sort: Sort;
-    before?: string | undefined;
-    limit: number;
-    hasChatted: boolean;
-    filter?: Condition | undefined;
-  },
-) {
+type ContactQuery = z.infer<typeof ContactListQuery>;
+
+function contactPage(tx: Transaction, workspaceId: string, options: ContactQuery) {
   const key = sortKey(options.sort);
-  const pattern = options.q === undefined || options.q === "" ? null : containing(options.q);
-  const rows = await tx
+  const pattern = options.q ? containing(options.q) : null;
+  const people = and(eq(visitor.workspaceId, workspaceId), eq(visitor.isTest, false));
+  const matches = and(
+    options.hasChatted ? hasChatted : or(hasChatted, isNotNull(visitor.userId), wasSentTo),
+    options.filter === undefined ? undefined : toSql(options.filter),
+    pattern === null
+      ? undefined
+      : sql`(${visitor.name} ilike ${pattern} or ${visitor.email} ilike ${pattern} or ${visitor.userId} ilike ${pattern} or ${contactColumns.company} ilike ${pattern})`,
+  );
+  const rows = tx
     .select({
       ...contactColumns,
-      sortedAt: cursorTime(key),
+      company: contactColumns.company.as("company"),
+      conversationCount: conversationCount.as("conversation_count"),
+      sortedAt: cursorTime(key).as("sorted_at"),
     })
     .from(visitor)
-    .where(
-      and(
-        eq(visitor.workspaceId, workspaceId),
-        // A bot's test visitors are not people.
-        eq(visitor.isTest, false),
-        options.hasChatted ? hasChatted : or(hasChatted, isNotNull(visitor.userId), wasSentTo),
-        options.filter === undefined ? undefined : toSql(options.filter),
-        pattern === null
-          ? undefined
-          : sql`(${visitor.name} ilike ${pattern} or ${visitor.email} ilike ${pattern} or ${visitor.userId} ilike ${pattern})`,
-        beforeCursor(options.before, key, visitor.id),
-      ),
-    )
+    .where(and(people, matches, beforeCursor(options.before, key, visitor.id)))
     .orderBy(desc(key), desc(visitor.id))
     .limit(options.limit + 1);
-  const page = rows.slice(0, options.limit);
+  return { rows, people, matches };
+}
+
+function contactResults(rows: (ContactRow & { sortedAt: string })[], limit: number) {
+  const page = rows.slice(0, limit);
   const last = page.at(-1);
   return {
     contacts: page.map(({ sortedAt: _, ...row }) => contactView(row)),
-    next: rows.length > options.limit && last !== undefined ? `${last.sortedAt},${last.id}` : null,
+    next: rows.length > limit && last !== undefined ? `${last.sortedAt},${last.id}` : null,
+  };
+}
+
+/** MCP and the CSV stream only need the page, without recounting on every batch. */
+export async function listContacts(tx: Transaction, workspaceId: string, options: ContactQuery) {
+  const { rows } = contactPage(tx, workspaceId, options);
+  return contactResults(await rows, options.limit);
+}
+
+/** Count before applying the cursor. Keep both counts even if the page is empty. */
+async function countedContacts(tx: Transaction, workspaceId: string, options: ContactQuery) {
+  const { rows, people, matches } = contactPage(tx, workspaceId, options);
+  // Keep the search in WHERE so the trigram indexes can serve it. An unfiltered list needs just one count.
+  const allChatted = options.hasChatted && !options.q && !options.filter;
+  const totals = tx
+    .select({
+      total: sql<number>`count(*)::int`.as("total"),
+      chattedTotal: (allChatted
+        ? sql<number>`count(*)::int`
+        : sql<number>`(${tx.select({ count: sql`count(*)::int` }).from(visitor).where(and(people, hasChatted))})`
+      ).as("chatted_total"),
+    })
+    .from(visitor)
+    .where(and(people, matches))
+    .as("totals");
+  const page = rows.as("page");
+  const result = await tx
+    .select()
+    .from(totals)
+    .leftJoin(page, sql`true`)
+    .orderBy(desc(page.sortedAt), desc(page.id));
+  return {
+    total: result[0]?.totals.total ?? 0,
+    chattedTotal: result[0]?.totals.chattedTotal ?? 0,
+    ...contactResults(
+      result.flatMap((row) => row.page ?? []),
+      options.limit,
+    ),
   };
 }
 
@@ -616,7 +661,10 @@ export function registerContactRoutes(
     const id = c.get("memberWorkspaceId");
     const options = c.req.valid("query");
     const page = await withWorkspace(db, id, async (tx) => {
-      const listed = await listContacts(tx, id, options);
+      const listed =
+        options.before === undefined
+          ? await countedContacts(tx, id, options)
+          : await listContacts(tx, id, options);
       const face = await founderFace(tx, id, founderPicture);
       return { ...listed, contacts: listed.contacts.map(withPicture(face)) };
     });
@@ -625,6 +673,10 @@ export function registerContactRoutes(
 
   app.openapi(exportRoute, async (c) => {
     const id = c.get("memberWorkspaceId");
+    const options = c.req.valid("query");
+    const columns = options.imported
+      ? ["name", "email", "user_id", "source", "imported_at"]
+      : CSV_COLUMNS;
     const encoder = new TextEncoder();
     let before: string | undefined;
     let started = false;
@@ -634,17 +686,35 @@ export function registerContactRoutes(
       async pull(controller) {
         if (!started) {
           started = true;
-          controller.enqueue(encoder.encode(`${CSV_COLUMNS.join(",")}\r\n`));
+          controller.enqueue(encoder.encode(`${columns.join(",")}\r\n`));
         }
-        const page = await withWorkspace(db, id, (tx) =>
-          listContacts(tx, id, {
+        const page = await withWorkspace(db, id, async (tx) => {
+          if (options.imported) {
+            const { contacts, next } = await listImportedContacts(
+              tx,
+              id,
+              options.q,
+              before,
+              EXPORT_BATCH,
+              false,
+            );
+            const lines = contacts.map(
+              (one) =>
+                `${[one.name, one.email, one.appUserId, one.source, one.createdAt]
+                  .map(csvCell)
+                  .join(",")}\r\n`,
+            );
+            return { lines, next };
+          }
+          const { contacts, next } = await listContacts(tx, id, {
             sort: "firstSeen",
             before,
             limit: EXPORT_BATCH,
-            hasChatted: true,
-          }),
-        );
-        controller.enqueue(encoder.encode(page.contacts.map(csvLine).join("")));
+            ...options,
+          });
+          return { lines: contacts.map(csvLine), next };
+        });
+        controller.enqueue(encoder.encode(page.lines.join("")));
         if (page.next === null) controller.close();
         else before = page.next;
       },

@@ -26,6 +26,7 @@ export const ROLE_TEXT: Record<Role, TextId> = {
 
 /** Answers that mean the same thing wherever they come from, by the server's error code. */
 const BY_CODE: Record<string, TextId> = {
+  origin_not_allowed: "dashboardAddressMismatch",
   operator_limit: "operatorLimit",
   storage_full: "storageFull",
   suspended: "suspendedRefused",
@@ -88,6 +89,8 @@ export function Modal({
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     dialog.current?.showModal();
+    // A scrollable form can take focus before its first field.
+    dialog.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus({ preventScroll: true });
   }, []);
   const close = () => dialog.current?.close();
   return (
@@ -120,7 +123,7 @@ export function FormDialog({
   children,
 }: {
   title: string;
-  help: string;
+  help?: string;
   failure: TextId | null;
   submitLabel: string;
   submitDisabled?: boolean;
@@ -140,7 +143,7 @@ export function FormDialog({
           }}
         >
           <h2 id={titleId}>{title}</h2>
-          <p className="dialog-text">{help}</p>
+          {help && <p className="dialog-text">{help}</p>}
           {children}
           <ErrorNote text={failure} />
           <div className="dialog-actions">
@@ -251,11 +254,10 @@ export function ImageUpload({
               type="button"
               className="image-remove"
               aria-label={t(text.remove)}
-              title={t(text.remove)}
               disabled={busy}
               onClick={() => void change(onRemove)}
             >
-              <Icon name="close" size={12} />
+              <Icon name="trash" size={14} />
             </button>
           )}
         </span>
@@ -458,93 +460,26 @@ export function CopyField({
   );
 }
 
-/**
- * A "New ..." button that opens a form in its place, such as for an API key or a webhook. Cancel
- * closes the form, and the caller clears what it held.
- */
-export function AddForm({
-  isOpen,
-  newLabel,
-  submitLabel,
-  canSubmit,
-  onOpen,
-  onCancel,
-  onSubmit,
-  children,
-}: {
-  isOpen: boolean;
-  newLabel: string;
-  submitLabel: string;
-  canSubmit: boolean;
-  onOpen(): void;
-  onCancel(): void;
-  onSubmit(): void;
-  children: ReactNode;
-}) {
-  if (!isOpen) {
-    return (
-      <div className="actions">
-        <button type="button" className="pill dark" onClick={onOpen}>
-          <Icon name="plusBold" size={14} />
-          {newLabel}
-        </button>
-      </div>
-    );
-  }
-  return (
-    <form
-      className="stack"
-      onSubmit={(event) => {
-        event.preventDefault();
-        onSubmit();
-      }}
-    >
-      {children}
-      <div className="actions">
-        <button type="submit" className="pill dark" disabled={!canSubmit}>
-          {submitLabel}
-        </button>
-        <button type="button" className="pill" onClick={onCancel}>
-          {t("cancel")}
-        </button>
-      </div>
-    </form>
-  );
-}
-
-/** A list row's form that changes the row in place, with Save and Cancel. */
-export function EditForm({
+/** The dashboard tooltip reads the accessible name of an icon-only button. */
+export function DeleteButton({
   label,
-  canSubmit,
-  onCancel,
-  onSubmit,
-  children,
+  onClick,
+  disabled = false,
 }: {
   label: string;
-  canSubmit: boolean;
-  onCancel(): void;
-  onSubmit(): void;
-  children: ReactNode;
+  onClick(): void;
+  disabled?: boolean;
 }) {
   return (
-    <form
-      className="stack"
+    <button
+      type="button"
+      className="icon-button quiet-danger"
       aria-label={label}
-      onSubmit={(event) => {
-        event.preventDefault();
-        onSubmit();
-      }}
+      onClick={onClick}
+      disabled={disabled}
     >
-      {children}
-      <div className="actions">
-        <button type="submit" className="pill dark" disabled={!canSubmit}>
-          {t("save")}
-        </button>
-        <button type="button" className="pill" onClick={onCancel}>
-          {t("cancel")}
-        </button>
-      </div>
-    </form>
+      <Icon name="trash" size={18} />
+    </button>
   );
 }
 

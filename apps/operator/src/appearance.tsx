@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { type FormEvent, type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { pickLocale } from "../../../packages/widget/src/locale.ts";
 import {
   DEFAULT_COLORS,
@@ -14,11 +14,12 @@ import {
 } from "../../../packages/widget/src/shared.ts";
 import { t as widgetText } from "../../../packages/widget/src/text.ts";
 import type { AppearanceSettings, Me, Member, OperatorAppearance, WorkspaceApi } from "./api.ts";
+import { ColorPicker } from "./color-picker.tsx";
 import { hexColor } from "./hex-color.ts";
 import { Icon } from "./icons.tsx";
 import { useLoad } from "./load.ts";
 import { setLeaveGuard } from "./nav.ts";
-import { Confirm, Menu, Select } from "./popup.tsx";
+import { Confirm, Menu, Popover, Select } from "./popup.tsx";
 import { settingsAddress } from "./settings.tsx";
 import { type TextId, t } from "./text.ts";
 import { toast } from "./toast.tsx";
@@ -117,7 +118,15 @@ const memberFace = (member: Member): TeamFace => ({
  * Asks before a change that is not saved is lost: the browser asks before it leaves the page, and
  * this dialog before the app moves to another page, view or workspace.
  */
-export function LeaveGuard({ unsaved }: { unsaved: boolean }) {
+export function LeaveGuard({
+  unsaved,
+  save,
+  busy = false,
+}: {
+  unsaved: boolean;
+  save?(): Promise<boolean>;
+  busy?: boolean;
+}) {
   const [asked, setAsked] = useState<{ move(): void; stay(): void } | null>(null);
   useEffect(() => {
     if (!unsaved) return;
@@ -129,22 +138,71 @@ export function LeaveGuard({ unsaved }: { unsaved: boolean }) {
       setLeaveGuard(null);
     };
   }, [unsaved]);
+  // Stay can cancel a pending move while a save is in flight.
+  useEffect(() => {
+    if (!unsaved && asked) {
+      setAsked(null);
+      asked.move();
+    }
+  }, [unsaved, asked]);
   if (asked === null) return null;
+  const stay = () => {
+    setAsked(null);
+    asked.stay();
+  };
   return (
     <Confirm
       title={t("widgetLeaveTitle")}
       text={t("widgetLeaveText")}
-      confirm={t("widgetLeaveYes")}
+      confirm={t(save ? "widgetDiscard" : "widgetLeaveYes")}
+      disabled={busy}
       cancel={t("widgetStay")}
       onConfirm={() => {
         setAsked(null);
         asked.move();
       }}
-      onCancel={() => {
-        setAsked(null);
-        asked.stay();
-      }}
-    />
+      onCancel={stay}
+    >
+      {save && (
+        <button
+          type="button"
+          className="pill dark"
+          disabled={busy}
+          onClick={async () => {
+            if (!(await save())) stay();
+          }}
+        >
+          {t("save")}
+        </button>
+      )}
+    </Confirm>
+  );
+}
+
+export function SettingsSave({
+  unsaved,
+  busy,
+  error,
+  discard,
+}: {
+  unsaved: boolean;
+  busy: boolean;
+  error: TextId | null;
+  discard(): void;
+}) {
+  return (
+    <div className="widget-save" data-unsaved={unsaved}>
+      {unsaved && <strong>{t("widgetUnsaved")}</strong>}
+      <button type="submit" className="pill dark" disabled={busy || !unsaved}>
+        {t("save")}
+      </button>
+      {unsaved && (
+        <button type="button" className="pill" disabled={busy} onClick={discard}>
+          {t("widgetDiscard")}
+        </button>
+      )}
+      <ErrorNote text={error} />
+    </div>
   );
 }
 
@@ -159,7 +217,7 @@ function FormSection({
   children: ReactNode;
 }) {
   return (
-    <section className="widget-section">
+    <section className="widget-section" id={title} tabIndex={-1}>
       <div>
         <h3>{t(title)}</h3>
         {help !== undefined && <p className="hint">{t(help)}</p>}
@@ -193,15 +251,15 @@ function ColorField({
     setTyped(shown);
   }
   return (
-    <div className="color-field">
-      <span className="color-box">
-        <input
-          type="color"
-          aria-label={label}
-          aria-describedby={describedBy}
-          value={shown}
-          onChange={(event) => onChange(event.target.value.toLowerCase())}
-        />
+    <fieldset className="color-field" aria-label={label} aria-describedby={describedBy}>
+      <div className="color-box">
+        <Popover
+          label={label}
+          buttonClass="color-trigger"
+          buttonContent={<span style={{ backgroundColor: shown }} />}
+        >
+          {(finish) => <ColorPicker value={shown} onChange={onChange} finish={finish} />}
+        </Popover>
         <input
           className="mono"
           aria-label={t("widgetColorHex", { color: label })}
@@ -216,22 +274,24 @@ function ColorField({
           }}
           onBlur={() => setTyped(shown)}
         />
-      </span>
+      </div>
       {value !== null && (
         <button type="button" className="text-button" onClick={() => onChange(null)}>
           {t("widgetColorDefault")}
         </button>
       )}
-    </div>
+    </fieldset>
   );
 }
 
 /** The widget's three texts. An empty box keeps the widget's own words. */
 function TextFields({
+  emailAvailable,
   settings,
   onChange,
 }: {
   settings: WidgetSettings;
+  emailAvailable: boolean;
   onChange(change: Partial<WidgetSettings>): void;
 }) {
   const field = (name: "title" | "greeting" | "away") => ({
@@ -259,7 +319,7 @@ function TextFields({
       <Field
         label={t("widgetAwayLabel")}
         multiline
-        placeholder={widgetText("teamAway")}
+        placeholder={widgetText(emailAvailable ? "teamAway" : "teamAwayChat")}
         maxLength={TEXT_MAX}
         emoji
         {...field("away")}
@@ -584,7 +644,21 @@ function previewFaces(
 }
 
 /** The chat as visitors will see it, drawn by the widget's own code. */
-function WidgetPreview({ appearance, me }: { appearance: SavedAppearance; me: Me }) {
+function WidgetPreview({
+  appearance,
+  me,
+  emailAvailable,
+}: {
+  appearance: SavedAppearance;
+  me: Me;
+  emailAvailable: boolean;
+}) {
+  const [availability, setAvailability] = useState<"online" | "away" | "closed">("online");
+  const jump = (id: TextId) => {
+    const section = document.getElementById(id);
+    section?.focus({ preventScroll: true });
+    section?.scrollIntoView({ block: "start" });
+  };
   // An auto theme follows the visitor's device, which the operator picks here.
   const [device, setDevice] = useState<"light" | "dark">("light");
   const theme = appearance.theme === "auto" ? device : appearance.theme;
@@ -598,17 +672,41 @@ function WidgetPreview({ appearance, me }: { appearance: SavedAppearance; me: Me
   return (
     <PreviewFrame
       controls={
-        appearance.theme === "auto" && (
-          <Choices
-            label={t("previewDevice")}
-            value={device}
-            options={DEVICES}
-            onChange={(next) => setDevice(next)}
+        <div className="appearance-controls">
+          <Choices<typeof availability>
+            label={t("widgetPreviewState")}
+            value={availability}
+            options={[
+              { value: "online", label: "widgetPreviewOnline" },
+              { value: "away", label: "widgetPreviewAway" },
+              { value: "closed", label: "closed" },
+            ]}
+            onChange={setAvailability}
           />
-        )
+          {appearance.theme === "auto" && (
+            <fieldset className="choices preview-theme">
+              <legend className="visually-hidden">{t("previewDevice")}</legend>
+              {DEVICES.map(({ value, label }) => (
+                <label key={value} title={t(label)}>
+                  <input
+                    type="radio"
+                    name="preview-device"
+                    aria-label={t(label)}
+                    checked={device === value}
+                    onChange={() => setDevice(value)}
+                  />
+                  <Icon name={value === "light" ? "sun" : "moon"} size={17} />
+                </label>
+              ))}
+            </fieldset>
+          )}
+        </div>
       }
     >
       <WidgetDrawing
+        onPick={jump}
+        availability={availability}
+        emailAvailable={emailAvailable}
         // The language this browser would get.
         locale={pickLocale(undefined, appearance.language, navigator.languages)}
         appearance={appearance}
@@ -657,10 +755,18 @@ interface AppearanceProps {
   me: Me;
   workspaceId: string;
   canEdit: boolean;
+  emailAvailable: boolean;
   onOpenWorkspace(): void;
 }
 
-function AppearanceForm({ api, me, workspaceId, canEdit, onOpenWorkspace }: AppearanceProps) {
+function AppearanceForm({
+  api,
+  me,
+  workspaceId,
+  canEdit,
+  emailAvailable,
+  onOpenWorkspace,
+}: AppearanceProps) {
   const loaded = useLoad(() => api.widget(), [api]);
   const team = useLoad(() => api.members(), [api]);
   const members = team.data?.members ?? null;
@@ -678,23 +784,24 @@ function AppearanceForm({ api, me, workspaceId, canEdit, onOpenWorkspace }: Appe
     setEdited({ ...draft, ...next });
     setError(null);
   };
-  const save = async (event: FormEvent) => {
-    event.preventDefault();
+  const save = async () => {
     setBusy(true);
     setError(null);
     try {
       loaded.setData(await api.setWidget(draft));
       setEdited(null);
       toast("widgetSaved");
+      return true;
     } catch (failure) {
       setError(failureText(failure, {}));
+      return false;
     } finally {
       setBusy(false);
     }
   };
   return (
     <div className="appearance">
-      <LeaveGuard unsaved={unsaved} />
+      <LeaveGuard unsaved={unsaved} save={save} busy={busy} />
       <WidgetPreview
         appearance={{
           ...saved,
@@ -703,23 +810,26 @@ function AppearanceForm({ api, me, workspaceId, canEdit, onOpenWorkspace }: Appe
           ...(members !== null && { faces: previewFaces(draft, members, saved.team) }),
         }}
         me={me}
+        emailAvailable={emailAvailable}
       />
-      <form className="widget-form" onSubmit={save}>
+      <form
+        className="widget-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
         {!canEdit && <p className="note">{t("widgetMemberNote")}</p>}
-        <fieldset className="widget-sections" disabled={!canEdit}>
-          {canEdit && (
-            <FormSection title="logoTitle">
-              <LogoNote workspaceId={workspaceId} onOpenWorkspace={onOpenWorkspace} />
-            </FormSection>
-          )}
+        <fieldset className="widget-sections" disabled={!canEdit || busy}>
           <FormSection title="widgetTextsTitle" help="widgetTextsHelp">
-            <TextFields settings={draft} onChange={change} />
+            <TextFields emailAvailable={emailAvailable} settings={draft} onChange={change} />
             <LanguageField
               language={draft.language}
               onChange={(language) => change({ language })}
             />
           </FormSection>
           <FormSection title="widgetLayoutTitle">
+            {canEdit && <LogoNote workspaceId={workspaceId} onOpenWorkspace={onOpenWorkspace} />}
             <LayoutFields settings={draft} onChange={change} />
           </FormSection>
           <FormSection title="widgetHeaderTitle" help="widgetHeaderHelp">
@@ -727,23 +837,27 @@ function AppearanceForm({ api, me, workspaceId, canEdit, onOpenWorkspace }: Appe
           </FormSection>
           <FormSection title="widgetFilesEmailTitle">
             <div className="setting-rows">
-              <SettingRow
-                label={t("widgetEmailAsk")}
-                hint={t("widgetEmailAskHelp")}
-                doc={{ path: "add-to-your-site#what-visitors-can-do", text: "emailAskDocsLink" }}
-                stacked
-              >
-                {(hintId) => (
-                  <Choices
-                    describedBy={hintId}
-                    label={t("widgetEmailAsk")}
-                    variant="outlined"
-                    value={draft.emailAsk}
-                    options={EMAIL_ASKS}
-                    onChange={(emailAsk) => change({ emailAsk })}
-                  />
-                )}
-              </SettingRow>
+              {emailAvailable ? (
+                <SettingRow
+                  label={t("widgetEmailAsk")}
+                  hint={t("widgetEmailAskHelp")}
+                  doc={{ path: "add-to-your-site#what-visitors-can-do", text: "emailAskDocsLink" }}
+                  stacked
+                >
+                  {(hintId) => (
+                    <Choices
+                      describedBy={hintId}
+                      label={t("widgetEmailAsk")}
+                      variant="outlined"
+                      value={draft.emailAsk}
+                      options={EMAIL_ASKS}
+                      onChange={(emailAsk) => change({ emailAsk })}
+                    />
+                  )}
+                </SettingRow>
+              ) : (
+                <p className="hint">{t("widgetNoMail")}</p>
+              )}
               <div className="setting-row setting-switch">
                 <Switch
                   label={t("widgetVisitorFiles")}
@@ -752,14 +866,16 @@ function AppearanceForm({ api, me, workspaceId, canEdit, onOpenWorkspace }: Appe
                   onChange={(visitorFiles) => change({ visitorFiles })}
                 />
               </div>
-              <div className="setting-row setting-switch">
-                <Switch
-                  label={t("widgetTranscript")}
-                  hint={t("widgetTranscriptHelp")}
-                  checked={draft.transcript}
-                  onChange={(transcript) => change({ transcript })}
-                />
-              </div>
+              {emailAvailable && (
+                <div className="setting-row setting-switch">
+                  <Switch
+                    label={t("widgetTranscript")}
+                    hint={t("widgetTranscriptHelp")}
+                    checked={draft.transcript}
+                    onChange={(transcript) => change({ transcript })}
+                  />
+                </div>
+              )}
               <div className="setting-row setting-switch">
                 <Switch
                   label={t("widgetSound")}
@@ -772,12 +888,15 @@ function AppearanceForm({ api, me, workspaceId, canEdit, onOpenWorkspace }: Appe
           </FormSection>
         </fieldset>
         {canEdit && (
-          <div className="widget-save">
-            <button type="submit" className="pill dark" disabled={busy || !unsaved}>
-              {t("save")}
-            </button>
-            <ErrorNote text={error} />
-          </div>
+          <SettingsSave
+            unsaved={unsaved}
+            busy={busy}
+            error={error}
+            discard={() => {
+              setEdited(null);
+              setError(null);
+            }}
+          />
         )}
       </form>
     </div>

@@ -1,0 +1,224 @@
+/* Let the hint wrap without moving the open color picker off its swatch. */
+@media (min-width: 521px) {
+  .setting-row:has(.color-field) {
+    align-items: start;
+  }
+  .color-field > .text-button {
+    order: -1;
+  }
+}
+.color-trigger,
+.color-trigger span {
+  display: block;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+}
+.color-trigger span,
+.color-result label,
+.color-swatches button {
+  box-shadow: inset 0 0 0 1px rgb(128 128 128 / 0.22);
+}
+.color-picker {
+  display: grid;
+  gap: 16px;
+  padding: 3px 3px 0;
+}
+.color-plane {
+  position: relative;
+  height: 124px;
+  border-radius: 10px;
+  background-image:
+    linear-gradient(to top, black, transparent), linear-gradient(to right, white, transparent);
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.color-picker .color-hue::-webkit-slider-thumb {
+  appearance: none;
+  background-color: transparent;
+  width: 16px;
+  height: 16px;
+  border: 2px solid white;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1px #0003,
+    0 1px 5px #0006;
+}
+.color-point {
+  width: 16px;
+  height: 16px;
+  border: 2px solid white;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1px #0003,
+    0 1px 5px #0006;
+  position: absolute;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.color-plane label span {
+  display: none;
+}
+.color-plane label:focus-within span {
+  display: block;
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #000a;
+  color: white;
+  font-size: 13px;
+}
+.color-picker .color-hue {
+  appearance: none;
+  min-height: 0;
+  height: 12px;
+  padding: 0;
+  border: none;
+  border-radius: 8px;
+  background: linear-gradient(to right, red, yellow, lime, cyan, blue, magenta, red);
+  cursor: pointer;
+}
+.color-picker .color-hue::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 2px solid white;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1px #0003,
+    0 1px 5px #0006;
+  background: transparent;
+}
+.color-swatches,
+.color-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.color-swatches button,
+.color-result label {
+  width: 25px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+.color-result {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+}
+.color-result label {
+  position: relative;
+  border-radius: 7px;
+}
+.color-result input[type="color"] {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.color-result output {
+  margin-right: auto;
+  font: 14px monospace;
+}
+.color-trigger:hover,
+.color-result label:focus-within,
+.color-swatches button:hover,
+.color-swatches button[aria-pressed="true"] {
+  outline: 2px solid var(--navy);
+  outline-offset: 2px;
+}
+
+/* Reserve space for the page heading even before the preview sticks. Only the chat
+   history shrinks. The launcher's size and position still match the site. */
+.page:has(> .page-body > .appearance) {
+  container-type: size;
+}
+.appearance .widget-preview {
+  width: min(100%, 400px);
+  justify-self: center;
+}
+.appearance .preview-body {
+  height: clamp(380px, 100cqh - 106px, 776px);
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.appearance .preview-stage {
+  grid-template-rows: minmax(0, 1fr);
+}
+.widget-picker {
+  container: widget-picker / size;
+  min-height: 0;
+  cursor: pointer;
+}
+.widget-picker > div {
+  height: 100%;
+}
+@media (min-width: 761px) {
+  .appearance .preview-bar {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .appearance .preview-body {
+    height: clamp(390px, 100cqh - 150px, 620px);
+  }
+}
+.appearance-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.appearance-controls .choices {
+  padding: 3px;
+  background: var(--soft);
+  border-radius: 12px;
+  flex-wrap: nowrap;
+  gap: 2px;
+}
+.appearance-controls .choices label {
+  justify-content: center;
+  min-height: 32px;
+  padding: 0 11px;
+  color: var(--mute);
+  font-size: 13.5px;
+  border-radius: 9px;
+}
+.appearance-controls .preview-theme label {
+  padding: 0;
+  width: 36px;
+}
+.appearance-controls .choices label:hover {
+  color: var(--navy);
+}
+.appearance-controls .choices label:has(:checked) {
+  color: var(--navy);
+  background: light-dark(#fff, var(--field-line));
+  box-shadow: 0 1px 3px rgb(11 34 57 / 0.12);
+}
+.appearance-controls .choices:first-child label::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mute);
+}
+.appearance-controls .choices:first-child label:first-of-type::before {
+  background: var(--green);
+}
+.appearance-controls .choices:first-child label:nth-of-type(2)::before {
+  background: var(--warn-fill);
+}
+@container (max-width: 440px) {
+  .appearance-controls .choices label {
+    padding: 0 7px;
+    gap: 4px;
+  }
+  .appearance-controls .preview-theme label {
+    width: 30px;
+  }
+}

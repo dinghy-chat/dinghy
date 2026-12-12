@@ -206,7 +206,7 @@ describe("the definition", () => {
     const made = await withKey(app, admin.token, "POST", inSpace("/campaigns"), definitionOf(key));
     const { campaign: created } = await json<{ campaign: CampaignView }>(made);
     expect(made.status).toBe(201);
-    expect(created).toMatchObject({ status: "draft", version: 1 });
+    expect(created).toMatchObject({ status: "draft", version: 1, savedByName: "Deploy" });
     expect(created.definition).toMatchObject({
       key,
       delivery: { sendEmail: false },
@@ -961,6 +961,13 @@ describe("a page campaign", () => {
       .from(conversation)
       .where(eq(conversation.visitorId, visitorId));
     expect(conversationRow?.id).toBe(row?.conversationId);
+    const replies = await asOperator(
+      app,
+      boss.cookie,
+      "GET",
+      inSpace(`/analytics/conversations?group=campaign&campaignId=${made.id}`),
+    );
+    expect(await json(replies)).toMatchObject({ rows: [{ id: row?.conversationId }], more: false });
     // Once is once: the answered visitor's beat no longer lists it.
     expect((await beat(token)).json.pages).not.toContainEqual(
       expect.objectContaining({ id: made.id }),
@@ -1348,6 +1355,13 @@ describe("a goal", () => {
     await upsertContact(user, { attributes: { paid: true } });
     const [waiting] = await campaignMessages(made.id);
     expect(waiting).toMatchObject({ status: "scheduled", goalReachedAt: null });
+    const results = await asOperator(
+      app,
+      boss.cookie,
+      "GET",
+      inSpace(`/campaigns/${made.id}/results`),
+    );
+    expect(await json(results)).toMatchObject({ waitingNow: 1 });
     await owner
       .update(outboundMessage)
       .set({ status: "sent", sentAt: new Date(Date.now() - 3_600_000), dueAt: null })

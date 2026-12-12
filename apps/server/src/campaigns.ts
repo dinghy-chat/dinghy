@@ -33,7 +33,7 @@ import {
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import { lockForSend } from "./journey.ts";
 import { type Live, OPERATORS, type Signals } from "./live.ts";
-import { changeWorkspace, lockWorkspace, nextSeq, wantsWebhook } from "./messages.ts";
+import { authorNames, changeWorkspace, lockWorkspace, nextSeq, wantsWebhook } from "./messages.ts";
 import { outboundView, sendTarget, tellOutbound } from "./outbound.ts";
 import { keyRefusal, sendsAs } from "./outbound-place.ts";
 import { cancelWhere, keyState } from "./outbound-rules.ts";
@@ -94,10 +94,12 @@ async function viewsOf(tx: Transaction, workspaceId: string, rows: Row[]): Promi
     workspaceId,
     rows.map((row) => row.id),
   );
+  const names = await authorNames(tx, workspaceId, rows);
   return rows.map((row) => ({
     id: row.id,
     status: row.status,
     version: row.version,
+    savedByName: names.get(row.authorOperatorId ?? row.authorApiKeyId ?? "") ?? null,
     definition: row.definition,
     totals: totals.get(row.id) ?? emptyCounts(),
     createdAt: row.createdAt.toISOString(),

@@ -1,20 +1,18 @@
 /** @jsxImportSource react */
-import { type FormEvent, useId, useState } from "react";
-import type { ImportKind, ImportPreview, Member, Role, WorkspaceApi } from "./api.ts";
+import { type FormEvent, type ReactNode, useId, useLayoutEffect, useRef, useState } from "react";
+import type { ImportJob, ImportKind, ImportPreview, Member, Role, WorkspaceApi } from "./api.ts";
+import { Icon } from "./icons.tsx";
+import { ConnectionField, FileField } from "./import-fields.tsx";
 import { countText, ImportJobView, importFailure, KIND_TEXT, PastImports } from "./import-job.tsx";
 import { IMPORT_TOOLS, type ImportTool, importTool, offeredKinds } from "./import-tools.ts";
-import { useLoad } from "./load.ts";
+import { useLoad, usePolling } from "./load.ts";
 import { InviteDialog } from "./team.tsx";
 import { oneOrMany, t } from "./text.ts";
-import { Choices, Field, Loading, Page, PageRow } from "./ui.tsx";
+import { Choices, Loading, Page, PageRow } from "./ui.tsx";
 
 type Credential = Record<string, string>;
 
-type Step =
-  | { at: "pick" }
-  | { at: "key"; tool: ImportTool }
-  | { at: "options"; tool: ImportTool; credential: Credential; preview: ImportPreview }
-  | { at: "job"; jobId: string };
+type Step = { at: "pick" } | { at: "setup"; tool: ImportTool } | { at: "job"; job: ImportJob };
 
 function FailureNote({ text }: { text: string | null }) {
   if (text === null) return null;
@@ -25,26 +23,29 @@ function FailureNote({ text }: { text: string | null }) {
   );
 }
 
-function ToolList({ onPick }: { onPick(tool: ImportTool): void }) {
+function ToolIcon({ tool }: { tool: ImportTool }) {
   return (
-    <ul className="items">
+    <svg width="32" height="32" aria-hidden="true">
+      <use href={`/assets/import-tools.svg#${tool.id}`} />
+    </svg>
+  );
+}
+
+function ToolGrid({ onPick }: { onPick(tool: ImportTool): void }) {
+  return (
+    <ul className="import-tools">
       {IMPORT_TOOLS.map((tool) => (
-        <li key={tool.id} className="item-row tool-row">
-          <div className="item-text">
-            <span className="item-name">{t(tool.name)}</span>
-            <span className="item-line">{t(tool.brings)}</span>
-            <span className="item-line">{t(tool.cannot)}</span>
-          </div>
-          <div className="item-tools">
-            <button
-              type="button"
-              className="pill small"
-              aria-label={t("importChooseLabel", { tool: t(tool.name) })}
-              onClick={() => onPick(tool)}
-            >
-              {t("importChoose")}
-            </button>
-          </div>
+        <li key={tool.id}>
+          <button
+            type="button"
+            className="import-tool"
+            aria-label={t("importChooseLabel", { tool: t(tool.name) })}
+            onClick={() => onPick(tool)}
+          >
+            <ToolIcon tool={tool} />
+            {t(tool.name)}
+            <Icon name="chevronRight" size={15} />
+          </button>
         </li>
       ))}
     </ul>
@@ -60,127 +61,227 @@ const base64Of = (file: File) =>
     reader.readAsDataURL(file);
   });
 
-async function readFiles(files: File[], reads: "text" | "archives") {
-  if (files.length === 0) return null;
-  if (reads === "text") return (files[0] as File).text();
-  return (await Promise.all(files.map(base64Of))).join("\n");
-}
-
-function FileField({
-  label,
-  hint,
-  accept,
-  reads,
-  onRead,
+function ImportDetail({
+  tool,
+  stage,
+  onHome,
+  children,
 }: {
-  label: string;
-  hint: string;
-  accept: string;
-  reads: "text" | "archives";
-  onRead(text: string | null): void;
+  tool: ImportTool | undefined;
+  stage: "connect" | "review" | "import";
+  onHome(): void;
+  children: ReactNode;
 }) {
-  const hintId = useId();
+  const title = useRef<HTMLHeadingElement>(null);
+  const titleId = useId();
+  const files = tool?.fields.some((field) => field.kind === "file");
+  const stages = [
+    { id: "connect", label: t(files ? "importUpload" : "importConnect") },
+    { id: "review", label: t("importReview") },
+    { id: "import", label: t("pageImport") },
+  ];
+  const current = stages.findIndex(({ id }) => id === stage);
+  // Start each step at the heading, even when the previous form was scrolled to its last field.
+  useLayoutEffect(() => {
+    title.current?.focus({ preventScroll: true });
+  }, []);
   return (
-    <label className="field">
-      <span>{label}</span>
-      <input
-        type="file"
-        accept={accept}
-        multiple={reads === "archives"}
-        aria-describedby={hintId}
-        onChange={(event) => void readFiles([...(event.target.files ?? [])], reads).then(onRead)}
-      />
-      <small className="hint" id={hintId}>
-        {hint}
-      </small>
-    </label>
+    <section className="page" aria-labelledby={titleId}>
+      <div className="import-detail">
+        <button type="button" className="text-button" onClick={onHome}>
+          <Icon name="back" size={15} />
+          {t("importBack")}
+        </button>
+        <header className="import-head">
+          <h2 id={titleId} ref={title} tabIndex={-1}>
+            {tool && <ToolIcon tool={tool} />}
+            {tool ? t("importTitle", { tool: t(tool.inSentence) }) : t("pageImport")}
+          </h2>
+          <ol className="import-stages" aria-label={t("importStages")}>
+            {stages.map(({ id, label }, index) => (
+              <li
+                key={id}
+                aria-current={index === current ? "step" : undefined}
+                data-complete={index < current}
+              >
+                <span aria-hidden="true">
+                  {index < current ? <Icon name="check" size={15} /> : index + 1}
+                </span>
+                {label}
+              </li>
+            ))}
+          </ol>
+        </header>
+        {children}
+      </div>
+    </section>
   );
 }
 
-const isFilled = (credential: Credential, key: string) => (credential[key] ?? "").trim() !== "";
-
-function isComplete(tool: ImportTool, credential: Credential) {
-  const files = tool.fields.filter((field) => field.kind === "file");
+function SetupGuide({ tool }: { tool: ImportTool }) {
   return (
-    tool.fields.every((field) => field.kind === "file" || isFilled(credential, field.key)) &&
-    (files.length === 0 || files.some((field) => isFilled(credential, field.key)))
+    <div className="import-guide">
+      <div>
+        <h3>{t("importPrepare")}</h3>
+        <ol className="import-steps">
+          {tool.steps.map((step) => (
+            <li key={step}>{t(step)}</li>
+          ))}
+        </ol>
+      </div>
+      <div className="import-notes">
+        <h3>
+          <Icon name="check" size={19} />
+          {t("importIncluded")}
+        </h3>
+        <p>{t(tool.brings)}</p>
+        <h3>
+          <Icon name="info" size={18} />
+          {t("importLimitations")}
+        </h3>
+        <p>{t(tool.cannot)}</p>
+      </div>
+    </div>
   );
 }
 
-function KeyForm({
+// The server limits each credential value, including any base64-encoded archives.
+const MAX_IMPORT_CHARS = 5_000_000;
+// Four base64 characters per three bytes, with a newline between archives.
+const encodedLength = (files: File[]) =>
+  files.reduce((total, file) => total + Math.ceil(file.size / 3) * 4, files.length - 1);
+
+function Setup({
   api,
   tool,
-  onChecked,
-  onBack,
-}: {
-  api: WorkspaceApi;
+  role,
+  members,
+  emailAvailable,
+  onHome,
+  onStarted,
+}: ImportPageProps & {
   tool: ImportTool;
-  onChecked(credential: Credential, preview: ImportPreview): void;
-  onBack(): void;
+  onHome(): void;
+  onStarted(job: ImportJob): void;
 }) {
-  const [credential, setCredential] = useState<Credential>({});
+  const [values, setValues] = useState<Credential>({});
+  const [uploads, setUploads] = useState<Record<string, File[]>>({});
+  const [review, setReview] = useState<{ credential: Credential; preview: ImportPreview } | null>(
+    null,
+  );
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const set = (key: string, value: string | null) => {
-    const { [key]: _old, ...rest } = credential;
-    setCredential(value === null ? rest : { ...rest, [key]: value });
-  };
+  const fileFields = tool.fields.filter((field) => field.kind === "file");
+  const hasFiles = fileFields.length > 0;
+  const complete =
+    tool.fields.every((field) => field.kind === "file" || values[field.key]?.trim()) &&
+    (!hasFiles || fileFields.some((field) => uploads[field.key]?.length));
+
   const check = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy || !complete) return;
     setFailure(null);
     setBusy(true);
+    const credential = { ...values };
     try {
-      onChecked(credential, await api.checkImport(tool.id, credential));
-    } catch (error) {
-      setFailure(importFailure(error));
+      for (const field of fileFields) {
+        const files = uploads[field.key];
+        const first = files?.[0];
+        if (!files || !first) continue;
+        const archives = field.reads === "archives";
+        // Reject oversized selections before allocating the file contents.
+        if (
+          archives ? encodedLength(files) > MAX_IMPORT_CHARS : first.size > MAX_IMPORT_CHARS * 4
+        ) {
+          setFailure(t(archives ? "importArchiveLimit" : "importTextLimit"));
+          return;
+        }
+        const text = archives
+          ? (await Promise.all(files.map(base64Of))).join("\n")
+          : await first.text();
+        if (text.length > MAX_IMPORT_CHARS || !text.trim()) {
+          setFailure(t(text.length > MAX_IMPORT_CHARS ? "importTextLimit" : "importEmptyFile"));
+          return;
+        }
+        credential[field.key] = text;
+      }
+      try {
+        setReview({ credential, preview: await api.checkImport(tool.id, credential) });
+      } catch (error) {
+        setFailure(importFailure(error));
+      }
+    } catch {
+      setFailure(t("importReadError"));
     } finally {
       setBusy(false);
     }
   };
+
+  if (review) {
+    return (
+      <ImportDetail key="review" tool={tool} stage="review" onHome={onHome}>
+        <div className="import-panel">
+          <ImportOptions
+            api={api}
+            role={role}
+            members={members}
+            emailAvailable={emailAvailable}
+            tool={tool}
+            {...review}
+            onStarted={onStarted}
+            onBack={() => setReview(null)}
+          />
+        </div>
+      </ImportDetail>
+    );
+  }
   return (
-    <form className="stack" onSubmit={(event) => void check(event)}>
-      <h3>{t(tool.name)}</h3>
-      <ol className="import-steps">
-        {tool.steps.map((step) => (
-          <li key={step}>{t(step)}</li>
-        ))}
-      </ol>
-      {tool.fields.map((field) =>
-        field.kind === "text" ? (
-          <Field
-            key={field.key}
-            label={t(field.label)}
-            type={field.isSecret ? "password" : "text"}
-            autoComplete="off"
-            spellCheck={false}
-            value={credential[field.key] ?? ""}
-            onChange={(value) => set(field.key, value)}
-          />
-        ) : (
-          <FileField
-            key={field.key}
-            label={t(field.label)}
-            hint={t(field.hint)}
-            accept={field.accept}
-            reads={field.reads}
-            onRead={(text) => set(field.key, text)}
-          />
-        ),
-      )}
-      <FailureNote text={failure} />
-      <div className="actions">
-        <button
-          type="submit"
-          className="pill dark"
-          disabled={busy || !isComplete(tool, credential)}
-        >
-          {t(busy ? "importChecking" : "importCheck")}
-        </button>
-        <button type="button" className="pill" onClick={onBack}>
-          {t("back")}
-        </button>
+    <ImportDetail key="connect" tool={tool} stage="connect" onHome={onHome}>
+      <div className="import-setup">
+        <SetupGuide tool={tool} />
+        <form className="import-panel" onSubmit={(event) => void check(event)}>
+          <h3>{t(hasFiles ? "importUploadTitle" : "importConnectionTitle")}</h3>
+          <fieldset disabled={busy}>
+            {tool.fields.map((field) =>
+              field.kind === "text" ? (
+                <ConnectionField
+                  key={field.key}
+                  field={field}
+                  value={values[field.key] ?? ""}
+                  onChange={(value) => {
+                    setFailure(null);
+                    setValues({ ...values, [field.key]: value });
+                  }}
+                />
+              ) : (
+                <FileField
+                  key={field.key}
+                  field={field}
+                  files={uploads[field.key] ?? []}
+                  disabled={busy}
+                  onChange={(files) => {
+                    setFailure(null);
+                    setUploads({ ...uploads, [field.key]: files });
+                  }}
+                />
+              ),
+            )}
+          </fieldset>
+          {hasFiles && (
+            <p className="hint">
+              {t(tool.id === "tawkto" ? "importArchiveLimit" : "importTextLimit")}
+            </p>
+          )}
+          <FailureNote text={failure} />
+          <div className="actions">
+            <button type="submit" className="pill dark" disabled={busy || !complete}>
+              {busy ? t("importChecking") : t(hasFiles ? "importCheckFiles" : "importCheck")}
+              <Icon name="arrowRight" size={16} />
+            </button>
+          </div>
+        </form>
       </div>
-    </form>
+    </ImportDetail>
   );
 }
 
@@ -343,7 +444,7 @@ function ImportOptions({
   tool: ImportTool;
   credential: Credential;
   preview: ImportPreview;
-  onStarted(jobId: string): void;
+  onStarted(job: ImportJob): void;
   onBack(): void;
 }) {
   const offered = offeredKinds(tool, credential);
@@ -362,7 +463,7 @@ function ImportOptions({
         bring,
         appUserIdsConfirmed: isConfirmed,
       });
-      onStarted(job.id);
+      onStarted(job);
     } catch (error) {
       setFailure(importFailure(error));
       setBusy(false);
@@ -370,7 +471,7 @@ function ImportOptions({
   };
   return (
     <div className="stack">
-      <h3>{t(tool.name)}</h3>
+      <h3>{t("importReviewTitle")}</h3>
       <p>{estimates(offered, preview)}</p>
       <KindPicker offered={offered} bring={bring} onChange={setBring} />
       {preview.sampleAppUserIds.length > 0 && (
@@ -396,8 +497,8 @@ function ImportOptions({
         >
           {t("importStart")}
         </button>
-        <button type="button" className="pill" onClick={onBack}>
-          {t("back")}
+        <button type="button" className="pill" disabled={busy} onClick={onBack}>
+          {t("importEdit")}
         </button>
       </div>
       {inviting !== null && (
@@ -413,95 +514,72 @@ function ImportOptions({
   );
 }
 
-/**
- * Settings > Import, for owners and admins: pick a tool, give its key, check what it holds, choose
- * what to bring, and follow the import to its summary.
- */
-export function ImportPage({
-  api,
-  role,
-  members,
-  emailAvailable,
-}: {
+interface ImportPageProps {
   api: WorkspaceApi;
   role: Role;
   members: Member[];
   emailAvailable: boolean;
-}) {
+}
+
+const IMPORT_LIST_REFRESH_MS = 5000;
+
+export function ImportPage(props: ImportPageProps) {
+  const { api } = props;
   const jobs = useLoad(() => api.imports(), [api]);
-  const [step, setStep] = useState<Step | null>(null);
-  const running = jobs.data?.imports.find((job) => job.status === "running");
-  const shown: Step =
-    step ?? (running === undefined ? { at: "pick" } : { at: "job", jobId: running.id });
+  const [step, setStep] = useState<Step>({ at: "pick" });
+  const running = jobs.data?.imports.some((job) => job.status === "running") ?? false;
+  usePolling(jobs.reload, IMPORT_LIST_REFRESH_MS, step.at === "pick" && running);
   const toPick = () => setStep({ at: "pick" });
 
-  const flow = () => {
-    switch (shown.at) {
-      case "pick":
-        return <ToolList onPick={(tool) => setStep({ at: "key", tool })} />;
-      case "key":
-        return (
-          <KeyForm
-            api={api}
-            tool={shown.tool}
-            onChecked={(credential, preview) =>
-              setStep({ at: "options", tool: shown.tool, credential, preview })
-            }
-            onBack={toPick}
-          />
-        );
-      case "options":
-        return (
-          <ImportOptions
-            api={api}
-            role={role}
-            members={members}
-            emailAvailable={emailAvailable}
-            tool={shown.tool}
-            credential={shown.credential}
-            preview={shown.preview}
-            onStarted={(jobId) => {
-              setStep({ at: "job", jobId });
-              jobs.reload();
-            }}
-            onBack={() => setStep({ at: "key", tool: shown.tool })}
-          />
-        );
-      case "job":
-        return (
+  if (step.at === "setup") {
+    return (
+      <Setup
+        {...props}
+        tool={step.tool}
+        onHome={toPick}
+        onStarted={(job) => {
+          // A late response must not reopen an import after the operator has left it.
+          setStep((current) => (current === step ? { at: "job", job } : current));
+          jobs.reload();
+        }}
+      />
+    );
+  }
+  if (step.at === "job") {
+    return (
+      <ImportDetail tool={importTool(step.job.source)} stage="import" onHome={toPick}>
+        <div className="import-panel">
           <ImportJobView
-            key={shown.jobId}
             api={api}
-            jobId={shown.jobId}
+            jobId={step.job.id}
             onAgain={(source) => {
               const tool = importTool(source);
-              setStep(tool === undefined ? { at: "pick" } : { at: "key", tool });
+              setStep(tool === undefined ? { at: "pick" } : { at: "setup", tool });
             }}
             onDone={toPick}
-            onEnded={() => {
-              setStep(shown);
-              jobs.reload();
-            }}
+            onEnded={jobs.reload}
           />
-        );
-    }
-  };
+        </div>
+      </ImportDetail>
+    );
+  }
 
+  const past = jobs.data !== null && (
+    <PageRow title={t("importPast")}>
+      <PastImports jobs={jobs.data.imports} onOpen={(job) => setStep({ at: "job", job })} />
+    </PageRow>
+  );
   return (
     <Page title={t("pageImport")} context={t("importContext")}>
       {jobs.data === null ? (
         <Loading failure={jobs.failure} />
       ) : (
         <>
-          <PageRow title={t("importBringTitle")} help={t("importBringHelp")}>
-            {flow()}
+          {running && past}
+          <PageRow title={t("importSourceTitle")} help={t("importBringHelp")}>
+            <ToolGrid onPick={(tool) => setStep({ at: "setup", tool })} />
           </PageRow>
-          <PageRow title={t("importPast")}>
-            <PastImports
-              jobs={jobs.data.imports}
-              onOpen={(jobId) => setStep({ at: "job", jobId })}
-            />
-          </PageRow>
+          {!running && past}
         </>
       )}
     </Page>

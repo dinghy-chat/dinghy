@@ -4,6 +4,7 @@ export const fr: Texts = {
   title: "Discutez avec nous",
   launcher: "Ouvrir le chat",
   teamOnline: "En ligne",
+  teamAwayChat: "Hors ligne, nous répondons ici",
   teamAway: "Hors ligne, nous répondons ici et par e-mail",
   replyMinutes: "Répond généralement en {n} min",
   replyHours: "Répond généralement en {n} h",

@@ -1,12 +1,14 @@
 /** @jsxImportSource react */
 import { useState } from "react";
 import type { Usage, WorkspaceApi, WorkspaceSettings } from "./api.ts";
+import { Icon } from "./icons.tsx";
 import { useLoad } from "./load.ts";
 import { Confirm } from "./popup.tsx";
 import { BlockedRow, type Team } from "./team.tsx";
 import { plural, type TextId, t } from "./text.ts";
 import { toast } from "./toast.tsx";
 import {
+  AppLink,
   ErrorNote,
   failureText,
   ImageUpload,
@@ -96,7 +98,7 @@ function Meter({
         />
       </div>
       <p className="meter-note">
-        {t(level === "ok" ? note : level === "full" ? full : "usageNear")}
+        {level === "near" ? `${t("usageNear")} ${t(note)}` : t(level === "ok" ? note : full)}
       </p>
     </div>
   );
@@ -114,7 +116,7 @@ const imagesText = (usage: Usage) =>
   });
 
 /** The plan's limits and how much of each is used, on Dinghy Cloud. */
-export function PlanRow({ usage }: { usage: Usage }) {
+export function PlanRow({ usage, workspaceId }: { usage: Usage; workspaceId: string }) {
   return (
     <PageRow
       title={t("usageTitle")}
@@ -138,6 +140,9 @@ export function PlanRow({ usage }: { usage: Usage }) {
           full="usageFullFiles"
         />
       </div>
+      <AppLink className="doc-link" href={`/settings/team?workspace=${workspaceId}`}>
+        {t("usageTeamLink")}
+      </AppLink>
     </PageRow>
   );
 }
@@ -181,6 +186,7 @@ function DeleteRow({
     >
       {/* An outline, as for replacing the secret. The filled red is for the confirm step. */}
       <button type="button" className="pill danger-soft" onClick={() => setOpen(true)}>
+        <Icon name="trash" size={17} />
         {t("deleteWorkspaceOpen")}
       </button>
       {open && (
@@ -320,7 +326,7 @@ export function WorkspacePage({
         />
       </PageRow>
       <TypingPreviewRow api={api} />
-      {usage !== null && <PlanRow usage={usage} />}
+      {usage !== null && <PlanRow usage={usage} workspaceId={api.workspaceId} />}
       {team.blocked.length > 0 && <BlockedRow api={api} team={team} />}
       {isOwner && (
         <PageRow
@@ -334,13 +340,16 @@ export function WorkspacePage({
         </PageRow>
       )}
       {isOwner && (
-        <DeleteRow
-          api={api}
-          name={name}
-          endsSubscription={endsSubscription}
-          deletion={deletion}
-          onDeleted={onDeleted}
-        />
+        <>
+          <h3 className="settings-group">{t("permanentActions")}</h3>
+          <DeleteRow
+            api={api}
+            name={name}
+            endsSubscription={endsSubscription}
+            deletion={deletion}
+            onDeleted={onDeleted}
+          />
+        </>
       )}
     </Page>
   );

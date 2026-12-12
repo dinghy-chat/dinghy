@@ -112,10 +112,16 @@ export async function campaignResults(
       ),
     )
     .orderBy(campaignDay.day, campaignDay.variant);
+  const waiting = await tx.execute<{ count: number }>(sql`
+    SELECT count(*)::int AS count FROM outbound_message o
+    JOIN visitor v ON v.workspace_id = o.workspace_id AND v.id = o.visitor_id
+    WHERE o.workspace_id = ${workspaceId} AND o.campaign_id = ${campaignId}
+      AND o.status = 'scheduled' AND NOT v.is_test`);
   const variants = new Map<string, Counts>();
   for (const row of rows)
     variants.set(row.variant, addCounts(variants.get(row.variant) ?? emptyCounts(), row));
   return {
+    waitingNow: waiting.rows[0]?.count ?? 0,
     days: rows.map((row) => ({ day: row.day, variant: variantKey(row), ...countsOf(row) })),
     variants: [...variants].map(([variant, counts]) => ({
       variant: variantKey({ variant }),

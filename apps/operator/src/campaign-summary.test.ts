@@ -4,14 +4,18 @@ import type { CampaignDefinition } from "./api.ts";
 import { newDefinition } from "./campaign-draft.ts";
 import {
   campaignSentence,
+  changedParts,
   conditionWords,
   deliveryWords,
   durationWords,
   goalWords,
+  previewAddress,
+  qualification,
   rulesWords,
   scheduleWords,
 } from "./campaign-summary.ts";
 import { freeKey, TEMPLATES } from "./campaign-templates.ts";
+import { countryName } from "./place.ts";
 
 test("a duration reads in words, one or many", () => {
   expect(durationWords("1h")).toBe("1 hour");
@@ -42,7 +46,7 @@ test("a condition reads as one line: a list, a yes, a count and a group", () => 
         },
       ],
     }),
-  ).toBe("plan is pro and (country is FR or country is BE)");
+  ).toBe(`plan is pro and (country is ${countryName("FR")} or country is ${countryName("BE")})`);
 });
 
 test("the list's sentence says who, when and how it shows, in plain words", () => {
@@ -77,7 +81,7 @@ test("the list's sentence says who, when and how it shows, in plain words", () =
       },
       trigger: { type: "api" },
     }),
-  ).toBe("People who match 2 rules, when your code sends it · as a card");
+  ).toBe("Recipients your code selects, when your code sends it · as a card");
   expect(
     sentence({
       trigger: { type: "page", url: "/pricing", seconds: 20 },
@@ -138,4 +142,18 @@ test("a template's key moves aside for a campaign that has it", () => {
   // A long key gives way to its number, so it stays within 64 characters.
   const long = "a".repeat(64);
   expect(freeKey(long, new Set([long]))).toBe(`${"a".repeat(62)}-2`);
+});
+
+test("the pricing preview and launch rule reflect the page trigger", () => {
+  const trigger = { type: "page", url: "/pricing*", seconds: 20 } as const;
+  expect(previewAddress(trigger)).toBe("yoursite.com/pricing");
+  expect(previewAddress({ ...trigger, url: "https://*.example.com/plans*" })).toBe(
+    "https://example.example.com/plans",
+  );
+  expect(qualification(trigger)).toContain("20 seconds on /pricing*");
+  const draft = newDefinition();
+  expect(changedParts(draft, { ...draft, trigger, message: { body: "New message" } })).toBe(
+    "When it sends, The message",
+  );
+  expect(qualification({ type: "match" })).toContain("next relevant change");
 });

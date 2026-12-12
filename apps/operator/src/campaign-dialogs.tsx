@@ -1,9 +1,19 @@
 /** @jsxImportSource react */
 import { useId, useState } from "react";
 import { CAMPAIGN_NAME_MAX } from "../../../packages/widget/src/shared.ts";
-import type { CampaignDefinition, OutboundStatusReason } from "./api.ts";
+import { messagesOf } from "../../server/src/campaign-parts.ts";
+import type { CampaignDefinition, Member, OutboundStatusReason } from "./api.ts";
 import { definitionJson, upsertCode } from "./campaign-draft.ts";
-import { campaignSentence } from "./campaign-summary.ts";
+import { senderWords } from "./campaign-overview.tsx";
+import {
+  campaignSentence,
+  changedParts,
+  deliveryWords,
+  goalWords,
+  qualification,
+  rulesWords,
+  whoWords,
+} from "./campaign-summary.ts";
 import { sendCode } from "./campaign-trigger.tsx";
 import { CodeBlock } from "./install.tsx";
 import { reasonText } from "./outbound.tsx";
@@ -115,28 +125,62 @@ export function TestDialog({
 
 /** "Go live?": what the campaign does, before it starts to send. */
 export function GoLiveDialog({
+  before,
+  saver,
+  members,
   definition,
   onConfirm,
   onClose,
 }: {
   definition: CampaignDefinition;
+  before: CampaignDefinition | null;
+  saver: string;
+  members: Member[];
   onConfirm(): void;
   onClose(): void;
 }) {
   const titleId = useId();
+  const senders = [
+    ...new Set(
+      messagesOf(definition).map(({ sender }) =>
+        sender === undefined ? t("campaignSaver", { saver }) : senderWords(sender, members),
+      ),
+    ),
+  ];
   return (
-    <Modal labelledBy={titleId} onClose={onClose}>
+    <Modal className="dialog campaign-launch" labelledBy={titleId} onClose={onClose}>
       {(close) => (
         <div className="dialog-body">
-          <h2 id={titleId}>{t("campaignLiveTitle", { name: definition.name })}</h2>
+          <h2 id={titleId}>
+            {t(before === null ? "campaignLiveTitle" : "campaignApplyTitle", {
+              name: definition.name,
+            })}
+          </h2>
+          {before !== null && (
+            <p className="dialog-text">
+              {t("campaignChanged", { parts: changedParts(before, definition) })}
+            </p>
+          )}
+          <strong>{t("overviewFrom", { sender: senders.join(", ") })}</strong>
           <p className="note">{campaignSentence(definition)}</p>
-          <p className="dialog-text">{t("campaignLiveText")}</p>
+          <div className="campaign-confirm">
+            {definition.audience && definition.trigger.type !== "api" && (
+              <p>{whoWords(definition.audience)}</p>
+            )}
+            <p>{qualification(definition.trigger)}</p>
+            <p>{rulesWords(definition.rules)}</p>
+            <p>{deliveryWords(definition)}</p>
+            {definition.rules.goal && <p>{goalWords(definition.rules.goal)}</p>}
+          </div>
+          <p className="dialog-text">
+            {t(before === null ? "campaignLiveText" : "campaignLiveNote")}
+          </p>
           <div className="dialog-actions">
             <button type="button" className="pill" onClick={close}>
               {t("cancel")}
             </button>
             <button type="button" className="pill dark" onClick={onConfirm}>
-              {t("campaignGoLive")}
+              {t(before === null ? "campaignGoLive" : "campaignApply")}
             </button>
           </div>
         </div>
@@ -148,10 +192,14 @@ export function GoLiveDialog({
 /** A new name for a campaign. Its key stays, because code may use it. */
 export function RenameDialog({
   name,
+  live,
+  usesSaver,
   onSave,
   onClose,
 }: {
   name: string;
+  live: boolean;
+  usesSaver: boolean;
   /** Answers why the save failed, or null. */
   onSave(name: string): Promise<TextId | null>;
   onClose(): void;
@@ -163,7 +211,7 @@ export function RenameDialog({
       title={t("campaignRenameTitle")}
       help={t("campaignRenameHelp")}
       failure={failure}
-      submitLabel={t("save")}
+      submitLabel={t(live ? "campaignApply" : "save")}
       submitDisabled={typed.trim() === ""}
       onSubmit={(close) =>
         void onSave(typed.trim()).then((refused) =>
@@ -172,6 +220,7 @@ export function RenameDialog({
       }
       onClose={onClose}
     >
+      {usesSaver && <strong>{t("campaignRenameSender")}</strong>}
       <Field
         label={t("campaignName")}
         required

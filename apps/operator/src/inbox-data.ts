@@ -7,6 +7,7 @@ import {
   type Conversation,
   INBOX_PAGE_SIZE,
   type Member,
+  nextMidnight,
   type OpenCounts,
   type WorkspaceApi,
 } from "./api.ts";
@@ -23,7 +24,7 @@ import { useLiveCount, useWaitingBy } from "./live-counts.ts";
 import { useLatestLoad, useLoad } from "./load.ts";
 import { chime, prepareSound } from "./sound.ts";
 import { readStored, store } from "./stored.ts";
-import { useWaitingBadge } from "./tab-badge.ts";
+
 import { oneOrMany, t } from "./text.ts";
 
 /** The longest delay setTimeout keeps: a longer one fires at once. */
@@ -104,17 +105,18 @@ function useConversationList({
   onSignedOut(): void;
   onWelcome(conversationId: string): void;
 }) {
-  const { status, label } = filter;
+  const { status, label, queue } = filter;
   const assignee = WHO_ASSIGNEE[who];
   const startedByTeam = filter.started === "team";
   const list = useMemo(
     () => ({
-      read: (position: ListPosition) => api.list(status, assignee, label, startedByTeam, position),
+      read: (position: ListPosition) =>
+        api.list(status, assignee, label, startedByTeam, position, queue),
       page: null as InboxSnapshot<Conversation> | null,
       refresh: true,
       more: false,
     }),
-    [api, status, assignee, label, startedByTeam],
+    [api, status, assignee, label, startedByTeam, queue],
   );
   const shown = useRef(list);
   useLayoutEffect(() => {
@@ -158,7 +160,14 @@ function useConversationList({
       setWaiting(page.waiting);
       setSnoozeEnd(page.snoozeEndsInMs === null ? null : { inMs: page.snoozeEndsInMs });
       setOpenBy(page.openBy);
-      if (firstList.current && status === "open" && assignee === null && label === null) {
+      if (
+        firstList.current &&
+        status === "open" &&
+        !queue &&
+        !startedByTeam &&
+        assignee === null &&
+        label === null
+      ) {
         firstList.current = false;
         const [only, ...rest] = page.conversations;
         if (only?.welcome && rest.length === 0 && !remembered(welcomeKey)) {
@@ -187,6 +196,21 @@ function useConversationList({
     const timer = setTimeout(reload, Math.min(snoozeEnd.inMs + SNOOZE_END_MARGIN_MS, MAX_TIMER_MS));
     return () => clearTimeout(timer);
   }, [snoozeEnd, reload]);
+  useEffect(() => {
+    if (queue !== "today") return;
+    let timer: ReturnType<typeof setTimeout>;
+    const schedule = () => {
+      timer = setTimeout(
+        () => {
+          reload();
+          schedule();
+        },
+        nextMidnight() - Date.now() + SNOOZE_END_MARGIN_MS,
+      );
+    };
+    schedule();
+    return () => clearTimeout(timer);
+  }, [queue, reload]);
   const loadMore = () => {
     if (list.more) return;
     list.more = true;
@@ -277,11 +301,10 @@ export function useInboxData({
   });
   // A waiting visitor shows from another tab, and on the installed app's icon. A hidden tab holds
   // no stream, so its list stands still and the minute's count takes over.
-  useWaitingBadge(
-    live.visible ? list.waiting : (live.waitingElsewhere[workspaceId] ?? list.waiting),
-  );
+  const badge = live.visible ? list.waiting : (live.waitingElsewhere[workspaceId] ?? list.waiting);
   return {
     ...live,
+    badge,
     ...team,
     ...list,
     isTeam,

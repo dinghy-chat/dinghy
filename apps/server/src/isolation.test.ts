@@ -932,6 +932,24 @@ const ATTACKS: Record<string, Attack> = {
     const own = (await (await as(anna, "GET", inWorkspace(a.id))).json()) as { id: string };
     expect(own.id).toBe(a.id);
   },
+  "GET /v1/operator/workspaces/:workspaceId/analytics/conversations": async ({
+    operator: as,
+    anna,
+    a,
+    b,
+  }) => {
+    const report = (workspaceId: string) =>
+      as(
+        anna,
+        "GET",
+        inWorkspace(
+          workspaceId,
+          `/analytics/conversations?group=started&days=7&tz=UTC&asOf=${new Date().toISOString()}`,
+        ),
+      );
+    expect((await report(a.id)).status).toBe(200);
+    expect((await report(b.id)).status).toBe(404);
+  },
   "GET /v1/operator/workspaces/:workspaceId/analytics": async ({
     operator: as,
     anna,
@@ -2222,6 +2240,18 @@ const ATTACKS: Record<string, Attack> = {
   "DELETE /v1/operator/workspaces/:workspaceId/saved-replies/:savedReplyId": async (world) => {
     const path = `/saved-replies/${world.replyB.id}`;
     await refusedInBoth(world, "DELETE", path, () => savedReplyRow(world.replyB.id));
+  },
+  "GET /v1/operator/workspaces/:workspaceId/labels/usage": async ({
+    operator: as,
+    anna,
+    a,
+    b,
+    labelB,
+  }) => {
+    const own = await as(anna, "GET", inWorkspace(a.id, "/labels/usage"));
+    expect(own.status).toBe(200);
+    expect(await own.text()).not.toContain(labelB.name);
+    expect((await as(anna, "GET", inWorkspace(b.id, "/labels/usage"))).status).toBe(404);
   },
   "GET /v1/operator/workspaces/:workspaceId/labels": async (world) => {
     const { operator: as, withKey, anna, a, b, keyA, labelB } = world;

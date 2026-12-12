@@ -217,6 +217,7 @@ function UserMenu({
   current,
   onProfile,
   onStatusChanged,
+  onGoAway,
   onLeavePresence,
   onSignedOut,
 }: {
@@ -227,13 +228,16 @@ function UserMenu({
   onProfile(): void;
   /** The status is in `me`, which loads again. */
   onStatusChanged(): void;
+  onGoAway: (() => void) | null;
   /** Stops presence and returns a way to resume it if sign-out fails. */
   onLeavePresence(): Promise<() => void>;
   onSignedOut(): void;
 }) {
   const status = t(me.away ? "statusAway" : "statusAvailable");
-  const switchStatus = () =>
-    void setAway(!me.away).then(onStatusChanged, () => toast("statusFailed", false));
+  const switchStatus =
+    !me.away && onGoAway
+      ? onGoAway
+      : () => void setAway(!me.away).then(onStatusChanged, () => toast("statusFailed", false));
   const endSession = async () => {
     const [resume] = await Promise.all([onLeavePresence(), leaveDevice()]);
     await signOut(onSignedOut, resume);
@@ -302,11 +306,14 @@ export function Sidebar({
   botsPaused,
   onBotsPaused,
   steps,
+  onWaiting,
+  onToggleNav,
   onView,
   onShortcuts,
   onSettings,
   onSwitch,
   onStatusChanged,
+  onGoAway,
   onLeavePresence,
   onSignedOut,
 }: {
@@ -330,12 +337,15 @@ export function Sidebar({
   onBotsPaused: ((paused: boolean) => void) | null;
   /** Above the user menu: the Get started steps, while they show. */
   steps: ReactNode;
+  onWaiting(): void;
+  onToggleNav(collapse: boolean): void;
   onView(view: View): void;
   /** Opens the sheet of keyboard shortcuts. */
   onShortcuts(): void;
   onSettings(page: SettingsPage): void;
   onSwitch(id: string): void;
   onStatusChanged(): void;
+  onGoAway: (() => void) | null;
   onLeavePresence(): Promise<() => void>;
   onSignedOut(): void;
 }) {
@@ -344,6 +354,18 @@ export function Sidebar({
     <aside className="side">
       <div className="brand">
         <Logo />
+        {([true, false] as const).map((collapse) => (
+          <button
+            type="button"
+            key={String(collapse)}
+            className={`icon-button nav-toggle ${collapse ? "collapse" : "expand"}`}
+            aria-label={t(collapse ? "collapseNav" : "expandNav")}
+            title={t(collapse ? "collapseNav" : "expandNav")}
+            onClick={() => onToggleNav(collapse)}
+          >
+            <Icon name="sidebar" size={18} />
+          </button>
+        ))}
       </div>
       {/* The page's heading is the workspace, which the switcher shows. */}
       <h1 className="visually-hidden">{name}</h1>
@@ -363,31 +385,45 @@ export function Sidebar({
           const counted = item.view === "inbox" && waiting > 0;
           const live = item.view === "visitors" && liveCount !== null && liveCount > 0;
           return (
-            <button
-              type="button"
-              key={item.view}
-              aria-current={view === item.view ? "page" : undefined}
-              // A description, so the button's name stays "Inbox" while the number changes.
-              aria-describedby={counted ? "waiting-count" : undefined}
-              onClick={() => onView(item.view)}
-            >
-              <Icon name={item.icon} size={20} />
-              <span className="nav-label">{t(item.label)}</span>
+            <div className="nav-row" key={item.view}>
+              <button
+                type="button"
+                aria-label={t(item.label)}
+                aria-current={view === item.view ? "page" : undefined}
+                // A description, so the button's name stays "Inbox" while the number changes.
+                aria-describedby={counted ? "waiting-count" : live ? "visitor-count" : undefined}
+                onClick={() => onView(item.view)}
+              >
+                <Icon name={item.icon} size={20} />
+                <span className="nav-label">{t(item.label)}</span>
+
+                {live && (
+                  <span className="count live" title={t("liveCount", { count: liveCount })}>
+                    {liveCount}
+                  </span>
+                )}
+                <Keys keys={item.keys} />
+              </button>
               {counted && (
-                <span className="count" aria-hidden="true">
+                <button
+                  type="button"
+                  className="count"
+                  title={waitingText}
+                  aria-label={waitingText}
+                  onClick={onWaiting}
+                >
                   {waiting}
-                </span>
+                </button>
               )}
-              {live && (
-                <span className="count live" title={t("liveCount", { count: liveCount })}>
-                  {liveCount}
-                </span>
-              )}
-              <Keys keys={item.keys} />
-            </button>
+            </div>
           );
         })}
       </nav>
+      {liveCount !== null && liveCount > 0 && (
+        <span id="visitor-count" className="visually-hidden">
+          {t("liveCount", { count: liveCount })}
+        </span>
+      )}
       {waiting > 0 && (
         <span id="waiting-count" className="visually-hidden">
           {waitingText}
@@ -405,6 +441,7 @@ export function Sidebar({
         role={role}
         current={isProfile}
         onProfile={() => onSettings("profile")}
+        onGoAway={onGoAway}
         onStatusChanged={onStatusChanged}
         onLeavePresence={onLeavePresence}
         onSignedOut={onSignedOut}

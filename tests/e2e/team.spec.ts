@@ -391,8 +391,11 @@ test("the last owner cannot lower their role or leave, and the app says why", as
   const leaveButton = page.getByRole("button", { name: "Leave the workspace" });
   await expect(leaveButton).toBeDisabled();
   // It says why on hover, and to a screen reader.
+  await page.clock.install();
   await leaveButton.hover();
+  await page.clock.fastForward(600);
   await expect(page.getByRole("tooltip")).toBeVisible();
+  await expect(page.locator(".tooltip")).toHaveCount(0);
   await expect(leaveButton).toHaveAccessibleDescription(
     "You can't leave while you're the only owner.",
   );

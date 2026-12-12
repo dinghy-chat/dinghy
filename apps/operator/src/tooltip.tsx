@@ -16,11 +16,21 @@ function find(node: EventTarget | null): { element: HTMLElement; text: string } 
   if (!(node instanceof Element)) return null;
   const element = node.closest<HTMLElement>(TARGET);
   if (element === null || element.matches("input, textarea, select")) return null;
-  if (element.getAttribute("aria-expanded") === "true") return null;
+  // A Tip wrapper already explains its control, including why it may be disabled.
+  if (element.closest(".tip")) return null;
+  // An explicit empty title suppresses both native and automatic tips on a custom hover card.
+  if (element.getAttribute("title") === "" || element.getAttribute("aria-expanded") === "true")
+    return null;
   const title = element.title;
   if (title !== "") return { element, text: title };
   const label = element.getAttribute("aria-label") ?? "";
-  if (label === "" || element.textContent?.trim() !== "") return null;
+  if (!label) return null;
+  // Responsive controls keep their label in the DOM when only the icon fits.
+  if (
+    element.textContent?.trim() &&
+    getComputedStyle(element).getPropertyValue("--icon-only").trim() !== "1"
+  )
+    return null;
   return { element, text: label };
 }
 

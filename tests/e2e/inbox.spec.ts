@@ -78,7 +78,7 @@ test("a snoozed conversation leaves the count until the visitor writes again", a
   await say(customer, "Any news?");
   await expect(openCount(operator)).toHaveText("1");
   await showStatus(operator, "Open");
-  await expect(row(operator, "Any news?").locator(".chip.warn")).toHaveText("Waiting for a reply");
+  await expect(row(operator, "Any news?").locator(".chip.warn")).toHaveText(/^Waiting /);
 
   for (const page of [customer, operator]) await page.context().close();
 });
@@ -126,20 +126,31 @@ test("the Inbox item, the tab title and the favicon count the conversations that
 }) => {
   const operator = await signedIn(browser, server, "alice@example.com");
   await expect(openCount(operator)).toHaveCount(0);
-  await expect(operator).toHaveTitle("Dinghy");
+  await expect(operator).toHaveTitle(/^Inbox · .+ · Dinghy$/);
 
   // A new message arrives live, with no reload.
   const first = await visitor(browser, server, PRICING, "First question");
   await expect(openCount(operator)).toHaveText("1");
-  await expect(operator).toHaveTitle("(1) Dinghy");
-  await expect(row(operator, "First question").locator(".chip.warn")).toHaveText(
-    "Waiting for a reply",
-  );
+  await expect(operator).toHaveTitle(/^\(1\) Inbox · .+ · Dinghy$/);
+  await expect(row(operator, "First question").locator(".chip.warn")).toHaveText(/^Waiting /);
 
   const second = await visitor(browser, server, PRICING, "Second question");
   await expect(openCount(operator)).toHaveText("2");
-  await expect(operator).toHaveTitle("(2) Dinghy");
+  await expect(operator).toHaveTitle(/^\(2\) Inbox · .+ · Dinghy$/);
 
+  await openCount(operator).click();
+  await expect(operator.locator(".active-filter")).toContainText("Needs my reply");
+  await expect(operator.locator(".list .row").first()).toContainText("First question");
+  await operator.getByRole("button", { name: "Views", exact: true }).click();
+  await operator.getByRole("menuitem", { name: /Save.*view/i }).click();
+  const dialog = operator.getByRole("dialog");
+  await dialog.getByRole("textbox").fill("My shift");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await operator.reload();
+  await operator.getByRole("button", { name: "Views", exact: true }).click();
+  await operator.getByRole("menuitemradio", { name: "My shift" }).click();
+  await expect(operator.locator(".active-filter")).toContainText("Needs my reply");
+  await operator.locator(".active-filter button").click();
   // A reply takes it off the count. The count is the workspace's, so another tab sees it too.
   const teammate = await signedIn(browser, server, "bob@example.com");
   await expect(openCount(teammate)).toHaveText("2");
@@ -157,7 +168,7 @@ test("the Inbox item, the tab title and the favicon count the conversations that
   await operator.getByRole("button", { name: "Close", exact: true }).click();
   await expect(openCount(operator)).toHaveText("1");
   await expect(row(operator, "Second question")).toHaveAttribute("aria-current", "true");
-  await expect(operator).toHaveTitle("(1) Dinghy");
+  await expect(operator).toHaveTitle(/^\(1\) Inbox · .+ · Dinghy$/);
   await expect(favicon(operator)).toHaveAttribute("href", /^data:image\/png/);
 
   // A teammate's conversation is not theirs to answer, so it leaves their count.
@@ -165,13 +176,48 @@ test("the Inbox item, the tab title and the favicon count the conversations that
   await operator.getByRole("button", { name: /^Who answers/ }).click();
   await operator.getByRole("option", { name: "alice@example.com" }).click();
   await expect(openCount(teammate)).toHaveCount(0);
-  await expect(teammate).toHaveTitle("Dinghy");
+  await expect(teammate).toHaveTitle(/^Inbox · .+ · Dinghy$/);
   await expect(favicon(teammate)).toHaveAttribute("href", "/assets/icon.svg");
   await expect(openCount(operator)).toHaveText("1");
 
   for (const page of [first, second, operator, teammate]) await page.context().close();
 });
 
+test("an operator can hand off a waiting conversation with a private note", async ({ browser }) => {
+  const alice = await signedIn(browser, server, "alice@example.com");
+  const guest = await visitor(browser, server, PRICING, "I need help with my invoice");
+  await row(alice, "I need help").click();
+  await alice.getByRole("button", { name: /^Who answers/ }).click();
+  await alice.getByRole("option", { name: "alice@example.com" }).click();
+  await expect(alice.getByRole("button", { name: /^Who answers/ })).toContainText(
+    "alice@example.com",
+  );
+  await alice.getByRole("button", { name: "Your account, Available" }).click();
+  await alice.getByRole("menuitem", { name: "Set yourself as away" }).click();
+  const dialog = alice.getByRole("dialog", { name: "Hand off waiting conversations" });
+  const choice = dialog.getByRole("checkbox", { name: /I need help with my invoice/ });
+  await choice.press("Space");
+  await expect(choice).toBeChecked();
+  await choice.uncheck();
+  await dialog.getByText("I need help with my invoice").click();
+  await expect(choice).toBeChecked();
+  const assignee = dialog.getByRole("combobox", { name: "Assign to" });
+  // The handoff stylesheet hides the browser arrow behind the inset chevron.
+  await expect(assignee).toHaveCSS("appearance", "none");
+  await assignee.selectOption({ label: "bob@example.com" });
+  await dialog.getByRole("textbox").fill("Call the courier");
+  await dialog.getByRole("button", { name: "Hand off 1 and set away" }).click();
+  await expect(alice.getByRole("button", { name: "Your account, Away" })).toBeVisible();
+  await expect(alice.getByRole("button", { name: /^Who answers/ })).toContainText(
+    "bob@example.com",
+  );
+  await expect(alice.locator(".thread")).toContainText("Call the courier");
+  await expect(guest.getByText("Call the courier")).toHaveCount(0);
+  await alice.getByRole("button", { name: "Your account, Away" }).click();
+  await alice.getByRole("menuitem", { name: /available/i }).click();
+  await expect(alice.getByRole("button", { name: "Your account, Available" })).toBeVisible();
+  for (const page of [guest, alice]) await page.context().close();
+});
 test("while the list loads, the Inbox shows skeleton rows and never says nothing waits", async ({
   browser,
 }) => {
@@ -207,14 +253,14 @@ test("a hidden tab's title counts a visitor who writes while it is hidden", asyn
   // The waiting counts load every minute while the tab is hidden, which the fake clock skips.
   await operator.clock.install();
   await operator.reload();
-  await expect(operator).toHaveTitle("Dinghy");
+  await expect(operator).toHaveTitle(/^Inbox · .+ · Dinghy$/);
   await operator.evaluate(() => {
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
     document.dispatchEvent(new Event("visibilitychange"));
   });
   const writer = await visitor(browser, server, PRICING, "Written while hidden");
   await operator.clock.runFor(60_000);
-  await expect(operator).toHaveTitle("(1) Dinghy");
+  await expect(operator).toHaveTitle(/^\(1\) Inbox · .+ · Dinghy$/);
   for (const page of [writer, operator]) await page.context().close();
 });
 

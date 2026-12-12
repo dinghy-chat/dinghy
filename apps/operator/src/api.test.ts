@@ -52,3 +52,36 @@ test("an early inbox page whose body was cut off is asked for again", async () =
   expect(signals[1]).toBe(signals[0]);
   expect(list.conversations).toEqual([]);
 });
+
+test("the next waiting page uses the queue time even after a more recent update", async () => {
+  const asked = answer(200, { conversations: [], hasMore: false });
+  const before = {
+    id: "c1",
+    updatedAt: "2026-12-12T10:00:00.000Z",
+    queueAt: "2026-12-12T08:00:00.000Z",
+  };
+  await workspaceApi(WORKSPACE).list("open", null, null, false, { before }, "waiting");
+  const query = new URL(asked[0]?.url ?? "", "http://localhost").searchParams;
+  expect(query.get("beforeUpdatedAt")).toBe(before.queueAt);
+  expect(query.get("beforeId")).toBe(before.id);
+  expect(query.get("queue")).toBe("waiting");
+});
+
+test("the today queue stops before tomorrow and ignores indefinite snoozes", async () => {
+  const today = { snooze: { until: new Date().toISOString() } };
+  const later = { snooze: { until: "2099-12-12T12:00:00.000Z" } };
+  const asked = answer(200, {
+    conversations: [today, later, { snooze: { until: null } }],
+    hasMore: true,
+  });
+  const result = await workspaceApi(WORKSPACE).list(
+    "open",
+    null,
+    null,
+    false,
+    { changesAfter: "0" },
+    "today",
+  );
+  expect(asked[0]?.url).toContain("queue=snoozed");
+  expect(result).toEqual({ conversations: [today], hasMore: false });
+});

@@ -1,6 +1,6 @@
 /** @jsxImportSource react */
-import { useId, useState } from "react";
-import { plainText } from "../../../packages/widget/src/markdown.ts";
+import { createElement, useState } from "react";
+import { plainText, renderMarkdown } from "../../../packages/widget/src/markdown.ts";
 import {
   SAVED_REPLIES_MAX,
   SAVED_REPLY_BODY_MAX,
@@ -8,170 +8,210 @@ import {
   SAVED_REPLY_SHORTCUT_MAX,
 } from "../../../packages/widget/src/shared.ts";
 import type { SavedReply, WorkspaceApi } from "./api.ts";
+import { useSavedReplyEditor } from "./composer.tsx";
 import { Icon } from "./icons.tsx";
 import { useAction, useLoad } from "./load.ts";
+import { matchesReply } from "./picker.tsx";
 import { Confirm } from "./popup.tsx";
 import { t } from "./text.ts";
-import { AddForm, EditForm, ErrorNote, Field, Loading, Page, StatusNote } from "./ui.tsx";
+import { toast } from "./toast.tsx";
+import { DeleteButton, ErrorNote, Field, FormDialog, Loading, Page, StatusNote } from "./ui.tsx";
 
-type SavedReplyInput = { shortcut: string; body: string };
-const EMPTY: SavedReplyInput = { shortcut: "", body: "" };
+type ReplySource =
+  | { kind: "new" }
+  | { kind: "edit"; reply: SavedReply }
+  | { kind: "message"; body: string };
 
-/** The shortcut and the text of a saved reply, new or changed. */
-function ReplyFields({
-  value,
-  onChange,
+/** A message from the Inbox needs a review before the team can use it. */
+export function SaveReplyDialog({
+  api,
+  source,
+  onSaved,
+  onClose,
 }: {
-  value: SavedReplyInput;
-  onChange(value: SavedReplyInput): void;
+  api: WorkspaceApi;
+  source: ReplySource;
+  onSaved?(): void;
+  onClose(): void;
 }) {
-  const bodyId = useId();
-  const hintId = useId();
+  const reply = source.kind === "edit" ? source.reply : null;
+  const [shortcut, setShortcut] = useState(reply?.shortcut ?? "");
+  const [body, setBody] = useState(source.kind === "message" ? source.body : (reply?.body ?? ""));
+  const { field, linking } = useSavedReplyEditor(body, setBody);
+  const { busy, failure, run } = useAction(() => {
+    toast("saved");
+    onSaved?.();
+  });
+  const tooLong = body.length > SAVED_REPLY_BODY_MAX;
+  const disabled =
+    busy || linking || tooLong || !SAVED_REPLY_SHORTCUT.test(shortcut) || !body.trim();
   return (
-    <>
-      <Field
-        label={t("savedReplyShortcut")}
-        hint={t("savedReplyShortcutHint")}
-        placeholder={t("savedReplyShortcutPlaceholder")}
-        maxLength={SAVED_REPLY_SHORTCUT_MAX}
-        required
-        autoComplete="off"
-        value={value.shortcut}
-        onChange={(shortcut) => onChange({ ...value, shortcut: shortcut.toLowerCase() })}
-      />
-      {/* Not a Field: a saved reply keeps its line breaks, as a reply does. */}
-      <label className="field" htmlFor={bodyId}>
-        <span>{t("savedReplyBody")}</span>
-        <textarea
-          id={bodyId}
-          rows={5}
-          maxLength={SAVED_REPLY_BODY_MAX}
+    <FormDialog
+      title={reply ? t("savedReplyEditLabel", { shortcut: reply.shortcut }) : t("savedReplyNew")}
+      {...(source.kind === "message" && { help: t("savedReplyReview") })}
+      failure={failure}
+      submitLabel={t(
+        reply ? "save" : source.kind === "message" ? "savedReplyShare" : "savedReplyAdd",
+      )}
+      submitDisabled={disabled}
+      onSubmit={(close) => {
+        if (disabled) return;
+        void run(async () => {
+          if (reply) await api.changeSavedReply(reply.id, { shortcut, body });
+          else await api.addSavedReply({ shortcut, body });
+          close();
+        });
+      }}
+      onClose={onClose}
+    >
+      <div className="dialog-fields">
+        <Field
+          data-autofocus
+          label={t("savedReplyShortcut")}
+          hint={t("savedReplyShortcutHint")}
+          placeholder={t("savedReplyShortcutPlaceholder")}
+          maxLength={SAVED_REPLY_SHORTCUT_MAX}
           required
-          aria-describedby={hintId}
-          value={value.body}
-          onChange={(event) => onChange({ ...value, body: event.target.value })}
+          autoComplete="off"
+          value={shortcut}
+          onChange={(value) => setShortcut(value.toLowerCase())}
         />
-        <small className="hint" id={hintId}>
-          {t("savedReplyBodyHint")}
-        </small>
-      </label>
-    </>
+        <div className="saved-reply-body">
+          <span className="setting-label">{t("savedReplyBody")}</span>
+          {field}
+        </div>
+        {tooLong && (
+          <p className="bad" role="alert">
+            {t("savedReplyTooLong", { limit: SAVED_REPLY_BODY_MAX })}
+          </p>
+        )}
+        {body.trim() !== "" && (
+          <details className="reply-preview">
+            <summary>
+              <Icon name="chevronRight" size={14} />
+              {t("savedReplyPreview")}
+            </summary>
+            {createElement(
+              "div",
+              { className: "saved-reply-preview" },
+              ...renderMarkdown(body.trim(), createElement),
+            )}
+          </details>
+        )}
+      </div>
+    </FormDialog>
   );
 }
 
-const isComplete = (input: SavedReplyInput) =>
-  SAVED_REPLY_SHORTCUT.test(input.shortcut) && input.body.trim() !== "";
-
 /** Settings > Saved replies: every member adds, changes and deletes the team's replies. */
 export function SavedRepliesPage({ api }: { api: WorkspaceApi }) {
+  const [query, setQuery] = useState("");
   const replies = useLoad(() => api.savedReplies(), [api]);
-  const [adding, setAdding] = useState<SavedReplyInput | null>(null);
-  const [editing, setEditing] = useState<{ id: string; input: SavedReplyInput } | null>(null);
+  const [editing, setEditing] = useState<ReplySource | null>(null);
   const [deleting, setDeleting] = useState<SavedReply | null>(null);
-  const { busy, failure, run: act } = useAction(replies.reload);
-  const add = async (input: SavedReplyInput) => {
-    if (await act(() => api.addSavedReply(input))) setAdding(null);
-  };
-  const save = async (id: string, input: SavedReplyInput) => {
-    if (await act(() => api.changeSavedReply(id, input))) setEditing(null);
-  };
-  const remove = async (reply: SavedReply) => {
-    if (await act(() => api.deleteSavedReply(reply.id))) setDeleting(null);
-  };
-
+  const { busy, failure, setFailure, run } = useAction(replies.reload);
   const list = replies.data?.savedReplies;
+  const shown = list?.filter((reply) => matchesReply(reply, query));
   const isFull = list !== undefined && list.length >= SAVED_REPLIES_MAX;
   return (
     <Page title={t("pageSavedReplies")} context={t("savedRepliesContext")}>
-      {list === undefined ? (
+      {list !== undefined && (
+        <div className="saved-reply-tools">
+          {list.length > 0 && (
+            <div className="search">
+              <Icon name="search" size={18} />
+              <input
+                type="search"
+                aria-label={t("savedReplySearch")}
+                placeholder={t("savedReplySearchPlaceholder")}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") setQuery("");
+                }}
+              />
+            </div>
+          )}
+          {!isFull && (
+            <button
+              type="button"
+              className="pill dark"
+              aria-haspopup="dialog"
+              onClick={() => setEditing({ kind: "new" })}
+            >
+              <Icon name="plusBold" size={14} />
+              {t("savedReplyNew")}
+            </button>
+          )}
+        </div>
+      )}
+      {list === undefined || shown === undefined ? (
         <Loading failure={replies.failure} />
       ) : list.length === 0 ? (
         <p className="sec-empty">{t("savedRepliesNone")}</p>
+      ) : shown.length === 0 ? (
+        <p className="sec-empty">{t("savedReplyNoMatch")}</p>
       ) : (
         <ul className="items">
-          {list.map((reply) =>
-            editing?.id === reply.id ? (
-              <li key={reply.id} className="item-row">
-                <EditForm
-                  label={t("savedReplyEditLabel", { shortcut: reply.shortcut })}
-                  canSubmit={!busy && isComplete(editing.input)}
-                  onCancel={() => setEditing(null)}
-                  onSubmit={() => void save(reply.id, editing.input)}
+          {shown.map((reply) => (
+            <li key={reply.id} className="item-row saved-reply-row">
+              <span className="item-ic">
+                <Icon name="reply" size={20} />
+              </span>
+              <div className="item-text">
+                <strong className="item-name">/{reply.shortcut}</strong>
+                <span className="item-line saved-reply-line">{plainText(reply.body)}</span>
+              </div>
+              <div className="item-tools">
+                <button
+                  type="button"
+                  className="pill small"
+                  aria-haspopup="dialog"
+                  aria-label={t("savedReplyEditLabel", { shortcut: reply.shortcut })}
+                  onClick={() => setEditing({ kind: "edit", reply })}
                 >
-                  <ReplyFields
-                    value={editing.input}
-                    onChange={(input) => setEditing({ id: reply.id, input })}
-                  />
-                </EditForm>
-              </li>
-            ) : (
-              <li key={reply.id} className="item-row">
-                <span className="item-ic">
-                  <Icon name="reply" size={20} />
-                </span>
-                <div className="item-text">
-                  <strong className="item-name">/{reply.shortcut}</strong>
-                  <span className="item-line saved-reply-line">{plainText(reply.body)}</span>
-                </div>
-                <div className="item-tools">
-                  <button
-                    type="button"
-                    className="pill small"
-                    aria-label={t("savedReplyEditLabel", { shortcut: reply.shortcut })}
-                    onClick={() => {
-                      setAdding(null);
-                      setEditing({
-                        id: reply.id,
-                        input: { shortcut: reply.shortcut, body: reply.body },
-                      });
-                    }}
-                  >
-                    {t("edit")}
-                  </button>
-                  <button
-                    type="button"
-                    className="pill small"
-                    aria-label={t("savedReplyDeleteLabel", { shortcut: reply.shortcut })}
-                    onClick={() => setDeleting(reply)}
-                  >
-                    {t("delete")}
-                  </button>
-                </div>
-              </li>
-            ),
-          )}
+                  {t("edit")}
+                </button>
+                <DeleteButton
+                  label={t("savedReplyDeleteLabel", { shortcut: reply.shortcut })}
+                  onClick={() => {
+                    setFailure(null);
+                    setDeleting(reply);
+                  }}
+                />
+              </div>
+            </li>
+          ))}
         </ul>
       )}
-      {isFull ? (
-        <StatusNote text="savedReplyLimit" />
-      ) : (
-        <AddForm
-          isOpen={adding !== null}
-          newLabel={t("savedReplyNew")}
-          submitLabel={t("savedReplyAdd")}
-          canSubmit={!busy && adding !== null && isComplete(adding)}
-          onOpen={() => {
-            setEditing(null);
-            setAdding(EMPTY);
+      {isFull && <StatusNote text="savedReplyLimit" />}
+      {editing && (
+        <SaveReplyDialog
+          api={api}
+          source={editing}
+          onSaved={() => {
+            if (editing.kind === "new") setQuery("");
+            replies.reload();
           }}
-          onCancel={() => setAdding(null)}
-          onSubmit={() => {
-            if (adding !== null) void add(adding);
-          }}
-        >
-          {adding !== null && <ReplyFields value={adding} onChange={setAdding} />}
-        </AddForm>
+          onClose={() => setEditing(null)}
+        />
       )}
-      <ErrorNote text={failure} />
       {deleting !== null && (
         <Confirm
           title={t("savedReplyDeleteTitle", { shortcut: deleting.shortcut })}
           text={t("savedReplyDeleteText")}
           confirm={t("delete")}
           disabled={busy}
-          onConfirm={() => void remove(deleting)}
+          onConfirm={() =>
+            void run(async () => {
+              await api.deleteSavedReply(deleting.id);
+              setDeleting(null);
+            })
+          }
           onCancel={() => setDeleting(null)}
-        />
+        >
+          <ErrorNote text={failure} />
+        </Confirm>
       )}
     </Page>
   );

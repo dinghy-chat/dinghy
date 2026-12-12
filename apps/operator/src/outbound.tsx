@@ -122,11 +122,12 @@ export function MessageButton({
     <>
       <button
         type="button"
-        className={small ? "pill small" : "pill"}
+        className={small ? "pill small live-message" : "pill"}
+        aria-label={small ? t("outboundMessage") : undefined}
         onClick={() => setWriting(true)}
       >
         <Icon name="envelope" size={18} />
-        {t("outboundMessage")}
+        <span>{t("outboundMessage")}</span>
       </button>
       {writing && (
         <MessageDialog

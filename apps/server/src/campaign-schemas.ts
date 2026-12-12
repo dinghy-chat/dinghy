@@ -297,6 +297,7 @@ export const CampaignSchema = z
     id: z.string(),
     status: z.enum(CAMPAIGN_STATUSES),
     version: z.number().int(),
+    savedByName: z.string().nullable(),
     definition: CampaignDefinitionSchema,
     // Every result since it started, all variants together.
     totals: ResultCountsSchema,
@@ -312,6 +313,7 @@ export type CampaignView = z.infer<typeof CampaignSchema>;
 
 export const CampaignResultsSchema = z
   .object({
+    waitingNow: z.number().int(),
     days: z.array(
       ResultCountsSchema.extend({
         day: z.string(),

@@ -1,7 +1,7 @@
 // The chime for a visitor's new message: the widget's tone and its 2-second gap, on this app's own
 // audio. The setting is per device, and on until someone turns it off.
 
-import { chime as playChime } from "../../../packages/widget/src/sound.ts";
+import { chime as playAlert, playChime } from "../../../packages/widget/src/sound.ts";
 import { readStored, store } from "./stored.ts";
 
 const KEY = "dinghy:sound";
@@ -42,5 +42,12 @@ export function prepareSound(): () => void {
 
 /** The chime, while the setting is on. */
 export function chime(): void {
-  if (soundOn()) playChime(audio);
+  if (soundOn()) playAlert(audio);
+}
+
+/** A preview neither changes the setting nor starts the gap between incoming alerts. */
+export async function previewSound(): Promise<void> {
+  audio ??= new AudioContext();
+  await audio.resume();
+  playChime(audio);
 }

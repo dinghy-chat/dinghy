@@ -111,7 +111,7 @@ test("the operator sees the visitor online, their device and the page they moved
   const owner = await signedIn(browser, server, "owner@example.com");
   await owner.locator(".row", { hasText: "Where is billing?" }).click();
   // The header says only that the chat is open. The device and the page are in the panel.
-  await expect(owner.locator(".thread-head .visit")).toHaveText("Chat is open");
+  await expect(owner.locator(".thread-head .visit")).toHaveText("Visitor has the widget open");
   await expect(owner.locator(".visitor-panel .place-tiles")).toContainText("Chrome");
   // The page they are on now is named by the title it set after the move, and links to its path.
   const page = owner.locator(".visitor-panel .journey li.now .page-name");
@@ -401,6 +401,14 @@ test("the Analytics page shows the workspace's numbers for the chosen period", a
   await expect(page.getByRole("heading", { name: "What happened to them" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Who replies first" })).toBeVisible();
   await expect(page.locator(".day-bar")).toHaveCount(30);
+  // The plot fills the row even when the outcome breakdown is taller.
+  const dailyCard = page.locator(".chart-card").filter({ has: owner.locator(".day-bars") });
+  const spaceBelow = await dailyCard.evaluate((card) => {
+    const counts = card.querySelector("summary");
+    if (!counts) throw new Error("Missing daily counts");
+    return card.getBoundingClientRect().bottom - counts.getBoundingClientRect().bottom;
+  });
+  expect(spaceBelow).toBeLessThan(32);
   await expect(page.locator(".heat-cell")).toHaveCount(7 * 24);
   await expect(page.locator(".heat-cell.peak")).toHaveCount(1);
 

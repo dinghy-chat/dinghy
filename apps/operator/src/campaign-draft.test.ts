@@ -66,6 +66,7 @@ test("a copy drops a past end and a sender who left, and keeps the rest", () => 
     role: "owner",
     pictureUrl: null,
     twoFactor: "off",
+    away: false,
     canResetTwoFactor: false,
   };
   const gone = { operatorId: "00000000-0000-4000-8000-000000000002" };

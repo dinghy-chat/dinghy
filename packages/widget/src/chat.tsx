@@ -56,6 +56,7 @@ import { chime, prepareSound } from "./sound.ts";
 import { language, setLanguage, t } from "./text.ts";
 import { larger, useUnread } from "./use-unread.ts";
 
+const MAX_TIMER_MS = 2_147_483_647;
 const RETRY_LIMIT_MS = 30_000;
 const RECHECK_DELAY_MS = 60_000;
 
@@ -373,7 +374,9 @@ function Chat({
       const state = hoursState(savedHours, Date.now());
       setHours(state);
       const change = state.open ? state.closesAt : state.reopensAt;
-      if (change !== null) timer = setTimeout(update, change.getTime() - Date.now());
+      // A holiday can be farther away than the browser's maximum timer delay.
+      if (change !== null)
+        timer = setTimeout(update, Math.min(change.getTime() - Date.now(), MAX_TIMER_MS));
     };
     update();
     return () => clearTimeout(timer);
@@ -916,7 +919,7 @@ function Chat({
       : lines.length === 0 && online === null
         ? "empty"
         : "waiting";
-  const say = sayer(saved);
+  const say = sayer(saved, emailReplies);
   const mascot = pageOr(context.attribute("mascot"), saved.mascot);
   // Only a visitor the host site did not sign in, only when this server sends email, and never
   // again once the server holds an email. A failed save keeps the form and its error, even when

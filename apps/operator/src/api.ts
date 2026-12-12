@@ -108,7 +108,23 @@ export type WelcomeChat =
 export type AnalyticsDays = 7 | 30 | 90;
 
 /** Support numbers about the conversations that started in the period. */
+export type ReportGroup =
+  | "started"
+  | "answered"
+  | "fast"
+  | "closed"
+  | "noReply"
+  | "noReplyOpen"
+  | "noReplyClosed"
+  | "outreach";
+export type ReportFilter =
+  | { group: ReportGroup; days: number; tz: string; asOf: string }
+  | { group: "campaign"; campaignId: string };
 export interface Analytics {
+  asOf: string;
+  withVisitor: number;
+  noReplyClosed: number;
+  automated: number;
   days: number;
   timeZone: string;
   started: number;
@@ -125,6 +141,7 @@ export interface Analytics {
   };
   /** The same numbers for a period of the same length just before. */
   previous: {
+    withVisitor: number;
     started: number;
     firstReply: { medianSeconds: number | null; fast: number };
   };
@@ -151,7 +168,16 @@ export interface FoundConversation extends Conversation {
   matchCount: number;
 }
 
+export type Queue = "personal" | "waiting" | "snoozed" | "today";
+
+export function nextMidnight() {
+  const end = new Date();
+  end.setHours(24, 0, 0, 0);
+  return end.getTime();
+}
 export interface Conversation {
+  waitingSince?: string;
+  queueAt?: string;
   id: string;
   status: "open" | "closed";
   updatedAt: string;
@@ -197,6 +223,8 @@ export interface Label {
   name: string;
   color: LabelColor;
 }
+
+export type LabelUsage = Label & { openCount: number; totalCount: number };
 
 /** One change to many conversations, which the bulk route makes one by one. */
 export type BulkAction =
@@ -341,6 +369,7 @@ export interface LiveVisitor {
         conversationId: string | null;
         /** When their open conversation's newest message is theirs, and not snoozed: its time. */
         waitingSince: string | null;
+        assigneeOperatorId?: string | null;
       })
     | null;
 }
@@ -642,6 +671,7 @@ export interface SavedReply {
 }
 
 export interface Member {
+  away: boolean;
   id: string;
   name: string;
   email: string;
@@ -735,6 +765,14 @@ export type ReplyMode = "send" | "draft";
 
 /** What a key may do, as Settings sets it. */
 export type KeyAccess = Pick<ApiKey, "level" | "replyMode" | "rewritesDrafts" | "permissions">;
+
+export type ListedWebhook = Webhook & {
+  latestDelivery: {
+    status: WebhookDelivery["status"];
+    at: string;
+    lastStatus: number | null;
+  } | null;
+};
 
 export interface Webhook {
   id: string;
@@ -1118,7 +1156,12 @@ export function workspaceApi(workspaceId: string) {
         body: JSON.stringify(hours),
       }),
     exportUrl: `${base}/export`,
-    contactsExportUrl: `${base}/contacts/export`,
+    contactsExportUrl: (search: string) => `${base}/contacts/export${search ? `?${search}` : ""}`,
+    installCheck: () =>
+      call<{
+        widgetSeenAt: string | null;
+        sites: { origin: string; lastSeenAt: string | null }[];
+      }>(`${base}/install/check`),
     getStarted: () => call<GetStarted>(`${base}/get-started`),
     dismissGetStarted: () => post<{ ok: true }>(`${base}/get-started/dismiss`, {}),
     /** Writes as a new test visitor, whose conversation reaches the Inbox like a real one. */
@@ -1132,19 +1175,16 @@ export function workspaceApi(workspaceId: string) {
     visitorStats: (days: AnalyticsDays, timeZone: string) =>
       call<VisitorStats>(`${base}/visitors/stats?days=${days}&tz=${encodeURIComponent(timeZone)}`),
     liveCount: () => call<{ count: number | null }>(`${base}/visitors/live/count`),
-    contacts: (query: {
-      q: string;
-      sort: ContactSort;
-      before: string | null;
-      hasChatted: boolean;
-    }) => {
-      const search = new URLSearchParams({
-        sort: query.sort,
-        hasChatted: String(query.hasChatted),
-      });
-      if (query.q.trim() !== "") search.set("q", query.q.trim());
-      if (query.before !== null) search.set("before", query.before);
-      return call<{ contacts: Contact[]; next: string | null }>(`${base}/contacts?${search}`);
+    contacts: (filters: string, sort: ContactSort, before: string | null) => {
+      const search = new URLSearchParams(filters);
+      search.set("sort", sort);
+      if (before !== null) search.set("before", before);
+      return call<{
+        contacts: Contact[];
+        next: string | null;
+        total?: number;
+        chattedTotal?: number;
+      }>(`${base}/contacts?${search}`);
     },
     contact: (visitorId: string) => call<ContactDetail>(`${base}/contacts/${visitorId}`),
     changeContact: (
@@ -1224,7 +1264,7 @@ export function workspaceApi(workspaceId: string) {
       }),
     revokeApiKey: (id: string) =>
       call<{ ok: true }>(`${base}/api-keys/${id}`, { method: "DELETE" }),
-    webhooks: () => call<{ webhooks: Webhook[] }>(`${base}/webhooks`),
+    webhooks: () => call<{ webhooks: ListedWebhook[] }>(`${base}/webhooks`),
     createWebhook: (url: string, events: WebhookEvent[]) =>
       post<Webhook & { secret: string }>(`${base}/webhooks`, { url, events }),
     changeWebhook: (id: string, change: Partial<Pick<Webhook, "url" | "events" | "enabled">>) =>
@@ -1243,6 +1283,20 @@ export function workspaceApi(workspaceId: string) {
       ),
     billing: () => call<BillingState>(`${base}/billing`),
     billingDetails: () => call<BillingDetails>(`${base}/billing/details`),
+    reportConversations: (filter: ReportFilter, offset: number) => {
+      const params = new URLSearchParams({ offset: String(offset) });
+      for (const [key, value] of Object.entries(filter)) params.set(key, String(value));
+      return call<{
+        rows: {
+          id: string;
+          visitorId: string;
+          name: string | null;
+          status: string;
+          createdAt: string;
+        }[];
+        more: boolean;
+      }>(`${base}/analytics/conversations?${params}`);
+    },
     analytics: (days: AnalyticsDays, timeZone: string) =>
       call<Analytics>(`${base}/analytics?days=${days}&tz=${encodeURIComponent(timeZone)}`),
     billingPortal: () => post<{ url: string }>(`${base}/billing-portal`, {}),
@@ -1287,6 +1341,7 @@ export function workspaceApi(workspaceId: string) {
       }),
     deleteSavedReply: (id: string) =>
       call<{ ok: true }>(`${base}/saved-replies/${id}`, { method: "DELETE" }),
+    labelUsage: () => call<{ labels: LabelUsage[] }>(`${base}/labels/usage`),
     labels: () => call<{ labels: Label[] }>(`${base}/labels`),
     addLabel: (label: { name: string; color?: LabelColor }) => post<Label>(`${base}/labels`, label),
     changeLabel: (id: string, change: { name: string; color: LabelColor }) =>
@@ -1307,11 +1362,11 @@ export function workspaceApi(workspaceId: string) {
     contactHistory: (visitorId: string) =>
       call<ImportedHistory>(`${base}/contacts/${visitorId}/imported`),
     /** Imported contacts with no visitor yet, newest first. */
-    importedContacts: (q: string, before: string | null) => {
-      const search = new URLSearchParams();
-      if (q.trim() !== "") search.set("q", q.trim());
+    importedContacts: (filters: string, before: string | null) => {
+      const search = new URLSearchParams(filters);
+      search.delete("imported");
       if (before !== null) search.set("before", before);
-      return call<{ contacts: ImportedContact[]; next: string | null }>(
+      return call<{ contacts: ImportedContact[]; next: string | null; total?: number }>(
         `${base}/imported-contacts?${search}`,
       );
     },
@@ -1332,7 +1387,12 @@ export function workspaceApi(workspaceId: string) {
       call<{ ok: true }>(`${conversation(id)}/labels/${labelId}`, {
         method: added ? "PUT" : "DELETE",
       }),
-    bulk: (conversationIds: string[], change: BulkAction) =>
+    bulk: (
+      conversationIds: string[],
+      change:
+        | BulkAction
+        | { action: "handoff"; operatorId: string | null; note: string; clientId: string },
+    ) =>
       post<{ results: { conversationId: string; result: BulkResult }[] }>(
         `${base}/conversations/bulk`,
         { ...change, conversationIds },
@@ -1340,18 +1400,33 @@ export function workspaceApi(workspaceId: string) {
     alerts: () => call<AlertSettings>(`${base}/alerts`),
     setAlerts: (change: { email: boolean }) =>
       call<AlertSettings>(`${base}/alerts`, { method: "PATCH", body: JSON.stringify(change) }),
-    list(
+    async list(
       status: "open" | "closed",
       assignee: Assignee | null,
       labelId: string | null,
       startedByTeam: boolean,
       position: ListPosition,
+      queue: Queue | null = null,
+      limit = INBOX_PAGE_SIZE,
     ) {
-      const query = listQuery(INBOX_PAGE_SIZE, position);
+      const query = listQuery(limit, position);
       if (assignee) query.set("assignee", assignee);
       if (labelId) query.set("label", labelId);
       if (startedByTeam) query.set("startedBy", "team");
-      return call<InboxPage<Conversation>>(`${base}/conversations?status=${status}&${query}`);
+      if (queue) query.set("queue", queue === "today" ? "snoozed" : queue);
+      const page = await call<InboxPage<Conversation>>(
+        `${base}/conversations?status=${status}&${query}`,
+      );
+      if (queue === "today") {
+        // Snoozes arrive in return order, with indefinite ones last.
+        const until = nextMidnight();
+        const end = page.conversations.findIndex(
+          (row) => !row.snooze?.until || Date.parse(row.snooze.until) >= until,
+        );
+        if (end >= 0)
+          return { ...page, conversations: page.conversations.slice(0, end), hasMore: false };
+      }
+      return page;
     },
     /** History in display order, or updates since a change cursor. */
     messages: (id: string, page: ForwardPosition | { before: string }) =>

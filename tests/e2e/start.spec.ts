@@ -1,8 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
+import { openWidget, say } from "./chat.ts";
 import { pngFile } from "./images.ts";
-import { openLink } from "./links.ts";
-import { settingsList } from "./settings.ts";
+import { openLink, signedIn } from "./links.ts";
+import { openSettings, settingsList } from "./settings.ts";
 
 const HOST_PAGE = `<!doctype html><title>Host</title><h1>Host</h1>
 <script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>`;
@@ -24,13 +25,13 @@ test("a new workspace shows Get started, whose steps open settings, until it is 
 }) => {
   await openLink(page, await server.signInLink("new@example.com"));
   const button = page.getByRole("button", { name: /^Get started/ });
-  await expect(button).toContainText("0/5");
+  await expect(button).toContainText("0/3");
   // The button names the next step, so it says what to do.
   await expect(button).toContainText("Next: Install the widget");
   await button.click();
   const steps = page.getByRole("region", { name: "Get started" });
   await expect(steps).toBeVisible();
-  // Inviting a teammate is optional, so the count of 5 leaves it out.
+  // Inviting a teammate is optional, so the count of 3 leaves it out.
   await expect(steps.getByRole("listitem").filter({ hasText: "Invite a teammate" })).toContainText(
     "Optional",
   );
@@ -54,7 +55,7 @@ test("a new workspace shows Get started, whose steps open settings, until it is 
   const mark = done.locator(".step-mark");
   await expect(mark).toHaveCSS("border-radius", "50%");
   await expect(mark).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  await expect(button).toContainText("1/5");
+  await expect(button).toContainText("1/3");
 
   await steps.getByRole("button", { name: "Hide for good" }).click();
   await expect(button).toHaveCount(0);
@@ -78,6 +79,55 @@ test("a new workspace's charts show a grey placeholder until something is counte
   await expect(page.locator(".live-spark.spark-empty")).toBeVisible();
   // An empty chart has nothing to point at.
   await expect(page.locator(".live-spark .spark-point")).toHaveCount(0);
+});
+
+test("the Install page separates widget loads from visitor messages and keeps both methods in view", async ({
+  browser,
+}) => {
+  await server.createOperator("install@example.com");
+  const page = await signedIn(browser, server, "install@example.com");
+  await openSettings(page, "Install");
+  const check = page.getByRole("button", { name: "Check again" });
+  const status = page.locator(".install-check");
+  await expect(status.getByText("No site has connected yet.")).toBeVisible();
+  const site = await browser.newPage();
+  await openWidget(site, server);
+  await check.click();
+  await expect(status.getByText("Widget loaded")).toBeVisible();
+  await expect(status.locator("time")).toHaveAttribute("datetime", /T/);
+  await expect(status.getByText("Waiting for the first visitor message")).toBeVisible();
+  await say(site, "Can I use a custom domain?");
+  await check.click();
+  await expect(status.getByText("First visitor message received")).toBeVisible();
+  await expect(status.locator(".complete")).toHaveCount(2);
+  // A failed refresh shows an error without clearing the last confirmed result.
+  await page.route("**/install/check", (route) => route.abort(), { times: 1 });
+  await check.click();
+  await expect(status.getByRole("alert")).toBeVisible();
+  await expect(status.locator(".complete")).toHaveCount(2);
+  await check.click();
+  await expect(status.getByRole("alert")).toHaveCount(0);
+  await expect(check).toBeEnabled();
+  const methods = page.getByRole("group", { name: "Installation method" });
+  const manual = methods.getByRole("radio", { name: "Install by hand" });
+  await expect(manual).toBeChecked();
+  const gap = await methods.evaluate(
+    (el) => el.getBoundingClientRect().top - (el.parentElement ?? el).getBoundingClientRect().top,
+  );
+  expect(gap).toBeGreaterThanOrEqual(16);
+  await page.clock.install();
+  await manual.hover();
+  await page.clock.fastForward(600);
+  await expect(page.locator(".tooltip")).toHaveCount(0);
+  await manual.press("ArrowLeft");
+  await expect(page.getByRole("heading", { name: "Use a coding agent" })).toBeVisible();
+  await page.setViewportSize({ width: 375, height: 812 });
+  await manual.check();
+  await expect(page.getByRole("heading", { name: "Install by hand" })).toBeVisible();
+  await expect(methods).toBeInViewport({ ratio: 1 });
+  expect(await page.locator(".page").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await site.close();
+  await page.context().close();
 });
 
 test("a logo uploaded in Workspace shows there, in the sidebar and in the chat's header", async ({
@@ -149,6 +199,7 @@ test("a new workspace sends itself a test from the board, and the chat lands in 
   const row = page.locator(".list .row", { hasText: "Do you ship to Spain?" });
   await expect(row).toBeVisible();
   await expect(row.getByText("Test")).toBeVisible();
+  await expect(page.getByText("Your inbox works. Now connect your site.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "A message came in." })).toBeVisible();
   await expect(field).toHaveValue("");
 
@@ -168,4 +219,7 @@ test("a new workspace sends itself a test from the board, and the chat lands in 
   // Opening the conversation takes the gull away.
   await row.click();
   await expect(page.locator(".gull-pane")).toHaveCount(0);
+  await page.getByRole("button", { name: "Install the widget", exact: true }).click();
+  await expect(page.getByText("No site has connected yet.")).toBeVisible();
+  await expect(page.getByText(/Waiting for the first visitor message/)).toBeVisible();
 });

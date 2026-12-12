@@ -1,13 +1,6 @@
 /** @jsxImportSource react */
-import {
-  type PointerEvent as ReactPointerEvent,
-  type RefObject,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
-import type { LiveVisitor, WorkspaceApi } from "./api.ts";
-import { COUNTRY_POINTS } from "./countries.ts";
+import { useState } from "react";
+import type { LiveVisitor, Member, WorkspaceApi } from "./api.ts";
 import { clockTime, MINUTE_MS } from "./format.ts";
 import { Icon } from "./icons.tsx";
 import { useTabVisible } from "./live.ts";
@@ -20,6 +13,7 @@ import { Sparkline, Tipped } from "./stat.tsx";
 import { plural, type TextId, t } from "./text.ts";
 import { Choices, FlagBadge, initials, type Option, Page } from "./ui.tsx";
 import { bare, pageName, sourceName, visitorName, webLink } from "./visitor.ts";
+import { type Lit, WorldMap } from "./visitor-map.tsx";
 
 /** The live list loads again this often while the page shows. */
 const REFRESH_MS = 15_000;
@@ -32,16 +26,6 @@ const DB_IP_URL = "https://db-ip.com";
 const TILE_ROWS = 4;
 /** The shortest bar, in percent, so a count of one still shows a bar. */
 const BAR_MIN_PERCENT = 8;
-const ZOOM_MIN = 1;
-const ZOOM_MAX = 6;
-const ZOOM_STEP = 1.5;
-const WHEEL_STEP = 1.2;
-const COUNTRY_ZOOM = 2.6;
-/** Half the card's widest, as `.live-card` sets it, so the card stays inside the map. */
-const CARD_HALF_PX = 140;
-/** The sea above the land, as a share of the map's height: `.live-world` starts 4% down. */
-const WORLD_TOP = 0.04;
-
 type Show = "all" | "chatting" | "waiting" | "known";
 
 /** The live list: not loaded yet, unknown as Valkey cannot answer, or loaded. */
@@ -49,38 +33,6 @@ type VisitorList =
   | { state: "loading" }
   | { state: "unknown" }
   | { state: "ready"; visitors: LiveVisitor[]; lastHour: number[] | null };
-
-/** Zoom, and the land's offset as a share of the map's size, so a resize keeps the same view. */
-type View = { scale: number; x: number; y: number };
-const WHOLE_WORLD: View = { scale: ZOOM_MIN, x: 0, y: 0 };
-
-/** A country under the pointer or focus, from a dot (which opens its card) or from a row. */
-type Lit = { country: string; from: "map" | "list" } | null;
-
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-
-/** Keeps the land filling the map, so it never slides out of its box. */
-function clampView(view: View): View {
-  const min = 1 - view.scale;
-  return { scale: view.scale, x: clamp(view.x, min, 0), y: clamp(view.y, min, 0) };
-}
-
-/** Zooms by a factor, keeping the point at (atX, atY), as shares of the map, in place. */
-function zoomAround(view: View, factor: number, atX = 0.5, atY = 0.5): View {
-  const scale = clamp(view.scale * factor, ZOOM_MIN, ZOOM_MAX);
-  const ratio = scale / view.scale;
-  return clampView({ scale, x: atX - (atX - view.x) * ratio, y: atY - (atY - view.y) * ratio });
-}
-
-/** Where a country's point sits on the unzoomed map, as shares of its width and height. */
-function onMap([x, y]: [number, number]): [x: number, y: number] {
-  return [x / 100, WORLD_TOP + (y / 100) * (1 - WORLD_TOP)];
-}
-
-function centerOn(point: [number, number]): View {
-  const [x, y] = onMap(point);
-  return clampView({ scale: COUNTRY_ZOOM, x: 0.5 - x * COUNTRY_ZOOM, y: 0.5 - y * COUNTRY_ZOOM });
-}
 
 /** Whole minutes since a moment, never below 0. */
 const minutesSince = (at: string, now: number) =>
@@ -137,26 +89,8 @@ const FILTERS: Record<
   },
 };
 
-/** "France: 2 people", for a dot and its card. */
-function countryLine(country: string, count: number): string {
-  const name = countryName(country);
-  return plural(count, "visitorsInCountryOne", "visitorsInCountry", { country: name });
-}
-
 function pageTitle(one: LiveVisitor): string {
   return pageName(one.title, one.page);
-}
-
-/** People by country, for the map's dots. */
-function byCountry(visitors: LiveVisitor[]): Map<string, LiveVisitor[]> {
-  const groups = new Map<string, LiveVisitor[]>();
-  for (const one of visitors) {
-    if (one.country === null) continue;
-    const group = groups.get(one.country);
-    if (group === undefined) groups.set(one.country, [one]);
-    else group.push(one);
-  }
-  return groups;
 }
 
 /** Counts by a key, most first, as the rows of a tile. */
@@ -179,208 +113,6 @@ function tally(
     else found.count += 1;
   }
   return [...counts.values()].sort((one, other) => other.count - one.count).slice(0, TILE_ROWS);
-}
-
-/** Drag to pan, and wheel to zoom around the pointer. */
-function usePanZoom(mapRef: RefObject<HTMLElement | null>) {
-  const [view, setView] = useState(WHOLE_WORLD);
-  const [isDragging, setDragging] = useState(false);
-  const drag = useRef<{ pointerX: number; pointerY: number; start: View } | null>(null);
-  const viewRef = useRef(view);
-  viewRef.current = view;
-
-  useEffect(() => {
-    const map = mapRef.current;
-    if (map === null) return;
-    const onWheel = (event: WheelEvent) => {
-      const zoomIn = event.deltaY < 0;
-      // At the whole world, scrolling down moves the page instead of trapping it.
-      if (!zoomIn && viewRef.current.scale === ZOOM_MIN) return;
-      event.preventDefault();
-      const box = map.getBoundingClientRect();
-      const atX = (event.clientX - box.left) / box.width;
-      const atY = (event.clientY - box.top) / box.height;
-      setView((current) => zoomAround(current, zoomIn ? WHEEL_STEP : 1 / WHEEL_STEP, atX, atY));
-    };
-    map.addEventListener("wheel", onWheel, { passive: false });
-    return () => map.removeEventListener("wheel", onWheel);
-  }, [mapRef]);
-
-  const onPointerDown = (event: ReactPointerEvent<HTMLElement>) => {
-    if (event.target instanceof Element && event.target.closest("button") !== null) return;
-    drag.current = { pointerX: event.clientX, pointerY: event.clientY, start: view };
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setDragging(true);
-  };
-  const onPointerMove = (event: ReactPointerEvent<HTMLElement>) => {
-    const from = drag.current;
-    if (from === null) return;
-    const box = event.currentTarget.getBoundingClientRect();
-    setView(
-      clampView({
-        scale: from.start.scale,
-        x: from.start.x + (event.clientX - from.pointerX) / box.width,
-        y: from.start.y + (event.clientY - from.pointerY) / box.height,
-      }),
-    );
-  };
-  const onPointerUp = () => {
-    drag.current = null;
-    setDragging(false);
-  };
-  return {
-    view,
-    setView,
-    isDragging,
-    handlers: { onPointerDown, onPointerMove, onPointerUp, onPointerCancel: onPointerUp },
-  };
-}
-
-/** The card over a dot: who is in that country, and on which page. */
-function MapCard({
-  country,
-  people,
-  view,
-}: {
-  country: string;
-  people: LiveVisitor[];
-  view: View;
-}) {
-  const point = COUNTRY_POINTS[country];
-  if (point === undefined) return null;
-  const [x, y] = onMap(point);
-  const top = view.y + y * view.scale;
-  return (
-    <div
-      // In the upper half the card opens below the dot, so the map's edge does not cut it.
-      className={top < 0.5 ? "live-card below" : "live-card"}
-      aria-hidden="true"
-      style={{
-        left: `clamp(${CARD_HALF_PX}px, ${(view.x + x * view.scale) * 100}%, calc(100% - ${CARD_HALF_PX}px))`,
-        top: `${top * 100}%`,
-      }}
-    >
-      <b>
-        {flag(country)} {countryLine(country, people.length)}
-      </b>
-      <ul>
-        {people.map((one) => (
-          <li key={one.tab} className="live-card-row">
-            <span>{one.visitor === null ? t("visitorAnonymous") : visitorName(one.visitor)}</span>
-            <em>{pageTitle(one)}</em>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-/** The world in dots: one per country, with its count when more than one person is there. */
-function WorldMap({
-  visitors,
-  country,
-  lit,
-  onLight,
-  onCountry,
-}: {
-  visitors: LiveVisitor[];
-  country: string | null;
-  lit: Lit;
-  onLight(lit: Lit): void;
-  onCountry(country: string | null): void;
-}) {
-  const mapRef = useRef<HTMLElement>(null);
-  const { view, setView, isDragging, handlers } = usePanZoom(mapRef);
-  const groups = byCountry(visitors);
-  const choose = (next: string | null) => {
-    const point = next === null ? undefined : COUNTRY_POINTS[next];
-    setView(point === undefined ? WHOLE_WORLD : centerOn(point));
-    onCountry(next);
-  };
-  const cardCountry = lit?.from === "map" ? lit.country : null;
-  const cardPeople = cardCountry === null ? undefined : groups.get(cardCountry);
-  return (
-    <figure
-      ref={mapRef}
-      className={["live-map", isDragging && "dragging", view.scale > ZOOM_MIN && "zoomed"]
-        .filter(Boolean)
-        .join(" ")}
-      aria-label={t("visitorsMap")}
-      onKeyDown={(event) => {
-        if (event.key === "Escape" && country !== null) choose(null);
-      }}
-      {...handlers}
-    >
-      <div
-        className="live-zoom"
-        style={{ transform: `translate(${view.x * 100}%, ${view.y * 100}%) scale(${view.scale})` }}
-      >
-        <div className="live-world">
-          <div className="live-land" aria-hidden="true" />
-          {[...groups].map(([place, people]) => {
-            const point = COUNTRY_POINTS[place];
-            if (point === undefined) return null;
-            const className = [
-              "live-dot",
-              people.length > 1 && "group",
-              lit?.country === place && "lit",
-              country !== null && country !== place && "dim",
-            ];
-            return (
-              <button
-                key={place}
-                type="button"
-                className={className.filter(Boolean).join(" ")}
-                // The inverse of the zoom keeps each dot the same size on screen.
-                style={{
-                  left: `${point[0]}%`,
-                  top: `${point[1]}%`,
-                  transform: `translate(-50%, -50%) scale(${1 / view.scale})`,
-                }}
-                aria-label={countryLine(place, people.length)}
-                aria-pressed={country === place}
-                onClick={() => choose(place)}
-                onPointerEnter={() => onLight({ country: place, from: "map" })}
-                onPointerLeave={() => onLight(null)}
-                onFocus={() => onLight({ country: place, from: "map" })}
-                onBlur={() => onLight(null)}
-              >
-                {people.length > 1 && people.length}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-      {cardCountry !== null && cardPeople !== undefined && (
-        <MapCard country={cardCountry} people={cardPeople} view={view} />
-      )}
-      {country !== null && (
-        <button type="button" className="live-reset" onClick={() => choose(null)}>
-          {t("visitorsAllCountries")}
-          <Icon name="close" size={14} />
-        </button>
-      )}
-      <div className="live-tools">
-        <button
-          type="button"
-          className="live-tool"
-          aria-label={t("zoomIn")}
-          onClick={() => setView((current) => zoomAround(current, ZOOM_STEP))}
-        >
-          <Icon name="plusBold" size={16} />
-        </button>
-        <button
-          type="button"
-          className="live-tool"
-          aria-label={t("zoomOut")}
-          onClick={() => setView((current) => zoomAround(current, 1 / ZOOM_STEP))}
-        >
-          <Icon name="minusBold" size={16} />
-        </button>
-      </div>
-      <figcaption className="live-hint">{t("visitorsMapHint")}</figcaption>
-    </figure>
-  );
 }
 
 /** Initials on a tile with a flag badge for a known person, or the flag alone for anyone else. */
@@ -406,7 +138,24 @@ function personName(one: LiveVisitor): string {
   return t("visitorFrom", { country: countryName(one.country) });
 }
 
+/** Keep anonymous tabs separate and put a waiting conversation first in each group. */
+function visitorGroups(rows: LiveVisitor[], waiting: boolean) {
+  const groups = new Map<string, LiveVisitor[]>();
+  for (const row of rows) {
+    const key = row.visitor?.id ?? `tab-${row.tab}`;
+    const group = groups.get(key);
+    if (group) group.push(row);
+    else groups.set(key, [row]);
+  }
+  const priority = (row: LiveVisitor) => row.visitor?.waitingSince ?? (isChatting(row) ? "x" : "y");
+  const compare = (a: LiveVisitor, b: LiveVisitor) => priority(a).localeCompare(priority(b));
+  const result = Array.from(groups.values(), (group) => group.sort(compare));
+  return waiting ? result.sort(([a], [b]) => (a && b ? compare(a, b) : 0)) : result;
+}
+
 function PersonRow({
+  tabs,
+  members,
   api,
   one,
   now,
@@ -416,6 +165,8 @@ function PersonRow({
   onOpenContact,
 }: {
   api: WorkspaceApi;
+  members: Member[];
+  tabs: LiveVisitor[];
   one: LiveVisitor;
   now: number;
   isLit: boolean;
@@ -423,11 +174,11 @@ function PersonRow({
   onOpenConversation(id: string): void;
   onOpenContact(visitorId: string): void;
 }) {
-  const page = webLink(one.page);
   const time = one.timeZone === null ? null : localTime(one.timeZone, new Date(now));
   const person = one.visitor;
   const conversationId = person?.conversationId ?? null;
   const waitingSince = person?.waitingSince;
+  const owner = members.find((member) => member.id === person?.assigneeOperatorId);
   const country = one.country;
   return (
     <li
@@ -447,13 +198,24 @@ function PersonRow({
             conversationId !== null && <span className="chip live-chatting">{t("chatting")}</span>
           )}
         </div>
-        {page !== null && (
-          <div className="live-page">
-            <a href={page} target="_blank" rel="noopener noreferrer" title={page}>
-              {pageTitle(one)}
-            </a>
+        {waitingSince != null && (
+          <div className="live-owner">
+            {owner ? t("handlerOwner", { name: owner.name }) : t("unassigned")}
           </div>
         )}
+        {tabs.length > 1 && <span className="hint">{t("peopleMany", { count: tabs.length })}</span>}
+        {tabs.map((tab) => {
+          const page = webLink(tab.page);
+          return (
+            page !== null && (
+              <div key={tab.tab} className="live-page">
+                <a href={page} target="_blank" rel="noopener noreferrer" title={page}>
+                  {pageTitle(tab)}
+                </a>
+              </div>
+            )
+          );
+        })}
         <div className="live-meta">
           {time !== null && (
             <span>
@@ -475,30 +237,40 @@ function PersonRow({
             </span>
           )}
         </div>
-        {person !== null && (
-          <div className="live-actions">
-            {conversationId !== null && (
-              <button
-                type="button"
-                className="pill small dark"
-                onClick={() => onOpenConversation(conversationId)}
-              >
-                {t("openChat")}
-              </button>
-            )}
-            <button type="button" className="pill small" onClick={() => onOpenContact(person.id)}>
-              {t("viewContact")}
-            </button>
-            <MessageButton api={api} visitorId={person.id} name={personName(one)} small />
-          </div>
-        )}
       </div>
+      {person !== null && (
+        <div className="live-actions">
+          {conversationId !== null && (
+            <button
+              type="button"
+              className="pill small dark"
+              onClick={() => onOpenConversation(conversationId)}
+            >
+              {t("openChat")}
+            </button>
+          )}
+          <button type="button" className="pill small" onClick={() => onOpenContact(person.id)}>
+            {t("viewContact")}
+          </button>
+          <MessageButton api={api} visitorId={person.id} name={personName(one)} small />
+        </div>
+      )}
     </li>
   );
 }
 
 /** A tile of counts drawn as bars, such as the pages people are on. */
-function Bars({ title, rows }: { title: string; rows: Tally[] }) {
+function Bars({
+  title,
+  rows,
+  onFilter,
+  active,
+}: {
+  title: string;
+  rows: Tally[];
+  onFilter?: (row: Tally) => void;
+  active?: string | undefined;
+}) {
   const most = rows[0]?.count ?? 1;
   return (
     <section className="live-tile" aria-label={title}>
@@ -513,6 +285,14 @@ function Bars({ title, rows }: { title: string; rows: Tally[] }) {
             />
             <span>{label}</span>
             <span>{count}</span>
+            {onFilter && (
+              <button
+                type="button"
+                aria-label={label}
+                aria-pressed={key === active}
+                onClick={() => onFilter({ key, label, count })}
+              />
+            )}
           </li>
         ))}
       </ol>
@@ -551,11 +331,40 @@ function PeopleSummary({ listed, now }: { listed: LiveVisitor[]; now: number }) 
 }
 
 /** Where and on what the listed people are now. */
-function LiveTiles({ listed }: { listed: LiveVisitor[] }) {
+type TileFilter = { kind: "page" | "source"; row: Tally };
+function LiveTiles({
+  listed,
+  filter,
+  onFilter,
+}: {
+  listed: LiveVisitor[];
+  filter: TileFilter | null;
+  onFilter: (filter: TileFilter | null) => void;
+}) {
   return (
     <div className="live-tiles">
-      <Bars title={t("visitorsPages")} rows={tally(listed, (one) => one.page, pageTitle)} />
-      <Bars title={t("visitorsSources")} rows={tally(listed, (one) => sourceName(one.referrer))} />
+      <Bars
+        active={filter?.kind === "page" ? filter.row.key : undefined}
+        onFilter={(row) =>
+          onFilter(
+            filter?.kind === "page" && filter.row.key === row.key ? null : { kind: "page", row },
+          )
+        }
+        title={t("visitorsPages")}
+        rows={tally(listed, (one) => one.page, pageTitle)}
+      />
+      <Bars
+        active={filter?.kind === "source" ? filter.row.key : undefined}
+        onFilter={(row) =>
+          onFilter(
+            filter?.kind === "source" && filter.row.key === row.key
+              ? null
+              : { kind: "source", row },
+          )
+        }
+        title={t("visitorsSources")}
+        rows={tally(listed, (one) => sourceName(one.referrer))}
+      />
       <Bars
         title={t("visitorsCountries")}
         rows={tally(
@@ -585,6 +394,7 @@ function listTitle(show: Show, country: string | null): string {
 /** Who is on the site now: a map, each open tab, and which pages and sites they came through. */
 function LiveVisitors({
   api,
+  members,
   visitors,
   now,
   show,
@@ -592,6 +402,7 @@ function LiveVisitors({
   onOpenContact,
 }: {
   api: WorkspaceApi;
+  members: Member[];
   visitors: LiveVisitor[];
   now: number;
   show: Show;
@@ -600,10 +411,18 @@ function LiveVisitors({
 }) {
   const [country, setCountry] = useState<string | null>(null);
   const [lit, setLit] = useState<Lit>(null);
-  const shown = visitors.filter(FILTERS[show].keeps);
+  const [filter, setFilter] = useState<TileFilter | null>(null);
+  const shown = visitors
+    .filter(FILTERS[show].keeps)
+    .filter(
+      (one) =>
+        !filter ||
+        (filter.kind === "page" ? one.page : sourceName(one.referrer)) === filter.row.key,
+    );
   const listed = country === null ? shown : shown.filter((one) => one.country === country);
+  const groups = visitorGroups(listed, show === "waiting");
   return (
-    <div className="live-layout">
+    <div className="live-layout" data-waiting={show === "waiting"}>
       <div className="live-side">
         <WorldMap
           visitors={shown}
@@ -612,10 +431,16 @@ function LiveVisitors({
           onLight={setLit}
           onCountry={setCountry}
         />
-        <LiveTiles listed={listed} />
+        <LiveTiles listed={listed} filter={filter} onFilter={setFilter} />
       </div>
       <section className="live-people" aria-labelledby="live-people-title">
         <h3 id="live-people-title">{listTitle(show, country)}</h3>
+        {filter && (
+          <button className="pill small clear-live" type="button" onClick={() => setFilter(null)}>
+            {t("liveClear", { name: filter.row.label })}
+          </button>
+        )}
+        <p className="hint">{t("liveTabsHelp")}</p>
         <PeopleSummary listed={listed} now={now} />
         {visitors.length === 0 ? (
           <Lookout kind="sonar" title={t("visitorsNone")} hint={t("visitorsNoneHint")} />
@@ -623,18 +448,25 @@ function LiveVisitors({
           <p className="hint">{t("visitorsNoneShown")}</p>
         ) : (
           <ul className="live-list">
-            {listed.map((one) => (
-              <PersonRow
-                key={one.tab}
-                api={api}
-                one={one}
-                now={now}
-                isLit={lit?.from === "map" && lit.country === one.country}
-                onLight={setLit}
-                onOpenConversation={onOpenConversation}
-                onOpenContact={onOpenContact}
-              />
-            ))}
+            {groups.map((tabs) => {
+              const one = tabs[0];
+              return (
+                one && (
+                  <PersonRow
+                    tabs={tabs}
+                    members={members}
+                    key={one.visitor?.id ?? one.tab}
+                    api={api}
+                    one={one}
+                    now={now}
+                    isLit={lit?.from === "map" && lit.country === one.country}
+                    onLight={setLit}
+                    onOpenConversation={onOpenConversation}
+                    onOpenContact={onOpenContact}
+                  />
+                )
+              );
+            })}
           </ul>
         )}
         <p className="live-credit">
@@ -692,10 +524,12 @@ function LiveCount({
 
 export function VisitorsPage({
   api,
+  members,
   onOpenConversation,
   onOpenContact,
 }: {
   api: WorkspaceApi;
+  members: Member[];
   onOpenConversation(id: string): void;
   onOpenContact(visitorId: string): void;
 }) {
@@ -737,6 +571,7 @@ export function VisitorsPage({
         <p className="hint">{t("visitorsUnknown")}</p>
       ) : (
         <LiveVisitors
+          members={members}
           api={api}
           visitors={list.visitors}
           now={now}

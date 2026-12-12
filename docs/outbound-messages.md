@@ -401,7 +401,7 @@ Your page can follow outbound messages and pulse its own button. [Add the chat t
 
 ## Send one by hand
 
-A member can send an outbound message from the operator app, with **Message** on a contact's page and next to a visitor in **Visitors**. It is the same route, with the member's session, so you can reach someone on your site now. It shows as the member who sends it, and joins an open conversation.
+Select **Send a message** on a contact’s page or next to a visitor in **Visitors**. The visitor sees your name. If a conversation is open, the message waits until it closes. When the visitor replies, the message and reply appear together in the Inbox.
 
 ## With MCP
 

@@ -732,7 +732,10 @@ describe("answering chats", () => {
       { headers: { authorization: `Bearer ${token}` } },
     );
     expect(rest.status).toBe(200);
-    expect(await rest.json()).toEqual(numbers.structuredContent);
+    // Each read records its own cutoff time. Compare all the measures for the two reads.
+    const { asOf, ...measures } = numbers.structuredContent;
+    expect(asOf).toEqual(expect.any(String));
+    expect(await rest.json()).toEqual({ ...measures, asOf: expect.any(String) });
   });
 });
 

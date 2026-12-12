@@ -113,6 +113,7 @@ function Progress({ job, onCancel }: { job: ImportJob; onCancel(): void }) {
 function Summary({ job, onAgain, onDone }: { job: ImportJob; onAgain(): void; onDone(): void }) {
   const lines = countLines(job.counts);
   const error = errorText(job);
+  const tool = importTool(job.source);
   return (
     <div className="stack">
       <h3>{t(STATUS_TEXT[job.status])}</h3>
@@ -137,9 +138,17 @@ function Summary({ job, onAgain, onDone }: { job: ImportJob; onAgain(): void; on
           </ul>
         </>
       )}
-      <p className="hint">{t("importAgainHint")}</p>
+      {tool && (
+        <p className="hint">
+          {t(
+            tool.fields.some((field) => field.kind === "file")
+              ? "importAgainFiles"
+              : "importAgainHint",
+          )}
+        </p>
+      )}
       <div className="actions">
-        {importTool(job.source) !== undefined && (
+        {tool && (
           <button type="button" className="pill dark" onClick={onAgain}>
             {t("importAgain")}
           </button>
@@ -203,7 +212,7 @@ export function ImportJobView({
 }
 
 /** The latest imports, newest first, each opening its summary. */
-export function PastImports({ jobs, onOpen }: { jobs: ImportJob[]; onOpen(id: string): void }) {
+export function PastImports({ jobs, onOpen }: { jobs: ImportJob[]; onOpen(job: ImportJob): void }) {
   if (jobs.length === 0) return <p className="hint">{t("importNoneYet")}</p>;
   return (
     <ul className="items">
@@ -224,7 +233,7 @@ export function PastImports({ jobs, onOpen }: { jobs: ImportJob[]; onOpen(id: st
                 type="button"
                 className="pill small"
                 aria-label={t("importViewLabel", { date: shortDate(job.createdAt) })}
-                onClick={() => onOpen(job.id)}
+                onClick={() => onOpen(job)}
               >
                 {t("importView")}
               </button>

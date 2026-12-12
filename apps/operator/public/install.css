@@ -1,0 +1,108 @@
+.install-check {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+.install-check > div {
+  display: grid;
+  gap: 12px;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+.install-milestones {
+  display: grid;
+  gap: 16px;
+}
+.install-milestones li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+}
+.install-milestones li > span {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  border-radius: 50%;
+  color: var(--mute);
+  background: var(--soft);
+}
+.install-milestones li > .complete {
+  background: color-mix(in srgb, var(--green) 13%, transparent);
+  color: var(--green);
+}
+.install-milestones strong {
+  display: block;
+  font-size: 15px;
+  line-height: 24px;
+  font-weight: 650;
+  color: var(--navy);
+}
+.install-milestones small {
+  display: block;
+  margin-top: 2px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--mute);
+  overflow-wrap: anywhere;
+}
+.install-milestones small:has(bdi) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+.install-milestones time {
+  text-wrap: balance;
+}
+.install-method {
+  border-top: 1px solid var(--line);
+  padding-top: 24px;
+}
+.install-method .choices {
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 14px;
+  gap: 2px;
+  padding: 4px;
+  background: var(--soft);
+}
+.install-method .choices label {
+  justify-content: center;
+  font-size: 14px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 11px;
+}
+.install-method .choices label:hover {
+  color: var(--navy);
+  background: var(--soft-hover);
+}
+.install-method .choices label:has(:checked) {
+  color: var(--navy);
+  background: light-dark(#fff, var(--field-line));
+  box-shadow: 0 1px 3px rgb(11 34 57 / 0.13);
+}
+.install-method + .page-row {
+  border-top: 0;
+  padding-top: 18px;
+}
+@container (max-width: 430px) {
+  .install-method .choices {
+    width: 100%;
+    flex-wrap: nowrap;
+  }
+  .install-method .choices label {
+    flex: 1 1 auto;
+    min-height: 40px;
+    padding: 0 6px;
+    text-align: center;
+  }
+  .install-method .choices svg {
+    display: none;
+  }
+}

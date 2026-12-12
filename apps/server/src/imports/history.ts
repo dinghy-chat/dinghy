@@ -141,7 +141,15 @@ const listRoute = createRoute({
   responses: {
     200: jsonAnswer(
       "A page of imported contacts",
-      z.object({ contacts: z.array(ImportedContactSchema), next: z.string().nullable() }),
+      z.object({
+        contacts: z.array(ImportedContactSchema),
+        next: z.string().nullable(),
+        total: z
+          .number()
+          .int()
+          .optional()
+          .openapi({ description: "Matching contacts on all pages. Included on the first page." }),
+      }),
     ),
     ...MEMBER_ERRORS,
   },
@@ -327,6 +335,42 @@ const withoutVisitor = (workspaceId: string) =>
       (${importedContact.email} is not null and lower(v.email) = ${importedContact.email})
       or (${importedContact.appUserId} is not null and v.user_id = ${importedContact.appUserId})))`,
   );
+
+/** The list and CSV share the same search and exclude people who already have a visitor. */
+export async function listImportedContacts(
+  tx: Transaction,
+  id: string,
+  q: string | undefined,
+  before: string | undefined,
+  limit: number,
+  count: boolean,
+) {
+  const matches = and(
+    eq(importedContact.workspaceId, id),
+    withoutVisitor(id),
+    q
+      ? or(ilike(importedContact.name, containing(q)), ilike(importedContact.email, containing(q)))
+      : undefined,
+  );
+  const rows = await tx
+    .select({
+      ...contactColumns,
+      cursor: cursorTime(importedContact.createdAt),
+      total: count ? tx.$count(importedContact, matches) : sql<number>`0`,
+    })
+    .from(importedContact)
+    .where(and(matches, beforeCursor(before, importedContact.createdAt, importedContact.id)))
+    .orderBy(desc(importedContact.createdAt), desc(importedContact.id))
+    .limit(limit + 1);
+  const shown = rows.slice(0, limit);
+  const last = shown.at(-1);
+  const next = rows.length > limit && last !== undefined ? `${last.cursor},${last.id}` : null;
+  return {
+    contacts: shown.map(({ cursor: _, total: __, ...row }) => contactView(row)),
+    next,
+    ...(count && { total: rows[0]?.total ?? 0 }),
+  };
+}
 
 /**
  * Deletes imported contacts and the conversations they started, with their messages, and queues
@@ -551,33 +595,10 @@ export function registerHistoryRoutes(app: App, { db, live, uploads }: HistoryOp
   app.openapi(listRoute, async (c) => {
     const id = c.get("memberWorkspaceId");
     const { q, before, limit } = c.req.valid("query");
-    const rows = await withWorkspace(db, id, (tx) =>
-      tx
-        .select({ ...contactColumns, cursor: cursorTime(importedContact.createdAt) })
-        .from(importedContact)
-        .where(
-          and(
-            eq(importedContact.workspaceId, id),
-            withoutVisitor(id),
-            q === undefined || q === ""
-              ? undefined
-              : or(
-                  ilike(importedContact.name, containing(q)),
-                  ilike(importedContact.email, containing(q)),
-                ),
-            beforeCursor(before, importedContact.createdAt, importedContact.id),
-          ),
-        )
-        .orderBy(desc(importedContact.createdAt), desc(importedContact.id))
-        .limit(limit + 1),
+    const page = await withWorkspace(db, id, (tx) =>
+      listImportedContacts(tx, id, q, before, limit, before === undefined),
     );
-    const shown = rows.slice(0, limit);
-    const last = shown.at(-1);
-    const next = rows.length > limit && last !== undefined ? `${last.cursor},${last.id}` : null;
-    return c.json(
-      { contacts: shown.map(({ cursor: _cursor, ...row }) => contactView(row)), next },
-      200,
-    );
+    return c.json(page, 200);
   });
 
   app.openapi(getContactRoute, async (c) => {

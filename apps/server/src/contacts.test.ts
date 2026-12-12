@@ -14,6 +14,7 @@ import { upsertContact } from "./contact-fields.ts";
 import { csvCell } from "./contacts.ts";
 import {
   apiKey,
+  contactEvent,
   conversation,
   draftReply,
   message,
@@ -98,6 +99,14 @@ describe("the list", () => {
     expect(found.contacts).toMatchObject([
       { id: first.visitorId, name: "Ada Lovelace", company: "Engines", signedIn: false },
     ]);
+    const byCompany = await (await get(path("?q=engine"))).json();
+    expect(byCompany).toMatchObject({
+      total: 1,
+      chattedTotal: 2,
+      contacts: [{ id: first.visitorId }],
+    });
+    const empty = await (await get(path("?q=absent"))).json();
+    expect(empty).toMatchObject({ total: 0, chattedTotal: 2, contacts: [] });
     const byEmail = (await (await get(path("?q=ADA@exa"))).json()) as { contacts: Contact[] };
     expect(byEmail.contacts.map((one) => one.id)).toEqual([first.visitorId]);
   });
@@ -369,6 +378,42 @@ describe("the CSV export", () => {
     expect(text).toContain(`"'=HYPERLINK(""http://evil"")",csv@example.com`);
   });
 
+  test("a company search with a plan and an event exports just the matching person", async () => {
+    const { visitorId } = await visitorStarts(app, space.publicKey, "Hello");
+    await owner
+      .update(visitor)
+      .set({ name: "Maya", attributes: { company: "Ocean & Co", plan: "Pro" } })
+      .where(eq(visitor.id, visitorId));
+    await owner.insert(contactEvent).values({
+      workspaceId: space.id,
+      visitorId,
+      name: "report.sent",
+      count: 1,
+      firstAt: new Date(),
+      lastAt: new Date(),
+    });
+    const query = new URLSearchParams({
+      q: "ocean &",
+      hasChatted: "false",
+      filter: JSON.stringify({
+        all: [
+          { field: "attributes.company", op: "contains", value: "CO" },
+          { field: "attributes.plan", op: "contains", value: "pro" },
+          { field: "events.report.sent.lastAt", op: "exists" },
+        ],
+      }),
+    });
+    expect(await (await get(path(`?${query}`))).json()).toMatchObject({
+      total: 1,
+      contacts: [{ id: visitorId }],
+    });
+    const csv = await (await get(path(`/export?${query}`))).text();
+    expect(csv.trim().split("\r\n")).toEqual([
+      expect.stringContaining("user_id"),
+      expect.stringContaining("Maya"),
+    ]);
+  });
+
   test("csvCell quotes what a CSV needs and stops formulas", () => {
     expect(csvCell("plain")).toBe("plain");
     expect(csvCell("a,b")).toBe('"a,b"');
@@ -407,6 +452,11 @@ describe("ties", () => {
           contacts: Contact[];
           next: string | null;
         };
+        if (next === null) expect(page).toMatchObject({ total: 502, chattedTotal: 502 });
+        else {
+          expect(page).not.toHaveProperty("total");
+          expect(page).not.toHaveProperty("chattedTotal");
+        }
         for (const one of page.contacts) seen.add(one.id);
         next = page.next;
       } while (next !== null);
@@ -481,6 +531,15 @@ describe("the upsert by user ID", () => {
     );
     expect(await listed(`hasChatted=false&filter=${pro}`)).toHaveLength(1);
     expect(await listed(`hasChatted=false&filter=${trial}`)).toEqual([]);
+    const csv = async (query: string) =>
+      (await (await get(path(`/export?q=Never%20Chatted&${query}`))).text()).trim().split("\r\n");
+    expect(await csv("")).toHaveLength(1);
+    expect(await csv(`hasChatted=false&filter=${pro}`)).toEqual([
+      expect.any(String),
+      expect.stringContaining(user),
+    ]);
+    expect(await csv(`hasChatted=false&filter=${trial}`)).toHaveLength(1);
+    expect((await get(path("/export?filter=invalid"))).status).toBe(400);
     expect((await get(path(`?filter=${encodeURIComponent("{not json")}`))).status).toBe(400);
   });
 

@@ -3,11 +3,13 @@
 // request to any server. It changes with each edit, before a save.
 import { render } from "preact";
 import { useRef } from "preact/hooks";
+import { knownHours, nextOpening } from "./hours.ts";
 import { LAUNCHER_CSS, LAUNCHER_ICONS, type LauncherKind, paintColors } from "./launcher.ts";
 import { EmailSlot } from "./motion.tsx";
 import { Choices } from "./outbound.tsx";
 import {
   Branding,
+  backLine,
   ChatHead,
   ChatLine,
   Composer,
@@ -24,8 +26,25 @@ import type { OutboundButton, OutboundShow, SavedAppearance, TeamFace } from "./
 // The open panel, and under it the launcher on its side, as in the corner of a site. The panel
 // stays in its box, where on a phone it would fill the screen. `.stage .panel` is as specific as
 // the phone's rule, and this sheet comes after. The icon's wrapper is no box of its own.
-const PREVIEW_CSS =
-  ":host{display:block}.stage .preview{position:static}.stage{display:flex;flex-direction:column;align-items:flex-end;gap:16px}:host([data-side=left]) .stage{align-items:flex-start}.stage .panel{position:relative;inset:auto;width:100%;max-width:400px;height:620px;max-height:none;border-radius:var(--dinghy-radius,var(--d-radius,16px))}.launcher i{display:contents}";
+const PREVIEW_CSS = `
+:host{display:block}
+.stage .preview{position:static}
+.stage{display:flex;flex-direction:column;align-items:flex-end;gap:16px}
+:host([data-side=left]) .stage{align-items:flex-start}
+.stage .panel{position:relative;inset:auto;width:100%;max-width:400px;height:620px;max-height:none;border-radius:var(--dinghy-radius,var(--d-radius,16px))}
+.stage .launcher{flex:none}
+.launcher i{display:contents}
+@container widget-picker (height > 0px) {
+  .stage{height:100%}
+}
+/* On short screens, show the email request before the sample reply arrives. */
+@container widget-picker (height < 570px) {
+  .log:has(.card){zoom:0.88;padding-block:12px}
+}
+@container widget-picker (height < 510px) {
+  .log:has(.card) .entry+.entry{display:none}
+}
+`;
 
 /** The sample conversation, in the operator app's words. */
 interface PreviewSample {
@@ -49,6 +68,8 @@ export interface PreviewProps {
   theme: "light" | "dark";
   sample: PreviewSample;
   outbound?: PreviewOutbound;
+  availability?: "online" | "away" | "closed";
+  emailAvailable?: boolean;
 }
 
 const ignore = () => {};
@@ -101,7 +122,7 @@ function OutboundLine({ outbound }: { outbound: PreviewOutbound }) {
 
 function Preview(props: PreviewProps) {
   const { appearance, outbound } = props;
-  const say = sayer(appearance);
+  const say = sayer(appearance, props.emailAvailable === true);
   // A badge or a card waits by the closed chat, so the launcher shows alone, with its dot.
   if (outbound !== undefined && outbound.show !== "chat") {
     const { launcher } = appearance;
@@ -119,17 +140,28 @@ function Preview(props: PreviewProps) {
   return <OpenPreview {...props} />;
 }
 
-function OpenPreview({ appearance, sample, outbound }: PreviewProps) {
+function OpenPreview({
+  appearance,
+  sample,
+  outbound,
+  availability = "online",
+  emailAvailable = false,
+}: PreviewProps) {
   const input = useRef<HTMLTextAreaElement>(null);
-  const say = sayer(appearance);
-  const { launcher, mascot, emailAsk } = appearance;
+  const say = sayer(appearance, emailAvailable);
+  const online = availability === "online";
+  const hours = availability === "closed" ? knownHours(appearance.hours) : null;
+  const back = hours && nextOpening(hours, Date.now());
+  const { launcher, mascot } = appearance;
+  const emailAsk = availability === "closed" ? "before_first" : appearance.emailAsk;
   // The sample visitor has written, unless the email comes first.
   const email = emailLayout(emailAsk, {
-    mayAsk: true,
+    mayAsk: emailAvailable,
     chatted: emailAsk !== "before_first",
     known: true,
   });
-  const lines = email.composer && outbound === undefined ? sampleLines(sample) : [];
+  const lines =
+    email.composer && outbound === undefined ? sampleLines(sample).slice(0, online ? 2 : 1) : [];
   const card = (
     <EmailCard
       face={appearance.team[0] ?? null}
@@ -144,9 +176,10 @@ function OpenPreview({ appearance, sample, outbound }: PreviewProps) {
     <div class="stage">
       <section class="panel">
         <ChatHead
-          scene="waiting"
-          online
-          members={sampleOnline(appearance)}
+          scene={online ? "waiting" : "away"}
+          online={online}
+          back={back ? backLine(back, new Date()) : undefined}
+          members={online ? sampleOnline(appearance) : []}
           replySeconds={SAMPLE_REPLY_SECONDS}
           saved={appearance}
           say={say}

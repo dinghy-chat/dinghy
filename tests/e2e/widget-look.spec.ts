@@ -292,17 +292,24 @@ test("an owner turns on business hours in Settings, and the widget follows", asy
   await signInOn(owner, server, "owner@example.com");
   await openSettings(owner, "Business hours");
   // Before a first save: the browser's zone, and weekdays from 9 to 5.
-  await expect(owner.getByRole("button", { name: "Time zone UTC" })).toBeVisible();
-  await expect(owner.getByLabel("Monday opens at")).toHaveValue("09:00");
-  await expect(owner.getByLabel("Saturday opens at")).toHaveCount(0);
+  const zone = owner.getByRole("combobox", { name: "Time zone", exact: true });
+  await expect(zone).toHaveValue("UTC");
+  await zone.fill("Lisbon");
+  await zone.press("Enter");
+  await expect(zone).toHaveValue("Europe/Lisbon");
+  await zone.fill("utc");
+  await zone.press("Enter");
+  await expect(zone).toHaveValue("UTC");
+  await expect(owner.getByLabel("Monday opens at", { exact: true })).toHaveValue("09:00");
+  await expect(owner.getByLabel("Saturday opens at", { exact: true })).toHaveCount(0);
   // A break splits the day, and a day closed by its switch opens again with the same hours.
   await owner.getByRole("button", { name: "Add a break on Monday" }).click();
-  await expect(owner.getByLabel("Monday closes at").first()).toHaveValue("12:00");
-  await expect(owner.getByLabel("Monday opens at").nth(1)).toHaveValue("13:00");
+  await expect(owner.getByLabel("Monday closes at", { exact: true }).first()).toHaveValue("12:00");
+  await expect(owner.getByLabel("Monday opens at", { exact: true }).nth(1)).toHaveValue("13:00");
   await owner.getByRole("checkbox", { name: "Open on Monday" }).uncheck();
-  await expect(owner.getByLabel("Monday opens at")).toHaveCount(0);
+  await expect(owner.getByLabel("Monday opens at", { exact: true })).toHaveCount(0);
   await owner.getByRole("checkbox", { name: "Open on Monday" }).check();
-  await expect(owner.getByLabel("Monday opens at").nth(1)).toHaveValue("13:00");
+  await expect(owner.getByLabel("Monday opens at", { exact: true }).nth(1)).toHaveValue("13:00");
   await owner.getByRole("checkbox", { name: "Use business hours" }).check();
   await owner.getByRole("button", { name: "Save", exact: true }).click();
   await expect(
@@ -318,6 +325,102 @@ test("an owner turns on business hours in Settings, and the widget follows", asy
   await expect(visitor.getByText("We're back Monday at 9:00 AM")).toBeVisible();
   await visitorContext.close();
   await context.close();
+});
+
+test("business hours show one tooltip for the hovered or focused day action", async ({
+  browser,
+}) => {
+  const owner = await signedIn(browser, server, "owner@example.com");
+  await openSettings(owner, "Business hours");
+  const add = owner.getByRole("button", { name: "Add a break on Tuesday" });
+  const copy = owner.getByRole("button", { name: "Copy Tuesday to every day" });
+  const tip = owner.locator(".tooltip");
+  await add.hover();
+  await expect(tip).toHaveText("Add a break on Tuesday");
+  await expect(owner.locator(".day-actions .tip-text")).toHaveCount(0);
+  await copy.hover();
+  await expect(tip).toHaveText("Copy Tuesday to every day");
+  await owner.keyboard.press("Escape");
+  await expect(tip).toHaveCount(0);
+  await add.focus();
+  await owner.keyboard.press("Tab");
+  await expect(copy).toBeFocused();
+  await expect(tip).toHaveText("Copy Tuesday to every day");
+  await owner.context().close();
+});
+
+test("business hours use the shared clock for each range and the calendar for holidays", async ({
+  browser,
+}) => {
+  const owner = await signedIn(browser, server, "owner@example.com");
+  await openSettings(owner, "Business hours");
+  const opens = owner.getByLabel("Monday opens at", { exact: true });
+  const button = owner.getByRole("button", { name: "Monday opens at · Open picker" });
+  const popup = owner.getByRole("dialog");
+  await button.click();
+  await popup.getByRole("group", { name: "Hours" }).getByText("08").click();
+  await popup.getByRole("group", { name: "Minutes" }).getByText("37").click();
+  await expect(opens).toHaveValue("09:00");
+  await popup.getByRole("button", { name: "Done" }).click();
+  await expect(opens).toHaveValue("08:37");
+  await expect(button).toBeFocused();
+  await owner.getByRole("button", { name: "Add a break on Monday" }).click();
+  await owner.setViewportSize({ width: 375, height: 812 });
+  const closes = owner.getByRole("button", { name: "Monday closes at · Open picker" }).last();
+  await closes.click();
+  await expect(popup).toBeInViewport({ ratio: 1 });
+  await owner.keyboard.press("ArrowDown");
+  await owner.keyboard.press("Escape");
+  await expect(owner.getByLabel("Monday closes at", { exact: true }).last()).toHaveValue("17:00");
+  await closes.click();
+  await popup.getByRole("group", { name: "Hours" }).getByText("00").click();
+  await popup.getByRole("button", { name: "Done" }).click();
+  await expect(owner.getByLabel("Monday closes at", { exact: true }).last()).toHaveValue("00:00");
+  const holiday = owner.getByLabel("Holiday closures", { exact: true });
+  await holiday.fill("2028-02-28");
+  await owner.getByRole("button", { name: "Holiday closures · Open picker" }).click();
+  await popup.getByRole("button", { name: /February 29/ }).click();
+  await expect(holiday).toHaveValue("2028-02-29");
+  await owner.getByRole("button", { name: "Add date" }).click();
+  await owner.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(
+    owner.getByText("Saved. New pages of your site follow these hours within 5 minutes."),
+  ).toBeVisible();
+  await owner.reload();
+  await expect(opens.first()).toHaveValue("08:37");
+  await expect(owner.getByLabel("Monday closes at", { exact: true }).last()).toHaveValue("00:00");
+  await expect(owner.getByRole("button", { name: "Remove 2028-02-29" })).toBeVisible();
+  await owner.context().close();
+});
+
+test("business hours keep a draft, copy a day and save holiday closures before leaving", async ({
+  browser,
+}) => {
+  const owner = await signedIn(browser, server, "owner@example.com");
+  await openSettings(owner, "Business hours");
+  const team = settingsList(owner).getByRole("link", { name: "Team" });
+  const dialog = owner.getByRole("alertdialog");
+  await owner.getByRole("checkbox", { name: "Use business hours" }).check();
+  await owner.getByRole("button", { name: "Copy Monday to every day" }).click();
+  await expect(owner.getByLabel("Sunday opens at", { exact: true })).toHaveValue("09:00");
+  await team.click();
+  await dialog.getByRole("button", { name: "Stay" }).click();
+  await expect(owner.getByLabel("Sunday opens at", { exact: true })).toHaveValue("09:00");
+  await owner.getByLabel("Holiday closures", { exact: true }).fill("2026-12-25");
+  await owner.getByRole("button", { name: "Add date" }).click();
+  await expect(owner.getByText(/^Workspace ·/)).toBeVisible();
+  await expect(owner.getByText(/^Visitor ·/)).toBeVisible();
+  await team.click();
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(owner).toHaveURL(/settings\/team/);
+  const business = settingsList(owner).getByRole("link", { name: "Business hours" });
+  await business.click();
+  await owner.getByRole("button", { name: "Remove 2026-12-25" }).click();
+  await team.click();
+  await dialog.getByRole("button", { name: "Discard" }).click();
+  await business.click();
+  await expect(owner.getByRole("button", { name: "Remove 2026-12-25" })).toBeVisible();
+  await owner.context().close();
 });
 
 test("a French browser gets the chat in French, and the server learns its language", async ({
@@ -498,6 +601,50 @@ test("the chat always shows the Live chat by Dinghy line, as a plain link", asyn
   await visitor.context().close();
 });
 
+test("Appearance keeps the chat button in view and previews colors before saving", async ({
+  browser,
+}) => {
+  const owner = await signedIn(browser, server, "owner@example.com");
+  await owner.setViewportSize({ width: 1440, height: 720 });
+  await openSettings(owner, "Appearance");
+  const stage = owner.locator(".preview-stage");
+  const launcher = stage.locator(".launcher");
+  const controls = owner.locator(".appearance-controls");
+  const status = controls.getByRole("group", { name: "Team availability" });
+  const theme = controls.getByRole("group", { name: "Show the chat on a light or dark device" });
+  await expect(status).toBeVisible();
+  expect((await status.boundingBox())?.y).toBe((await theme.boundingBox())?.y);
+  await expect(launcher).toBeInViewport({ ratio: 1 });
+  await owner.setViewportSize({ width: 390, height: 844 });
+  await expect(launcher).toBeInViewport({ ratio: 1 });
+  await owner.setViewportSize({ width: 1440, height: 720 });
+  const form = owner.locator(".widget-form");
+  const trigger = form.getByRole("button", { name: "Accent color", exact: true });
+  await trigger.evaluate((button) => button.scrollIntoView({ block: "center" }));
+  await expect(stage.locator(".head")).toBeInViewport({ ratio: 1 });
+  await expect(launcher).toBeInViewport({ ratio: 1 });
+  await trigger.click();
+  const picker = owner.getByRole("dialog", { name: "Accent color" });
+  await picker.getByRole("button", { name: "#1f6bff" }).click();
+  await expect(launcher).toHaveCSS("background-color", "rgb(31, 107, 255)");
+  const code = form.getByRole("textbox", { name: "Accent color as a hex code" });
+  await expect(code).toHaveValue("#1f6bff");
+  await picker.locator(".color-plane").click();
+  await expect(code).not.toHaveValue("#1f6bff");
+  await picker.getByRole("slider", { name: "Saturation" }).press("Home");
+  await picker.getByRole("slider", { name: "Brightness" }).press("End");
+  await expect(code).toHaveValue("#ffffff");
+  await picker.getByRole("slider", { name: "Saturation" }).press("End");
+  await expect(code).not.toHaveValue("#ffffff");
+  await picker.getByRole("button", { name: "Done" }).click();
+  await expect(trigger).toBeFocused();
+  await form.getByRole("radio", { name: "Label" }).check();
+  await expect(stage.locator(".launcher.label")).toBeInViewport({ ratio: 1 });
+  await form.getByRole("radio", { name: "Boat" }).check();
+  await expect(stage.locator(".launcher.boat")).toBeInViewport({ ratio: 1 });
+  await owner.context().close();
+});
+
 test("an owner changes the color, theme and launcher in Appearance, and the site shows them", async ({
   browser,
 }) => {
@@ -513,14 +660,14 @@ test("an owner changes the color, theme and launcher in Appearance, and the site
   // An auto theme shows the visitor's device, which the operator picks.
   const device = owner.getByRole("group", { name: "Show the chat on a light or dark device" });
   await device.getByRole("radio", { name: "Dark" }).check();
-  await expect(owner.locator(".preview-stage > div")).toHaveAttribute("data-theme", "dark");
+  await expect(owner.locator(".preview-stage [data-theme]")).toHaveAttribute("data-theme", "dark");
   await form.getByRole("group", { name: "Theme" }).getByRole("radio", { name: "Light" }).check();
   await expect(device).toHaveCount(0);
-  await expect(owner.locator(".preview-stage > div")).toHaveAttribute("data-theme", "light");
+  await expect(owner.locator(".preview-stage [data-theme]")).toHaveAttribute("data-theme", "light");
   await form.getByRole("group", { name: "Theme" }).getByRole("radio", { name: "Dark" }).check();
   await form.getByRole("radio", { name: "Label" }).check();
   // The preview changes before the save, and shows the open chat and its button together.
-  const preview = owner.locator(".preview-stage > div");
+  const preview = owner.locator(".preview-stage [data-theme]");
   await expect(preview.locator(".panel")).toBeVisible();
   await expect(preview.locator(".launcher.label")).toContainText("Chat with us");
   await save.click();
@@ -547,7 +694,7 @@ test("an owner sets the widget's language in Appearance, and the preview and the
   await openSettings(owner, "Appearance");
   await owner.getByRole("button", { name: "Language Visitor's language" }).click();
   await owner.getByRole("option", { name: "Spanish" }).click();
-  const preview = owner.locator(".preview-stage > div");
+  const preview = owner.locator(".preview-stage [data-theme]");
   await expect(preview.getByRole("button", { name: "Enviar" })).toBeVisible();
   await owner.locator(".widget-form").getByRole("button", { name: "Save", exact: true }).click();
   await expect(
@@ -578,7 +725,7 @@ test("Back with unsaved Appearance changes asks first, and Stay keeps them and t
   await expect(title).toHaveValue("Unsaved");
 
   await owner.goBack();
-  await dialog.getByRole("button", { name: "Leave" }).click();
+  await dialog.getByRole("button", { name: "Discard" }).click();
   await expect(owner).toHaveURL(/\/settings\/team\?/);
   await expect(
     owner.locator(".settings-pane").getByRole("heading", { name: "Team" }),
@@ -597,7 +744,7 @@ test("Appearance asks before another page or view drops unsaved changes", async 
   const dialog = owner.getByRole("alertdialog", { name: "Leave without saving?" });
 
   await list.getByRole("link", { name: "Team" }).click();
-  await expect(dialog).toContainText("Your widget changes will be lost.");
+  await expect(dialog).toContainText("Discarding changes restores the last saved settings.");
   await dialog.getByRole("button", { name: "Stay" }).click();
   await expect(dialog).toHaveCount(0);
   await expect(list.getByRole("link", { name: "Appearance" })).toHaveAttribute(
@@ -607,7 +754,7 @@ test("Appearance asks before another page or view drops unsaved changes", async 
   await expect(title).toHaveValue("Unsaved");
 
   await owner.getByRole("button", { name: "Inbox" }).click();
-  await dialog.getByRole("button", { name: "Leave" }).click();
+  await dialog.getByRole("button", { name: "Discard" }).click();
   await expect(list).toHaveCount(0);
 
   // Nothing was saved, and with no change the pages switch without asking.
@@ -728,7 +875,7 @@ test("the owner picks the header's faces in Appearance, and the widget follows",
   }
   await form.getByRole("button", { name: "Move maya@example.com up" }).click();
   // The preview shows the order at once, with two sample members online.
-  const previewFaces = owner.locator(".preview-stage > div").locator(".faces > span");
+  const previewFaces = owner.locator(".preview-stage [data-theme]").locator(".faces > span");
   await expect(previewFaces).toHaveText(["M", "O"]);
   await expect(previewFaces.locator("i")).toHaveCount(2);
   await save.click();

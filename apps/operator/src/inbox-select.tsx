@@ -231,7 +231,7 @@ export function BulkBar({
       {isWritable ? (
         <>
           <BarButton
-            label={t("close")}
+            label={t("bulkClose")}
             icon="done"
             disabled={busy}
             onClick={() => void run({ action: "close" })}
@@ -290,7 +290,7 @@ export function BulkBar({
         <Confirm
           title={plural(count, "bulkDeleteOne", "bulkDeleteMany")}
           text={t("bulkDeleteText")}
-          confirm={t("deleteYes")}
+          confirm={plural(count, "bulkConfirmOne", "bulkConfirmMany")}
           disabled={busy}
           onConfirm={() => void run({ action: "delete" })}
           onCancel={() => setConfirming(false)}

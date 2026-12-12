@@ -412,6 +412,38 @@ describe("the assignee filter", () => {
     expect(ids(await list(""))).toEqual([annOne, boOne, nobody].sort());
   });
 
+  test("the reply queue matches the badge, pages by the first unanswered message and excludes snoozes", async () => {
+    const { ann, bo, start, list, base } = await team();
+    const first = await start("first", ann.id);
+    const second = await start("second", null);
+    const third = await start("for Bo", bo.id);
+    const page = await list("queue=personal&limit=1");
+    expect(page).toMatchObject({
+      waiting: 2,
+      hasMore: true,
+      conversations: [{ id: first, waitingSince: expect.any(String) }],
+    });
+    const cursor = (page.conversations[0] as { queueAt?: string }).queueAt;
+    expect(await list(`queue=personal&beforeUpdatedAt=${cursor}&beforeId=${first}`)).toMatchObject({
+      conversations: [{ id: second }],
+      hasMore: false,
+    });
+    expect(await list("queue=waiting")).toMatchObject({
+      conversations: [{ id: first }, { id: second }, { id: third }],
+    });
+    expect(
+      (await write("PATCH", `${base}/${first}`, { snooze: { until: null } }, ann.cookie)).status,
+    ).toBe(200);
+    expect(await list("queue=personal")).toMatchObject({
+      waiting: 1,
+      conversations: [{ id: second }],
+    });
+    expect(await list("queue=snoozed")).toMatchObject({ conversations: [{ id: first }] });
+    expect(await list("queue=waiting&assignee=me", bo.cookie)).toMatchObject({
+      conversations: [{ id: third }],
+    });
+  });
+
   test("every list counts the open conversations of each filter, for the caller", async () => {
     const { ann, bo, start, list } = await team();
     await start("one for Ann", ann.id);

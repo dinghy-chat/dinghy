@@ -53,7 +53,7 @@ const OPS_BY_KIND: Record<FieldKind, Op[]> = {
   text: ["eq", "ne", "in", "not_in", "contains", "exists", "missing"],
   boolean: ["eq", "ne"],
   number: ["eq", "ne", "gt", "gte", "lt", "lte"],
-  time: ["older_than", "gt", "lt", "exists", "missing"],
+  time: ["older_than", "gt", "gte", "lt", "lte", "exists", "missing"],
   attribute: ["eq", "ne", "in", "not_in", "contains", "gt", "lt", "exists", "missing"],
 };
 

@@ -182,7 +182,7 @@ test("an agent connects with OAuth, tests with a visitor, drafts a reply an oper
   });
 
   // The owner lets the agent send directly, so a person's handling is what stops its replies.
-  await openSettings(page, "API & webhooks");
+  await openSettings(page, "Bots, API & webhooks");
   const row = page.locator(".item-row", { hasText: AGENT });
   await row.getByRole("button", { name: /Permissions of/ }).click();
   await page.getByRole("dialog").getByRole("radio", { name: "Send directly" }).check();

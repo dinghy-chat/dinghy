@@ -1,11 +1,16 @@
 import { describe, expect, test } from "vitest";
+import { CampaignConditionSchema } from "../../server/src/conditions.ts";
 import type { Condition } from "./api.ts";
 import {
   conditionOf,
+  FIELD_CHOICES,
   groupOf,
   isGroup,
+  kindOf,
   namesRead,
+  newGroup,
   newRule,
+  opsFor,
   type RuleDraft,
 } from "./campaign-conditions.ts";
 import { newDefinition } from "./campaign-draft.ts";
@@ -13,6 +18,22 @@ import { newDefinition } from "./campaign-draft.ts";
 const roundTrip = (condition: Condition) => conditionOf(groupOf(condition));
 
 describe("the condition builder's model", () => {
+  test.each(FIELD_CHOICES)("every comparison for %s produces a valid campaign rule", (field) => {
+    const rule = newRule(field);
+    const examples = {
+      text: "example",
+      number: "2",
+      boolean: "true",
+      time: "2028-04-04T12:15",
+      attribute: "pro",
+    };
+    for (const op of opsFor(rule)) {
+      const text = op === "older_than" ? "7d" : examples[kindOf(field)];
+      const condition = conditionOf(newGroup([{ ...rule, key: "signup", op, text }]));
+      expect(CampaignConditionSchema.parse(condition), op).toEqual(condition);
+    }
+  });
+
   test("a condition from code comes back the same", () => {
     const conditions: Condition[] = [
       { field: "attributes.plan", op: "in", value: ["trial", "pro"] },

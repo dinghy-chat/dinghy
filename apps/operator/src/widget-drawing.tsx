@@ -8,13 +8,17 @@ import {
 } from "../../../packages/widget/src/preview.tsx";
 import type { Locale } from "../../../packages/widget/src/shared.ts";
 import { setLanguage, type Texts } from "../../../packages/widget/src/text.ts";
-import { t } from "./text.ts";
+import { type TextId, t } from "./text.ts";
 
 /**
  * The chat as visitors see it, in `locale`, drawn by the widget's own code in a Shadow DOM. It is a
  * picture: its sample buttons do nothing, so nothing can reach them.
  */
-export function WidgetDrawing({ locale, ...props }: PreviewProps & { locale: Locale }) {
+export function WidgetDrawing({
+  locale,
+  onPick,
+  ...props
+}: PreviewProps & { locale: Locale; onPick?(id: TextId): void }) {
   const host = useRef<HTMLDivElement>(null);
   const [texts, setTexts] = useState<{ locale: Locale; texts: Partial<Texts> } | null>(null);
   useEffect(() => {
@@ -41,7 +45,38 @@ export function WidgetDrawing({ locale, ...props }: PreviewProps & { locale: Loc
       if (shadow) clearPreview(shadow);
     };
   }, []);
-  return <div ref={host} inert />;
+  // Keep the mock forms inert. Each section is also reachable in the form.
+  if (!onPick) return <div ref={host} inert />;
+  return (
+    <div
+      className="widget-picker"
+      onPointerUp={(event) => {
+        const shadow = host.current?.shadowRoot;
+        if (!shadow) return;
+        const hit = (selector: string) =>
+          Array.from(shadow.querySelectorAll(selector)).some((element) => {
+            const box = element.getBoundingClientRect();
+            return (
+              event.clientX >= box.left &&
+              event.clientX <= box.right &&
+              event.clientY >= box.top &&
+              event.clientY <= box.bottom
+            );
+          });
+        onPick(
+          hit(".scene b, .empty")
+            ? "widgetTextsTitle"
+            : hit(".head")
+              ? "widgetHeaderTitle"
+              : hit(".compose, .card")
+                ? "widgetFilesEmailTitle"
+                : "widgetLayoutTitle",
+        );
+      }}
+    >
+      <div ref={host} inert />
+    </div>
+  );
 }
 
 /**

@@ -1,5 +1,5 @@
 /** The web and phone inboxes use the same ordering and continuation keys. */
-type Row = { id: string; updatedAt: string };
+type Row = { id: string; updatedAt: string; queueAt?: string };
 export type ListPosition = { before: Row } | { changesAfter: string };
 
 export interface InboxPage<T> {
@@ -21,7 +21,7 @@ const CHECK_OLDER_MS = 2 * 60_000;
 export function listQuery(limit: number, position: ListPosition) {
   const query = new URLSearchParams({ limit: String(limit) });
   if ("before" in position) {
-    query.set("beforeUpdatedAt", position.before.updatedAt);
+    query.set("beforeUpdatedAt", position.before.queueAt ?? position.before.updatedAt);
     query.set("beforeId", position.before.id);
   } else {
     query.set("changesAfter", position.changesAfter);

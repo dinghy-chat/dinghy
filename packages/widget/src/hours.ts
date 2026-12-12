@@ -49,8 +49,9 @@ const offsetAt = (at: number, timeZone: string) =>
   wallClock(at, timeZone).wall - (at - (at % MINUTE_MS));
 
 /** Whether the clock at a moment reads a time inside one of that weekday's ranges. */
-function isOpenAt({ timeZone, week }: BusinessHours, at: number): boolean {
+function isOpenAt({ timeZone, week, holidays }: BusinessHours, at: number): boolean {
   const { wall, day } = wallClock(at, timeZone);
+  if (holidays?.includes(new Date(wall).toISOString().slice(0, 10))) return false;
   const time = wall % DAY_MS;
   return week[day].some(
     ([start, end]) => sinceMidnight(start) <= time && time < sinceMidnight(end),
@@ -121,8 +122,34 @@ export function hoursState(hours: BusinessHours, now: number): HoursState {
     }
   }
   const changes = moments.filter((at) => at > now && isOpenAt(hours, at) !== open);
+  if (!changes.length && hours.holidays?.length) {
+    const dates = hours.holidays.map((date) => Date.parse(date)).filter((date) => date >= midnight);
+    if (open && dates.length) {
+      // An otherwise continuous week closes at the next holiday, even months away.
+      const start = Math.min(...dates);
+      const boundaries = [...readings(start, timeZone), ...clockChanges(timeZone, start - DAY_MS)];
+      changes.push(...boundaries.filter((at) => at > now && !isOpenAt(hours, at)));
+    } else if (
+      !open &&
+      dates.some((date) => date <= midnight + SEARCH_DAYS * DAY_MS) &&
+      WEEKDAYS.some((key) => week[key].length)
+    ) {
+      // Closures can skip every opening in a fortnight. Overlap the searches by
+      // one day so a daylight saving change cannot leave a gap between them.
+      return hoursState(hours, now + (SEARCH_DAYS - 1) * DAY_MS);
+    }
+  }
   const next = changes.length === 0 ? null : new Date(Math.min(...changes));
   return open ? { open, closesAt: next } : { open, reopensAt: next };
+}
+
+/** The next opening after the current open interval, or after now if closed. */
+export function nextOpening(hours: BusinessHours, now: number): Date | null {
+  const state = hoursState(hours, now);
+  if (!state.open) return state.reopensAt;
+  if (!state.closesAt) return null;
+  const closed = hoursState(hours, +state.closesAt);
+  return closed.open ? null : closed.reopensAt;
 }
 
 /** The day a zone's clock reads at a moment, as `YYYY-MM-DD`. */

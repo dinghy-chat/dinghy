@@ -1,5 +1,6 @@
 /** @jsxImportSource react */
 import {
+  CAMPAIGN_KEY_PATTERN,
   CAMPAIGN_VARIANTS_MAX,
   VARIANT_WEIGHT_MAX,
   VARIANT_WEIGHT_MIN,
@@ -8,9 +9,9 @@ import { variantMessage } from "../../server/src/campaign-parts.ts";
 import type { CampaignDefinition, Member } from "./api.ts";
 import { missingLocales, replaceAt, withTranslation } from "./campaign-draft.ts";
 import { AddTranslation, type Language, MessageFields } from "./campaign-message.tsx";
-import { Icon } from "./icons.tsx";
 import { Select } from "./popup.tsx";
 import { type TextId, t } from "./text.ts";
+import { DeleteButton } from "./ui.tsx";
 
 type Variant = NonNullable<CampaignDefinition["variants"]>[number];
 /** What a variant sends: the campaign's message, its own, or nothing, as the control group. */
@@ -86,6 +87,10 @@ function VariantRow({
           <input
             className="mono"
             required
+            pattern={CAMPAIGN_KEY_PATTERN}
+            title={t("campaignKeyHelp")}
+            spellCheck={false}
+            autoCapitalize="none"
             value={variant.key}
             onChange={(event) => onChange({ ...variant, key: event.target.value })}
           />
@@ -124,14 +129,10 @@ function VariantRow({
           />
         )}
         {canRemove && (
-          <button
-            type="button"
-            className="round"
-            aria-label={t("variantRemove", { key: variant.key })}
+          <DeleteButton
+            label={t("variantRemove", { key: variant.key })}
             onClick={() => onChange(null)}
-          >
-            <Icon name="close" size={16} />
-          </button>
+          />
         )}
       </div>
       {own !== undefined && (
@@ -181,9 +182,7 @@ export function VariantsFields({
     <div className="variants-test">
       <div className="variants-head">
         <h4>{t("campaignVariants")}</h4>
-        <button type="button" className="text-button" onClick={() => onChange(undefined)}>
-          {t("variantsStop")}
-        </button>
+        <DeleteButton label={t("variantsStop")} onClick={() => onChange(undefined)} />
       </div>
       <p className="hint">{t("variantsHelp")}</p>
       <ul className="variants">

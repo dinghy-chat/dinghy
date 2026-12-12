@@ -3,54 +3,19 @@ import { goalCondition } from "../../server/src/campaign-parts.ts";
 import type { CampaignDefinition, Condition } from "./api.ts";
 import { withPart } from "./campaign-draft.ts";
 import { ConditionBuilder } from "./condition-builder.tsx";
+import { DurationField } from "./duration-field.tsx";
 import { dateTimeInput } from "./format.ts";
+import { ScheduleField } from "./schedule-field.tsx";
 import { type TextId, t } from "./text.ts";
-import {
-  Choices,
-  Field,
-  type Option,
-  type OptionCard,
-  OptionCards,
-  SettingRow,
-  Switch,
-} from "./ui.tsx";
+import { Choices, type Option, type OptionCard, OptionCards, SettingRow, Switch } from "./ui.tsx";
 
 type Presentation = CampaignDefinition["presentation"];
 type Delivery = CampaignDefinition["delivery"];
 type Rules = CampaignDefinition["rules"];
 
-/** A duration as the server takes it: 1 to 9999 with m, h or d. */
-const DURATION_PATTERN = "[1-9][0-9]{0,3}[mhd]";
 const GOAL_WITHIN = "7d";
 const FREQUENCY_EVERY = "7d";
 const SEND_WINDOW = { from: "09:00", to: "18:00" };
-
-/** A duration, such as "7d", or nothing when the box is empty. */
-function DurationField({
-  label,
-  hint = t("durationHint"),
-  required = false,
-  value,
-  onChange,
-}: {
-  label: string;
-  hint?: string;
-  required?: boolean;
-  value: string | undefined;
-  onChange(value: string | undefined): void;
-}) {
-  return (
-    <Field
-      label={label}
-      hint={hint}
-      placeholder={t("durationPlaceholder")}
-      pattern={DURATION_PATTERN}
-      required={required}
-      value={value ?? ""}
-      onChange={(text) => onChange(text.trim() === "" ? undefined : text.trim())}
-    />
-  );
-}
 
 /** One choice of the presentation, on its own line with its hint. */
 function ChoiceRow<T extends string>({
@@ -251,14 +216,14 @@ function SendWindowField({
       />
       {window !== undefined && (
         <div className="field-row">
-          <Field
+          <ScheduleField
             label={t("sendWindowFrom")}
             type="time"
             required
             value={window.from}
             onChange={(from) => onChange({ ...window, from })}
           />
-          <Field
+          <ScheduleField
             label={t("sendWindowTo")}
             type="time"
             required
@@ -289,7 +254,7 @@ export function RulesFields({ rules, onRules }: { rules: Rules; onRules(rules: R
         window={rules.sendWindow}
         onChange={(window) => onRules(withPart(rules, "sendWindow", window))}
       />
-      <Field
+      <ScheduleField
         label={t("campaignEndsAt")}
         hint={t("campaignEndsAtHelp")}
         type="datetime-local"
