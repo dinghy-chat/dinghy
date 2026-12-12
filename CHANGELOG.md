@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.79.0] - 2026-12-12
+
 ### Added
 
 - Migration 0142 adds a trigram index for company searches. Contact lists include exact totals on the first page. CSV exports accept the same filters as the lists.
@@ -1139,7 +1141,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.78.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.79.0...HEAD
+[0.79.0]: https://github.com/dinghy-chat/dinghy/compare/v0.78.0...v0.79.0
 [0.78.0]: https://github.com/dinghy-chat/dinghy/compare/v0.77.0...v0.78.0
 [0.77.0]: https://github.com/dinghy-chat/dinghy/compare/v0.76.0...v0.77.0
 [0.76.0]: https://github.com/dinghy-chat/dinghy/compare/v0.75.1...v0.76.0
