@@ -1,0 +1,208 @@
+.pricing-page .docs-band {
+  padding-top: clamp(18px, 2.5vw, 36px);
+  text-align: center;
+}
+
+.pricing-page .lede {
+  margin: 10px auto 0;
+  text-wrap: balance;
+}
+
+.pricing-page .docs-band::before,
+.pricing-page .docs-band::after {
+  content: "";
+  position: absolute;
+  top: 20%;
+  left: 10%;
+  width: 10%;
+  aspect-ratio: 120 / 56;
+  background: url("/img/cloud.svg") center / contain no-repeat;
+}
+
+.pricing-page .docs-band::after {
+  inset: 36% 12% auto auto;
+  width: 7%;
+}
+
+.pricing-page .story {
+  padding-top: clamp(12px, 2.4vw, 36px);
+}
+
+.hosting-plan {
+  --inset: clamp(22px, 2.8vw, 36px);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: var(--inset);
+  border-radius: 24px;
+  color: var(--navy);
+}
+
+.hosting-plan h3 {
+  font: 700 26px/1.1 var(--display);
+  letter-spacing: -.025em;
+}
+
+.plan-icon {
+  position: absolute;
+  right: var(--inset);
+  top: var(--inset);
+  width: 22%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.plan-price {
+  margin-top: 12px;
+  font: 700 clamp(60px, 5.8vw, 80px)/1 var(--display);
+  letter-spacing: -.04em;
+}
+
+.plan-price > span {
+  display: block;
+  margin-top: 4px;
+  color: var(--text);
+  font: 500 18px/1.3 var(--body);
+  letter-spacing: 0;
+  text-wrap: balance;
+}
+
+.hosting-plan ul {
+  display: grid;
+  gap: 12px;
+  margin-block: 22px 26px;
+  padding-top: 22px;
+  border-top: 1px solid rgb(11 34 57 / .14);
+  font: 500 18px/1.3 var(--body);
+}
+
+.hosting-plan li {
+  display: flex;
+  gap: 14px;
+}
+
+.hosting-plan li::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 14px;
+  margin: .12em 4px 0;
+  border: solid var(--blue-deep);
+  border-width: 0 2.5px 2.5px 0;
+  transform: rotate(45deg);
+}
+
+.hosting-plan .btn {
+  min-height: 50px;
+  margin-top: auto;
+  font-size: 18px;
+}
+
+.plan-questions {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 24px;
+  margin-top: clamp(40px, 5vw, 72px);
+}
+
+.plan-questions h2 {
+  margin-bottom: 14px;
+  font-size: clamp(32px, 3.2vw, 44px);
+}
+
+.plan-questions p a {
+  color: var(--blue-deep);
+  font-weight: 600;
+  text-underline-offset: 4px;
+}
+
+.plan-questions details {
+  border-bottom: 1px solid var(--line);
+}
+
+.plan-questions summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-block: 18px;
+  color: var(--navy);
+  font: 600 21px/1.3 var(--display);
+  cursor: pointer;
+}
+
+.plan-questions summary::-webkit-details-marker { display: none; }
+.plan-questions summary:hover { color: var(--blue-deep); }
+
+.plan-questions summary::after {
+  content: "";
+  flex: none;
+  width: 18px;
+  height: 18px;
+  background: linear-gradient(currentColor 0 0) center / 100% 2px no-repeat,
+              linear-gradient(currentColor 0 0) center / 2px 100% no-repeat;
+}
+
+.plan-questions [open] summary::after {
+  background-size: 100% 2px, 0 0;
+}
+
+.plan-questions details p {
+  max-width: 68ch;
+  margin-bottom: 16px;
+  text-wrap: pretty;
+}
+
+@media (max-width: 900px) {
+  .pricing-page .docs-band::before,
+  .pricing-page .docs-band::after {
+    display: none;
+  }
+
+  .hosting-plan ul { font-size: 16px; }
+}
+
+@media (max-width: 760px) {
+  .pricing-page .docs-band { padding-top: 12px; }
+  .pricing-page .lede { margin-top: 6px; }
+  .pricing-page .price-cards { gap: 12px; }
+
+  .hosting-plan {
+    --inset: 16px;
+    border-radius: 20px;
+  }
+
+  .hosting-plan h3 { font-size: 21px; }
+  .plan-icon { width: min(20%, 76px); }
+
+  .plan-price {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 6px;
+    font-size: 48px;
+  }
+
+  .plan-price > span {
+    max-width: 13ch;
+    margin: 0;
+    font-size: 15px;
+  }
+
+  .hosting-plan ul {
+    gap: 6px;
+    margin-block: 10px 12px;
+    padding-top: 10px;
+  }
+
+  .hosting-plan .btn { min-height: 44px; font-size: 16px; }
+  .plan-questions { grid-template-columns: 1fr; gap: 12px; }
+  .plan-questions summary { font-size: 18px; }
+}
+
+@media (max-width: 374px) {
+  .hosting-plan li { gap: 8px; }
+}

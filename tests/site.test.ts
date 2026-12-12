@@ -269,6 +269,15 @@ test("each generated page has breadcrumbs, and a page with an FAQ marks up every
     [...(markdown.split("\n## FAQ\n")[1] ?? "").matchAll(/^### (.+)$/gm)].map((match) => match[1]),
   );
   expect(questions[0]?.acceptedAnswer.text).toMatch(/^Essential is \$29 a seat a month/);
+
+  const pricing = graphOf("pricing.html").find((node) => node["@type"] === "FAQPage");
+  const answers = pricing?.mainEntity as typeof questions;
+  expect(answers.map((answer) => answer.name)).toEqual(
+    [...readPage("pricing.html").matchAll(/<summary>(.*?)<\/summary>/g)].map((match) =>
+      match[1]?.replace(/<[^>]+>/g, ""),
+    ),
+  );
+  expect(answers[1]?.acceptedAnswer.text).toContain("no overage charges");
 });
 
 test("every post appears in its topic and links back to the blog", () => {
@@ -297,11 +306,20 @@ test.each([
   expect(readPage(`${page}.html`)).toContain(`id="${id}"`);
 });
 
-test("the homepage and pricing page use the same plan details", () => {
-  const plans = readPage("index.html").match(/<div class="price-cards">[\s\S]*?\n {8}<\/div>/)?.[0];
-  expect(plans).toContain("$9");
-  expect(plans).toContain("Free");
-  expect(readPage("pricing.html")).toContain(plans);
+test("the homepage and pricing page agree on prices, limits and destinations", () => {
+  for (const page of ["index.html", "pricing.html"]) {
+    const plans = readPage(page).split('<div class="price-cards">')[1]?.split("</section>")[0];
+    for (const detail of [
+      "$9",
+      "Free",
+      "5 teammates",
+      "1 GB",
+      'href="/docs/self-hosting"',
+      'href="https://app.dinghy.chat/signup"',
+    ]) {
+      expect(plans, page).toContain(detail);
+    }
+  }
 });
 
 test("the pricing page explains both Cloud limits and the tools index goes straight to calculators", () => {
