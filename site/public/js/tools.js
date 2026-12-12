@@ -1,4 +1,4 @@
-import { parseQuery } from "./tool-math.js";
+import { parseQuery, queryNumber } from "./tool-math.js";
 import { pct, setVar, TOOLS } from "./tool-results.js";
 
 const URL_WRITE_DELAY_MS = 300;
@@ -171,7 +171,7 @@ function writeQuery(card) {
   const params = new URLSearchParams();
   for (const field of card.querySelectorAll(SHARE_FIELDS)) {
     if (field.closest("[hidden]") || (field.type === "radio" && !field.checked)) continue;
-    params.set(field.name, field.type === "number" ? String(field.valueAsNumber) : field.value);
+    params.set(field.name, field.type === "number" ? queryNumber(field.value) : field.value);
   }
   history.replaceState(history.state, "", `${location.pathname}?${params}${location.hash}`);
 }

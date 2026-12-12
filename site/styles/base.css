@@ -408,6 +408,7 @@ main {
     line-height: 1.3;
   }
   @supports not selector(:popover-open) {
+    body { --header-height: 0px; }
     .site-header { position: relative; }
     .header-bar { flex-wrap: wrap; height: auto; padding-block: 6px; }
     .menu-toggle { display: none; }

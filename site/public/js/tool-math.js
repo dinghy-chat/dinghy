@@ -239,6 +239,12 @@ export function axisFor(value) {
 }
 
 const QUERY_NUMBER = /^\d{1,12}(\.\d{1,8})?$/;
+const decimal = new Intl.NumberFormat("en-US", { useGrouping: false, maximumSignificantDigits: 17 });
+
+// Keep plain decimals intact. Number inputs also accept entries like .5 and 1e3.
+export function queryNumber(value) {
+  return QUERY_NUMBER.test(value) ? value : decimal.format(Number(value));
+}
 
 const queryAccepts = (accepts, value) => {
   if (accepts === "number") return QUERY_NUMBER.test(value);

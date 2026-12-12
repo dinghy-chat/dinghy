@@ -13,7 +13,7 @@ test.beforeAll(() => {
 
 test.use({ reducedMotion: "reduce", permissions: ["clipboard-read", "clipboard-write"] });
 
-// Use the generated pages in memory so these checks need no database or network.
+// Serve the build in memory, offline.
 test.beforeEach(async ({ page }) => {
   await page.route("**/*", (route) => {
     const url = new URL(route.request().url());
@@ -69,13 +69,20 @@ for (const [tool, field, invalid, valid] of [
   });
 }
 
-test("calculator links restore numbers entered in scientific notation", async ({ page }) => {
+test("calculator links restore exponents and small decimals", async ({ page }) => {
   await page.goto(`${site}/tools/aht-calculator`);
   const chat = page.locator("#aht-chat");
-  await chat.fill("1e3");
-  await page.locator('[data-share="link"]').click();
-  await page.reload();
-  await expect(chat).toHaveValue("1000");
+  for (const [input, saved] of [
+    ["1e3", "1000"],
+    ["1e-8", "0.00000001"],
+    [".5", "0.5"],
+    ["0.0000001", "0.0000001"],
+  ]) {
+    await chat.fill(input);
+    await page.locator('[data-share="link"]').click();
+    await page.reload();
+    await expect(chat).toHaveValue(saved);
+  }
 });
 
 for (const [tool, name, invalid, valid, message] of [
@@ -308,9 +315,8 @@ test("the still boat and waves stay until the first animation frame", async ({ p
   ).toBe(255);
 });
 
-test("phone navigation stays reachable in browsers without popovers", async ({ page }) => {
-  const css = pages.get(join(PUBLIC, "css/site.css"));
-  if (typeof css !== "string") throw new Error("Missing site styles");
+test("phone navigation without popovers", async ({ page }) => {
+  const css = String(pages.get(join(PUBLIC, "css/site.css")));
   await page.route("**/css/site.css", (route) =>
     route.fulfill({
       contentType: "text/css",
@@ -318,13 +324,14 @@ test("phone navigation stays reachable in browsers without popovers", async ({ p
     }),
   );
   await page.setViewportSize({ width: 320, height: 640 });
-  await page.goto(site);
+  await page.goto(`${site}/tools/aht-calculator`);
   await page.locator("#main-nav").evaluate((nav) => nav.removeAttribute("popover"));
   const header = page.locator(".site-header");
   for (const name of ["Pricing", "Docs", "Blog", "Log in", "Get started"]) {
     await expect(header.getByRole("link", { name, exact: true })).toBeInViewport();
   }
   await expect(header.getByRole("button", { name: "Menu" })).toBeHidden();
+  await expect(page.locator(".tool-quick")).toHaveCSS("top", "0px");
 });
 
 test.describe("navigation without JavaScript", () => {
