@@ -143,6 +143,10 @@ test.describe("with billing on", () => {
     const portal = server.stripe?.portals.get(page.url().split("/").at(-1) ?? "");
     expect(portal?.get("configuration")).toBe("bpc_plans");
     expect(portal?.get("flow_data[type]")).toBe("subscription_update");
+    expect(portal?.get("flow_data[after_completion][type]")).toBe("redirect");
+    expect(portal?.get("flow_data[after_completion][redirect][return_url]")).toBe(
+      `${server.apiOrigin}/settings/billing?workspace=${workspaceId}`,
+    );
     const id = portal?.get("flow_data[subscription_update][subscription]");
     expect(server.stripe?.subscriptions.get(id ?? "")?.metadata.workspace_id).toBe(workspaceId);
   });

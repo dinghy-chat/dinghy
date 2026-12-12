@@ -16,12 +16,8 @@ import type { RateLimit } from "../../apps/server/src/rate-limit.ts";
 import type { ObjectStore } from "../../apps/server/src/storage.ts";
 import { CLOUD_CONTACT } from "../plans.ts";
 import { captureWidgetInstall } from "./analytics.ts";
-import {
-  type BillingOptions,
-  billingFromConfig,
-  createBilling,
-  registerBillingRoutes,
-} from "./billing.ts";
+import { type BillingOptions, billingFromConfig, createBilling } from "./billing.ts";
+import { registerBillingRoutes } from "./billing-routes.ts";
 import { runLifecycle } from "./lifecycle.ts";
 import { registerOnboardingStop } from "./lifecycle-emails.ts";
 import { createLimits, type LimitOptions } from "./limits.ts";

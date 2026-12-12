@@ -24,9 +24,10 @@ import {
   openSignInLink,
   signIn,
 } from "../../apps/server/test/operators.ts";
-import { billingFromConfig, verifyStripeSignature } from "./billing.ts";
+import { billingFromConfig } from "./billing.ts";
 import { onboardingStopUrl } from "./lifecycle-emails.ts";
 import { freeWorkspace } from "./signup.ts";
+import { verifyStripeSignature } from "./stripe.ts";
 import {
   type FakeStripe,
   LARGER_PRICES,
