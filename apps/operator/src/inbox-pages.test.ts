@@ -3,6 +3,7 @@ import {
   type InboxPage,
   type ListPosition,
   nextInboxPage,
+  preserveReads,
   refreshInboxPages,
 } from "./inbox-pages.ts";
 
@@ -21,6 +22,30 @@ const page = (
 });
 const loaded = () => ({ ...page("dcba"), checkOlderAt: Date.now() + 60_000 });
 const active = () => false;
+
+test("a read during a load survives the response unless the conversation changed", () => {
+  const conversations = loaded().conversations.map((item) => ({ ...item, unread: true }));
+  const start = { ...loaded(), conversations };
+  const current = {
+    ...start,
+    conversations: conversations.map((item) =>
+      item.id === "a" || item.id === "b" ? { ...item, unread: false } : item,
+    ),
+  };
+  const response = {
+    ...start,
+    conversations: conversations.map((item) =>
+      item.id === "b" ? { ...item, updatedAt: "2026-12-12T10:01:00.000Z" } : item,
+    ),
+  };
+  expect(preserveReads(start, current, response).conversations.map((row) => row.unread)).toEqual([
+    true,
+    true,
+    true,
+    false,
+  ]);
+  expect(preserveReads(start, start, response)).toBe(response);
+});
 
 test("the first load stops at one page and Load more only requests rows below it", async () => {
   const calls: ListPosition[] = [];

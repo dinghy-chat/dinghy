@@ -31,6 +31,25 @@ export function listQuery(limit: number, position: ListPosition) {
 
 type ReadPage<T> = (position: ListPosition) => Promise<InboxPage<T>>;
 
+/** Loads are serialized. Only a local read can change a row while this request is in flight. */
+export function preserveReads<T extends Row & { unread: boolean }>(
+  start: InboxSnapshot<T> | null,
+  current: InboxSnapshot<T> | null,
+  response: InboxSnapshot<T>,
+) {
+  if (!start || !current || start === current) return response;
+  const read = new Map<string, string>();
+  for (const [index, row] of current.conversations.entries()) {
+    if (!row.unread && row !== start.conversations[index]) read.set(row.id, row.updatedAt);
+  }
+  return {
+    ...response,
+    conversations: response.conversations.map((row) =>
+      row.unread && read.get(row.id) === row.updatedAt ? { ...row, unread: false } : row,
+    ),
+  };
+}
+
 /** Preserve the first page's cursor and counts, even when a write lands between pages. */
 export async function nextInboxPage<T extends Row>(current: InboxSnapshot<T>, read: ReadPage<T>) {
   const before = current.conversations.at(-1);

@@ -15,6 +15,7 @@ import {
   type InboxSnapshot,
   type ListPosition,
   nextInboxPage,
+  preserveReads,
   refreshInboxPages,
 } from "./inbox-pages.ts";
 import { useChanges, usePresence, useTabVisible } from "./live.ts";
@@ -137,7 +138,8 @@ function useConversationList({
     const refresh = list.refresh;
     list.refresh = false;
     try {
-      let page = list.page;
+      const start = list.page;
+      let page = start;
       if (refresh || !page) {
         page = await refreshInboxPages(page, INBOX_PAGE_SIZE, list.read, moved);
         if (moved()) return;
@@ -147,6 +149,7 @@ function useConversationList({
         if (moved()) return;
       }
       list.more = false;
+      page = preserveReads(start, list.page, page);
       list.page = page;
       setRows({ list, conversations: page.conversations });
       setFailure(null);

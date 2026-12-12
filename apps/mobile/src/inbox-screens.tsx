@@ -535,6 +535,7 @@ function SectionHeader({
 export function InboxScreen({
   api,
   conversations,
+  knownConversation,
   hasInbox,
   hasMore,
   loadingMore,
@@ -561,6 +562,7 @@ export function InboxScreen({
 }: {
   api: DinghyApi;
   conversations: Conversation[];
+  knownConversation(id: string): Conversation | undefined;
   hasInbox: boolean;
   hasMore: boolean;
   loadingMore: boolean;
@@ -717,7 +719,7 @@ export function InboxScreen({
               {t("mobileUnsentReplies")}
             </Text>
             {pendingByConversation.map((reply) => {
-              const conversation = conversations.find((item) => item.id === reply.conversationId);
+              const conversation = knownConversation(reply.conversationId);
               return (
                 <Pressable
                   key={reply.conversationId}

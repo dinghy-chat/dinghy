@@ -1,6 +1,7 @@
 import { fetch } from "expo/fetch";
 import { beforeEach, expect, test, vi } from "vitest";
 import { DinghyApi } from "./api.ts";
+import { inboxLists } from "./use-inbox.ts";
 
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
 
@@ -19,6 +20,17 @@ const conversation = {
 const answer = (body: unknown) => Response.json(body);
 
 beforeEach(() => mockedFetch.mockReset());
+
+test("a phone keeps loaded filters and saved reply names within one workspace", async () => {
+  const lists = inboxLists(api);
+  mockedFetch.mockResolvedValueOnce(answer({ conversations: [conversation], hasMore: false }));
+  const page = await lists.all.read({ changesAfter: "0" });
+  lists.all.page = { ...page, checkOlderAt: 0 };
+  expect(lists.mine.page).toBeNull();
+  expect(lists.find("mine", conversation.id)?.id).toBe(conversation.id);
+  expect(lists.all.page.conversations).toEqual(page.conversations);
+  expect(inboxLists(api).find("all", conversation.id)).toBeUndefined();
+});
 
 test("the inbox loads one page at a time and sends the full cursor for more", async () => {
   mockedFetch
