@@ -3,14 +3,14 @@ title: How to switch from LiveChat to Dinghy | Dinghy
 nav: LiveChat
 description: Import your LiveChat archives and replace the widget with Dinghy.
 date: 2026-12-03
-updated: 2026-12-03
+updated: 2026-12-12
 order: 6
-card: Replace the LiveChat widget
+card: Personal access token. Only archived chats and their customers come over.
 ---
 
 # Switch from LiveChat to Dinghy
 
-Start with the widget on your site. Have your team finish old chats in LiveChat while new chats go to Dinghy.
+Dinghy imports **archived chats**, the finished conversations in your LiveChat archive. An open chat has to reach the archive before you can bring it over. Customers without an archived chat need a separate contact import.
 
 ## What moves and what doesn't
 
@@ -27,6 +27,9 @@ Start with the widget on your site. Have your team finish old chats in LiveChat 
 | Bots or AI | Set up your bot or AI again if you need it. |
 
 ## Before you start
+
+- Check for open chats. Finish them in LiveChat and check the archive before your last import.
+- Compare your contact list with the archive. For missing contacts, use [a contacts CSV](/switch/#what-you-can-bring).
 
 Check whether your site uses the LiveChat widget or the newer Text widget. Both have their own installation settings.
 

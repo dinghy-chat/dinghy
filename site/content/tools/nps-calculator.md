@@ -3,19 +3,20 @@ title: NPS calculator: work out your Net Promoter Score
 nav: NPS calculator
 description: Free NPS calculator. Enter your promoters, passives and detractors to get your Net Promoter Score from -100 to 100, with the formula and a worked example.
 date: 2026-11-27
-updated: 2026-11-27
+updated: 2026-12-12
 order: 1
-card: Promoters, passives and detractors in, a score from -100 to 100 out
+card: What’s our Net Promoter Score?
 image: nps-calculator
 ---
 
 # NPS calculator
 
-Type how many people answered 9 or 10, 7 or 8, and 0 to 6 to "How likely are you to recommend us to a friend?". Your Net Promoter Score updates as you type.
+Count each response once. A rating of 9 or 10 makes someone a promoter, 7 or 8 a passive, and 0 to 6 a detractor.
 
 <div class="tool">
 <div class="tool-pane" data-tool="nps">
 <div class="tool-inputs">
+<p class="tool-quick" aria-hidden="true">NPS <b data-out="score">+45</b></p>
 <p class="tool-kicker">Your survey answers</p>
 <div class="tool-field"><label class="tool-label" for="nps-promoters" data-swatch="good"><b>Promoters</b><span>Answered 9 or 10</span></label><div class="tool-input" data-stepper><input id="nps-promoters" type="number" name="promoters" value="60" min="0" step="1" inputmode="numeric"></div></div>
 <div class="tool-field"><label class="tool-label" for="nps-passives" data-swatch="fair"><b>Passives</b><span>Answered 7 or 8</span></label><div class="tool-input" data-stepper><input id="nps-passives" type="number" name="passives" value="25" min="0" step="1" inputmode="numeric"></div></div>

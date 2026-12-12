@@ -3,51 +3,15 @@ title: How to switch from Drift to Dinghy | Dinghy
 nav: Drift
 description: Import your Drift conversations and replace the widget before your Drift access ends.
 date: 2026-12-03
-updated: 2026-12-03
+updated: 2026-12-12
 order: 13
-card: Replace Drift before it stops working
+card: Access token before your contract ends or January 31, 2027, whichever comes first.
 ---
 
 # Switch from Drift to Dinghy
 
-If Drift is still on your site, replace it before your access ends. If you've already moved off it, check what you can still export.
-
-## What moves and what doesn't
-
-| What you use | What happens when you switch |
-| --- | --- |
-| Chat on your site | Replace the widget. New chats go to your Dinghy inbox. |
-| Contacts | Import the contacts in your conversations, with any app user IDs stored as external IDs. People who never chatted stay in Drift. |
-| Old conversations | Import conversations, private notes and files while you still have access to Drift. |
-| Saved replies or canned responses | Add the replies you need by hand in **Settings > Saved replies**. |
-| Labels | Import Drift tags as labels. |
-| Operators | Dinghy matches teammates by email. Invite teammates who have yet to join your workspace. |
-| Business hours | Set your hours and time zone in **Settings > Business hours**. |
-| Signed-in users | Set up identity with a token your server signs for Dinghy. |
-| Bots or AI | Set up your bot or AI again if you need it. |
-
-## Before you start
-
-Salesloft plans to retire Drift on January 31, 2027. Your access can end earlier if your contract ends first. Check your deadline before you plan the switch. [Salesloft sunset FAQ](https://help.salesloft.com/s/article/Drift-Sunset-FAQ)
-
-Set up your Dinghy workspace. Make sure you can edit and publish your website. If you have a test site, try Dinghy there first.
-
-## Step by step
-
-1. If you still have Drift access, [import your history](#import-your-history) about a week before you switch.
-2. **Find the Drift widget code if you still have access.** If you still have access, look for the JavaScript snippet under **Settings > App Settings > Chatbot > Install**. [Drift installation guide](https://help.salesloft.com/s/article/How-To-Install-Drift-Using-Javascript?language=en_US)
-3. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
-4. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
-5. **Replace the widget.** Remove the Drift snippet. If you've already lost access, search your site for the script that calls `drift.load`, or check your tag manager. Paste the Dinghy tag where the old snippet was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
-6. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget.
-7. If you still have Drift access, use **Import again** to bring what is new.
-
-## Recreate your setup
-
-- Copy saved replies into **Settings > Saved replies**. Use **/** in the reply box to insert a reply.
-- Enter your Drift business hours in **Settings > Business hours**. Check the time zone.
-- If your site has logins, [set up signed-in users](/docs/add-to-your-site#show-who-is-chatting). Use the user ID from your own app when your server signs the token.
-- If you used a Drift chatbot, you can [connect your own bot through the API or MCP](/docs/agents). Replies start as drafts for your team to review.
+- **Still have access?** Export the records you need and [import your conversations](#import-your-history) before your contract ends or January 31, 2027, whichever comes first.
+- **Already lost access?** [Ask Salesloft about an offline export](https://help.salesloft.com/s/article/Drift-Sunset-FAQ). The Drift importer needs a live access token. [Replace the widget](#step-by-step) even if you have no export.
 
 ## Import your history
 
@@ -73,6 +37,41 @@ Import about a week before you switch if you still have access. Use **Import aga
 If you lose API access, ask Salesloft Support for an export. If your contract runs past January 31, 2027, Salesloft takes requests for an offline copy through April 30, 2027. Salesloft deletes the remaining data on May 1. [Salesloft sunset FAQ](https://help.salesloft.com/s/article/Drift-Sunset-FAQ)
 
 Finish open chats before your Drift access ends.
+
+## What moves and what doesn't
+
+| What you use | What happens when you switch |
+| --- | --- |
+| Chat on your site | Replace the widget. New chats go to your Dinghy inbox. |
+| Contacts | Import the contacts in your conversations, with any app user IDs stored as external IDs. People who never chatted stay in Drift. |
+| Old conversations | Import conversations, private notes and files while you still have access to Drift. |
+| Saved replies or canned responses | Add the replies you need by hand in **Settings > Saved replies**. |
+| Labels | Import Drift tags as labels. |
+| Operators | Dinghy matches teammates by email. Invite teammates who have yet to join your workspace. |
+| Business hours | Set your hours and time zone in **Settings > Business hours**. |
+| Signed-in users | Set up identity with a token your server signs for Dinghy. |
+| Bots or AI | Set up your bot or AI again if you need it. |
+
+## Before you start
+
+Set up your Dinghy workspace. Make sure you can edit and publish your website. If you have a test site, try Dinghy there first.
+
+## Step by step
+
+1. If you still have Drift access, [import your history](#import-your-history) about a week before you switch.
+2. **Find the Drift widget code.** If you still have access, look for the JavaScript snippet under **Settings > App Settings > Chatbot > Install**. [Drift installation guide](https://help.salesloft.com/s/article/How-To-Install-Drift-Using-Javascript?language=en_US)
+3. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
+4. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
+5. **Replace the widget.** Remove the Drift snippet. If you've already lost access, search your site for the script that calls `drift.load`, or check your tag manager. Paste the Dinghy tag where the old snippet was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
+6. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget.
+7. If you still have Drift access, use **Import again** to bring what is new.
+
+## Recreate your setup
+
+- Copy saved replies into **Settings > Saved replies**. Use **/** in the reply box to insert a reply.
+- Enter your Drift business hours in **Settings > Business hours**. Check the time zone.
+- If your site has logins, [set up signed-in users](/docs/add-to-your-site#show-who-is-chatting). Use the user ID from your own app when your server signs the token.
+- If you used a Drift chatbot, you can [connect your own bot through the API or MCP](/docs/agents). Replies start as drafts for your team to review.
 
 ## Questions
 

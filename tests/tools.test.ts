@@ -302,11 +302,10 @@ describe("parseQuery", () => {
     expect(math.parseQuery("?promoters=%3Cscript%3E", { promoters: "number" })).toEqual({});
   });
 
-  test("reads text as typed, up to 2,000 characters", () => {
-    expect(math.parseQuery("?subject=Hi%20%26%20bye%0A", { subject: "text" })).toEqual({
-      subject: "Hi & bye\n",
-    });
-    expect(math.parseQuery(`?body=${"a".repeat(2001)}`, { body: "text" })).toEqual({});
+  test("ignores generator fields even when an old link specifies text", () => {
+    expect(
+      math.parseQuery("?subject=Hello&phone=12345678", { subject: "text", phone: "text" }),
+    ).toEqual({});
   });
 });
 
@@ -379,12 +378,20 @@ describe("WhatsApp links", () => {
       isInternational: true,
     });
     expect(math.whatsappNumber("1", "0044 7700 900123")?.number).toBe("447700900123");
+    expect(math.whatsappNumber("44", "+44 (0) 7700–900123")?.number).toBe("447700900123");
+    expect(math.whatsappNumber("49", "0171/1234567")?.number).toBe("491711234567");
+    expect(math.whatsappNumber("+1 684", "5550100")?.number).toBe("16845550100");
+    expect(math.whatsappNumber("1-684", "5550100")?.number).toBe("16845550100");
   });
 
   test("a number flags a repeated country code and rejects wrong lengths", () => {
     expect(math.whatsappNumber("44", "447700900123")?.repeatsCode).toBe(true);
     expect(math.whatsappNumber("", "7700900123")).toBeNull();
     expect(math.whatsappNumber("44", "12")).toBeNull();
+    expect(math.whatsappNumber("44", "000")).toBeNull();
+    expect(math.whatsappNumber("44", "invalid")).toBeNull();
+    expect(math.whatsappNumber("44", "7700900123x")).toBeNull();
+    expect(math.whatsappNumber("4x4", "7700900123")).toBeNull();
     expect(math.whatsappNumber("44", "1234567890123456")).toBeNull();
     expect(math.whatsappNumber("", "")).toEqual({
       number: "",

@@ -3,14 +3,16 @@ title: How to switch from Tidio to Dinghy | Dinghy
 nav: Tidio
 description: Import contacts and message history from Tidio Plus or Premium. Then replace the widget with Dinghy.
 date: 2026-12-03
-updated: 2026-12-03
+updated: 2026-12-12
 order: 4
-card: Import Tidio history and replace the widget
+card: Plus or Premium API. Messages merge into one conversation per contact. CSV brings contacts only.
 ---
 
 # Switch from Tidio to Dinghy
 
-You can switch whether you installed Tidio with a script, an app or a plugin.
+To import messages, you need **Tidio Plus or Premium**. Dinghy groups all messages into **one conversation per contact**. Separate threads, notes and files stay in Tidio.
+
+On other plans, use a CSV to bring contacts only. Keep a copy of the chat history you need before you cancel.
 
 ## What moves and what doesn't
 

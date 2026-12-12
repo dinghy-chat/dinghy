@@ -1,8 +1,17 @@
 # Troubleshooting
 
-Run the `docker compose` commands here from the folder with `compose.yaml`. If you installed with `sudo` and your user is not in the `docker` group, put `sudo` before each one.
+- [No button](#no-button)
+- [Message not sent](#message-not-sent)
+- [No notification](#no-notification)
+- [Install stopped](#the-install), [sign-in failed](#sign-in) or [backup or upgrade failed](#backups-and-upgrades)
+
+If these checks do not fix it, [contact Support](https://dinghy.chat/support). [What to include](#get-help) depends on where Dinghy runs.
 
 ## First checks
+
+**Self-hosted servers only.** Run the `docker compose` commands here from the folder with `compose.yaml`. If you installed with `sudo` and your user is not in the `docker` group, put `sudo` before each one.
+
+Replace `chat.example.com` with your Dinghy domain.
 
 ```sh
 docker compose ps
@@ -28,12 +37,18 @@ curl https://chat.example.com/readyz
 
 ## The chat widget
 
-**The button does not appear on my site.** Open the browser's developer tools, and read the console and the network tab.
+### No button
+
+Open the browser's developer tools, and read the console and the network tab.
 
 - If `loader.js` fails, the address in the tag is wrong, or your site's Content Security Policy blocks it. See [the policy to use](add-to-your-site.md#if-your-site-has-a-content-security-policy).
 - Check that the tag has `data-key`, and that it does not have `data-launcher="hidden"`.
 
-**The chat opens, but each message says "Not sent. Select to try again".** Your site is probably not on the allowed list. The browser's console then shows a CORS error for the request. Add your site's exact origin under **Allowed sites** in **Settings > Install**. `https://example.com` and `https://www.example.com` are two different origins.
+### Message not sent
+
+If every message says “Not sent. Select to try again”, your site is probably not on the allowed list. The browser's console then shows a CORS error for the request. Add your site's exact origin under **Allowed sites** in **Settings > Install**. `https://example.com` and `https://www.example.com` are two different origins.
+
+### Other widget problems
 
 **The chat says "Connection lost. Trying again..." and replies never appear.** Check that the page is not served from the same address as Dinghy. The chat must be on another origin.
 
@@ -45,12 +60,14 @@ curl https://chat.example.com/readyz
 
 ## Alerts
 
-**No push notification.** In **Settings > Notifications**, select **Send a test**. Browser notifications are set per browser, so turn them on in each browser you use.
+### No notification
+
+For the Android app, [check the notification permission and test a conversation](operator-guide.md#android). For web push, start in the browser you use to answer chats. In **Settings > Notifications**, select **Send a test**. Browser notifications are set per browser, so turn them on in each browser you use.
 
 - "Browser notifications are not set up on this server" means `docker compose restart app` has not run since the setup.
 - "Notification permission is not enabled" means you must allow notifications for this site in the browser's settings. Dismissing the browser's question has the same effect.
 - "Dinghy could not turn on notifications" often means a private window. Use a normal one.
-- On an iPhone, open the app from the Home Screen. See [Get alerts](operator-guide.md#get-alerts).
+- On an iPhone, [open the app from the Home Screen](operator-guide.md#iphone-web-app).
 
 **No Telegram alert.** In **Settings > Notifications**, check that Telegram shows your chat, and select **Send a test**. If the bot was blocked or the chat deleted, Dinghy drops the chat: connect it again. On a self-hosted server, Telegram must reach `PUBLIC_URL` over `https`, and the bot must serve only this Dinghy, because each Dinghy points the bot's webhook at itself.
 
@@ -80,4 +97,4 @@ curl https://chat.example.com/readyz
 
 ## Get help
 
-Email `hello@dinghy.chat` with the output of `docker compose ps` and the last lines of `docker compose logs app`. Check that it holds no password first.
+[Contact Support](https://dinghy.chat/support) with the page address, what you tried, the time it failed and the exact error. For a self-hosted server, include the output of `docker compose ps` and the relevant lines of `docker compose logs app`. Remove credentials, sign-in links and visitor details first.

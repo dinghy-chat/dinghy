@@ -1,18 +1,20 @@
 # Dinghy docs
 
-Dinghy is a live support chat. Visitors chat from a small widget on your website, and your team answers from a web app.
+Install the chat on a website, reply to your first visitor or run Dinghy on your own server.
 
 ## Start here
 
-1. [Install Dinghy](self-hosting.md#the-quick-way) on a server. It takes one script.
-2. [Add the chat to your website](add-to-your-site.md). It takes one tag.
-3. [Learn the operator app](operator-guide.md), then invite your team and turn on alerts on your phone.
+- [Add the chat to your site](add-to-your-site.md#add-the-tag). Copy the tag from **Settings > Install**, or [pick a guide for your platform](https://dinghy.chat/guides/).
+- [Answer your first chat](operator-guide.md#answer-a-chat). Send a test message as a visitor and reply from the inbox.
+- [Run the server](self-hosting.md#what-you-need). Check the requirements, then choose the installer or the manual steps.
 
-A coding agent such as Claude Code can do step 2 for you, and your own bot can answer chats: read [Use Dinghy with AI agents](agents.md).
+If something goes wrong, [find the symptom](troubleshooting.md) or [contact Support](https://dinghy.chat/support).
 
-If something does not work, read [Troubleshooting](troubleshooting.md). If the server itself breaks, read the [Runbooks](runbooks.md).
+## Use Dinghy
 
-To see what changed lately, read [What's new](https://dinghy.chat/changelog/), which the operator app also shows under **What's new** in the sidebar.
+- [Widget guide](add-to-your-site.md) covers appearance, custom buttons and signed-in visitors.
+- [Operator guide](operator-guide.md) covers replies, alerts, teammates and settings.
+- [What's new](https://dinghy.chat/changelog/) lists the updates you can also read in the operator app's sidebar.
 
 ## Run the server
 

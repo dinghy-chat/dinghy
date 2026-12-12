@@ -36,16 +36,18 @@
   <header class="site-header">
     <div class="header-bar">
       <a class="logo" href="/" aria-label="Dinghy home"><img src="/favicon.svg" width="32" height="32" alt=""><span>dinghy</span></a>
-      <nav aria-label="Main">
-        <a data-wave-link href="#features">Features</a>
-        <a data-wave-link href="#install">Install</a>
-        <a data-wave-link href="#pricing">Pricing</a>
+      <nav aria-label="Main" id="main-nav" popover>
+        <a class="desktop-only" data-wave-link href="/pricing">Pricing</a>
         <a data-wave-link href="/docs/">Docs</a>
+        <a data-wave-link href="/blog/">Blog</a>
+        <a class="menu-only" data-wave-link href="https://app.dinghy.chat">Log in</a>
       </nav>
       <div class="header-end">
-        <a data-wave-link href="https://app.dinghy.chat">Log in</a>
+        <a class="menu-only" data-wave-link href="/pricing">Pricing</a>
+        <a class="desktop-only" data-wave-link href="https://app.dinghy.chat">Log in</a>
         <a class="btn btn-navy btn-small" href="https://app.dinghy.chat/signup">Get started</a>
       </div>
+      <button class="menu-toggle" popovertarget="main-nav" aria-controls="main-nav" type="button">Menu</button>
     </div>
   </header>
 
@@ -79,7 +81,6 @@ Ask me before you change anything outside the install. Never ask for a secret or
         <canvas data-water-back></canvas>
         <div class="water-boats" data-boats></div>
         <canvas data-water-front></canvas>
-        <noscript><img class="boat-still" src="/favicon.svg" width="104" height="104" alt=""></noscript>
       </div>
     </section>
 
@@ -493,7 +494,6 @@ Ask me before you change anything outside the install. Never ask for a secret or
       <canvas data-water-back></canvas>
       <div class="water-boats" data-boats></div>
       <canvas data-water-front></canvas>
-      <noscript><img class="boat-still" src="/favicon.svg" width="84" height="84" alt=""></noscript>
     </div>
     <i class="chain" aria-hidden="true"></i>
     <div class="footer-body">
@@ -508,7 +508,7 @@ Ask me before you change anything outside the install. Never ask for a secret or
             <h3>Product</h3>
             <a href="#features">Features</a>
             <a href="#install">Install</a>
-            <a href="#pricing">Pricing</a>
+            <a href="/pricing">Pricing</a>
           </div>
           <div>
             <h3>Use it</h3>
@@ -531,10 +531,12 @@ Ask me before you change anything outside the install. Never ask for a secret or
             <h3>Legal</h3>
             <a href="/terms">Terms</a>
             <a href="/privacy">Privacy</a>
+            <a href="/support">Support</a>
           </div>
           <div>
             <h3>Learn</h3>
             <a href="/compare/">Compare</a>
+            <a href="/switch/">Switch to Dinghy</a>
             <a href="/tools/">Free tools</a>
             <a href="/templates/">Templates</a>
             <a href="/for/">Use cases</a>

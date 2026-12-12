@@ -1,0 +1,102 @@
+.doc:has([data-copies]) .terminal-plain code {
+  width: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.doc:has([data-copies]) :not(pre) > code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Jump straight to a reply and keep the glossary close without pushing the reply down. */
+.reply-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.reply-links a {
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--tile-blue);
+  color: var(--blue-deep);
+  font: 600 15px/1.4 var(--body);
+  text-decoration: none;
+}
+
+.reply-links a:hover {
+  text-decoration: underline;
+}
+
+.reply-fields {
+  font-size: 16px;
+}
+
+.reply-fields summary {
+  color: var(--navy);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.reply-fields ul {
+  margin-top: 12px;
+}
+
+.doc .reply-fields + h2,
+.doc .reply-links + h2 {
+  margin-top: 24px;
+  padding-top: 0;
+  border: 0;
+}
+
+.doc:has(.reply-links) h2 + h3 {
+  margin-top: 12px;
+}
+/* The price table stacks on phones. Its display rules must respect hidden columns. */
+.story-doc [data-team-size] + .doc-table [hidden] {
+  display: none;
+}
+
+.story-doc [data-team-size]:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  color: var(--navy);
+  font-weight: 650;
+}
+
+.story-doc [data-team-size] select {
+  min-height: 44px;
+  padding: 6px 12px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+
+.story-doc [data-team-size] + .doc-table {
+  margin-top: 12px;
+}
+
+@media (max-width: 640px) {
+  .story-doc [data-team-size]:has(option:not(:first-child):checked) + .doc-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+
+  .story-doc [data-team-size]:has(option:not(:first-child):checked) + .doc-table td {
+    margin: 0;
+  }
+
+  .story-doc [data-team-size]:has(option:not(:first-child):checked) + .doc-table td.cell-price {
+    text-align: right;
+  }
+
+  .story-doc [data-team-size]:has(option:not(:first-child):checked) + .doc-table td:last-child {
+    grid-column: 1 / -1;
+  }
+}

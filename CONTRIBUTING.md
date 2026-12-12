@@ -60,7 +60,7 @@ bun run test:e2e
 
 Each pull request runs typecheck, lint, the migration check, the unit tests and the smoke browser test. A pull request that changes only `site/` runs just the landing page's tests.
 
-A doc is edited in `docs/*.md` only. The docs pages on dinghy.chat are built from it when the site deploys, and are not committed. Run `bun run docs:build` only to preview the site locally, in `site/public/`.
+A doc is edited in `docs/*.md` only. The docs pages on dinghy.chat are built from it when the site deploys, and are not committed. Edit the styles in `site/styles/`. Run `bun run docs:build` to build the pages and their shared stylesheet in `site/public/` before previewing the site locally.
 
 Some changes need one more step:
 

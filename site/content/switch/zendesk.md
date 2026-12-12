@@ -3,14 +3,17 @@ title: How to switch from Zendesk to Dinghy | Dinghy
 nav: Zendesk
 description: Import Zendesk tickets and their Messaging transcripts, then replace the Zendesk website widget with Dinghy.
 date: 2026-12-03
-updated: 2026-12-03
+updated: 2026-12-12
 order: 7
-card: Replace Messaging or Web Widget (Classic)
+card: API token. Only Messaging transcripts on tickets come over. Classic Chat history stays in Zendesk.
 ---
 
 # Switch from Zendesk to Dinghy
 
-Check whether your site uses Messaging or classic Chat before you look for the widget code.
+- [Messaging installation](https://support.zendesk.com/hc/en-us/articles/4500748175258-Installing-the-Web-Widget-for-messaging). Check that the chats you need have tickets with transcripts.
+- [Web Widget (Classic) installation](https://support.zendesk.com/hc/en-us/articles/4408821673242-Adding-Web-Widget-Classic-to-your-website-or-help-center). Save classic Chat history separately before removing the widget.
+
+Both routes use the same ticket import. It brings ticket transcripts, active macros as saved replies and the 100 most used ticket tags as labels.
 
 ## What moves and what doesn't
 

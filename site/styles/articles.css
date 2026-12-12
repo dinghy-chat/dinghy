@@ -1,0 +1,406 @@
+/* The date or price check under a content page's title */
+.docs-band .doc-meta {
+  margin: 14px 0 0;
+  font-size: 15px;
+  color: var(--text);
+}
+
+/* Keep prose readable alongside wider tables, cards and tools. */
+.collection-page .doc > :is(p, ul, ol, .update),
+.story-band .lede {
+  max-width: var(--reading-width);
+}
+
+.doc-next {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--navy);
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.doc-next:hover,
+.doc-next:focus-visible {
+  color: var(--blue-deep);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.story-cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px 28px;
+  margin-top: var(--section-gap);
+  padding: 24px;
+  border-radius: var(--card-radius);
+  background: var(--yellow-pale);
+  box-shadow: inset 0 0 0 1.5px #f4dd8a;
+  color: var(--text);
+}
+
+.story-cta > div {
+  flex: 1 1 34ch;
+  max-width: 62ch;
+  text-wrap: pretty;
+}
+
+.story-cta .btn {
+  text-align: center;
+  white-space: normal;
+  line-height: 1.25;
+  padding-block: 10px;
+}
+
+.story-cta-title {
+  margin-bottom: 4px;
+  color: var(--navy);
+  font: 700 21px/1.25 var(--display);
+}
+
+.story-next h2 {
+  margin-bottom: 18px;
+  color: var(--navy);
+}
+
+/* Tables on content pages: a white card, Dinghy's column or rows in yellow, prices in bold. */
+.story-doc .doc-table {
+  border: 1.5px solid var(--line);
+  border-radius: var(--card-radius);
+  background: #fff;
+}
+
+.story-doc table {
+  font-size: 15.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.story-doc th {
+  padding: 14px 18px;
+  background: var(--fog);
+  color: var(--mute);
+  font: 700 12.5px/1.3 var(--body);
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  vertical-align: bottom;
+}
+
+.story-doc td {
+  padding: 15px 18px;
+}
+
+.story-doc td:first-child {
+  width: auto;
+  font-weight: 650;
+}
+
+.story-doc table:not(:has(th:nth-child(4))) td:first-child {
+  width: 30%;
+}
+
+.story-doc tbody tr:not(.is-us):hover td:not(.is-us) {
+  background: #f4f7fd;
+}
+
+.story-doc .nowrap {
+  white-space: nowrap;
+}
+
+.story-doc td.cell-price {
+  color: var(--navy);
+  font-weight: 700;
+}
+
+.story-doc th.is-us {
+  background: var(--yellow);
+  color: var(--navy);
+}
+
+.story-doc td.is-us,
+.story-doc tr.is-us td {
+  background: var(--yellow-pale);
+  color: var(--navy);
+}
+
+.story-doc td.is-us {
+  font-weight: 600;
+}
+
+.story-doc tr.is-us td:first-child {
+  box-shadow: inset 4px 0 var(--yellow);
+}
+
+@media (max-width: 640px) {
+  .story-doc .doc-table {
+    overflow: visible;
+    border: 0;
+    background: none;
+  }
+
+  .story-doc tr {
+    padding: 16px 18px;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: inset 0 0 0 1.5px var(--line);
+  }
+
+  .story-doc tr + tr {
+    margin-top: 10px;
+    border-top: 0;
+  }
+
+  .story-doc tbody tr:not(.is-us):hover td:not(.is-us) {
+    background: none;
+  }
+
+  .story-doc tr.is-us {
+    background: var(--yellow-pale);
+    box-shadow: inset 0 0 0 1.5px #f4dd8a;
+  }
+
+  .story-doc td,
+  .story-doc tr.is-us td,
+  .story-doc tr.is-us td:first-child {
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+
+  .story-doc td.is-us {
+    margin-inline: -8px;
+    padding: 6px 8px;
+    border-radius: 10px;
+    background: var(--yellow-pale);
+  }
+
+  .story-doc table:not(:has(th:nth-child(4))) td:first-child {
+    width: auto;
+  }
+}
+
+/* Quotes on content pages are chat replies: each paragraph is a bubble. A "Before" reply is grey. */
+.story-doc blockquote {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 12px 0 26px;
+}
+
+.story-doc blockquote p {
+  max-width: min(88%, 560px);
+  margin: 0;
+  padding: 11px 16px;
+  border-radius: 20px 20px 20px 6px;
+  background: var(--blue);
+  color: #fff;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.story-doc blockquote.is-before p {
+  background: var(--fog);
+  color: var(--mute);
+}
+
+.story-doc .chat-label {
+  display: inline-block;
+  margin: 22px 0 0;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font: 700 12px/1.4 var(--body);
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+
+.story-doc .chat-label.is-before {
+  background: #fde8e6;
+  color: #b4231b;
+}
+
+.story-doc .chat-label.is-after {
+  background: #e2f5ea;
+  color: #12693f;
+}
+
+.story-doc blockquote.is-before + .chat-label.is-after {
+  margin-top: 4px;
+}
+
+/* Cards that link to other content pages */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: 16px;
+}
+
+.doc .cards {
+  margin-top: 24px;
+}
+
+.cards .card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px 20px 18px;
+  border-radius: var(--card-radius);
+  background: #fff;
+  box-shadow: inset 0 0 0 1.5px var(--line);
+  color: var(--text);
+  text-decoration: none;
+  transition: box-shadow .14s;
+}
+
+.cards .card:focus-visible,
+.cards .card:hover {
+  box-shadow: inset 0 0 0 1.5px #b9c7d8;
+}
+
+.cards .card:focus-visible .card-title,
+.cards .card:hover .card-title {
+  color: var(--blue-deep);
+}
+
+/* A card for a page with an illustration: the picture fills its top. */
+.cards .card-image {
+  display: block;
+  margin: -18.5px -18.5px 6px;
+  overflow: hidden;
+  border-radius: calc(var(--card-radius) - 1.5px) calc(var(--card-radius) - 1.5px) 0 0;
+  aspect-ratio: 3 / 2;
+  background: var(--cream);
+}
+
+.cards .card-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  border-radius: 0;
+  box-shadow: none;
+  object-fit: cover;
+  transition: transform .3s;
+}
+
+.cards .card:hover .card-image img {
+  transform: scale(1.03);
+}
+
+.cards .card-logo {
+  display: block;
+  width: 28px;
+  height: 28px;
+  max-height: none;
+  margin: 0 0 4px;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.band-logo {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 16px;
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(11 34 57 / .08), 0 10px 24px rgb(11 34 57 / .12);
+}
+
+.card-kicker {
+  color: var(--mute);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.card-title {
+  margin-top: 2px;
+  color: var(--navy);
+  font: 700 19px/1.25 var(--display);
+  letter-spacing: -.01em;
+  text-wrap: balance;
+}
+
+.card-text {
+  font-size: 15px;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.card-stat {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.card-stat > span {
+  flex: none;
+  padding: 4px 9px;
+  white-space: nowrap;
+  border-radius: 999px;
+  background: var(--fog);
+  color: var(--navy);
+  font: 650 12.5px/1.3 var(--body);
+  font-variant-numeric: tabular-nums;
+}
+
+.card-stat > .card-stat-us {
+  background: var(--yellow);
+}
+
+.card-go {
+  margin-top: auto;
+  padding-top: 6px;
+  color: var(--blue-deep);
+  font-size: 14.5px;
+  font-weight: 650;
+}
+
+.cards .card:hover .card-go span {
+  margin-left: 3px;
+}
+
+.card-go span {
+  transition: margin .14s;
+}
+
+@media (max-width: 640px) {
+  .cards {
+    gap: 10px;
+  }
+
+  .cards .card {
+    gap: 6px;
+    padding: 16px 18px;
+  }
+
+  .cards .card-image {
+    margin: -14.5px -16.5px 4px;
+  }
+
+  .card-title {
+    margin-top: 0;
+    font-size: 17.5px;
+  }
+
+  .card-text {
+    font-size: 14.5px;
+  }
+
+  .card-stat {
+    margin-top: 6px;
+  }
+
+  .card-go {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .story-cta { padding: 20px; }
+  .story-cta .btn { width: 100%; }
+}

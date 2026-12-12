@@ -1,12 +1,26 @@
 # Use the operator app
 
-The operator app is where your team reads and answers chats. Open your Dinghy address in a browser, enter your email, and select **Email me a sign-in link**. Open the link in the email, and select **Sign in**. The link works once, for 15 minutes, and only the button uses it, so a mail scanner that opens it first does no harm. Dinghy has no passwords.
+[Answer a chat](#answer-a-chat) · [Get alerts](#get-alerts) · [Set up your phone](#phone-notifications) · [Invite teammates](#set-up-your-team) · [Change the widget](#change-the-widget) · [Other settings](#the-other-settings)
 
-![The operator app with a conversation open](media/inbox.png)
+To sign in on the web, open your Dinghy address and enter your email. Select **Email me a sign-in link**. Open the email link and select **Sign in**. The link works once, for 15 minutes. Only the button uses it, so a mail scanner can open the link safely.
 
 ## Answer a chat
 
-The sidebar has **Inbox**, **Contacts**, **Visitors**, **Analytics**, **Campaigns** and **Settings**. Until the first steps are done, owners and admins also see **Get started** above their name, with a ring, the next step and a count such as 2/5. It lists five steps, each of which opens its page: install the widget (done once a page of an allowed site loads it), add a logo, customize the widget, turn on notifications for yourself, and send yourself a message from your site (done once a conversation from your site reaches the inbox). A sixth step, invite a teammate, is optional and does not count. Dinghy checks each one itself. **Hide for good** hides the steps for you on every device. New conversations appear in the **Inbox** with no reload. The red number counts the people who wait for a reply from you: conversations assigned to you or to nobody, not a teammate's, and not snoozed ones. The tab's title shows the same number, the tab's icon gets a red dot, and an installed app shows the number on its icon. The filter button beside the search opens **Open** and **Closed**, which pick the conversations the list shows, and in a team of more than one **All**, **Mine** and **Unassigned**, which pick whose, and once your team has labels, **Label**, which lists only the conversations with one label. A dot on the button says a filter is on. The app remembers them in the address, so a reload or a shared link keeps them. Select one to read it, write in the reply box, and press Enter or the send button. On a phone, the return key starts a new line, so use the send button. If your site sends details with `setContext()`, they show in italics under **Details**. Visitors can change these details in their browser, so do not use them to verify identity or account access.
+1. Open **Inbox**. New conversations appear without a reload. If it's empty, [send yourself a test message](add-to-your-site.md#test-a-message-both-ways).
+2. Select a conversation and check that **Reply** is selected. **Note** sends text only to your team.
+3. Write your answer and select the send button. On a computer, Enter also sends. On a phone, Return starts a new line.
+
+![The operator app with a conversation open](media/inbox.png)
+
+### Find a conversation
+
+The red number counts people waiting for a reply in conversations assigned to you or to nobody. It excludes snoozed conversations and those assigned to teammates. The browser tab shows the count and a red dot. An installed web app shows the count on its icon.
+
+Open the filter beside the search box. Choose **Open** or **Closed**. Teams of more than one can also choose **All**, **Mine** or **Unassigned**. If your team uses labels, **Label** filters by one label. A dot marks an active filter. The address keeps those choices when you reload or share the link.
+
+If your site sends details with `setContext()`, they show in italics under **Details**. Visitors can change these details in their browser, so do not use them to verify identity or account access.
+
+### Format a reply or send a file
 
 Messages can carry a little formatting, written as Markdown: `**bold**`, `*italic*`, `` `code` ``, a block between two lines of three backticks, `[words](https://example.com)` for a link, and lines that start with `-` or `1.` for a list. A web address becomes a link by itself. The buttons under the reply box, and Cmd or Ctrl with B, I, E and K, add the marks around the selected words. Visitors see the formatting in the widget and in reply emails, and can type it too. Links open in a new tab, and only `http`, `https` and `mailto` links work. HTML, images and headings stay plain text.
 
@@ -16,15 +30,21 @@ Visitors can send the same files while **Visitors can send files** is on in **Se
 
 If a message shows "Not sent", select it to try again. A retry cannot create a second copy.
 
+### Notes and saved replies
+
 To write something only your team sees, choose **Note** above the reply box, write it and select **Add note**. The box turns yellow, and the note shows in a yellow bubble labeled **Internal note** with its author. The visitor never sees a note, in the chat or in an email, and a note does not assign the conversation. You can edit your own notes at any time and delete them as replies. A note can quote any message, but a reply cannot quote a note. Notes take text only, and the box goes back to **Reply** when you open another conversation.
 
 To ask a teammate about a chat, type **@** in a note and pick them from the list, or type `@` and their name as it shows in **Team**. The note keeps `@Name` in its text. Each teammate it mentions, up to 10, gets an alert with the note's text, by push and by email as their [alert settings](#get-alerts) say, even when the chat is not theirs, and the conversation shows as unread for them. A note with no mention alerts nobody. When you edit a note, only the teammates it did not mention before get an alert, and the conversation stays as they last read it.
 
 To answer a common question in your team's words, type **/** at the start of a word in the reply box or the note box. A list shows the [saved replies](#saved-replies) whose shortcut holds what you type after it. Use the arrow keys to choose one, and press Enter or Tab to put its text in the box, where you can change it before you send. Esc closes the list.
 
+### Organize conversations
+
 To sort conversations, such as billing questions or bug reports, give them labels. Press **L** in a conversation, or select the tag button beside **Who answers** or in the panel on the right. Type to find a label, and check or uncheck it. To make a new one, type its name and press Enter, or select **Add "name"**. Anyone on the team can do this, and a workspace keeps up to 100 labels. Labels show as small colored pills under the visitor's name in the conversation, and on its row in the Inbox. Owners and admins rename, recolor and delete them in [Settings > Labels](#labels).
 
 To act on several conversations at once, choose them in the list. Point at a row and check the box over its picture, press **X** on the open conversation, or hold Shift and check a box to choose every row between it and the last one you chose. On a phone, press and hold a row, then tap the others. While rows are chosen, a bar takes the search's place and shows how many are chosen. The box beside the count chooses every row the list shows. The bar's buttons **Close** them, **Assign** them and **Label** them, and the **More actions** menu has **Mark read** and, for owners and admins, **Delete**, which asks first with the count, such as "Delete 12 conversations?". In a read-only or suspended workspace, the bar has **Mark read** alone. Each conversation changes as it would alone, so webhooks and alerts behave the same. A message then says how many changed, how many needed no change, such as a conversation that was closed already, and how many were skipped. If the connection fails partway, it says what was done before it. The cross or Esc clears the choice. There is no reply to many at once.
+
+### Check delivery and email replies
 
 When you close a conversation, a visitor who gave an email gets the conversation by email 5 minutes later, if someone on the team replied, with a link to continue the chat. After the first one, each email holds only the messages since the last transcript the visitor got. Reopening it within the 5 minutes cancels it. **Email transcript** in the conversation's **…** menu sends the whole conversation now. An email holds the newest messages that fit, at most 100, so Gmail does not cut it, and says how many earlier ones are in the chat. **Settings > Appearance** turns the email at close off.
 
@@ -32,17 +52,23 @@ Under your team's last reply, a small line says how far it got: **Sent** when Di
 
 When your server has [replies by email](self-hosting.md#replies-by-email) on, a visitor can answer a reply email or a transcript. Their answer goes into the conversation that email was about, reopens it if it was closed, and alerts you like any message. A small line under it says **Replied by email**. Dinghy keeps what they wrote above the quote of your email, and up to 5 attachments with the chat's limits. When an attachment could not go in, the message says so. If the answer came from an address other than the visitor's email, such as an address it was forwarded from, the line names it: **Replied by email from ada@example.org**. The reply address proves which conversation the answer belongs to, not who wrote it, so check before you share account details.
 
+### See who is active
+
 If two of you open the same conversation, each sees "… has this conversation open", so you do not answer twice. It means only that the conversation is open on their screen.
 
 While a visitor with an open conversation types in the widget, the thread shows their words in a faded bubble with moving dots, and the Inbox shows **typing...** in place of the last message. It goes when they send, empty the box, or stop for 6 seconds. Dinghy does not store these words. An owner or admin turns this off with **Show what visitors type before they send** in **Settings > Workspace**, and then the widget stops sending unsent text.
 
 **Visitors** shows who is on your site now: a world map with a yellow dot for each country, larger with more people, and below it each open page with its country, the visitor's local time, the page, how long they have been on the site, their device and where they came from. A visitor who has chatted shows their name and **Chatting**, which opens their conversation, or **Waiting** with the minutes since their last message when it still has no reply. The filters at the top show **Everyone**, **Chatting**, **Waiting** and **Known**, and next to the count of people on the site a small chart shows the last hour. Under the list, a line gives the median and longest time on site of the people listed, and how many are in daytime where they are. Below the map, **Pages now**, **Came from now**, **Countries** and **Devices** count the people here now. The site's numbers over a period are on [Analytics](#see-how-support-is-going). The number next to **Visitors** in the sidebar counts them. A tab leaves the list a minute and a half after it closes or goes to the background. [What the widget sends](add-to-your-site.md#what-operators-see-about-a-visitor) explains what this collects.
 
+### Search messages
+
 To find a conversation, type at least three characters in the search box above the list. It searches open and closed conversations by the visitor's name, email or user ID, and by what anyone wrote, including notes. Each result shows the matching message under it with your words marked, and how many messages match, such as **3 matches**. Press Escape or empty the box to go back to the list.
 
 A conversation that you open from the search opens with its find bar at the top, at the newest message that holds your words, with every match marked. To find words in any conversation, choose **Find in this conversation** in its **…** menu, or press **F**. The bar counts the messages that hold the words, such as **2 of 5**. Press Enter or the up arrow for an older match, Shift+Enter or the down arrow for a newer one, and Esc or the cross to close the bar.
 
 When you scroll up in a conversation, a new message does not move you down. A round arrow at the bottom takes you back to the newest message, and shows a blue dot when a message came in below. Your own reply always takes you down.
+
+### Assign, close or snooze a conversation
 
 Under the visitor's name, the header shows their email and user ID, when the name does not already show them, and the page where they started. The next line shows **Chat is open** while the visitor has the chat open, or when they were last seen, then their browser and system, such as "Chrome on macOS". Below that is the last page they were on, which opens in a new tab; when it is the page where they started, the header names it only once. If Dinghy cannot tell whether they are online, it says nothing about it. On the right are the controls:
 
@@ -54,6 +80,8 @@ Under the visitor's name, the header shows their email and user ID, when the nam
 | **…** then **Block** | Stops this visitor from sending messages. **Unblock** in the same place undoes it, and so does **Blocked visitors** in **Settings > Workspace** |
 | **…** then **Delete** | Deletes the conversation and its images and files for good, after you confirm. Owners and admins only |
 
+### Read visitor details
+
 For a signed-in user, the conversation shows the name, email, user ID and custom attributes that [your site sent](add-to-your-site.md#show-who-is-chatting). An attribute that is a web address is a link.
 
 On the right of a conversation, a panel shows who the visitor is: their name, email and whether the chat is open, who answers and the status, their country with its flag, local time, device, the language of their chat and current page, then folds for **Details** (the user ID, the signed attributes, and what the page sent in italics), **Pages visited**, **Other conversations** of the same person, and a **Note** that only your team sees, saved when you click away. Each fold opens or closes, and the browser remembers it. The button at the right of the header shows or hides the panel. On a screen under 1200 pixels wide, it opens over the conversation instead.
@@ -61,6 +89,18 @@ On the right of a conversation, a panel shows who the visitor is: their name, em
 **View contact** opens the person's page under **Contacts** in the sidebar. **Contacts** lists everyone who has started a conversation, with their company (a signed `company` attribute), country, when they were last seen and first seen, and how many conversations they had. Search by name, email or user ID, sort by last or first seen, and **Export CSV** downloads them all. **Attributes and events**, beside **People**, lists the attributes and events your app sends about the 1,000 contacts seen last, with how many contacts have each, when it was last seen and the campaigns that use it, so a misspelled or unused name stands out. A contact's page shows the person on a blue band: their name, **Signed in** when your site signs them in, their company, email with a copy button, and whether they are on your site now with the page they are on, or when they were last seen. **Open conversation** opens their newest open conversation, or their newest one when none is open. Tiles show their local time, location, device, when they were first seen and how many conversations they had. Under them, **Conversations** lists each conversation with its status, last message, message count, assignee or who closed it, and how long the first reply took, and **Pages visited** shows the pages as a timeline, with a pause of over 30 minutes before another day starting an earlier visit under its date and the current page marked **Here now**. Beside them are the **Note** and **Details from your site**. The **…** menu has **Edit name and email** for a visitor your site did not sign in, **Block** or **Unblock**, and for owners and admins **Delete contact**, which deletes the person with all their conversations, messages and images.
 
 **Pages visited** lists the pages the visitor went through after they first chatted, newest first, with how long ago. Each one shows the page's title, or its address when it has none, and opens in a new tab. It shows 5, and **Show all** shows up to 20. The list reads the pages again every 30 seconds. Dinghy keeps a visitor's newest 100 pages for 90 days, and deleting the visitor's last conversation deletes them.
+
+### Finish workspace setup
+
+Owners and admins see **Get started** above their name in the sidebar. The ring shows progress through five steps. Select a step to open its page.
+
+1. Install the widget. Open a page on an allowed site to register the install.
+2. Add a logo.
+3. Customize the widget.
+4. Turn on your own notifications.
+5. Send yourself a message from your site. The step completes when the conversation reaches the inbox.
+
+Dinghy checks each step for you. Inviting a teammate is optional and does not count toward the five steps. **Hide for good** hides the checklist for you on every device.
 
 ## Keyboard shortcuts
 
@@ -127,15 +167,28 @@ Open **Settings > Notifications**. These settings affect only you, and each one 
 - **Email me about new messages** is set per workspace, so turn it on in each workspace where you want emails. It needs a mail server on your Dinghy install. A burst of messages in one conversation sends one email. A note that mentions you sends its own email each time.
 - **Play a sound for new messages** is set per browser. It plays a short chime when a visitor writes in a conversation you don't have open, or while the app's window is in the background. It is on unless you turn it off. The browser plays it only after your first click or key press in the app. A tab you are not on holds no live connection, so it stays silent: turn on notifications for that.
 
-On an iPhone, a web app can show notifications only from the Home Screen:
+## Phone notifications
+
+### Android
+
+If you host Dinghy yourself, use [browser notifications](#get-alerts) for alerts without Firebase. Native alerts require an Android build and [server settings](self-hosting.md#settings) that use the same Firebase project.
+
+1. [Install Dinghy from Google Play](https://play.google.com/store/apps/details?id=chat.dinghy.operator).
+2. Leave **Dinghy Cloud** selected for a Cloud account. For your own server, select **Self-hosted** and enter its HTTPS address.
+3. Enter your email and sign in with the code from your email. If you use two-step sign-in, enter your authenticator or recovery code next.
+4. Allow notifications and enable alerts for incoming conversations.
+5. Lock the phone and send a message from the widget. Tap the alert to check that it opens the right conversation.
+
+If you use the web app on Android, follow the [browser notification steps](#get-alerts). Installing it from the browser menu is optional.
+
+### iPhone web app
 
 1. Open your Dinghy address in Safari.
 2. Select Share, then **Add to Home Screen**.
-3. Open Dinghy from the Home Screen, and turn on notifications there.
+3. Open Dinghy from the Home Screen. Only the installed web app can show notifications on an iPhone.
+4. In **Settings > Notifications**, turn on **Browser notifications** and select **Send a test**.
 
-On Android and on a computer, you can install the app from the browser's menu, but it is not necessary.
-
-A phone can delay or drop a notification, so do not rely on one for urgent work.
+A phone can delay or drop a notification. Check the inbox directly for urgent work.
 
 ## Your profile
 

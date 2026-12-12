@@ -3,14 +3,18 @@ title: How to switch from tawk.to to Dinghy | Dinghy
 nav: tawk.to
 description: Import old chats from your tawk.to Inbox export, then replace the widget with Dinghy.
 date: 2026-12-03
-updated: 2026-12-03
+updated: 2026-12-12
 order: 3
-card: Replace the tawk.to widget
+card: Inbox ZIP or JSON, 50 chats per export. Tickets and ratings stay in tawk.to.
 ---
 
 # Switch from tawk.to to Dinghy
 
-You can switch one site at a time. Find the tawk.to widget for that site before you make the change.
+Export up to 50 chats at a time from **Inbox > Chats**. Before you remove the widget, check what the export leaves out.
+
+- Finish open tickets in tawk.to.
+- Save any ratings and activity events you need separately.
+- Invite agents to Dinghy yourself. The export keeps their names but leaves out their email addresses.
 
 ## What moves and what doesn't
 

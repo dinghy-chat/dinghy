@@ -3,12 +3,16 @@ title: Live chat and website analytics without cookies | Dinghy
 nav: Website analytics without cookies
 description: See who’s waiting for a reply. Check visits, page views and chat rates, and see what Dinghy stores to count them.
 date: 2026-11-22
+updated: 2026-12-12
+topic: Run support
 order: 1
 card: Live visitors, support metrics and what the widget stores
 image: live-chat-analytics-without-cookies
 ---
 
-# What live chat analytics can tell you without cookies
+# What the chat widget measures without cookies
+
+If visitors start 12 conversations in 300 visits, your chat rate is **4%**. That tells you how often visits lead to a question.
 
 Open **Visitors** to see who’s waiting for an answer. Open **Analytics** to see how busy the inbox was this month. Both use the chat widget already on your site.
 

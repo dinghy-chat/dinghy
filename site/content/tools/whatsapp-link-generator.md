@@ -3,31 +3,31 @@ title: WhatsApp link generator: wa.me links with a message
 nav: WhatsApp link generator
 description: Free WhatsApp link generator. Enter your country code, number and a prefilled message, and get a working wa.me click to chat link plus the HTML for your site.
 date: 2026-11-27
-updated: 2026-11-27
+updated: 2026-12-12
 order: 7
-card: A wa.me link that opens a chat with your number and a message ready
+card: How can customers start a WhatsApp chat with me?
 image: whatsapp-link-generator
 ---
 
 # WhatsApp link generator
 
-A WhatsApp link opens a chat with your number, with a message already typed in, so someone can message you without saving your number first. Enter your number below and you get a `wa.me` link in the format [WhatsApp's click to chat page](https://faq.whatsapp.com/5913398998672934) gives, with the spaces, dashes and leading zeros taken out.
+Create a link that opens a WhatsApp chat with your message ready to send. Your number and message appear in the generated link. They stay out of this page’s address.
 
 <div class="tool">
-<div class="tool-pane" data-tool="whatsapp">
+<div class="tool-pane ph-no-capture ph-mask" data-tool="whatsapp">
 <div class="tool-inputs">
-<p class="tool-kicker">Your number</p>
+<p class="tool-kicker">Your number <a class="tool-jump" href="#generated-link">View link</a></p>
 <div class="tool-pair is-phone"><div class="tool-field"><label class="tool-label" for="wa-country"><b>Country code</b></label><div class="tool-input is-text"><span class="tool-unit is-before" aria-hidden="true">+</span><input id="wa-country" type="text" name="country" value="44" maxlength="6" inputmode="numeric" autocomplete="off"></div></div><div class="tool-field"><label class="tool-label" for="wa-phone"><b>Phone number</b></label><div class="tool-input is-text"><input id="wa-phone" type="text" name="phone" value="07700 900123" maxlength="30" inputmode="tel" autocomplete="off"></div></div></div>
 <div class="tool-field"><label class="tool-label" for="wa-message"><b>Message</b><span>Optional, typed in for the visitor</span></label><div class="tool-input"><textarea id="wa-message" name="message" rows="4" maxlength="1000">Hi! I have a question about my order.</textarea></div></div>
-<p class="tool-formula"><span class="tool-kicker">The rules</span><span class="tool-sum">Country code, then the number without its leading 0. Digits only, no + and no spaces.</span></p>
 </div>
-<div class="tool-result">
+<div class="tool-result" id="generated-link">
 <div class="tool-live" aria-live="polite">
 <p class="tool-kicker">Your WhatsApp link</p>
 <p class="tool-code is-hero" data-out="link">https://wa.me/447700900123?text=Hi!%20I%20have%20a%20question%20about%20my%20order.</p>
 <p class="tool-verdict" data-verdict data-tone="good">Opens a chat with +447700900123.</p>
-<p class="tool-error" data-error hidden>Check the number. With its country code, a full number has 7 to 15 digits.</p>
+<p class="tool-error" data-error hidden>Enter a number with 7 to 15 digits including the country code, or leave it blank and enter a message.</p>
 </div>
+<div class="tool-actions"><button type="button" class="tool-button" data-copies="link">Copy link</button><button type="button" class="tool-button is-quiet" data-copies="html">Copy HTML</button><a class="tool-button is-quiet" data-href="link" href="https://wa.me/447700900123?text=Hi!%20I%20have%20a%20question%20about%20my%20order." target="_blank" rel="noopener">Test it</a><span class="visually-hidden" role="status" data-status></span></div>
 <div class="tool-live">
 <p class="tool-kicker">HTML to paste</p>
 <p class="tool-code" data-out="html">&lt;a href="https://wa.me/447700900123?text=Hi!%20I%20have%20a%20question%20about%20my%20order."&gt;Chat on WhatsApp&lt;/a&gt;</p>
@@ -36,7 +36,6 @@ A WhatsApp link opens a chat with your number, with a message already typed in, 
 <div><dt>Digits in the number</dt><dd data-out="digits">12</dd></div>
 <div><dt>Message characters</dt><dd data-out="length">37</dd></div>
 </dl>
-<div class="tool-actions"><button type="button" class="tool-button" data-copies="link">Copy link</button><button type="button" class="tool-button is-quiet" data-copies="html">Copy HTML</button><a class="tool-button is-quiet" data-href="link" href="https://wa.me/447700900123?text=Hi!%20I%20have%20a%20question%20about%20my%20order." target="_blank" rel="noopener">Test it</a><span class="visually-hidden" role="status" data-status></span></div>
 </div>
 </div>
 </div>

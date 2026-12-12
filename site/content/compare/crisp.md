@@ -3,7 +3,7 @@ title: Crisp alternative with one flat price: Dinghy vs Crisp
 nav: Dinghy vs Crisp
 description: Crisp has a free plan and a $45 Mini plan. Dinghy is open source and free to self-host, and Dinghy Cloud is $9 a month for up to 5 people.
 date: 2026-11-08
-updated: 2026-11-27
+updated: 2026-12-12
 priceChecked: 2026-11-24
 order: 3
 card: Both priced per workspace. Crisp Mini is $45, Dinghy Cloud $9
@@ -12,11 +12,13 @@ stat: Free, then $45
 
 # Dinghy vs Crisp for a small support team
 
-Crisp Free can suit two people who need basic website chat. Dinghy suits teams that want screenshots in chat, one shared inbox, or the option to run chat on their own server.
+- **Crisp Free** includes a shared chat inbox for two people and up to 100 contacts.
+- **Mini** costs $45 a month for up to four people. Choose it for visitor file sharing or a shared email inbox.
+- **Essentials** costs $95 a month for up to ten people. A fifth teammate, webhooks or a knowledge base brings you to this tier.
 
 ## Which one fits
 
-Stay on Crisp Free if you're one or two people with under 100 contacts. Pay for Crisp if you need email, a knowledge base, AI and integrations. Pick Dinghy if you want to host it yourself or pay $9 a month for up to five people.
+For two people answering text questions, Free may be enough. If those visitors need to send screenshots, compare Mini with Dinghy Cloud at $9 a month for up to five people.
 
 ## Price for a small team
 
@@ -25,6 +27,7 @@ Stay on Crisp Free if you're one or two people with under 100 contacts. Pay for 
 | 1 to 2 people | $9 a month | $0 on Free, with 100 contacts |
 | 3 to 4 people | $9 a month | $45 a month on Mini |
 | 5 people | $9 a month | $95 a month on Essentials |
+| Shared chat inbox | Included | Included from Free |
 | Screenshots and files in chat | Included | From Mini, $45 a month |
 | Webhooks | Included | From Essentials, $95 a month |
 | AI | None built in. Bring your own agent, no AI fee | AI chatbot on higher plans |
@@ -37,10 +40,11 @@ Crisp prices are from [Crisp’s pricing page](https://crisp.chat/en/pricing/). 
 - A free plan. Dinghy Cloud doesn't have one. Self-hosting is the free option.
 - A shared email inbox, a knowledge base and more channels. Dinghy only emails your reply to a visitor who left, and they can answer from their mail app.
 - A built-in AI chatbot on the higher plans.
-- Native mobile apps. Dinghy's operator app is a web app you install on your phone, with push alerts.
 - A marketplace of integrations. Dinghy has an API, webhooks and an MCP server instead.
 
 ## What Dinghy does differently
+
+You can answer on your phone with the [Dinghy Android app](https://play.google.com/store/apps/details?id=chat.dinghy.operator) or install the web app with push alerts.
 
 On Crisp Free, visitors can't send a screenshot or a file, and webhooks start at Essentials. Dinghy includes both, on the cloud and on your own server.
 
@@ -50,4 +54,4 @@ Dinghy has no AI of its own, so no AI fee either. If you want a bot, connect you
 
 ## Moving over
 
-Import your Crisp history in **Settings > Import**. [Switch from Crisp to Dinghy](/switch/crisp).
+Import your Crisp history in **Settings > Import**. Free hides messages older than 30 days. [Switch from Crisp to Dinghy](/switch/crisp).

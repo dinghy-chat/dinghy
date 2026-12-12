@@ -1,45 +1,49 @@
 ---
 title: Live chat for solo founders | Dinghy
 nav: Solo founders
-description: Live chat for a one-person business. Answer from your phone with push alerts. No bot replies in your name unless you connect one. $9 a month, or self-host free.
+description: A visitor writes at 2 a.m. You reply in the morning. Set business hours, collect an email address and answer from your phone.
 date: 2026-11-09
-updated: 2026-11-22
+updated: 2026-12-12
 order: 3
-card: Get an alert on your phone when someone writes
+card: Handle support alone, including questions that arrive after hours.
 ---
 
 # Live chat for solo founders
 
-If you run the business alone, you're the support team. Dinghy gives you a chat on your site and an inbox on your phone, with a push alert when someone writes. If you connect a bot, it writes drafts for you to review by default. Dinghy Cloud costs $9 a month. Self-hosting is free.
+**At 2 a.m.** “Can I get a copy of my invoice?” Your [business hours](/docs/operator-guide#business-hours) tell the visitor when you'll be back. The visitor leaves an email address and closes the tab.
+
+**At 9 a.m.** You reply in Dinghy. “Open Billing and choose Download next to the invoice date. Which month do you need?” The reply reaches the visitor by email. When they reply to that email, you see their answer in the same conversation.
 
 ## Your inbox is on your phone
 
-The operator app is a web app you can add to your home screen. It sends a push notification when a visitor writes, and you answer right there, with text, an image or a file.
+On Android, follow the [Google Play and sign-in instructions](/docs/operator-guide#android). To use the web app, follow these steps.
 
 1. Sign up, and add the tag to your site. The [install guides](/guides/) cover WordPress, Shopify, Webflow, Next.js and more, or let [Claude Code](/guides/claude-code) add it for you.
 2. Open your Dinghy address on your phone. On an iPhone, open it in Safari, select Share, then Add to Home Screen, and open Dinghy from the Home Screen.
 3. Go to Settings > Notifications, select Turn on, then Send a test.
-4. Turn it on on your laptop too. Each device has its own setting.
+4. Enable notifications on your laptop too. Each device has its own setting.
 
-No passwords. You sign in with a link sent to your email, and you can add a code from an authenticator app as a second step. Phones sometimes delay or drop notifications. Check the inbox on days you expect questions. The [operator guide](/docs/operator-guide#get-alerts) has the details.
+On the web, you sign in with a link sent to your email, and you can add a code from an authenticator app as a second step. Phones sometimes delay or drop notifications. Check the inbox on days you expect questions. The [operator guide](/docs/operator-guide#get-alerts) has the details.
 
 ## When you're asleep
 
-A visitor who writes while you're offline can leave an email in the chat. If they've left the page when you reply, the answer goes to their inbox. They can answer from their mail app, and it lands in the same conversation. On Dinghy Cloud there's nothing to set up. Self-hosted, you need a mail server, plus an inbound address for [replies by email](/docs/self-hosting#replies-by-email).
+In **Settings > Business hours**, set your time zone and the hours you answer. The chat shows your return time on the visitor's clock. A new anonymous visitor must give an email before writing outside those hours when your server sends email.
 
-So a message at 2 a.m. doesn't get lost. You answer over coffee, they get it by email. Set your hours in Settings > Business hours. Outside them, the chat tells visitors when you're back and asks for their email. Save the answers you give every day as saved replies, and type **/** to insert one. These [canned responses](/templates/canned-responses) are a place to start.
+Dinghy Cloud handles email in both directions. If you self-host, set up a mail server for outgoing messages and an inbound address for [replies by email](/docs/self-hosting#replies-by-email).
+
+Save the steps for common requests, such as getting an invoice, as saved replies. Type **/** to insert one. These [canned responses](/templates/canned-responses) are a place to start.
 
 Before a holiday, change your hours and the away message so visitors know when you're back. You can copy one of these [holiday messages](/templates/holiday-messages).
 
 ## No bot pretending to be you
 
-Dinghy has no AI of its own and charges no AI fee. If a visitor gets an answer, you wrote it or you approved it. People who write to a one-person company often want to reach you. A bot answering in your voice without you would mislead them.
+Dinghy has no AI of its own and charges no AI fee. By default, you write or approve each answer. People who write to a one-person company often want to reach you. A bot answering in your voice without you would mislead them.
 
 If you want help, connect your own agent, like Claude Code, through MCP. Its replies wait under the conversation as drafts, and you send, edit or discard each one. When a bot replies, the visitor sees its name and a bot icon. [Live chat for AI agents](/for/ai-agents) has the setup, and [Bring your own AI agent](/blog/bring-your-own-ai-agent) explains why I built it this way.
 
 ## What it costs
 
-Dinghy Cloud is $9 a month per workspace, flat. If you hire help later, up to 5 people fit in the same $9. You pay at signup and can cancel anytime. There's no free plan on the cloud.
+Dinghy Cloud is $9 a month per workspace, flat. If you hire help later, up to 5 people fit in the same $9. You pay when you create the workspace and can cancel anytime. There's no free plan on the cloud.
 
 Self-host it if you want the data on your own machine or don't want to pay $9 a month. Run the widget and inbox on a small Linux server. The [self-hosting guide](/docs/self-hosting) has the one install script.
 

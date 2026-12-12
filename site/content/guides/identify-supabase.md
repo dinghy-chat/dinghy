@@ -3,7 +3,7 @@ title: Show signed-in Supabase users in your live chat | Dinghy
 nav: Signed-in users: Supabase
 description: Tell Dinghy which Supabase Auth user is chatting in a Next.js app. A route signs a token after getUser(), a client component hands it over.
 date: 2026-11-09
-updated: 2026-11-22
+updated: 2026-12-12
 order: 21
 card: Show who's chatting with Supabase Auth
 logo: supabase
@@ -13,7 +13,16 @@ logo: supabase
 
 In Dinghy, your team sees the Supabase Auth user's email and name. Their chat follows them to every device they sign in on.
 
-A route signs a short token for the current Supabase user, a client component hands that token to the chat, and sign-out clears the chat in that browser.
+Already have a Supabase server client? [Start with the token route](#1-sign-a-token-for-the-current-user).
+
+| File | Change |
+|---|---|
+| `.env.local` | Add the workspace signing secret. |
+| `lib/supabase/server.ts` | Add the server client only if you need it. |
+| `app/api/dinghy-token/route.ts` | Sign a token for the current user. |
+| `lib/dinghy.ts` | Queue browser calls while the widget loads. |
+| `app/dinghy-identify.tsx` | Listen for sign-in and sign-out. |
+| `app/layout.tsx` | Render the component beside the chat script. |
 
 ## What you need
 
@@ -22,7 +31,9 @@ A route signs a short token for the current Supabase user, a client component ha
 - The `jose` package. `bun add jose`, or use your package manager.
 - Your workspace's signing secret. It's in Settings > Install in the Dinghy operator app, under Identify signed-in users. Put it in `.env.local` as `DINGHY_SIGNING_SECRET`. It never leaves the server.
 
-No server client yet? It looks like this:
+### Optional server client
+
+If you already have `createClient()` on the server, [skip to the token route](#1-sign-a-token-for-the-current-user). Otherwise, add this file.
 
 ```ts
 // lib/supabase/server.ts

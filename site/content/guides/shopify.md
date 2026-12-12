@@ -3,15 +3,21 @@ title: How to add live chat to a Shopify store | Dinghy
 nav: Shopify
 description: Add the Dinghy live chat to your Shopify store by pasting one tag in theme.liquid. There's no app to install.
 date: 2026-11-08
-updated: 2026-11-22
+updated: 2026-12-12
 order: 2
-card: One paste in theme.liquid
+card: Edit theme.liquid for the storefront. Buy a paid theme before editing it.
 logo: shopify
 ---
 
 # Add live chat to Shopify
 
-You paste one tag into one file and the chat is on every page of your store.
+The tag runs on storefront pages that use `theme.liquid`. **Shopify checkout uses a separate layout**, so the chat won't appear there.
+
+## Things to know
+
+- If you switch themes later, paste the tag into the new theme's `theme.liquid` too.
+- A theme update can drop code edits that clash with the new version. After an update, check the chat's still there.
+- Shopify requires you to [purchase a paid theme before editing its code](https://help.shopify.com/en/manual/online-store/themes/customizing-themes/edit-code/edit-theme-code).
 
 ## Get your tag
 
@@ -44,13 +50,7 @@ In Dinghy, open Settings > Install and add your store's address under Allowed si
 
 Open your store in a private window. The chat button should be in the corner. Send a test message and it shows up in your Dinghy inbox.
 
-The chat won't show on Shopify's checkout pages. Shopify builds those itself and they don't use your theme's layout.
-
-## Things to know
-
-- If you switch themes later, paste the tag into the new theme's `theme.liquid` too.
-- A theme update can drop code edits that clash with the new version. After an update, check the chat's still there.
-- Shopify requires you to [purchase a paid theme before editing its code](https://help.shopify.com/en/manual/online-store/themes/customizing-themes/edit-code/edit-theme-code).
+Reply from Dinghy. Check that the reply appears on the product page without a reload.
 
 ## Make it fit your store
 

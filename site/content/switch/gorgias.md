@@ -3,14 +3,16 @@ title: How to switch from Gorgias to Dinghy | Dinghy
 nav: Gorgias
 description: Import Gorgias tickets and macros, then replace the chat widget on your store.
 date: 2026-12-03
-updated: 2026-12-03
+updated: 2026-12-12
 order: 11
-card: Replace Gorgias Chat on your store
+card: REST API key. Tickets and notes move as history. Order actions stay in your store tools.
 ---
 
 # Switch from Gorgias to Dinghy
 
-Switch the chat widget on your store. Your team can finish old chat tickets in Gorgias.
+A shopper asks, “Can you change my delivery address?” The bot replies, “We’ll check with the warehouse.” A teammate adds a private note, “Label already printed.”
+
+After import, open that ticket in Dinghy. You should see the question, a bot message and an internal note. The history is read only. If you switch only chat, keep making order changes and refunds in Gorgias or your store admin.
 
 ## What moves and what doesn't
 

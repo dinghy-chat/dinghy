@@ -3,14 +3,14 @@ title: How to switch from Papercups to Dinghy | Dinghy
 nav: Papercups
 description: Import conversations that Papercups still makes available, then replace the widget with Dinghy.
 date: 2026-12-03
-updated: 2026-12-03
+updated: 2026-12-12
 order: 14
-card: Replace a Papercups widget
+card: API key and instance address. Archived conversations stay in Papercups.
 ---
 
 # Switch from Papercups to Dinghy
 
-If your Papercups widget still loads, swap it for Dinghy. If you already removed it, use this guide to put chat back on your site.
+The Papercups API leaves out **archived conversations**. Save them separately while you have access. If you already removed the widget, [install Dinghy](#install-dinghy) and test the new chat.
 
 ## What moves and what doesn't
 
@@ -36,11 +36,14 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 
 1. If your Papercups instance still runs, [import your history](#import-your-history) about a week before you switch.
 2. **If you still have the Papercups widget, find its code.** Look for `window.Papercups.config` and the `widget.js` script in your site code. If you used React, look for the Papercups `ChatWidget` component. [Papercups installation guide](https://github.com/papercups-io/chat-widget)
-3. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
-4. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
-5. **Replace the widget.** If you use React, remove the Papercups `ChatWidget` component. Follow the [React guide](/guides/react) to add Dinghy to your app. If you use the Papercups HTML snippet, remove its script and configuration. Paste the Dinghy tag where the old snippet was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
-6. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget.
-7. If your instance still runs on switch day, use **Import again** to bring what is new.
+
+### Install Dinghy
+
+1. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
+2. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
+3. **Add the tag.** If you already removed Papercups, paste the Dinghy tag on the pages where you want chat. If you still use Papercups with React, remove the Papercups `ChatWidget` component. Follow the [React guide](/guides/react) to add Dinghy to your app. If you still use the Papercups HTML snippet, replace its script and configuration with the Dinghy tag. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
+4. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget.
+5. If your instance still runs on switch day, use **Import again** to bring what is new.
 
 ## Recreate your setup
 

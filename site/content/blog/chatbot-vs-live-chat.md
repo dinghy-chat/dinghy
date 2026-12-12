@@ -3,8 +3,9 @@ title: Chatbot vs live chat for a small team, and what AI costs
 nav: Chatbot vs live chat
 description: When a chatbot helps a small team, when it annoys visitors, what AI answers cost per resolution in 2026, and the middle path where a bot drafts and a person sends.
 date: 2026-11-27
-updated: 2026-11-27
+updated: 2026-12-12
 priceChecked: 2026-11-27
+topic: Choose a setup
 order: 50
 card: When a bot helps, when it annoys, and what each answer costs
 image: chatbot-vs-live-chat
@@ -12,7 +13,19 @@ image: chatbot-vs-live-chat
 
 # Chatbot vs live chat for a small team
 
-For a team of one to five people, start with live chat. Questions about an account, a bill or whether your product fits are where a person wins the customer. A bot earns its place on the routine ones, such as where you ship or how to reset a password, especially at night when nobody's around.
+## What we'd do with a team of three
+
+Start with live chat and no bot. Answer everything yourselves for a month and save a reply each time you type the same answer twice. Those saved replies are the list of questions a bot could take.
+
+Then connect an agent in drafts only and read what it writes for a few weeks. Count how often you send a draft unchanged. If it's most of the time for a kind of question, have the agent send those and hand off the rest, and test the handoff first. Keep a person on billing, bugs, angry customers and anyone who's about to buy.
+
+**A customer asks** “Why did you charge me twice?”
+
+**Bot draft** “Your bank may have put a hold on the first payment.”
+
+**Human reply after checking** “I found two payments for order 4102. I refunded the second one and sent you the receipt.”
+
+The bot can suggest an explanation. A teammate needs to check the payments before making a promise.
 
 ![Two sailboats head for the same buoy, one steered by a robot and one by a person](/img/illustrations/chatbot-vs-live-chat.webp)
 
@@ -91,11 +104,5 @@ When the drafts read well, an owner or admin switches the key or connection to *
 Your agent can also read the team's saved replies before it drafts, so its answers use your facts and your words. [Bring your own AI agent](/blog/bring-your-own-ai-agent) walks through a setup, and [live chat for AI agents](/for/ai-agents) covers what an agent can and can't do.
 
 This isn't for everyone. If you want a bot that works the day you sign up, with no code and no model account, Intercom Fin, Tidio Lyro or Crisp's AI agent will get you there faster. Dinghy expects you to bring the agent, such as Claude Code on a laptop or a small script on a server.
-
-## What we'd do with a team of three
-
-Start with live chat and no bot. Answer everything yourselves for a month and save a reply each time you type the same answer twice. Those saved replies are the list of questions a bot could take.
-
-Then connect an agent in drafts only and read what it writes for a few weeks. Count how often you send a draft unchanged. If it's most of the time for a kind of question, have the agent send those and hand off the rest, and test the handoff first. Keep a person on billing, bugs, angry customers and anyone who's about to buy.
 
 Need words for the replies a person still writes? Our [customer service phrases](/blog/customer-service-phrases) post has rewrites that work in chat.

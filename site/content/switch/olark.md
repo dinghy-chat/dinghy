@@ -3,14 +3,14 @@ title: How to switch from Olark to Dinghy | Dinghy
 nav: Olark
 description: Import contacts from an Olark transcript report, then replace the chatbox with Dinghy.
 date: 2026-12-03
-updated: 2026-12-03
+updated: 2026-12-12
 order: 12
-card: Replace the Olark chatbox
+card: Transcript report CSV. Only contacts with email addresses move. Save message text separately.
 ---
 
 # Switch from Olark to Dinghy
 
-Find the Olark installation code on your site. Keep your old account open while you finish chats and save transcripts.
+Olark’s transcript report contains links to chats and leaves out the message text. Save the transcripts you need while you can still open them. The CSV import brings contacts with email addresses only.
 
 ## What moves and what doesn't
 
@@ -56,9 +56,10 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 You need to be an owner or admin of your Dinghy workspace.
 
 1. As an Olark admin, go to **Reporting > Export Transcripts**. Download the CSV. [Olark transcript guide](https://www.olark.com/help/view-transcripts)
-2. In **Settings > Import**, choose **Olark**. Upload the transcript report CSV.
+2. Open the links in the report or visit **Transcripts** in Olark. Save the text you need separately and check that you can read it outside Olark.
+3. In **Settings > Import**, choose **Olark**. Upload the transcript report CSV.
 
-Click **Check** to see what Dinghy finds. Choose contacts. Dinghy skips visitors without an email. The report leaves out message text and user IDs from your app. Save any chat text you need from Olark’s **Transcripts** page.
+Click **Check** to see what Dinghy finds. Choose contacts. Dinghy skips visitors without an email. The report leaves out message text and user IDs from your app.
 
 Copy any shortcuts and labels you need. Set your business hours in Dinghy.
 

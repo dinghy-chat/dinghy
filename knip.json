@@ -5,7 +5,7 @@
   "workspaces": {
     ".": {
       "entry": [
-        "site/public/js/{main,lost,docs,page,tools,analytics}.js",
+        "site/public/js/{main,lost,docs,page,tools,compare,analytics}.js",
         "tests/**/*.{test,spec}.ts"
       ],
       "project": ["site/**/*.{ts,js}", "tests/**/*.ts"]

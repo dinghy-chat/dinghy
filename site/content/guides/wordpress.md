@@ -3,15 +3,23 @@ title: How to add live chat to a WordPress site | Dinghy
 nav: WordPress
 description: Add the Dinghy live chat to WordPress with a header and footer plugin or a few lines in your child theme. You don't need a chat plugin.
 date: 2026-11-08
-updated: 2026-11-22
+updated: 2026-12-12
 order: 1
-card: With a header and footer plugin, or your child theme
+card: WordPress.com needs a plugin-enabled plan. Self-hosted sites can use a plugin or child theme.
 logo: wordpress
 ---
 
 # Add live chat to WordPress
 
-Add the Dinghy tag with a header and footer plugin or your child theme.
+**WordPress.com or self-hosted?** Check which version runs your site before you install anything.
+
+## WordPress.com
+
+Check that you have [a plugin-enabled plan with hosting features activated](https://wordpress.com/support/code/). Then use the [plugin instructions](#use-a-header-and-footer-plugin).
+
+## Self-hosted WordPress
+
+Use a [header and footer plugin](#use-a-header-and-footer-plugin) or [your child theme](#use-your-child-theme). Pick one method so you load the chat only once.
 
 ## Get your tag
 
@@ -31,7 +39,7 @@ If you already have a plugin that adds code to your header and footer, like WPCo
 2. Paste the Dinghy tag in the footer box, the one that prints before `</body>`.
 3. Save.
 
-Open your site in a private window. The chat button should be in the corner.
+[Test the chat](#check-that-it-works). You can skip the theme edit.
 
 ## Use your child theme
 
@@ -43,11 +51,7 @@ add_action('wp_footer', function () {
 });
 ```
 
-Use a child theme, not your main theme. A theme update replaces the main theme's files and your change is gone.
-
-## WordPress.com
-
-On WordPress.com, the Dinghy tag needs [a plugin-enabled plan with hosting features activated](https://wordpress.com/support/code/). Self-hosted WordPress lets you add the tag with a plugin or child theme.
+Replace the sample script with your workspace tag. Keep the edit in the child theme so a main theme update preserves it.
 
 ## Check that it works
 

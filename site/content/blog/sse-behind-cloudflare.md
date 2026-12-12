@@ -3,7 +3,8 @@ title: How Dinghy keeps live chat open behind Cloudflare
 nav: SSE behind Cloudflare
 description: Dinghy sends with POST and receives with server-sent events. How a 25-second ping keeps chats open behind Cloudflare, and how clients catch up.
 date: 2026-11-09
-updated: 2026-11-22
+updated: 2026-12-12
+topic: Build and self-host
 order: 3
 card: A ping every 25 seconds, and cursors so nothing gets lost
 image: sse-behind-cloudflare
@@ -15,7 +16,11 @@ A visitor opens your chat, asks a question, then goes off to read your pricing p
 
 Anything between the browser and your server can decide an idle connection is dead and close it.
 
-## Why there are no WebSockets
+If the connection drops between your answer and delivery, Dinghy picks up from the last message the visitor saw. [See how the browser catches up](#picking-up-where-it-left-off).
+
+## Why a quiet chat still gets its reply
+
+<span id="why-there-are-no-websockets"></span>
 
 The browser sends a message with a plain `POST`. It gets messages over server-sent events, or SSE. That's one long HTTP response the server keeps adding to.
 
@@ -69,4 +74,4 @@ If reconnecting fails, the browser waits 1 second, then 2, then 4, up to 30. The
 
 Browsers allow about six HTTP/1.1 connections per site, shared by every tab. Someone with eight tabs of your docs open would run out. So only the visible tab keeps a Dinghy stream. The others let go and catch up from their cursor when you switch back.
 
-[The architecture page](/docs/architecture) goes deeper on cursors and signals, and [the API page](/docs/api#live-updates) lists every stream event.
+[Our load test](/blog/one-small-server) shows what happened with 5,000 chats open. [The architecture page](/docs/architecture) goes deeper on cursors and signals, and [the API page](/docs/api#live-updates) lists every stream event.

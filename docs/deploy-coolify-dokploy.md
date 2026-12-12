@@ -2,6 +2,9 @@
 
 **We have not tested Dinghy on Coolify or Dokploy yet.** This page says how the existing `compose.yaml` should fit them, from how Dinghy works and from their docs. If you try it, tell us what worked and what did not at `hello@dinghy.chat`, or open an issue.
 
+- [Deploy on Coolify](#coolify) using a Compose resource.
+- [Deploy on Dokploy](#dokploy) using plain Docker Compose.
+
 Both platforms run a Docker Compose file and put their own proxy, Traefik, in front of it. Dinghy then runs as it does [behind your own reverse proxy](self-hosting.md#behind-your-own-reverse-proxy): without its own Caddy, with the platform's proxy sending HTTPS traffic to the `app` service on port 3000.
 
 ## What to keep
@@ -29,21 +32,23 @@ If the platform's proxy sits behind Cloudflare's proxy too, set `TRUSTED_PROXY_H
 
 1. Create a resource from a Git repository, or from a Docker Compose file, with Dinghy's `compose.yaml`.
 2. Give the `app` service your domain with port 3000, such as `https://chat.example.com:3000`. The `:3000` tells Coolify's proxy which container port to use. It does not appear in the address people open.
-3. Set the variables above, then deploy.
+3. Check [the services and volumes](#what-to-keep) and set the [shared variables](#settings). Deploy the project.
 4. Open a terminal on the `app` container, and run `chat setup` once. It prints a sign-in link, which works once for 15 minutes, and the tag for your site.
 5. Restart the `app` service, which turns on web push with the keys that `chat setup` made.
+6. [Check readiness, sign-in, chat and uploads](#things-to-check-after-the-first-start). Then [schedule backups](#backups).
 
 ## Dokploy
 
 1. Create a Compose service from Dinghy's repository or its `compose.yaml`, in the plain Docker Compose mode, not Stack mode.
 2. Under Domains, add your domain for the `app` service with container port 3000, and turn on HTTPS.
-3. Set the variables above, then deploy.
+3. Check [the services and volumes](#what-to-keep) and set the [shared variables](#settings). Deploy the project.
 4. Open a terminal on the `app` container, and run `chat setup` once.
 5. Restart the `app` service to turn on web push.
+6. [Check readiness, sign-in, chat and uploads](#things-to-check-after-the-first-start). Then [schedule backups](#backups).
 
 ## Things to check after the first start
 
-- `https://chat.example.com/readyz` answers.
+- Open `/readyz` on your domain. Look for HTTP 200, `"postgres":"ok"` and `"valkey":"ok"`.
 - You can sign in, and the install code in **Settings > Install** uses your domain, not `localhost`.
 - A message from the widget on your site reaches the operator app at once. If it arrives late or only after a reload, the proxy buffers the live stream. See [the proxy rules](self-hosting.md#behind-your-own-reverse-proxy).
 - An image of a few MB sends.

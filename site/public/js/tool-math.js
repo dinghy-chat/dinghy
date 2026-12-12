@@ -86,10 +86,10 @@ export function aht(chatMinutes, wrapUpMinutes, conversations) {
 /** A plain-words reading of the chat part of AHT. The benchmarks leave out wrap-up. */
 export function ahtVerdict(chatMinutesEach) {
   if (chatMinutesEach < BENCHMARKS.chatMinutesLow)
-    return { tone: "info", text: "Your chats are shorter than the 8 min 25 s average in LiveChat's report." };
+    return { tone: "info", text: "Your average chat time is shorter than LiveChat's 8 min 25 s average. Both exclude wrap-up." };
   if (chatMinutesEach <= BENCHMARKS.chatMinutesHigh)
-    return { tone: "info", text: "Your chats last about as long as the benchmarks, 8 to 10 minutes." };
-  return { tone: "info", text: "Your chats run longer than the 10 min 25 s Comm100 found for teams of 1 to 5." };
+    return { tone: "info", text: "Your average chat time is about as long as the benchmarks, 8 to 10 minutes without wrap-up." };
+  return { tone: "info", text: "Your average chat time is longer than Comm100's 10 min 25 s for teams of 1 to 5. Both exclude wrap-up." };
 }
 
 /** Allowed downtime in seconds for each period at an uptime percent. */
@@ -239,16 +239,22 @@ export function axisFor(value) {
 }
 
 const QUERY_NUMBER = /^\d{1,12}(\.\d{1,8})?$/;
-const MAX_QUERY_TEXT_CHARS = 2000;
+const decimal = new Intl.NumberFormat("en-US", { useGrouping: false, maximumSignificantDigits: 17 });
+
+// Keep plain decimals intact. Number inputs also accept entries like .5 and 1e3.
+export function queryNumber(value) {
+  if (QUERY_NUMBER.test(value)) return value;
+  const number = Number(value);
+  return number === 0 ? "0" : decimal.format(number);
+}
 
 const queryAccepts = (accepts, value) => {
   if (accepts === "number") return QUERY_NUMBER.test(value);
-  if (accepts === "text") return value.length <= MAX_QUERY_TEXT_CHARS;
-  return accepts.includes(value);
+  return Array.isArray(accepts) && accepts.includes(value);
 };
 
 /**
- * The values a query string gives for a tool's fields. `fields` maps each name to "number", "text"
+ * The values a query string gives for a calculator. `fields` maps each name to "number"
  * or the values it accepts. Anything else in the query is dropped.
  */
 export function parseQuery(search, fields) {
@@ -315,7 +321,9 @@ const MIN_PHONE_DIGITS = 7;
 export function whatsappNumber(countryCode, phone) {
   const isInternational = /^\s*(\+|00)/.test(phone);
   const national = phone.replaceAll("(0)", "").replace(/\D/g, "").replace(/^0+/, "");
-  if (!national) return { number: "", repeatsCode: false, isInternational };
+  if (!phone.trim()) return { number: "", repeatsCode: false, isInternational };
+  if (!national || !/^\+?[\d\s()./\p{Dash_Punctuation}]+$/u.test(phone.trim())) return null;
+  if (!isInternational && !/^\+?\d+(?:[\s\p{Dash_Punctuation}]+\d+)*$/u.test(countryCode.trim())) return null;
   const country = isInternational ? "" : countryCode.replace(/\D/g, "").replace(/^0+/, "");
   if (!isInternational && !country) return null;
   const number = country + national;

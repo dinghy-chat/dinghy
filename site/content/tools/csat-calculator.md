@@ -3,30 +3,30 @@ title: CSAT calculator: how to calculate your CSAT score
 nav: CSAT calculator
 description: Free CSAT calculator. Enter satisfied responses and total responses to get your customer satisfaction score, with the CSAT formula and a worked example.
 date: 2026-11-27
-updated: 2026-11-27
+updated: 2026-12-12
 order: 2
-card: Satisfied responses over total responses, as a percent
+card: What percentage of customers were satisfied?
 image: csat-calculator
 ---
 
 # CSAT calculator
 
-Your CSAT score is the share of people who said they were satisfied. On a 1 to 5 scale, that's everyone who picked 4 or 5, as [Qualtrics explains](https://www.qualtrics.com/experience-management/customer/what-is-csat/). Enter your counts and the score updates as you type.
+On a 1 to 5 scale, [Qualtrics counts ratings of 4 and 5 as satisfied](https://www.qualtrics.com/experience-management/customer/what-is-csat/). Include every rating in the total.
 
 <div class="tool">
 <div class="tool-pane" data-tool="csat">
 <div class="tool-inputs">
+<p class="tool-quick" aria-hidden="true">CSAT <b data-out="score">85%</b> from <b data-out="total">200</b> ratings</p>
 <p class="tool-kicker">Your ratings</p>
-<div class="tool-field"><label class="tool-label" for="csat-satisfied"><b>Satisfied responses</b><span>Rated 4 or 5 out of 5</span></label><div class="tool-input" data-stepper><input id="csat-satisfied" type="number" name="satisfied" value="170" min="0" step="1" inputmode="numeric"></div></div>
-<div class="tool-field"><label class="tool-label" for="csat-total"><b>Total responses</b><span>Every rating you got</span></label><div class="tool-input" data-stepper><input id="csat-total" type="number" name="total" value="200" min="1" step="1" inputmode="numeric"></div></div>
+<div class="tool-field"><label class="tool-label" for="csat-satisfied"><b>Satisfied responses</b><span>Rated 4 or 5 out of 5</span></label><div class="tool-input" data-stepper><input id="csat-satisfied" aria-describedby="csat-error" type="number" name="satisfied" value="170" min="0" step="1" inputmode="numeric"></div><p class="tool-error" id="csat-error" role="alert" data-error hidden>Enter whole counts and at least one rating. Satisfied responses cannot exceed the total.</p></div>
+<div class="tool-field"><label class="tool-label" for="csat-total"><b>Total responses</b><span>Every rating you got</span></label><div class="tool-input" data-stepper><input id="csat-total" aria-describedby="csat-error" type="number" name="total" value="200" min="1" step="1" inputmode="numeric"></div></div>
 <p class="tool-formula"><span class="tool-kicker">The math</span><span class="tool-sum"><span data-out="satisfied">170</span> ÷ <span data-out="total">200</span> × 100 = <b data-out="score">85%</b></span></p>
 </div>
 <div class="tool-result">
 <div class="tool-live" aria-live="polite">
-<p class="tool-kicker">Your CSAT</p>
+<p class="tool-kicker">CSAT from <span data-out="total">200</span> ratings</p>
 <p class="tool-big" data-out="score">85%</p>
 <p class="tool-verdict" data-verdict data-tone="good">Above the 79.9% live chat average in Comm100's report.</p>
-<p class="tool-error" data-error hidden>Enter at least one response, and no more satisfied responses than total responses.</p>
 </div>
 <div class="tool-visual" data-visual></div>
 <dl class="tool-stats">

@@ -3,15 +3,15 @@ title: How to add live chat to a Ghost site | Dinghy
 nav: Ghost
 description: Add the Dinghy live chat to a Ghost publication by pasting one tag in Code injection's Site footer. No theme edits, works with any theme.
 date: 2026-11-09
-updated: 2026-11-22
+updated: 2026-12-12
 order: 8
-card: Paste it in Code injection
+card: Check that your Ghost settings include Code injection. Use the Site footer field.
 logo: ghost
 ---
 
 # Add live chat to Ghost
 
-Use **Code injection > Site footer** to add Dinghy to your Ghost publication.
+In Ghost admin, open **Settings > Advanced > Code injection > Site footer**. Leave it open while you copy your tag from Dinghy.
 
 ## Get your tag
 
@@ -36,7 +36,10 @@ Ghost places [Site footer code](https://ghost.org/help/code-injection-styles/) b
 
 ## Check that it works
 
-Open your site in a private window, click the chat button and send a test message. It shows up in your Dinghy inbox.
+1. Open a published post on your custom domain, such as `https://blog.example.com`, in a private window.
+2. Send a message that names the domain. Check that it reaches the Dinghy inbox.
+3. If readers can open the publication at `https://your-site.ghost.io`, repeat the test there.
+4. Reply from the inbox and check that the answer reaches the open chat.
 
 No button? Open the browser's developer console. If `loader.js` failed, the address in the tag is wrong or a Content Security Policy blocks it. If the button shows but every message says "Not sent", add the exact address you're on to Allowed sites, `www` included. [Troubleshooting](/docs/troubleshooting#the-chat-widget) has more.
 

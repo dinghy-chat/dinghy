@@ -3,7 +3,8 @@ title: Leaving the cloud: move your chat to your own server
 nav: Move to your own server
 description: A Dinghy Cloud workspace exports to one file that imports into a self-hosted Dinghy. The whole move, step by step, and what changes on your site.
 date: 2026-11-09
-updated: 2026-11-22
+updated: 2026-12-12
+topic: Choose a setup
 order: 5
 card: What moves with the export and what you need to reconnect
 image: move-to-your-own-server
@@ -13,9 +14,14 @@ image: move-to-your-own-server
 
 A workspace owner can export conversations, contacts, outbound messages, team settings and chat attachments from Dinghy Cloud. Import that file on your own server, then point your site at the new server. The [self-hosting guide](/docs/self-hosting#moving-a-workspace) has the short version.
 
-## Set up the new server first
+**The export is a snapshot.** New chats stay on Cloud after you export. Plan a quiet time for the move.
 
-Do this before you export anything. Keep both installs on the same Dinghy version for the move. The export is a snapshot, so chats that come in after you download it stay on the cloud. Import it as soon as you export it.
+1. Check both installations use the same release.
+2. Take the final export, import it and change the widget address.
+3. Check that teammates can sign in. Send a test message and reply.
+4. Check Cloud for messages that arrived during the move before you cancel.
+
+## Set up the new server first
 
 Install Dinghy on a Linux server with the install script. It asks for your domain and email, gets an HTTPS certificate and prints a sign-in link. [The self-hosting walkthrough](/blog/self-host-live-chat) goes through it.
 

@@ -3,7 +3,7 @@ title: How to add live chat to an Astro site | Dinghy
 nav: Astro
 description: Add the Dinghy live chat to an Astro site with one is:inline script in your base layout. And the fix that keeps it on screen with view transitions.
 date: 2026-11-09
-updated: 2026-11-22
+updated: 2026-12-12
 order: 11
 card: Base layout, plus a view transitions fix
 logo: astro
@@ -11,7 +11,10 @@ logo: astro
 
 # Add live chat to Astro
 
-In Astro, the chat tag goes in the layout every page uses. If you use Astro’s ClientRouter, add the swap listeners below to keep the chat on screen.
+**Does your layout use `<ClientRouter />`?** Check the layout before adding the tag.
+
+- **Yes**. [Paste the tag](#paste-it-in-your-layout), then [keep the chat open during a page change](#if-you-use-clientrouter).
+- **No**. Paste the tag in each shared layout and [test the chat](#check-that-it-works).
 
 ## Get your tag
 

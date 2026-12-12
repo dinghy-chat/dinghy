@@ -3,7 +3,7 @@ title: Freshdesk pricing in 2026: every plan and what 5 agents pay
 nav: Freshdesk pricing
 description: Freshdesk costs $19 to $89 per agent a month, and Freshdesk Omni $29 to $119. Every plan, Freddy AI charges, and what 1, 3 and 5 agents pay.
 date: 2026-11-27
-updated: 2026-11-27
+updated: 2026-12-12
 priceChecked: 2026-11-27
 order: 42
 card: Freshdesk and Freshdesk Omni plans, Freddy AI and day passes
@@ -12,27 +12,29 @@ stat: $19 to $119/agent
 
 # Freshdesk pricing in 2026
 
-Freshdesk charges per agent, per month. There are two product lines. Freshdesk, for email support, is $19, $55 or $89 an agent a month billed annually. Freshdesk Omni, which adds chat and other channels, is $29, $79 or $119. Five agents on Omni Growth pay $145 a month before AI add-ons.
+- [Email tickets](#freshdesk-plans). Freshdesk Growth starts at $19 per agent per month billed annually.
+- [Tickets and chat together](#freshdesk-omni-plans). Omni Growth starts at $29 per agent per month billed annually. Five agents cost $145 before AI add-ons.
+- [Chat only](https://www.freshworks.com/live-chat-software/pricing/). Freshchat Growth costs $19 per agent per month billed annually, or $57 for three. Check the [Free downgrade conditions](/compare/best-free-live-chat#freshchat).
 
 Prices are from [Freshdesk's pricing page](https://www.freshworks.com/freshdesk/pricing/) and [Freshdesk Omni's pricing page](https://www.freshworks.com/freshdesk/omni/pricing/), checked on November 27, 2026. Both pages list annual prices and say annual billing saves 20%, so monthly billing costs more.
 
 ## Freshdesk plans
 
-| Plan | Per agent a month, billed annually | What it adds |
-|---|---|---|
-| Growth | $19 | Ticketing and a shared inbox, a customer portal and knowledge base, reports, roles and permissions |
-| Pro | $55 | A multilingual help desk, custom dashboards, intelligent routing, multiple SLA policies, external collaborators |
-| Enterprise | $89 | Freddy AI Insights, skill-based routing, a sandbox, audit logs, IP allowlists |
+| Plan | Per agent a month, billed annually | Website chat | What it adds |
+|---|---|---|---|
+| Growth | $19 | No | Ticketing and a shared inbox, a customer portal and knowledge base, reports, roles and permissions |
+| Pro | $55 | No | A multilingual help desk, custom dashboards, intelligent routing, multiple SLA policies, external collaborators |
+| Enterprise | $89 | No | Freddy AI Insights, skill-based routing, a sandbox, audit logs, IP allowlists |
 
 Freshworks describes these plans as service over email.
 
 ## Freshdesk Omni plans
 
-| Plan | Per agent a month, billed annually | What it adds |
-|---|---|---|
-| Growth | $29 | Omnichannel support, a customer portal and knowledge base, reports and dashboards |
-| Pro | $79 | A multilingual help desk, advanced analytics, intelligent routing, a team availability dashboard |
-| Enterprise | $119 | Freddy AI Insights, skill-based routing, custom objects, a sandbox, audit logs |
+| Plan | Per agent a month, billed annually | Website chat | What it adds |
+|---|---|---|---|
+| Growth | $29 | Yes | Omnichannel support, a customer portal and knowledge base, reports and dashboards |
+| Pro | $79 | Yes | A multilingual help desk, advanced analytics, intelligent routing, a team availability dashboard |
+| Enterprise | $119 | Yes | Freddy AI Insights, skill-based routing, custom objects, a sandbox, audit logs |
 
 If you want chat on your website and email in the same inbox, Omni is the line to price.
 

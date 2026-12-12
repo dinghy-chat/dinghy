@@ -1,0 +1,427 @@
+/* Dinghy landing page. One light look by choice.
+   Order: fonts, tokens, base, shared parts, header, hero, water, features, install, pricing,
+   questions, footer, small pages, motion settings. */
+
+@font-face {
+  font-family: "Gabarito";
+  src: url("/fonts/gabarito-latin-wght-normal.woff2") format("woff2");
+  font-weight: 400 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Hanken Grotesk";
+  src: url("/fonts/hanken-grotesk-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+/* Tokens */
+:root {
+  --navy: #0b2239;
+  --navy-light: #17335c;
+  --blue: #1f6bff;
+  --blue-deep: #1457d6;
+  --red: #e5352b;
+  --yellow: #ffc917;
+  --yellow-pale: #fff6d6;
+  --cream: #fff8df;
+  --fog: #f3f6f8;
+  --line: #dfe5ea;
+  --text: #44546a;
+  --mute: #5f6e80;
+  --green: #0f8a5f;
+  --green-text: #08734e;
+  --tile-blue: #e4f0ff;
+  --tile-peach: #ffe9e2;
+  --tile-yellow: #fff3cc;
+  --tile-mint: #d9f7ef;
+  --display: "Gabarito", "Hanken Grotesk", system-ui, sans-serif;
+  --body: "Hanken Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --header-height: 72px;
+  --gutter: clamp(20px, 4vw, 56px);
+  --page-width: 1140px;
+  --reading-width: 800px;
+  --spring: cubic-bezier(.2, 1.5, .4, 1);
+}
+
+/* Base */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: #fff;
+  color-scheme: light;
+  scroll-padding-top: 84px;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  margin: 0;
+  overflow-x: clip;
+  background: #fff;
+  color: var(--text);
+  font: 400 17px/1.55 var(--body);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, p, ol, ul, fieldset, legend {
+  margin: 0;
+  padding: 0;
+}
+
+ol, ul {
+  list-style: none;
+}
+
+fieldset {
+  border: 0;
+  min-width: 0;
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+h1, h2 {
+  font-family: var(--display);
+  color: var(--navy);
+  font-weight: 700;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: clamp(40px, 5.9vw, 84px);
+  line-height: 1.06;
+  letter-spacing: -.032em;
+}
+
+h2 {
+  font-size: clamp(34px, 4vw, 56px);
+  line-height: 1.04;
+  letter-spacing: -.03em;
+}
+
+h3 {
+  font: 700 19px/1.25 var(--body);
+  color: var(--navy);
+  letter-spacing: -.01em;
+}
+
+/* Scrollbars */
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+::-webkit-scrollbar-track,
+::-webkit-scrollbar-corner {
+  background: #eef2f6;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--navy);
+  border: 3px solid transparent;
+  border-radius: 6px;
+  background-clip: padding-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--blue);
+  background-clip: padding-box;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  html {
+    scrollbar-width: thin;
+    scrollbar-color: var(--navy) #eef2f6;
+  }
+}
+
+/* Shared parts */
+.header-bar,
+.docs-page {
+  --page-width: 1288px;
+}
+
+.reading-page {
+  --page-width: var(--reading-width);
+}
+
+/* The title and body inherit the same content width, excluding the side gutters. */
+.header-bar,
+.wrap,
+.docs-grid,
+.story {
+  max-width: calc(var(--page-width) + 2 * var(--gutter));
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip-link {
+  position: absolute;
+  left: 12px;
+  top: -60px;
+  z-index: 20;
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: var(--navy);
+  color: #fff;
+  font-weight: 600;
+}
+
+.skip-link:focus {
+  top: 12px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 10px;
+  font: 600 16px/1 var(--body);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background .08s, transform .1s;
+}
+
+.btn:active {
+  transform: translateY(1px);
+}
+
+.btn-navy {
+  background: var(--navy);
+  color: #fff;
+}
+
+.btn-navy:hover {
+  background: var(--navy-light);
+}
+
+.btn-outline {
+  background: #fff;
+  color: var(--navy);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.btn-outline:hover {
+  background: var(--fog);
+}
+
+.btn-white {
+  background: #fff;
+  color: var(--navy);
+}
+
+.btn-white:hover {
+  background: var(--yellow-pale);
+}
+
+.btn-large {
+  min-height: 54px;
+  padding: 0 24px;
+  border-radius: 12px;
+  font-size: 18px;
+}
+
+.btn-small {
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--navy);
+  font: 800 28px/1 var(--display);
+  letter-spacing: -.03em;
+  text-decoration: none;
+}
+
+.logo img {
+  display: block;
+}
+
+.logo-small {
+  font-size: 22px;
+}
+
+.lede {
+  max-width: 33em;
+  margin-inline: auto;
+  color: #2b3f57;
+  font-size: clamp(18px, 1.45vw, 21px);
+  line-height: 1.45;
+  text-wrap: balance;
+}
+
+@keyframes pop {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(.86);
+  }
+}
+
+.pop {
+  animation: pop .4s var(--spring);
+}
+
+main {
+  flex: 1;
+}
+
+/* Header */
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 9;
+  background: var(--yellow);
+  transition: background .25s, box-shadow .25s;
+}
+
+.site-header.is-past-hero {
+  background: #fff;
+  box-shadow: 0 1px 0 var(--line);
+}
+
+.header-bar {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(18px, 3vw, 44px);
+  height: var(--header-height);
+}
+
+.header-bar .logo {
+  justify-self: start;
+}
+
+.site-header nav {
+  display: flex;
+  gap: clamp(16px, 2.4vw, 36px);
+}
+
+.site-header nav,
+.header-end {
+  font: 600 18px/1 var(--display);
+}
+
+[data-wave-link] {
+  position: relative;
+  display: inline-block;
+  padding: 10px 1px;
+  outline-offset: 4px;
+  color: var(--navy);
+  text-decoration: none;
+}
+
+.header-end {
+  display: flex;
+  align-items: center;
+  gap: 30px;
+  margin-left: auto;
+}
+
+.header-end .btn:hover {
+  background: var(--blue);
+}
+
+[data-wave-link]:hover,
+.site-header [aria-current] {
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
+
+/* Phosphor duotone icons. The light layer takes a brand color from its place. */
+.duo {
+  fill: var(--duo, var(--yellow));
+  opacity: var(--duo-opacity, 1);
+}
+
+#main-nav {
+  position: static;
+  inset: auto;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  background: transparent;
+}
+
+.menu-toggle, .site-header .menu-only { display: none; }
+@media (max-width: 760px) {
+  .site-header .menu-only { display: inline-flex; }
+  .site-header .desktop-only, #main-nav { display: none; }
+  .menu-toggle {
+    display: block;
+    color: var(--navy);
+    background: transparent;
+    border: 0;
+    padding: 0 4px;
+    min-height: 44px;
+    cursor: pointer;
+    font: 600 17px/1 var(--display);
+  }
+  #main-nav:popover-open {
+    display: grid;
+    gap: 2px;
+    position: fixed;
+    inset: var(--header-height) var(--gutter) auto auto;
+    width: min(200px, 100% - 2 * var(--gutter));
+    max-height: calc(100dvh - var(--header-height) - 16px);
+    overflow: auto;
+    background: white;
+    padding: 14px 18px;
+    border-radius: 16px;
+    box-shadow: 0 12px 40px rgb(11 34 57 / .18);
+    font-size: 16px;
+    line-height: 1.3;
+  }
+  @supports not selector(:popover-open) {
+    body { --header-height: 0px; }
+    .site-header { position: relative; }
+    .header-bar { flex-wrap: wrap; height: auto; padding-block: 6px; }
+    .menu-toggle { display: none; }
+    #main-nav { display: flex; order: 1; flex-basis: 100%; justify-content: space-between; }
+  }
+}
+@media (max-width: 450px) {
+  .header-bar { padding-inline: 14px; }
+  .header-bar .logo { font-size: 23px; gap: 4px; }
+  .header-bar .logo img { width: 26px; height: 26px; }
+  .header-bar .header-end { gap: 10px; font-size: 16px; }
+  .header-bar .btn-small { padding: 0 9px; }
+}
+@media (max-width: 360px) {
+  .header-bar .logo span { display: none; }
+}

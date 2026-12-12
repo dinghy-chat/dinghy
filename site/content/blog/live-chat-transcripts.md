@@ -3,7 +3,8 @@ title: What a chat transcript is, and how to send, keep and delete one
 nav: Chat transcripts
 description: What a chat transcript is, when to email it to the visitor, how long to keep transcripts, how to export or delete them, and the GDPR basics for a small team.
 date: 2026-11-27
-updated: 2026-11-27
+updated: 2026-12-12
+topic: Run support
 order: 50
 card: Send them, keep them as long as you need, delete the rest
 image: chat-transcripts
@@ -13,9 +14,23 @@ image: chat-transcripts
 
 A chat transcript is the written record of a live chat conversation. It holds every message from the visitor and your team, in order, with times. Most chat tools let you email it to the visitor, keep it in the inbox and export it.
 
-![A long scroll of chat bubbles unrolls from a ship's logbook, next to a quill and a ship in a bottle](/img/illustrations/chat-transcripts.webp)
+[Send a copy](#how-dinghy-sends-transcripts) · [Check retention](#what-dinghy-keeps-and-for-how-long) · [Export](#export-transcripts) · [Delete](#delete-transcripts)
 
-The useful questions are when to send it, how long to keep it and how to get rid of it. Here's how we think about each, for a team of a few people.
+Only a workspace owner can download the whole workspace. Owners and admins can delete conversations.
+
+## What Dinghy keeps, and for how long
+
+| Data | How long |
+|---|---|
+| Message text | Until someone on your team deletes it |
+| Images and files on Dinghy Cloud | Deleted 12 months after they were sent. The text stays, and the chat shows "Image removed after 12 months" or "File removed after 12 months" in their place |
+| Pages a visitor saw after they chatted | The newest 100, for 90 days at most |
+| Site analytics | Hourly totals, kept 182 days |
+| A Dinghy Cloud workspace after the subscription ends | Read-only for 90 days, then deleted |
+
+There's no automatic delete for old conversations. If your policy says two years, someone on the team deletes the older ones.
+
+![Four bars compare how long Dinghy keeps data: message text until someone deletes it, images and files on Dinghy Cloud for 12 months, pages seen after a chat for 90 days at most, and site analytics totals for 182 days.](/img/illustrations/live-chat-transcripts-retention.webp)
 
 ## Send the transcript to the visitor
 
@@ -54,22 +69,6 @@ Old chats are also a liability. They hold names, emails, order numbers, and some
 Pick a period you can explain by what you use the chats for, write it down and apply it. For example, "we keep chats so we can see a customer's past problems, and delete them a year after their last contact." A shop with returns might need the chat until the return window and any dispute have passed. A company with a legal duty to keep records has a different answer, so ask someone who knows your case.
 
 Then actually delete. A retention policy that nobody runs is just a sentence in your privacy notice.
-
-## What Dinghy keeps, and for how long
-
-Here's what Dinghy does today, from its docs:
-
-![Four bars compare how long Dinghy keeps data: message text until someone deletes it, images and files on Dinghy Cloud for 12 months, pages seen after a chat for 90 days at most, and site analytics totals for 182 days.](/img/illustrations/live-chat-transcripts-retention.webp)
-
-| Data | How long |
-|---|---|
-| Message text | Until someone on your team deletes it |
-| Images and files on Dinghy Cloud | Deleted 12 months after they were sent. The text stays, and the chat shows "Image removed after 12 months" or "File removed after 12 months" in their place |
-| Pages a visitor saw after they chatted | The newest 100, for 90 days at most |
-| Site analytics | Hourly totals, kept 182 days |
-| A Dinghy Cloud workspace after the subscription ends | Read-only for 90 days, then deleted |
-
-There's no automatic delete for old conversations. If your policy says two years, someone on the team deletes the older ones.
 
 ## Export transcripts
 

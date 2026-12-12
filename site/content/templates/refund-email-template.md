@@ -3,7 +3,7 @@ title: Refund email templates: approve, partial, deny or delay | Dinghy
 nav: Refund email templates
 description: Refund email templates with subject lines for a full refund, a partial refund, a refusal and a delay. The amount, the timing or the reason, up front.
 date: 2026-11-27
-updated: 2026-11-27
+updated: 2026-12-12
 order: 3
 card: Approve, partial, deny or delay, each with a subject line
 stat: 12 templates
@@ -12,37 +12,24 @@ image: refund-email
 
 # Refund email templates
 
-Start with the decision. If the money's on its way, say how much, where it's going and when it'll show up, all in the first two lines. If it's a no or a not yet, say why and what happens next. Below are templates for a full refund, a partial one, a refusal and a delay, each with a subject line you can keep.
+<nav class="reply-links" aria-label="Choose a refund decision">
+<a href="#refund-approved">Approved</a>
+<a href="#partial-refund">Partial</a>
+<a href="#refund-denied">Denied</a>
+<a href="#refund-delayed">Delayed</a>
+</nav>
 
-![An envelope with a coin inside floats on the water like a paper boat, next to a small sailboat](/img/illustrations/refund-email.webp)
+<details class="reply-fields" id="the-placeholders">
+<summary>What to put in the brackets</summary>
 
-## The placeholders
+- Use the customer’s first name for `{name}` and yours for `{your name}`. Use the number on their receipt for `{order number}`.
+- Include the currency in `{amount}` and `{original amount}`. Identify the card or account in `{payment method}`.
+- Use the provider’s estimate for `{days}` and a calendar date for `{date}`.
+- Explain the decision in `{reason}`. Give a specific alternative if you can.
 
-Fill in the words in curly brackets before you send:
-
-- `{name}` is the customer's first name.
-- `{your name}` is yours.
-- `{order number}` is the order or invoice number they'll recognize.
-- `{amount}` is the exact refund with its currency, like "$49.00".
-- `{original amount}` is what they paid.
-- `{payment method}` is where the money goes, like "the Visa ending in 4242" or "your PayPal account".
-- `{days}` is the number of business days your payment provider gives for a refund to arrive, like "5 to 10". Use their number, not a guess.
-- `{date}` is a real date, like "Monday, December 7".
-- `{reason}` is the real reason in plain words.
-
-## What to say when you send a refund
-
-- The amount, exactly. "$49.00", not "your refund".
-- Where it goes. Their card, PayPal, store credit.
-- When they'll see it. If the bank sets the time, say so, so they don't blame you on day 4.
-- What happens to the order or the account. Do they keep access, return the item, lose the subscription?
-- One way to reply. Make it the same address, so they don't have to look for another.
-
-Leave out "per our policy" unless you also explain the policy. And don't make them say thank you for their own money. A plain "Done, here are the details" is warmer than three lines of gratitude.
+</details>
 
 ## Refund approved
-
-Use these when you're giving the full amount back. Send it once your payment provider shows the refund as sent, not when the money lands. If it's still pending, say so, and use your provider's estimate for the timing line.
 
 ```template
 Subject: Your refund for order {order number} is on its way
@@ -55,6 +42,8 @@ You don't need to do anything else. If it hasn't arrived by {date}, reply to thi
 
 {your name}
 ```
+
+Use these when you're giving the full amount back. Send it once your payment provider shows the refund as sent, not when the money lands. If it's still pending, say so, and use your provider's estimate for the timing line.
 
 ```template
 Subject: Refund done: {amount}
@@ -84,8 +73,6 @@ I've refunded the second charge of {amount} to {payment method}. It should show 
 
 ## Partial refund
 
-Use these when you're giving some of the money back. Show the math, so the customer doesn't have to work it out or wonder if you shorted them. If the partial amount is a choice you made, say why in one sentence.
-
 ```template
 Subject: Partial refund for order {order number}
 
@@ -103,6 +90,8 @@ If the numbers look wrong to you, reply and tell me. I'd rather fix it than have
 
 {your name}
 ```
+
+Use these when you're giving some of the money back. Show the math, so the customer doesn't have to work it out or wonder if you shorted them. If the partial amount is a choice you made, say why in one sentence.
 
 ```template
 Subject: Refund for the unused part of your plan
@@ -130,8 +119,6 @@ I know that's not what you hoped for. If you sent it back in better shape than t
 
 ## Refund denied
 
-Use these when the answer is no. Say no in the first lines, give the real reason, and offer something if you can. Don't hide the no at the bottom. Before you turn down a late request, check when the return window starts for this order. Some start at delivery, and in the EU most goods bought online get [14 days from delivery](https://europa.eu/youreurope/citizens/consumers/shopping/returns/index_en.htm). If you're on the fence, it's often cheaper to refund than to lose the customer and get a bad review.
-
 ```template
 Subject: About your refund request for order {order number}
 
@@ -145,6 +132,8 @@ If I've misread the situation, reply and tell me what I missed. I'll look again.
 
 {your name}
 ```
+
+Use these when the answer is no. Say no in the first lines, give the real reason, and offer something if you can. Don't hide the no at the bottom. Before you turn down a late request, check when the return window starts for this order. Some start at delivery, and in the EU most goods bought online get [14 days from delivery](https://europa.eu/youreurope/citizens/consumers/shopping/returns/index_en.htm). If you're on the fence, it's often cheaper to refund than to lose the customer and get a bad review.
 
 ```template
 Subject: Your refund request
@@ -172,8 +161,6 @@ I can switch you to the {cheaper plan} plan from today, so your next bill is low
 
 ## Refund delayed
 
-Use these when you've said yes but the money is late, or you need something from the customer first. Write before they ask. A refund email they didn't have to chase does a lot for their trust in you.
-
 ```template
 Subject: Your refund is approved, and here's the timing
 
@@ -183,6 +170,8 @@ Your refund of {amount} is approved. We'll send it as soon as the return reaches
 
 {your name}
 ```
+
+Use these when you've said yes but the money is late, or you need something from the customer first. Write before they ask. A refund email they didn't have to chase does a lot for their trust in you.
 
 ```template
 Subject: Your refund is taking longer than it should
@@ -209,6 +198,18 @@ As soon as I have it, I'll send the refund the same day.
 
 {your name}
 ```
+
+![An envelope with a coin inside floats on the water like a paper boat, next to a small sailboat](/img/illustrations/refund-email.webp)
+
+## What to say when you send a refund
+
+- The amount, exactly. "$49.00", not "your refund".
+- Where it goes. Their card, PayPal, store credit.
+- When they'll see it. If the bank sets the time, say so, so they don't blame you on day 4.
+- What happens to the order or the account. Do they keep access, return the item, lose the subscription?
+- One way to reply. Make it the same address, so they don't have to look for another.
+
+Leave out "per our policy" unless you also explain the policy. And don't make them say thank you for their own money. A plain "Done, here are the details" is warmer than three lines of gratitude.
 
 ## Refunds over live chat
 

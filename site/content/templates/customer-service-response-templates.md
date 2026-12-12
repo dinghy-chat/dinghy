@@ -3,7 +3,7 @@ title: Customer service response templates for complaints and angry customers
 nav: Customer service responses
 description: Customer service response templates for complaints, angry customers, apologies, escalations and follow-ups. Short chat replies and emails with subject lines.
 date: 2026-11-27
-updated: 2026-11-27
+updated: 2026-12-12
 order: 2
 card: Complaints, apologies, escalations and follow-ups, for chat and email
 stat: 27 templates
@@ -12,54 +12,29 @@ image: response-templates
 
 # Customer service response templates
 
-These are for the replies that are hard to write. A complaint, an angry customer, an apology, a handoff to someone senior, a follow-up nobody asked for. Each situation has a short chat version and a longer email version. Copy one, fill in the brackets, and change at least one sentence so it's about this customer.
+<nav class="reply-links" aria-label="Choose a situation">
+<a href="#complaints">Complaint</a>
+<a href="#apologies">Apology</a>
+<a href="#escalations">Escalation</a>
+<a href="#follow-ups">Follow-up</a>
+<a href="#angry-customers">Angry customer</a>
+</nav>
 
-![Blank message cards laid out on a chart table with a compass, and a sailboat outside the porthole](/img/illustrations/response-templates.webp)
+<details class="reply-fields" id="the-placeholders">
+<summary>What to put in the brackets</summary>
 
-For quick everyday answers, like greetings or password resets, see the [canned responses](/templates/canned-responses).
+- Use the customer’s first name for `{name}` and yours for `{your name}`. If you don’t know their name, start with “Hi”.
+- Describe `{issue}` in their words. Explain the cause in `{what happened}` and the action you took in `{fix}`. Use complete sentences.
+- Name the person taking over in `{teammate}`. Give the next update a specific `{time}` or `{date}`, including the time zone.
 
-## The placeholders
-
-Fill in the words in curly brackets before you send:
-
-- `{name}` is the customer's first name. Without it, start with "Hi" or "Hi there".
-- `{your name}` is yours.
-- `{issue}` names the problem in the customer's words, like "the late delivery" or "the export that dropped half your rows".
-- `{what happened}` is the cause in a sentence or two, if you know it.
-- `{what happened}` and `{fix}` are whole sentences, and the templates add the period. Write `{fix}` as what you've done or will do, like "I've sent a replacement" or "I'll reship it today".
-- `{time}` is a real time, like "3pm" or "noon on Thursday", and `{date}` is a calendar date, like "Thursday, December 3".
-- `{teammate}` is the other person on your team in a handoff.
-- `{order number}` and `{amount}` are what they say.
-
-Other brackets, like `{area}` or `{next step}`, name what goes in them.
-
-## How to answer a complaint
-
-The same four steps work for almost every complaint, in chat or by email.
-
-1. Say what went wrong, in their words, so they know you read it.
-2. Own your part. If it was your mistake, say so. If it wasn't, don't blame them either.
-3. Say what you'll do, and when.
-4. Do it, then tell them it's done.
-
-Skip "We value your feedback" and "We apologize for any inconvenience". They read as a form letter, and the customer stops reading there.
+</details>
 
 ## Complaints
-
-Use these when a customer tells you something went wrong, and they're annoyed but not furious. Change `{what happened}` to the real cause if you know it. If you don't, say you're finding out. Don't guess.
 
 ### Chat
 
 ```template
-Thanks for telling me, {name}. You're right, {issue} isn't how it should work. I'm fixing it now and I'll update you here by {time}.
-```
-
-```template
-That's a fair complaint, so here's the straight answer. {what happened}. {fix}.
-```
-
-```template
-I'm sorry about {issue}. I've checked, and it was our mistake. {fix}. Is there anything else it caused that I should sort out too?
+I'm sorry about {issue}, {name}. {fix}. I'll update you here by {time}.
 ```
 
 ### Email
@@ -73,10 +48,24 @@ Thanks for writing, and I'm sorry about {issue}. You shouldn't have had to deal 
 
 {what happened}.
 
-{fix}. If anything else went wrong because of this, reply to this email and I'll take care of it.
+{fix}. I'll update you by {time}. If anything else went wrong because of this, reply to this email and I'll take care of it.
 
 {your name}
 ```
+
+Use these when a customer tells you something went wrong, and they're annoyed but not furious. Change `{what happened}` to the real cause if you know it. If you don't, say you're finding out. Don't guess.
+
+### More chat replies
+
+```template
+That's a fair complaint, so here's the straight answer. {what happened}. {fix}.
+```
+
+```template
+I'm sorry about {issue}. I've checked, and it was our mistake. {fix}. Is there anything else it caused that I should sort out too?
+```
+
+### More emails
 
 ```template
 Subject: Re: your complaint about order {order number}
@@ -94,24 +83,10 @@ Sorry again for the wait.
 
 ## Angry customers
 
-Use these when someone is upset, maybe shouting in capitals. Don't match their tone and don't defend yourself in the first line. Agree with what's true, then move to action. If they insult you or your team, you can say you'll keep helping and ask them to keep it civil. You don't have to take abuse.
-
 ### Chat
 
 ```template
-I'm sorry, {name}. That's a frustrating thing to deal with, and I want to get it fixed. Can you tell me {question}?
-```
-
-```template
-You're right, and I'm not going to make excuses. {fix}.
-```
-
-```template
-I can see you've had to chase us about this, and that's on us. I've read everything so far, so you won't need to explain it again.
-```
-
-```template
-I'm happy to keep working on {issue} with you until it's sorted. Please keep it civil, and we'll get there.
+I'm sorry you had to chase us about {issue}. {fix}. I'll write by {time} with an update.
 ```
 
 ### Email
@@ -130,6 +105,24 @@ You won't have to explain any of this again. I'll write by {time} with an update
 {your name}
 ```
 
+Use these when someone is upset, maybe shouting in capitals. Don't match their tone and don't defend yourself in the first line. Agree with what's true, then move to action. If they insult you or your team, you can say you'll keep helping and ask them to keep it civil. You don't have to take abuse.
+
+### More chat replies
+
+```template
+You're right, and I'm not going to make excuses. {fix}.
+```
+
+```template
+I can see you've had to chase us about this, and that's on us. I've read everything so far, so you won't need to explain it again.
+```
+
+```template
+I'm happy to keep working on {issue} with you until it's sorted. Please keep it civil, and we'll get there.
+```
+
+### More emails
+
 ```template
 Subject: Re: {issue}
 
@@ -146,20 +139,10 @@ If it's still not right on your end, reply here and we'll take another look.
 
 ## Apologies
 
-Use these when you made a mistake. A good apology is short and specific. Name the mistake, say sorry once, fix it, and don't add "if you were offended" or "any inconvenience". If the mistake cost them money, say what you'll do about the money.
-
 ### Chat
 
 ```template
 That was our mistake, and I'm sorry. {fix}.
-```
-
-```template
-Sorry, I gave you the wrong answer earlier. The right one is {answer}. Thanks for checking.
-```
-
-```template
-Sorry about the wait, {name}. We were short on people today. Here's the answer to your question:
 ```
 
 ### Email
@@ -178,6 +161,20 @@ You don't need to do anything. If you see anything else that looks off, reply he
 {your name}
 ```
 
+Use these when you made a mistake. A good apology is short and specific. Name the mistake, say sorry once, fix it, and don't add "if you were offended" or "any inconvenience". If the mistake cost them money, say what you'll do about the money.
+
+### More chat replies
+
+```template
+Sorry, I gave you the wrong answer earlier. The right one is {answer}. Thanks for checking.
+```
+
+```template
+Sorry about the wait, {name}. We were short on people today. Here's the answer to your question:
+```
+
+### More emails
+
 ```template
 Subject: Sorry about the outage on {date}
 
@@ -194,20 +191,10 @@ Sorry for the trouble.
 
 ## Escalations
 
-Use these when you need to pass a problem to someone more senior or more technical. The customer's worry is that they'll start from zero, so tell them they won't. Then leave your teammate a note with what's wrong, what you tried and what you promised.
-
 ### Chat
 
 ```template
 I want to get this right, so I'm bringing in {teammate}, who looks after {area}. I've told them everything, so you won't have to repeat it. They'll reply here by {time}.
-```
-
-```template
-This needs someone with access I don't have. I've passed it to {teammate} and marked it urgent. I'll stay on the chat until they pick it up.
-```
-
-```template
-Hi {name}, I'm {your name}. {teammate} filled me in on {issue}. I'm looking at it now.
 ```
 
 ### Email
@@ -226,6 +213,20 @@ Thanks for your patience with this.
 {your name}
 ```
 
+Use these when you need to pass a problem to someone more senior or more technical. The customer's worry is that they'll start from zero, so tell them they won't. Then leave your teammate a note with what's wrong, what you tried and what you promised.
+
+### More chat replies
+
+```template
+This needs someone with access I don't have. I've passed it to {teammate} and marked it urgent. I'll stay on the chat until they pick it up.
+```
+
+```template
+Hi {name}, I'm {your name}. {teammate} filled me in on {issue}. I'm looking at it now.
+```
+
+### More emails
+
 ```template
 Subject: I'm taking over {issue}
 
@@ -240,35 +241,13 @@ I'm {your name}, and I look after {area}. {teammate} told me about {issue} and I
 
 ## Follow-ups
 
-Use these after you fixed something, or when you promised an update. A follow-up that arrives before the customer asks is the cheapest way to earn trust in support. Send it even when the news is "no news yet".
-
 ### Chat
 
 ```template
 Hi {name}, just checking in about {issue}. Is everything sorted on your end?
 ```
 
-```template
-Quick update, I'm still working on {issue}. Nothing for you to do yet. Next update by {time}.
-```
-
-```template
-Good news, I've taken care of {issue} on our side. Does that sort it for you?
-```
-
 ### Email
-
-```template
-Subject: Update on {issue}
-
-Hi {name},
-
-A quick update, as promised. {status}.
-
-Next, I'll {next step}. I'll write again by {time}.
-
-{your name}
-```
 
 ```template
 Subject: Is {issue} sorted?
@@ -278,6 +257,32 @@ Hi {name},
 I wanted to check in about {issue}. Is everything sorted on your end?
 
 If it is, no need to reply. If it isn't, answer this email and we'll pick it up again.
+
+{your name}
+```
+
+Use these after you fixed something, or when you promised an update. A follow-up that arrives before the customer asks is the cheapest way to earn trust in support. Send it even when the news is "no news yet".
+
+### More chat replies
+
+```template
+Quick update, I'm still working on {issue}. Nothing for you to do yet. Next update by {time}.
+```
+
+```template
+Good news, I've taken care of {issue} on our side. Does that sort it for you?
+```
+
+### More emails
+
+```template
+Subject: Update on {issue}
+
+Hi {name},
+
+A quick update, as promised. {status}.
+
+Next, I'll {next step}. I'll write again by {time}.
 
 {your name}
 ```
@@ -294,6 +299,19 @@ Thanks for reporting it. Your steps made it much faster to find.
 {your name}
 ```
 
+![Blank message cards laid out on a chart table with a compass, and a sailboat outside the porthole](/img/illustrations/response-templates.webp)
+
+## How to answer a complaint
+
+The same four steps work for almost every complaint, in chat or by email.
+
+1. Say what went wrong, in their words, so they know you read it.
+2. Own your part. If it was your mistake, say so. If it wasn't, don't blame them either.
+3. Say what you'll do, and when.
+4. Do it, then tell them it's done.
+
+Skip "We value your feedback" and "We apologize for any inconvenience". They read as a form letter, and the customer stops reading there.
+
 ## Chat or email
 
 Chat replies should be two or three sentences. The customer is waiting with the window open, so get to the point and send. If the answer is long, send it in two or three short messages, not one wall of text.
@@ -301,6 +319,8 @@ Chat replies should be two or three sentences. The customer is waiting with the 
 Email has room for the whole story, so say what happened, what you did and what happens next. Put the most useful line first, because people read the first two lines in their inbox and decide from there.
 
 In Dinghy, a chat and its emails are the same conversation. If your server sends mail and a visitor left their email, Dinghy emails them the replies they haven't read yet, so the chat version still reaches them. With [replies by email](/docs/self-hosting#replies-by-email) set up, they can answer from their inbox, right into the same conversation. Your team can store the versions you use most as [saved replies](/docs/operator-guide#saved-replies) and insert them by typing **/** in the reply box.
+
+For short everyday replies, see the [canned responses](/templates/canned-responses).
 
 ## Questions people ask
 

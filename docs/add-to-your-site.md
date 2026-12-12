@@ -1,6 +1,6 @@
 # Add the chat to your website
 
-![The chat widget, open on a website](media/widget.png)
+[Add the tag](#add-the-tag) and [test a message both ways](#test-a-message-both-ways). If you use a site builder or a framework, [find the installation guide](https://dinghy.chat/guides/) for your site.
 
 ## Add the tag
 
@@ -14,9 +14,26 @@ Put it before the closing `</body>` tag, on every page that should have the chat
 
 Then add your website under **Allowed sites** in **Settings > Install**, with one origin on each line. An origin has the scheme and the host and no path, such as `https://www.example.com`. The chat does not work on a site that is not on this list. This includes `www` and the bare domain, which are two different origins.
 
-The tag is safe to publish. The key in it only names your workspace. The tag loads a small script of under 4 KB, and the full chat loads only when a visitor opens it, comes back to a chat, or has an [outbound message](outbound-messages.md) waiting.
+The tag's key is public and identifies your workspace. The loader is under 4 KB. The full chat loads when a visitor opens it, returns to a chat, has an [outbound message](outbound-messages.md) waiting or your page identifies them.
 
 Put the chat on your own site, not on a page served from the same address as Dinghy. The chat does not work there, because a browser does not send an origin for a request to its own address.
+
+## Test a message both ways
+
+1. Publish your page and open it in a private window.
+2. Select the chat button. Send “Can you see this?”
+3. In the operator app, [open the conversation](operator-guide.md#answer-a-chat) and reply “Yes”.
+4. Look for “Yes” in the private window without reloading the page.
+
+If the button is missing or the message says **Not sent**, [check the widget](troubleshooting.md#the-chat-widget).
+
+![The chat widget, open on a website](media/widget.png)
+
+## Optional steps
+
+- **Appearance**. [Change colors and position](#change-how-it-looks), [use your own button](#use-your-own-button) or [change the words](#change-the-chats-words).
+- **Signed-in users**. [Show who is chatting](#show-who-is-chatting) and clear the chat on sign-out.
+- **Reference**. [Widget calls](#control-it-from-your-page), [events](#listen-to-events), [Content Security Policy](#if-your-site-has-a-content-security-policy) and [visitor data](#what-operators-see-about-a-visitor).
 
 ## Change how it looks
 

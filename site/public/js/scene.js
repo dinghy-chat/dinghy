@@ -1,7 +1,6 @@
 import { Boat } from "./boat.js";
-import { drawShoreline, drawSunPath } from "./hero.js";
 import { animateWhileVisible, onWidthChange, reducedMotion } from "./motion.js";
-import { STILL_MOMENT, Water } from "./water.js";
+import { drawShoreline, drawSunPath, STILL_MOMENT, Water } from "./water.js";
 
 const SMALL_WIDTH = 700;
 

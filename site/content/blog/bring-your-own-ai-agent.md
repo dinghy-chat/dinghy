@@ -3,7 +3,8 @@ title: Bring your own AI agent to your live chat | Dinghy
 nav: Bring your own AI agent
 description: Dinghy has no AI of its own and no AI fee. Your own agent connects through MCP or the API, writes drafts first, and hands chats to your team.
 date: 2026-11-08
-updated: 2026-11-22
+updated: 2026-12-12
+topic: Choose a setup
 order: 2
 card: Your agent drafts, your team sends, the price stays flat
 image: bring-your-own-ai-agent
@@ -15,18 +16,16 @@ Connect your own bot to Dinghy and it starts in **Drafts only**. It writes a rep
 
 Dinghy Cloud is $9 a month per workspace for up to five people. We don't charge per AI reply. If your bot uses a paid model, you'll still pay that provider.
 
-## Your agent connects through MCP or the API
+## <span id="your-agent-connects-through-mcp-or-the-api">From a question to a handoff</span>
 
-Dinghy has an MCP server at `/v1/mcp` and an HTTP API. Claude Code, Cursor and other clients that support remote MCP can connect with OAuth. You approve it on Dinghy's consent page, pick a workspace and an access level, and it never sees your password. A bot on a server uses an API key instead.
+A customer asks, “Can I return this jacket? It arrived damaged.”
 
-![A laptop agent connects through MCP after a consent page, a server bot connects with an API key, and both reach the conversations, saved replies and internal notes in a Dinghy workspace.](/img/illustrations/bring-your-own-ai-agent-connect.webp)
+1. Your agent reads your saved returns policy. It drafts “You can return items within 30 days.”
+2. Your teammate selects **Ask to change** and asks the agent to cover damaged deliveries. The agent revises its draft.
+3. Your teammate checks the policy and sends “I’m sorry it arrived damaged. Can you send a photo and your order number?”
+4. The customer requests a refund. The agent hands the chat to a person with a note about the damage and the order number.
 
-With that, an agent can:
-
-- Read conversations, the visitor's details and the pages they saw.
-- Look up your team's saved replies, so it answers with your facts and your words.
-- Reply, or write an internal note only your team sees.
-- With Full access, install the chat on your site and check it loads. The [Claude Code guide](/guides/claude-code) shows how.
+Only the approved reply reaches the customer. To set this up, [connect your agent](/docs/agents#connect) or [follow the Claude Code guide](/guides/claude-code).
 
 ## Drafts first
 

@@ -1,6 +1,6 @@
 import { Boat } from "./boat.js";
 import { animateWhileVisible, onWidthChange, reducedMotion, sleeperFor } from "./motion.js";
-import { CREAM, FAR, MIDDLE, NEAR, STILL_MOMENT, Water } from "./water.js";
+import { drawShoreline, drawSunPath, CREAM, FAR, MIDDLE, NEAR, STILL_MOMENT, Water } from "./water.js";
 
 const LAYERS = [
   { level: 0.34, swell: 3, ...FAR },
@@ -96,21 +96,6 @@ function typingDots() {
   return dots;
 }
 
-export function drawSunPath(water, sunX, t) {
-  const { back } = water;
-  back.fillStyle = CREAM;
-  for (let i = 0; i < 7; i++) {
-    const y = water.surfaceY(sunX, 0, t) + 7 + i * 5.5;
-    if (y >= water.height) continue;
-    const width = (46 - i * 3) * (0.65 + 0.35 * Math.sin(t * 1.8 + i * 1.7));
-    back.globalAlpha = 0.75 - i * 0.08;
-    back.beginPath();
-    back.roundRect(sunX - width / 2 + Math.sin(t + i) * 8, y, width, 2.5, 2);
-    back.fill();
-  }
-  back.globalAlpha = 1;
-}
-
 function drawWake(water, boat, strength, t) {
   const { back } = water;
   const behind = -boat.direction;
@@ -159,19 +144,6 @@ class Spray {
     context.globalAlpha = 1;
     this.drops = this.drops.filter((drop) => drop.life > 0);
   }
-}
-
-export function drawShoreline(water, t) {
-  const { front, width, height } = water;
-  front.fillStyle = "#fff";
-  front.beginPath();
-  front.moveTo(-8, height);
-  for (let x = -8; x <= width + 8; x += 8) {
-    front.lineTo(x, height - 9 + 2.4 * Math.sin(x * 0.018 + t * 0.45));
-  }
-  front.lineTo(width + 8, height);
-  front.closePath();
-  front.fill();
 }
 
 function followPointer(hero, host, ripples) {

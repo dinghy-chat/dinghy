@@ -1,0 +1,662 @@
+/* Docs: a band or the install hero, then the pages, the doc and its sections in three columns. */
+.docs-grid {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr) 212px;
+  gap: 0 clamp(40px, 4.4vw, 72px);
+}
+
+.docs-band {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding-top: clamp(36px, 4.4vw, 64px);
+  background: var(--yellow);
+}
+
+.docs-band-text {
+  position: relative;
+  z-index: 2;
+  grid-column: 1 / -1;
+}
+
+.docs-band h1 {
+  font-size: clamp(38px, 4.4vw, 62px);
+  text-wrap: balance;
+}
+
+.docs-band .lede {
+  max-width: 34em;
+  margin: 16px 0 0;
+  text-wrap: pretty;
+}
+
+.docs-water {
+  height: 104px;
+  margin-top: clamp(4px, 1vw, 12px);
+  pointer-events: none;
+}
+
+.docs-water::after {
+  background-position: 0 91px, 0 75px, 0 48px, 0 25px;
+}
+
+.docs-water::before {
+  left: 62%;
+  top: 54%;
+  width: 58px;
+}
+
+@media (width < 700px) {
+  .docs-water::before { width: 44px; }
+  .hero-water::before { width: 104px; }
+  .lost-water::before { width: 92px; }
+}
+
+/* Shared spacing for docs, articles and collections. */
+.docs-body,
+.legal-body,
+.story {
+  --section-gap: clamp(32px, 4vw, 52px);
+  --section-inset: clamp(18px, 2vw, 24px);
+  --card-radius: 18px;
+  padding-block: clamp(36px, 4.4vw, 60px) clamp(64px, 7vw, 104px);
+}
+
+.doc.legal-doc .doc-table {
+  border: 0;
+  border-radius: var(--card-radius);
+  background: #fff;
+  box-shadow: inset 0 0 0 1.5px var(--line), 0 1px 2px rgb(11 34 57 / .04), 0 10px 28px rgb(11 34 57 / .06);
+}
+
+.doc.legal-doc th {
+  padding: 14px 18px;
+  background: var(--fog);
+  color: var(--mute);
+  font: 700 12.5px/1.3 var(--body);
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  vertical-align: bottom;
+}
+
+.doc.legal-doc th:first-child {
+  border-top-left-radius: 18px;
+}
+
+.doc.legal-doc th:last-child {
+  border-top-right-radius: 18px;
+}
+
+.doc.legal-doc td {
+  padding: 15px 18px;
+}
+
+.doc.legal-doc td:first-child {
+  width: auto;
+  color: var(--navy);
+  font-weight: 650;
+}
+
+.doc.legal-doc tbody tr:last-child td:first-child {
+  border-bottom-left-radius: 18px;
+}
+
+.doc.legal-doc tbody tr:last-child td:last-child {
+  border-bottom-right-radius: 18px;
+}
+
+.docs-body {
+  align-items: start;
+}
+
+/* The list of pages */
+.docs-side,
+.docs-toc {
+  position: sticky;
+  top: calc(var(--header-height) + 28px);
+  max-height: calc(100dvh - var(--header-height) - 56px);
+  overflow-y: auto;
+  /* A short window still scrolls them, without the page's navy scrollbar beside the links. */
+  scrollbar-width: none;
+}
+
+.docs-side::-webkit-scrollbar,
+.docs-toc::-webkit-scrollbar {
+  display: none;
+}
+
+.docs-group {
+  margin: 26px 0 8px 12px;
+  color: var(--mute);
+  font: 700 12.5px/1 var(--body);
+  letter-spacing: .07em;
+  text-transform: uppercase;
+}
+
+.docs-side ul,
+.docs-menu ul {
+  display: grid;
+  gap: 2px;
+}
+
+.docs-side a,
+.docs-menu ul a {
+  display: block;
+  padding: 9px 12px;
+  border-radius: 10px;
+  color: var(--text);
+  font: 500 15.5px/1.3 var(--body);
+  text-decoration: none;
+  transition: background .1s, color .1s;
+}
+
+.docs-side a:hover,
+.docs-menu ul a:hover {
+  background: var(--fog);
+  color: var(--navy);
+}
+
+.docs-side a[aria-current="page"],
+.docs-menu ul a[aria-current="page"] {
+  background: var(--tile-yellow);
+  color: var(--navy);
+  font-weight: 700;
+}
+
+.docs-menu {
+  display: none;
+  margin-bottom: 24px;
+  border-radius: var(--card-radius);
+  background: #fff;
+  box-shadow: inset 0 0 0 1.5px var(--line);
+}
+
+.docs-menu summary {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  min-height: 56px;
+  padding: 0 16px;
+  color: var(--navy);
+  cursor: pointer;
+  list-style: none;
+}
+
+.docs-menu summary::-webkit-details-marker {
+  display: none;
+}
+
+.docs-menu-label {
+  flex: none;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: var(--yellow);
+  font: 700 12px/1 var(--body);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+
+.docs-menu summary b {
+  min-width: 0;
+  overflow: hidden;
+  font: 650 16px/1.2 var(--body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.docs-menu summary svg {
+  flex: none;
+  margin-left: auto;
+  transition: transform .2s;
+}
+
+.docs-menu[open] summary svg {
+  transform: rotate(180deg);
+}
+
+.docs-menu nav {
+  padding: 8px 8px 12px;
+  border-top: 1.5px solid var(--line);
+}
+
+/* On this page */
+.docs-toc .docs-group {
+  margin: 4px 0 14px;
+}
+
+.docs-toc a {
+  display: block;
+  padding: 6px 0;
+  color: var(--mute);
+  font-size: 14.5px;
+  line-height: 1.35;
+  text-decoration: none;
+  transition: color .1s;
+}
+
+.docs-toc a:hover {
+  color: var(--navy);
+}
+
+.docs-toc a.is-current {
+  color: var(--blue-deep);
+  font-weight: 650;
+}
+
+/* The doc */
+.doc {
+  color: var(--text);
+  font-size: 18px;
+  line-height: 1.7;
+}
+
+.doc > * + * {
+  margin-top: 18px;
+}
+
+/* The mobile contents menu precedes the article text even when hidden. */
+.doc > :first-child,
+.docs-body .contents:first-child + * {
+  margin-top: 0;
+}
+
+.doc h2,
+.story-next,
+.doc-next {
+  margin-top: var(--section-gap);
+  padding-top: var(--section-inset);
+  border-top: 1.5px solid var(--line);
+}
+
+.doc h2,
+.story-next h2 {
+  font-size: clamp(27px, 2.4vw, 33px);
+  line-height: 1.15;
+  letter-spacing: -.022em;
+}
+
+.doc > h2:first-child,
+.docs-body .contents:first-child + h2 {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.doc h3 {
+  margin-top: clamp(26px, 3vw, 36px);
+  font: 700 21px/1.25 var(--display);
+  letter-spacing: -.012em;
+}
+
+.doc h2 + *,
+.doc h3 + * {
+  margin-top: 14px;
+}
+
+.heading-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.heading-link::after {
+  content: "#";
+  margin-left: .32em;
+  color: var(--blue);
+  opacity: 0;
+  transition: opacity .12s;
+}
+
+.heading-link:hover::after,
+.heading-link:focus-visible::after {
+  opacity: 1;
+}
+
+.doc p a,
+.doc li a,
+.doc td a {
+  color: var(--navy);
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: rgb(31 107 255 / .35);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+  transition: text-decoration-color .1s;
+}
+
+.doc p a:hover,
+.doc li a:hover,
+.doc td a:hover {
+  text-decoration-color: currentColor;
+}
+
+.doc strong {
+  color: var(--navy);
+  font-weight: 700;
+}
+
+.doc :not(pre) > code:not(.code-line) {
+  padding: .12em .38em;
+  border-radius: 6px;
+  background: var(--fog);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--navy);
+  font: 500 .85em/1 var(--mono);
+  white-space: nowrap;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.doc :not(pre) > code.code-long {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.doc ul > li,
+.doc ol > li {
+  position: relative;
+  padding-left: 30px;
+}
+
+.doc li + li {
+  margin-top: 8px;
+}
+
+.doc ul > li::before {
+  content: "";
+  position: absolute;
+  left: 9px;
+  top: .72em;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--blue);
+}
+
+.doc ol {
+  counter-reset: step;
+}
+
+.doc ol > li {
+  counter-increment: step;
+}
+
+.doc ol > li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: .2em;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--tile-blue);
+  color: var(--blue-deep);
+  font: 700 12.5px/1 var(--body);
+}
+
+.doc p:has(> img) {
+  display: grid;
+  place-items: center;
+  margin-block: 28px;
+  padding: clamp(16px, 3vw, 32px);
+  border-radius: 22px;
+  background: var(--tile-blue);
+}
+
+.doc p:has(> img.illustration) {
+  padding: 0;
+  background: none;
+}
+
+.doc img.illustration {
+  width: 100%;
+  max-height: none;
+  border-radius: 18px;
+  box-shadow: none;
+}
+
+.doc img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 440px;
+  border-radius: 14px;
+  box-shadow: 0 2px 4px rgb(11 34 57 / .08), 0 18px 40px rgb(11 34 57 / .16);
+}
+
+.doc-table {
+  margin-block: 24px;
+  overflow-x: auto;
+  border: 1.5px solid var(--line);
+  border-radius: 16px;
+}
+
+.doc table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15.5px;
+  line-height: 1.55;
+}
+
+.doc table:has(th:nth-child(3)) {
+  min-width: 620px;
+}
+
+.doc th {
+  padding: 12px 16px;
+  background: var(--fog);
+  color: var(--navy);
+  font: 700 14px/1.3 var(--body);
+  text-align: left;
+}
+
+.doc td {
+  padding: 13px 16px;
+  border-top: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.doc td:first-child {
+  width: 34%;
+  color: var(--navy);
+}
+
+.doc-code {
+  margin-block: 22px;
+  border-radius: 16px;
+  box-shadow: 0 1px 2px rgb(11 34 57 / .08), 0 12px 28px rgb(11 34 57 / .14);
+}
+
+.doc-code .terminal-bar {
+  height: 42px;
+}
+
+.doc-code .terminal-code {
+  padding: 16px 20px 18px;
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.terminal-plain .terminal-code {
+  overflow-x: auto;
+}
+
+.terminal-plain .terminal-code code {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+}
+
+.terminal-text .terminal-code code {
+  width: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.term-note {
+  color: #8ea3bd;
+  white-space: pre-wrap;
+}
+
+.code-comment {
+  color: #8ea3bd;
+}
+
+.code-keyword {
+  color: #ff9d84;
+}
+
+.code-number {
+  color: #7fe0b8;
+}
+
+.code-key {
+  color: #8fc5ff;
+}
+
+/* The next line of a long command lines up after the prompt, with no prompt of its own. */
+.term-more::before {
+  visibility: hidden;
+}
+
+.code-line .term-line {
+  display: block;
+}
+
+/* The docs home groups links by task. */
+.docs-home .doc > ul > li {
+  padding: 16px 20px 16px 46px;
+  border-radius: var(--card-radius);
+  box-shadow: inset 0 0 0 1.5px var(--line);
+}
+
+.docs-home .doc > ul > li::before {
+  left: 22px;
+  top: 1.62em;
+}
+
+.docs-home .doc > ul > li + li {
+  margin-top: 10px;
+}
+
+@media (max-width: 1200px) {
+  .docs-grid {
+    grid-template-columns: 220px minmax(0, 1fr);
+  }
+
+  .docs-toc {
+    display: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .docs-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .docs-band-text {
+    grid-column: 1;
+  }
+
+  .docs-side {
+    display: none;
+  }
+
+  .docs-menu {
+    display: block;
+  }
+}
+
+@media (max-width: 640px) {
+  /* Phones have no chat boat, so the text sits lower and the water comes closer. */
+  .hero {
+    padding-top: 56px;
+  }
+
+  .hero-water {
+    margin-top: 32px;
+  }
+
+  .hero-water::before {
+    left: 30%;
+    top: 34%;
+    width: 44px;
+  }
+
+  .hero-text h1 {
+    font-size: 7.4vw;
+  }
+
+  .doc :not(pre) > code:not(.code-line) { white-space: normal; overflow-wrap: anywhere; }
+
+  .doc {
+    font-size: 17px;
+    line-height: 1.62;
+  }
+
+  .doc-code .terminal-code {
+    font-size: 13px;
+  }
+
+  .doc table,
+  .doc tbody,
+  .doc tr,
+  .doc td {
+    display: block;
+  }
+
+  .doc table:has(th:nth-child(3)) {
+    min-width: 0;
+  }
+
+  /* Keep the column names available to screen readers when the rows stack. */
+  .doc thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .doc tr {
+    padding: 14px 16px;
+  }
+
+  .doc tr + tr {
+    border-top: 1px solid var(--line);
+  }
+
+  .doc td {
+    padding: 0;
+    border: 0;
+  }
+
+  .doc td:first-child {
+    width: auto;
+    margin-bottom: 6px;
+    font-weight: 700;
+  }
+
+  .doc td + td + td {
+    margin-top: 8px;
+  }
+
+  .doc tr:has(td:nth-child(3)) td + td::before {
+    content: attr(data-label);
+    white-space: normal;
+    display: block;
+    color: var(--mute);
+    font: 700 12px/1.6 var(--body);
+    letter-spacing: .06em;
+    text-transform: uppercase;
+  }
+
+  .docs-water {
+    height: 84px;
+  }
+
+  .docs-water::after {
+    background-position: 0 71px, 0 59px, 0 37px, 0 19px;
+  }
+}

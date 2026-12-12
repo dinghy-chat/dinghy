@@ -3,7 +3,7 @@ title: Drift alternative after the Drift sunset: Dinghy vs Drift
 nav: Dinghy vs Drift
 description: Salesloft shuts Drift down on January 31, 2027 and sends its customers to 1mind. If you only used Drift for website chat, Dinghy is $9 a month for up to 5 people.
 date: 2026-11-27
-updated: 2026-11-27
+updated: 2026-12-12
 priceChecked: 2026-11-27
 order: 13
 card: Drift is being retired. What to do if you only used the chat
@@ -12,11 +12,13 @@ stat: No public price
 
 # Dinghy vs Drift
 
-Drift is shutting down. Salesloft, which owns Drift, [announced a gradual sunset on March 5, 2026](https://www.salesloft.com/company/newsroom/1-mind-partnership) and named 1mind as the successor. Its [Drift sunset FAQ](https://help.salesloft.com/s/article/Drift-Sunset-FAQ) now gives the date. The Drift widget stops working after January 31, 2027, and your access ends then or when your contract ends, whichever comes first.
+If you used Drift for support, Dinghy can take over website chat. If you used it to qualify leads or route buyers to reps, [compare replacements by task](/compare/drift-alternatives).
+
+[Export and switch from Drift](/switch/drift) **before January 31, 2027 or your contract end date, whichever comes first**. After that, the API import stops working for your account. See [Salesloft’s October 26 sunset FAQ](https://help.salesloft.com/s/article/Drift-Sunset-FAQ).
 
 ## Which one fits
 
-If you used Drift as a sales tool, with buyer intent, lead routing to reps and Salesloft cadences, Dinghy won't replace that. Talk to Salesloft about 1mind, or look at another B2B sales chat tool.
+If you used Drift as a sales tool, with buyer intent, lead routing to reps and Salesloft cadences, Dinghy won't replace that. Ask Salesloft how its recommended replacement, 1mind, handles your playbooks.
 
 If you used Drift as plain website chat, so visitors can reach a person on your team, you're paying for a sales platform to do a small job. That's when Dinghy fits. It's a chat widget and a shared inbox for one to five people, at $9 a month, or free on your own server.
 

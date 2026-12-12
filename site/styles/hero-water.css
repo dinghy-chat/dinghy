@@ -1,0 +1,502 @@
+/* Hero */
+.hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  margin-bottom: clamp(68px, 8.6vw, 124px);
+  padding-top: clamp(24px, 3vw, 40px);
+  background: var(--yellow);
+}
+
+.hero-text {
+  position: relative;
+  z-index: 4;
+  padding-inline: var(--gutter);
+  text-align: center;
+}
+
+.hero-text h1 {
+  max-width: 15em;
+  margin-inline: auto;
+  font-size: clamp(36px, 4.6vw, 64px);
+}
+
+.hero-text .lede {
+  margin-top: 14px;
+  font-size: clamp(19px, 1.6vw, 23px);
+}
+
+.hero-text .btn {
+  margin-top: 22px;
+}
+
+.hero-line {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.hero-agent {
+  margin-top: 8px;
+}
+
+/* The whole line copies the agent prompt. A bubble then says what to do with it. */
+.hero-agent-copy {
+  position: relative;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: #2b3f57;
+  font: 400 15px/1 var(--body);
+  cursor: pointer;
+}
+
+.hero-agent-copy:hover {
+  background: rgb(11 34 57 / .08);
+  color: var(--navy);
+}
+
+.hero-agent-icon {
+  display: grid;
+  color: var(--navy);
+}
+
+.hero-agent-icon svg {
+  grid-area: 1 / 1;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.hero-agent-copy .icon-done,
+.hero-agent-copy.is-done .icon-copy {
+  visibility: hidden;
+}
+
+.hero-agent-copy.is-done .icon-done {
+  visibility: visible;
+}
+
+.tip {
+  position: absolute;
+  top: calc(100% + 12px);
+  left: 50%;
+  z-index: 5;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 32px));
+  padding: .6em .85em;
+  border-radius: 1em;
+  background: #fff;
+  color: var(--navy);
+  font: 600 15px/1.3 var(--display);
+  text-align: center;
+  box-shadow: 0 8px 20px rgb(11 34 57 / .16);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, -4px);
+  transition: opacity .2s, transform .2s var(--spring);
+}
+
+.tip::before {
+  content: "";
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  margin-left: -8px;
+  border: 8px solid transparent;
+  border-top: 0;
+  border-bottom-color: #fff;
+}
+
+.hero-agent-copy.is-done .tip,
+.store-soon.is-done .tip {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* A tool's logo set in the lede, before its name. */
+.hero-ai-item {
+  color: var(--navy);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.hero-ai-item svg {
+  width: .9em;
+  height: .9em;
+  margin-right: .25em;
+  vertical-align: -.1em;
+}
+
+/* A competitor's logo set in the headline, sized to the text. */
+.hero-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: .18em;
+}
+
+.hero-brand img {
+  width: .82em;
+  height: .82em;
+  border-radius: .2em;
+}
+
+.sky {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.cloud {
+  position: absolute;
+  display: block;
+  height: auto;
+  animation: cloud-drift 26s ease-in-out infinite alternate;
+}
+
+.cloud-a {
+  left: 4%;
+  top: 34px;
+  width: clamp(90px, 12vw, 190px);
+}
+
+.cloud-b {
+  right: 5%;
+  top: 118px;
+  width: clamp(70px, 9vw, 140px);
+  animation-duration: 34s;
+  animation-direction: alternate-reverse;
+}
+
+.cloud-c {
+  left: 9%;
+  bottom: 262px;
+  width: clamp(50px, 6vw, 96px);
+  opacity: .8;
+  animation-duration: 22s;
+  animation-direction: alternate-reverse;
+}
+
+@keyframes cloud-drift {
+  to {
+    transform: translateX(38px);
+  }
+}
+
+.gull {
+  position: absolute;
+  left: 0;
+  display: block;
+  width: 30px;
+  height: 14px;
+  color: var(--navy);
+  animation: gull-fly 34s linear infinite;
+}
+
+.gull-a {
+  bottom: 270px;
+}
+
+.gull-b {
+  bottom: 228px;
+  width: 22px;
+  animation-duration: 44s;
+  animation-delay: -20s;
+}
+
+.gull path {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: gull-flap .55s ease-in-out infinite alternate;
+}
+
+.gull-b path {
+  animation-duration: .7s;
+}
+
+@keyframes gull-fly {
+  from {
+    transform: translateX(-60px);
+  }
+
+  to {
+    transform: translateX(calc(100vw + 60px));
+  }
+}
+
+@keyframes gull-flap {
+  to {
+    transform: scaleY(.35);
+  }
+}
+
+.hero-water {
+  z-index: 3;
+  height: 150px;
+  margin-top: clamp(70px, 6.4vw, 92px);
+  pointer-events: none;
+}
+
+.sun {
+  position: absolute;
+  right: clamp(28px, 11vw, 220px);
+  bottom: 58px;
+  z-index: 1;
+  width: clamp(96px, 11vw, 150px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--cream);
+}
+
+.sun::before,
+.sun::after {
+  content: "";
+  position: absolute;
+  border-radius: 50%;
+  animation: sun-glow 7s ease-in-out infinite;
+}
+
+.sun::before {
+  inset: calc(-1 * clamp(12px, 1.5vw, 20px));
+  background: rgb(255 248 223 / .42);
+}
+
+.sun::after {
+  inset: calc(-1 * clamp(26px, 3.2vw, 44px));
+  background: rgb(255 248 223 / .2);
+}
+
+@keyframes sun-glow {
+  50% {
+    transform: scale(1.05);
+    opacity: .88;
+  }
+}
+
+/* Water: canvases and boats. Under them, a still CSS wave shows until JS draws, or with JS off. */
+.water {
+  position: relative;
+}
+
+.water canvas {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.water [data-water-back] {
+  z-index: 2;
+}
+
+.water [data-water-front] {
+  z-index: 4;
+}
+
+.water-boats {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+}
+
+.water:not(.is-drawn)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background-repeat: repeat-x;
+  background-image:
+    var(--shore, url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='40'%3E%3Cpath d='M0 4C53 0 107 0 160 4S267 8 320 4V40H0Z' fill='%23fff'/%3E%3C/svg%3E")),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='604' height='90' stroke='%233f75d9' stroke-width='2'%3E%3Cpath d='M-2 8C54 6 76 8 130 10S207 15 275 13S368 5 438 4S533 10 604 8h2V90H-2Z' fill='%230f47b4'/%3E%3Cpath d='M131 17q16-3 32 0M431 12q14-3 28 0M478 15q10-2 20 0' opacity='.6' stroke-linecap='round' fill='none'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='580' height='130' stroke='%237fb2ff' stroke-width='2'%3E%3Cpath d='M-2 12C54 13 65 13 120 11S214 4 277 6S369 12 429 7S516 11 580 12h2V130H-2Z' fill='%232f7dff'/%3E%3Cpath d='M26 23q8-2 16 0M55 22q13-3 26 0M193 25q18-3 36 0M374 19q13-3 26 0M473 23q17-3 34 0' opacity='.6' stroke-linecap='round' fill='none'/%3E%3C/svg%3E"),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='592' height='130' stroke='%23c2e0ff' stroke-width='2'%3E%3Cpath d='M-2 6C70 11 111 10 166 8S251 10 326 5S435 1 477 3S543 3 592 6h2V130H-2Z' fill='%238fc5ff'/%3E%3Cpath d='M143 19q13-3 26 0M331 14q8-3 16 0M376 14q18-3 36 0M422 10q8-2 16 0' opacity='.6' stroke-linecap='round' fill='none'/%3E%3C/svg%3E");
+}
+
+/* The animated boats have no position until the first canvas frame. */
+.water:not(.is-drawn) .water-boats {
+  visibility: hidden;
+}
+
+.water:not(.is-drawn, .price-sea)::before {
+  content: "";
+}
+
+.water::before {
+  position: absolute;
+  z-index: 3;
+  aspect-ratio: 140 / 120;
+  transform: translate(-50%, -90%);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 140 120' fill='%230b2239'%3E%3Cellipse cx='70' cy='117' rx='57' ry='3' opacity='.22'/%3E%3Cpath d='M65 22Q40 50 24 74H65z' fill='%23fff8df'/%3E%3Cpath d='M73 12Q112 39 121 74H73z' fill='%23e5352b'/%3E%3Cpath d='M67 4h5v84h-5zM70 74h54v4H70z'/%3E%3Cpath d='M72 5l18 5-18 5z' fill='%231f6bff'/%3E%3Cpath d='M8 85C40 90 100 90 132 80Q122 114 88 114H50Q19 114 8 85z'/%3E%3Cpath d='M10 88Q70 97 130 83M58 100h1m15 0h1m15 0h1' stroke='%23fff8df' stroke-width='5' stroke-linecap='round' fill='none'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.hero-water::after {
+  background-position: 0 137px, 0 112px, 0 74px, 0 45px;
+}
+
+.hero-water::before {
+  left: max(12%, 148px);
+  top: 55%;
+  width: 138px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-water::before { left: 50%; }
+}
+
+.footer-water::after {
+  --shore: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='40'%3E%3Cpath d='M0 4C53 0 107 0 160 4S267 8 320 4V40H0Z' fill='%230b2239'/%3E%3C/svg%3E");
+  background-position: left 0 bottom -23px, left 0 bottom -40px, left 0 bottom -46px, left 0 bottom -14px;
+}
+
+.footer-water::before {
+  right: 5%;
+  top: 60%;
+  width: 104px;
+  transform: translateY(-90%);
+}
+
+.boat {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: block;
+  will-change: transform;
+}
+
+.boat-art {
+  display: block;
+  transform-origin: 50% 88%;
+  will-change: transform;
+}
+
+.boat svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.boat.is-reversed svg {
+  transform: scaleX(-1);
+}
+
+.sail-main {
+  transform-box: fill-box;
+  transform-origin: 0 100%;
+  animation: sail-main 3.4s ease-in-out infinite alternate;
+}
+
+.sail-jib {
+  transform-box: fill-box;
+  transform-origin: 100% 100%;
+  animation: sail-jib 3s ease-in-out infinite alternate;
+}
+
+.pennant {
+  transform-box: fill-box;
+  transform-origin: 0 50%;
+  animation: pennant .42s ease-in-out infinite alternate;
+}
+
+@keyframes sail-main {
+  to {
+    transform: scaleX(1.06) skewY(-1deg);
+  }
+}
+
+@keyframes sail-jib {
+  to {
+    transform: scaleX(1.05) skewY(1deg);
+  }
+}
+
+@keyframes pennant {
+  to {
+    transform: skewY(13deg) scaleX(.9);
+  }
+}
+
+.bubble {
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  width: max-content;
+  max-width: 300px;
+  margin-bottom: 6px;
+  padding: .6em .85em;
+  border-radius: 1em;
+  background: #fff;
+  color: var(--navy);
+  font: 600 clamp(15px, 1.25vw, 18px)/1.2 var(--display);
+  box-shadow: 0 8px 20px rgb(11 34 57 / .16);
+}
+
+.bubble::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  width: 14px;
+  height: 10px;
+  margin-left: -7px;
+  background: inherit;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
+.bubble.is-team {
+  background: var(--navy);
+  color: #fff;
+}
+
+.bubble-line {
+  display: block;
+  font-style: normal;
+  animation: pop .36s var(--spring);
+}
+
+.typing-dots {
+  display: inline-flex;
+  gap: 4px;
+  margin-left: 6px;
+  vertical-align: .1em;
+}
+
+.typing-dots i,
+.dots i {
+  border-radius: 50%;
+  background: currentColor;
+  animation: dot 1s infinite;
+}
+
+.typing-dots i {
+  width: 5px;
+  height: 5px;
+}
+
+.typing-dots i:nth-child(2),
+.dots i:nth-child(2) {
+  animation-delay: .15s;
+}
+
+.typing-dots i:nth-child(3),
+.dots i:nth-child(3) {
+  animation-delay: .3s;
+}
+
+@keyframes dot {
+  30% {
+    transform: translateY(-4px);
+  }
+}

@@ -1,11 +1,12 @@
 ---
 title: Drift alternatives before the January 2027 shutdown | Dinghy
 nav: Drift alternatives
-description: Drift's widget stops working after January 31, 2027. Six replacements, sorted by what you used Drift for, with their prices for a small team.
+description: Drift's widget stops working after January 31, 2027. Seven replacements, sorted by what you used Drift for, with their prices for a small team.
 date: 2026-12-11
+updated: 2026-12-12
 priceChecked: 2026-11-27
 order: 12
-card: Six replacements, by what you used Drift for
+card: Seven replacements, by what you used Drift for
 stat: Jan 31, 2027
 ---
 
@@ -15,26 +16,24 @@ Salesloft is shutting Drift down. Its [Drift sunset FAQ](https://help.salesloft.
 
 ## Which one fits
 
-Pick by what Drift did for you.
-
-- **Sales chat that qualifies leads and books meetings for reps:** 1mind, the successor Salesloft names, or Intercom.
-- **Support chat with a bot that answers first:** Intercom, Tidio or Text (LiveChat).
-- **Plain website chat, so visitors can reach your team:** Dinghy or Crisp.
-- **Chat you host yourself:** Dinghy or Chatwoot.
+- **Sales routing.** Start with [1mind](#1mind) for Salesloft workflows or [Intercom](#intercom) for lead qualification.
+- **Automation.** Compare [Intercom](#intercom), [Tidio](#tidio) and [Text](#text-livechat) for bot replies and handoffs.
+- **Support.** Try [Dinghy](#dinghy) or [Crisp](#crisp) for website chat. [Chatwoot](#chatwoot) adds email and WhatsApp in the same inbox.
+- **Self-hosting.** Compare [Dinghy and Chatwoot](/compare/chatwoot) on your own server.
 
 ## At a glance
 
 | Replacement | Best for | 3 people, a month | Self-host |
 |---|---|---|---|
 | 1mind | Staying with Salesloft's sales workflow | No public price | No |
-| Intercom | An AI agent, product tours and a help center | $57 to $117, plus $0.99 per Fin outcome | No |
+| Intercom | An AI agent, product tours and a help center | $57 to $117 before Fin and product tours | No |
 | Text (LiveChat) | Integrations, routing and reports | $57 to $75 | No |
-| Tidio | A bot and flows for a store or small site | $24 to $29, for 100 conversations | No |
-| Crisp | Chat, email and a knowledge base in one place | $45 | No |
+| Tidio | A bot and flows for a store or small site | $24 to $29 for 100 human chats. With Lyro, $63 to $75 for 100 combined | No |
+| Crisp | Chat and email | $45 on Mini, $95 with a knowledge base | No |
 | Chatwoot | One inbox for chat, email, WhatsApp and more | $57 hosted | Yes, free |
 | Dinghy | Website chat and a shared inbox, at one price | $9 | Yes, free |
 
-Prices are from my [comparison of 1, 3 and 5 person prices](/compare/), checked November 22, 2026, and Intercom on November 27. Neither Salesloft nor 1mind publishes a price.
+Prices are from my [comparison of 1, 3 and 5 person prices](/compare/), checked November 22, 2026, with [Intercom](/compare/intercom-pricing) and [Tidio](/compare/tidio-pricing) figures from November 27. Ranges run from annual billing per month to month-to-month prices. Neither Salesloft nor 1mind publishes a price.
 
 ## 1mind
 
@@ -42,7 +41,7 @@ Salesloft partnered with 1mind and points Drift customers there. If Drift was pa
 
 ## Intercom
 
-Intercom puts Fin, its AI agent, at the center, with a help center, product tours and email. It's per seat: $29 a seat at list price, $19 for new customers on annual billing, plus $0.99 per Fin outcome if you turn it on. See [Intercom pricing](/compare/intercom-pricing).
+Intercom puts Fin, its AI agent, at the center, with a help center, product tours and email. Essential costs $29 per seat per month billed annually, $19 on the limited annual offer or $39 monthly. Fin support outcomes start at $0.99. Tours require an add-on from $99 a month. See [Intercom pricing](/compare/intercom-pricing).
 
 ## Text (LiveChat)
 
@@ -78,4 +77,4 @@ Salesloft names 1mind as Drift's successor for sales chat. For support or plain 
 
 ### Can I keep my Drift conversations?
 
-Only while you still have Drift access. Dinghy imports Drift conversations, private notes and files in **Settings > Import**.
+While you have access, Dinghy imports Drift conversations, private notes and files in **Settings > Import**. If access has ended, [check the offline export options](/switch/drift).

@@ -1,16 +1,54 @@
 ---
-title: A live chat widget for your website, under 4 KB | Dinghy
+title: Live chat for your website with a loader under 4 KB | Dinghy
 nav: Live chat widget
 description: Add live chat with one script tag. The loader is under 4 KB gzipped. Set your own colors and answer from a shared inbox.
 date: 2026-11-08
-updated: 2026-11-22
+updated: 2026-12-12
 order: 2
 card: A loader under 4 KB
 ---
 
-# A live chat widget under 4 KB
+# A live chat widget with a loader under 4 KB
 
 One script tag puts a chat button on your site. Visitors write to you, your team answers from a shared inbox. The tag loads with `async`, so it doesn't block your page.
+
+The loader is under 4 KB gzipped. The full chat downloads separately when needed. [Try both sides of a sample conversation](#demo).
+
+![The Dinghy chat widget, open on a website](/docs/media/widget.png)
+
+Choose the visitor or team view below. This sample sends nothing to support.
+
+<fieldset class="chat-sample" id="demo">
+  <legend class="visually-hidden">Sample conversation. Choose a view.</legend>
+  <div class="sample-tabs">
+    <label><input class="visually-hidden" type="radio" name="view" value="visitor" checked>Visitor view</label>
+    <label><input class="visually-hidden" type="radio" name="view" value="team">Team inbox</label>
+  </div>
+  <div class="sample-window">
+    <div class="sample-head">
+      <img class="visitor-view" src="/img/people/flour-logo.webp" width="36" height="36" alt="">
+      <span class="team-view avatar avatar-head tint-1" aria-hidden="true">MC</span>
+      <b class="visitor-view">Flour &amp; Co</b><b class="team-view">Maya Chen</b>
+      <span>Sample chat</span>
+    </div>
+    <div class="sample-log">
+      <div class="sample-question">
+        <b class="team-view">Maya</b>
+        <p>Do you deliver on Sundays?</p>
+        <div class="sample-shot" role="img" aria-label="Screenshot of the bakery’s delivery calendar with Sunday unavailable">
+          <strong>Choose a delivery day</strong>
+          <span>Fri 11</span><span>Sat 12</span><s>Sun 13</s>
+        </div>
+      </div>
+      <div class="sample-answer">
+        <b><img src="/img/people/ana.webp" width="22" height="22" alt="">Ana</b>
+        <p>Yes, until noon. This Sunday is full, but I can save you a slot next week.</p>
+      </div>
+    </div>
+    <div class="sample-foot visitor-view">Seen by Ana</div>
+    <div class="sample-foot team-view">Assigned to Ana · Replied</div>
+  </div>
+</fieldset>
 
 ## What your visitors get
 
@@ -19,8 +57,6 @@ A small button in the corner. They click it, type a question, and see your answe
 If they leave before you answer, they can leave an email. Your reply goes to their inbox, and they can answer from their mail app, right into the same conversation. On a self-hosted install, that needs a mail server, plus an inbound address for [replies by email](/docs/self-hosting#replies-by-email).
 
 On a phone, the open chat fills the screen.
-
-![The Dinghy chat widget, open on a website](/docs/media/widget.png)
 
 ## What your team gets
 

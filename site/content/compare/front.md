@@ -3,7 +3,7 @@ title: Front alternative for website chat: Dinghy vs Front
 nav: Dinghy vs Front
 description: Front is a shared email inbox from $25 a seat. If you only use Front for website chat, Dinghy is $9 a month for up to 5 people.
 date: 2026-11-27
-updated: 2026-11-27
+updated: 2026-12-12
 priceChecked: 2026-11-27
 order: 14
 card: A shared email inbox, or a small website chat
@@ -12,13 +12,13 @@ stat: $25/seat
 
 # Dinghy vs Front
 
-Front is a shared inbox for email first, with chat, SMS and other channels on top. Dinghy is a website chat with a shared inbox for those chats. They overlap only in the chat part.
+Which channel does your team answer every day? If it’s a shared email address, keep Front for assignments, comments and rules. If visitors mostly use the widget, Dinghy covers website chat for $9 a month for up to five people.
 
 ## Which one fits
 
-Most Front users should stay on Front. If your team handles customer email together, with assignment, comments and rules, Dinghy doesn't do that.
+Three people can keep email in Front Starter for $75 per month on annual billing. Add Dinghy Cloud for $9 and the two inboxes cost **$84 a month**.
 
-Dinghy makes sense if you bought Front only for the chat widget on your website and barely use the email side. Then you're paying per seat for an email tool to run a chat. Dinghy costs $9 a month for up to five people, or nothing on your own server.
+If agents need one queue for both channels, three Front Professional seats cost **$195 a month** on annual billing. Starter supports only one channel type.
 
 ## Price for a small team
 

@@ -1,8 +1,9 @@
 ---
-title: Best free live chat for small business in 2026: 7 options and their limits | Dinghy
+title: 7 free live chat plans for small businesses in 2026 | Dinghy
 nav: Best free live chat
 description: The free live chat plans worth using in 2026, from tawk.to and Freshchat to self-hosted Dinghy, with the limit each free plan hits first.
 date: 2026-12-11
+updated: 2026-12-12
 priceChecked: 2026-11-22
 order: 1
 card: Seven free plans and the limit each one hits first
@@ -16,25 +17,32 @@ I make Dinghy, so weigh my take on it. For the others, I used each vendor's pric
 ## Which one fits
 
 - **Free forever, hosted, and the badge is fine:** tawk.to.
-- **A team of up to 10 on a hosted free plan:** Freshchat.
+- **A team of up to 10 on a hosted plan:** check whether your Freshchat account offers the [Free downgrade](#freshchat).
 - **Two people with a few hundred chats a month:** Chatwoot's Hacker plan.
-- **Under 50 chats a month:** Tidio Free.
-- **Two people and fewer than 100 contacts:** Crisp Free.
+- **Up to 50 chats a month:** Tidio Free.
+- **Two people and up to 100 contacts:** Crisp Free.
 - **No limits, your own data, and you can run a server:** Dinghy or Live Helper Chat, self-hosted.
 
 ## At a glance
 
+### Hosted free plans
+
 | Free plan | People | The limit you hit first | What costs money |
 |---|---|---|---|
-| tawk.to | No per-seat price | "Powered by tawk.to" on your chat | Removing the badge is $29 a month. AI Assist from $29 a month |
-| Freshchat | Up to 10 agents | Free plan features | Paid Freshchat plans, per agent |
+| tawk.to | No per-seat price | tawk.to footer on your chat | Badge removal is $29 a month billed annually or $39 monthly. AI Assist from $29 a month |
+| Freshchat | Up to 10 agents | Check the Free downgrade after the 14-day trial. Reporting and social messaging are on Growth | Growth from $19 per agent a month billed annually |
 | Chatwoot Hacker | 2 agents | 500 conversations a month, 30 days of history, chat only | Startups, per agent |
-| Tidio Free | Not the limit | 50 human conversations a month | Starter, $24 to $29 a month for 100 conversations |
+| Tidio Free | Check the chat count first | 50 human conversations a month | Starter, $24 to $29 a month for 100 conversations |
 | Crisp Free | 2 people | 100 contacts. Visitors can't send screenshots or files | Mini, $45 a month |
-| Dinghy, self-hosted | No limit | You run the server | Nothing. Dinghy Cloud is $9 a month if you'd rather not |
-| Live Helper Chat, self-hosted | No limit | You run the server | Nothing. Paid hosting is optional |
 
-Hosted prices are from my [comparison of 1, 3 and 5 person prices](/compare/), checked November 22, 2026, and the Freshchat plan from [Dinghy vs Freshdesk](/compare/freshdesk). Help Scout's free plan has no live chat, so it's not here.
+### Self-hosted options
+
+| Project | People | What you run | What costs money |
+|---|---|---|---|
+| Dinghy | No seat limit | One Docker image, Postgres and Valkey. The widget shows “Live chat by Dinghy” | Your server. Optional Cloud hosting costs $9 a month for up to 5 people and keeps the badge |
+| Live Helper Chat | No seat limit | PHP with MySQL or MariaDB | Your server or optional paid hosting |
+
+See the [November 2026 price comparison](/compare/) and [tawk.to’s branding charges](/compare/tawk-to), checked December 12. Help Scout Free has no live chat.
 
 ## tawk.to
 
@@ -42,7 +50,7 @@ tawk.to is free with no time limit and makes its money on add-ons: removing its 
 
 ## Freshchat
 
-Freshchat, from Freshworks, has a free plan for up to 10 agents. It suits a team that already uses Freshdesk or wants room to grow on a free plan. See [Dinghy vs Freshdesk](/compare/freshdesk).
+Freshworks [describes a free plan for up to 10 agents](https://www.freshworks.com/products/what-is-freshchat/). On December 12, 2026, its [price list](https://www.freshworks.com/live-chat-software/pricing/) started at Growth. Its [November 16 instructions](https://crmsupport.freshworks.com/support/solutions/articles/50000004520-how-to-get-freshchat-for-free) explain how to downgrade after the 14-day trial. Check **Plans and Billing** for Free and review which features you’ll lose before switching.
 
 ## Chatwoot Hacker
 
@@ -68,13 +76,13 @@ Live Helper Chat is an Apache-licensed PHP live chat with bots, voice, video and
 
 ## How to choose
 
-Start with your volume. Under 50 chats a month, almost any free plan works. Past a few hundred, or past two people, the hosted free plans run out, and you're choosing between tawk.to and its add-ons, a bigger free plan (Freshchat), a paid plan, or running it yourself.
+Count both agents and chats. Three people rule out Crisp Free and Chatwoot Hacker. More than 50 human conversations rule out Tidio Free. If you have both constraints, check tawk.to, verify your Freshchat offer or compare the cost of running your own server.
 
 ## Questions
 
 ### What is the best free live chat for a small business?
 
-tawk.to, if you're fine with its "Powered by tawk.to" badge. If you want no limits and can run a small server, self-hosted Dinghy is free with every feature.
+tawk.to, if you're fine with its branding. If you want no limits and can run a small server, self-hosted Dinghy is free with every feature.
 
 ### Is there a free live chat with no conversation limit?
 
@@ -82,4 +90,4 @@ tawk.to's pricing page gives no chat limit for its free live chat. Self-hosted D
 
 ### Which free live chat allows the most agents?
 
-On a hosted plan, Freshchat, with up to 10 agents. Self-hosted Dinghy and Live Helper Chat have no agent limit.
+tawk.to has no per-seat charge. Freshworks describes up to 10 agents on Free where available. Self-hosted Dinghy and Live Helper Chat have no agent limit.

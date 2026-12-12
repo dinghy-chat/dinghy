@@ -3,6 +3,8 @@ title: Live chat widget not loading in Russia? A proxy fix | Dinghy
 nav: Live chat widget blocked in Russia
 description: A Dinghy chat widget stalled after 7 KB on a home connection in Russia. What researchers have measured about the block, and the nginx proxy that got the chat working.
 date: 2026-12-03
+updated: 2026-12-12
+topic: Build and self-host
 order: 7
 card: A chat widget stalled after 7 KB. Here's the nginx setup that worked
 image: live-chat-blocked-in-russia
@@ -14,7 +16,7 @@ On a customer's home connection in Russia, our widget script stopped downloading
 
 We put the same files behind Amazon CloudFront, and they stalled the same way. From servers in Russian data centers, they downloaded in full. On the same home connection, files from large, well-known CDNs also loaded in full.
 
-The customer then set up a small nginx proxy on their own subdomain and pointed the widget at it. The chat loaded on the same home connection. This post covers what others have measured about the block, and the setup that worked.
+The customer then set up a small nginx proxy on their own subdomain and pointed the widget at it. The chat loaded on the same home connection. [Skip to the proxy setup](#the-proxy-setup) or [check its limits](#what-it-does-not-fix).
 
 ## What others measured
 
