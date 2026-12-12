@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.80.0] - 2026-12-12
+
 ### Changed
 
 - The pricing page shows Cloud and self-hosting side by side. Open a question for details about billing, storage or team limits.
@@ -1146,7 +1148,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.79.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.80.0...HEAD
+[0.80.0]: https://github.com/dinghy-chat/dinghy/compare/v0.79.0...v0.80.0
 [0.79.0]: https://github.com/dinghy-chat/dinghy/compare/v0.78.0...v0.79.0
 [0.78.0]: https://github.com/dinghy-chat/dinghy/compare/v0.77.0...v0.78.0
 [0.77.0]: https://github.com/dinghy-chat/dinghy/compare/v0.76.0...v0.77.0
