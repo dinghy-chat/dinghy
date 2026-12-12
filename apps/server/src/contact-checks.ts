@@ -176,8 +176,16 @@ export async function appendVisitorReply(
   limits?: Reply[5],
 ) {
   await lockVisitors(tx, workspaceId, [author.visitorId]);
-  const appended = await appendVisitorMessage(tx, workspaceId, author, input, answering, limits);
-  if (appended.created) await recheckCampaigns(tx, workspaceId, author.visitorId, CHAT_FIELDS);
+  const { visitorChecks, ...appended } = await appendVisitorMessage(
+    tx,
+    workspaceId,
+    author,
+    input,
+    answering,
+    limits,
+  );
+  if (visitorChecks?.campaigns)
+    await recheckCampaigns(tx, workspaceId, author.visitorId, CHAT_FIELDS);
   return appended;
 }
 

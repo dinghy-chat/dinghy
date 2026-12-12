@@ -350,8 +350,16 @@ await new Promise<void>((resolve) => {
   );
 });
 await imagesFinished;
-// Let the last deliveries arrive.
-await new Promise((resolve) => setTimeout(resolve, 3000));
+// A send can still be waiting for its workspace turn after the three-second delivery window.
+// Let the responses settle first, with a bound so a stuck server still reports unfinished sends.
+const RESPONSE_WAIT_MS = 10_000;
+const DELIVERY_WAIT_MS = 3000;
+const CHECK_MS = 50;
+const deadline = Date.now() + RESPONSE_WAIT_MS;
+while (sent + failed < sequence && Date.now() < deadline) {
+  await new Promise((resolve) => setTimeout(resolve, CHECK_MS));
+}
+await new Promise((resolve) => setTimeout(resolve, DELIVERY_WAIT_MS));
 
 const delivered = [...latencies].sort((a, b) => a - b);
 const toOperators: number[] = [];

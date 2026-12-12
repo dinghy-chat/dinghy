@@ -287,7 +287,7 @@ export async function appendVisitorMessage(
     { ...input, ...(button !== undefined && { body: button.label, button }) },
     limits,
   );
-  if (appended.created) {
+  if (appended.visitorChecks?.outbound) {
     await markAnswered(tx, workspaceId, appended.message.conversationId, pressed?.row.id, button);
   }
   return { ...appended, conversationStarted: appended.conversationStarted || conversationStarted };

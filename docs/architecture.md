@@ -64,7 +64,9 @@ A workspace API key (`dk_...`) names its workspace in the token, so its lookup r
 
 A message and its row in the `event` table commit in one Postgres transaction. The first statement takes the workspace row's lock and increments its event sequence, so the order of the sequence matches the order of commits. A client that holds cursor N can never miss an event below N that commits later.
 
-An edit or a delete keeps the message's row and its `seq`, and writes its own event in the same transaction. The message keeps that event's sequence as its change position, and the widget's stream reads messages by change position, so a visitor's cursor also catches every later edit or delete. The operator app and phone also read by change position. A reply that quotes an edited or deleted message gets its own change position, so its quote updates too.
+While the lock is held, the visitor message insert also checks for drafts, outbound messages and campaign triggers. When none apply, the server can commit without separate queries for those features. When a check finds a row, the feature still applies its own rules in the same transaction.
+
+An edit or a delete keeps the message's row and its `seq`, and writes its own event in the same transaction. The message keeps that event's sequence as its change position, and the widget's stream reads messages by change position, so a visitor's cursor also catches every later edit or delete. The widget reads at most one page plus one extra change per conversation, excluding private notes. It combines these results in change order in the same query, so a merged visitor sees one page across conversations. The operator app and phone also read by change position. A reply that quotes an edited or deleted message gets its own change position, so its quote updates too.
 
 The web inbox loads the newest page first. The server reads the workspace sequence before it reads that page, so a concurrent write can appear twice but cannot fall between the page and its cursor. Older pages use the first message's `seq`. Refreshes use the [change cursor](api.md#read-message-history). The inbox replaces confirmed messages by ID.
 
@@ -108,10 +110,10 @@ A signed-out solo owner whose mailbox is stolen has nobody to warn, so the wait 
 
 Background work lives in Postgres tables, and the worker claims rows with `FOR UPDATE SKIP LOCKED` and a claim that expires. So several workers can run at once, and a crashed worker's rows come back after the claim ends. The loops in `apps/server/src/worker.ts` share the same database pools. A Valkey signal wakes the loop that creates delivery rows. It also checks for work every two seconds when idle.
 
-1. Fan out alerts: turn new visitor messages into one push delivery per operator, for their devices and Telegram chat, and one email delivery.
+1. For up to eight consecutive visitor messages in one workspace, look up eligible operators once. Create a push for each message and operator with a device or Telegram chat. Keep the email limit per operator and conversation, including emails created in this batch. The worker never waits to fill a batch.
 2. Fan out webhooks: turn each event that a workspace's webhooks asked for into one delivery per webhook. An event is flagged for this only when its workspace had an enabled webhook when it committed.
 
-A separate loop sends the claimed deliveries by web push, native push, Telegram, email and webhooks. Each worker sends up to 20 alerts at once. If one workspace occupies 19 slots, the worker keeps the last slot for a different workspace. This also limits a single-workspace install to 19 concurrent alerts per worker. Webhooks have their own slots.
+One loop sends alerts by web push, native push, Telegram and email. Another sends webhooks. Each queue wakes its own sender when new rows commit. Retries that become due while the sender is idle can wait for the next two-second poll. Each worker sends up to 20 alerts at once. If one workspace occupies 19 slots, the worker keeps the last slot for a different workspace. This also limits a single-workspace install to 19 concurrent alerts per worker. Webhooks have their own slots.
 
 Maintenance runs independently, so a slow file store or billing request can delay other maintenance work while alerts continue.
 

@@ -1,16 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { untilWaiting } from "../test/locks.ts";
 import { sendOperatorMessage } from "../test/messages.ts";
 import { type App, createApp } from "./app.ts";
+import { appendVisitorReply } from "./contact-checks.ts";
+import * as schema from "./db/schema.ts";
 import { conversation, event, message, operator, workspace, workspaceMember } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
 import { countWaiting, listConversations } from "./inbox-queries.ts";
 import { deleteMessage } from "./message-changes.ts";
-import { appendMessage, setConversationStatus } from "./messages.ts";
+import { appendMessage, listVisitorMessages, setConversationStatus } from "./messages.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
 const ORIGIN = "https://app.example.com";
@@ -596,6 +599,38 @@ describe("history", () => {
     expect(second.hasMore).toBe(false);
   });
 
+  test("a merged visitor pages changes across both conversations without private notes", async () => {
+    const { token, visitorId } = await newVisitor();
+    const first = (await (await send(token, "one", "First")).json()) as WireMessage;
+    const secondId = randomUUID();
+    await withWorkspace(db, a.id, async (tx) => {
+      await tx.insert(conversation).values({ workspaceId: a.id, visitorId, id: secondId });
+      const reply = (conversationId: string, body: string, note = false) =>
+        appendMessage(
+          tx,
+          a.id,
+          { kind: "operator", operatorId: OPERATOR, conversationId },
+          { clientId: randomUUID(), body, note },
+        );
+      await reply(secondId, "Private", true);
+      await reply(secondId, "Another conversation");
+      await reply(first.conversationId, "Original conversation");
+      await deleteMessage(tx, a.id, first.conversationId, first.id, {
+        operatorId: OPERATOR,
+        mayDeleteAnyone: true,
+      });
+    });
+    const page = await history(token, undefined, 2);
+    expect(page.messages.map((row) => row.body)).toEqual([
+      "Another conversation",
+      "Original conversation",
+    ]);
+    expect(page.hasMore).toBe(true);
+    const rest = await history(token, page.cursor, 2);
+    expect(rest.messages.map((row) => [row.id, row.body])).toEqual([[first.id, null]]);
+    expect(rest.hasMore).toBe(false);
+  });
+
   test("a cursor from another feed generation gets a resync", async () => {
     const { token } = await newVisitor();
     await send(token, "g", "m");
@@ -731,4 +766,56 @@ describe("status lines", () => {
     expect(assigned.assignee).toBe(unassigned.assignee);
     expect(assigned.teammate).toBe(unassigned.teammate - 1);
   });
+});
+
+test("an ordinary visitor reply ends with the insert and reads changes in one indexed page", async () => {
+  const { visitorId } = await newVisitor();
+  const queries: { query: string; params: unknown[] }[] = [];
+  const traced = drizzle(database.connect("app").pool, {
+    schema,
+    logger: { logQuery: (query, params) => queries.push({ query, params }) },
+  });
+  for (const body of ["First", "Second"]) {
+    await withWorkspace(traced, a.id, async (tx) => {
+      await appendVisitorReply(
+        tx,
+        a.id,
+        { kind: "visitor", visitorId },
+        { clientId: randomUUID(), body },
+      );
+      // No drafts, outbound messages or campaign triggers need another round trip under the lock.
+      expect(queries.at(-1)?.query).toContain('insert into "message"');
+    });
+  }
+  const first = await withWorkspace(traced, a.id, (tx) =>
+    listVisitorMessages(tx, a.id, visitorId, undefined, 1),
+  );
+  expect(first.hasMore).toBe(true);
+  queries.length = 0;
+  const second = await withWorkspace(traced, a.id, (tx) =>
+    listVisitorMessages(tx, a.id, visitorId, first.cursor, 1),
+  );
+  expect(second.messages.map((row) => row.body)).toEqual(["Second"]);
+  expect(second.hasMore).toBe(false);
+  const reads = queries.filter((one) => one.query.includes('from "message"'));
+  expect(reads).toHaveLength(1);
+  const client = await database.connect("migrator", 1).pool.connect();
+  try {
+    await client.query("begin");
+    // Make Postgres show the indexed plan even for a conversation with two messages.
+    await client.query("set local enable_seqscan = off");
+    await client.query("set local enable_bitmapscan = off");
+    await client.query("set local enable_sort = off");
+    const plan = await client.query<{ "QUERY PLAN": string }>(
+      `explain ${reads[0]?.query}`,
+      reads[0]?.params,
+    );
+    const text = plan.rows.map((row) => row["QUERY PLAN"]).join("\n");
+    expect(text).toContain("conversation_visitor_idx");
+    expect(text).toMatch(/Limit.*\n\s*->\s+Index Scan using message_conversation_change_idx/);
+    expect(text).toMatch(/Index Cond: .*COALESCE\(changed_seq, seq\) >/);
+  } finally {
+    await client.query("rollback");
+    client.release();
+  }
 });

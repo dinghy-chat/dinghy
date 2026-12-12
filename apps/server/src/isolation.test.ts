@@ -14,7 +14,7 @@ import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { pressLinkButton, signedInOperator } from "../test/operators.ts";
 import { readStream } from "../test/sse.ts";
 import { claimDeliveries } from "./alert-queue.ts";
-import { fanOutOne, planDelivery } from "./alerts.ts";
+import { fanOutAlerts, planDelivery } from "./alerts.ts";
 import { type App, createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
 import {
@@ -3455,7 +3455,7 @@ describe("the worker with no row-level security", () => {
         },
       ),
     );
-    while (await fanOutOne(worker, { push: true, telegram: false, email: false }));
+    while (await fanOutAlerts(worker, { push: true, telegram: false, email: false }));
     // Other tests leave due rows too, so this claims until it holds this workspace's row.
     const claimMine = async () => {
       for (;;) {

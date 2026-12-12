@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { Redis } from "iovalkey";
 import { pino } from "pino";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
+import * as schema from "./db/schema.ts";
 import {
   operator,
   pushSubscription,
@@ -71,6 +73,15 @@ async function visitorWrites() {
 }
 
 test("a wake ends the idle worker's wait, so a new alert goes out at once", async () => {
+  let hookClaims = 0;
+  const traced = drizzle(database.connect("worker").pool, {
+    schema,
+    logger: {
+      logQuery(query) {
+        if (query.includes("UPDATE webhook_delivery AS row")) hookClaims++;
+      },
+    },
+  });
   let pushes = 0;
   const push: Push = {
     publicKey: "test",
@@ -83,7 +94,7 @@ test("a wake ends the idle worker's wait, so a new alert goes out at once", asyn
   // would otherwise wait the whole poll.
   const worker = startWorker({
     push,
-    db: workerDb,
+    db: traced,
     appDb: app,
     logger,
     publicUrl: PUBLIC_URL,
@@ -97,6 +108,8 @@ test("a wake ends the idle worker's wait, so a new alert goes out at once", asyn
     expect(pushes).toBe(0);
     worker.wake();
     await until(async () => pushes === 1);
+    // Only the startup check. The new push must not poll for webhooks.
+    expect(hookClaims).toBe(1);
   } finally {
     await worker.stop();
   }

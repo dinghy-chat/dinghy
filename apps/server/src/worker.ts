@@ -12,7 +12,7 @@ import {
 } from "./alert-queue.ts";
 import {
   type AlertPlan,
-  fanOutOne,
+  fanOutAlerts,
   MAX_ATTEMPTS,
   planDelivery,
   pruneOnce,
@@ -245,6 +245,7 @@ export function startWorker({
   // Maintenance, event processing and delivery run independently.
   const fanOutIdle = idleWait(stopping.signal);
   const sendsIdle = idleWait(stopping.signal);
+  const hooksIdle = idleWait(stopping.signal);
 
   const send = async (
     plan: Exclude<AlertPlan, { channel: "later" }>,
@@ -343,17 +344,20 @@ export function startWorker({
     // Claim the last slot separately so a single workspace cannot take all of them.
     const active = free === 1 ? new Set(inFlight.values()) : null;
     const skip = active?.size === 1 ? active.values().next().value : undefined;
-    const rows = await claimDeliveries(db, Math.max(1, free - 1), CLAIM_MS, skip);
+    const limit = Math.max(1, free - 1);
+    const rows = await claimDeliveries(db, limit, CLAIM_MS, skip);
     for (const row of rows) {
       const job: Promise<void> = deliver(row)
         .catch((err) => logger.error({ err, deliveryId: row.id }, "alert could not finish"))
         .finally(() => {
+          // A completion can unblock a claim only if the worker was at capacity, including
+          // when a single workspace held all but the reserved slot.
+          if (inFlight.size >= IN_FLIGHT - 1) sendsIdle.wake();
           inFlight.delete(job);
-          sendsIdle.wake();
         });
       inFlight.set(job, row.workspaceId);
     }
-    return rows.length > 0;
+    return rows.length === limit;
   };
 
   /**
@@ -370,21 +374,22 @@ export function startWorker({
   };
 
   const fanOut = async () => {
-    let busy = false;
-    for (let done = 0; done < FAN_OUT_BATCH && !stopping.signal.aborted; done++) {
-      if (!(await fanOutOne(db, channels))) break;
-      // Each event's alerts go out at once, not after the rest of the batch.
+    // Count events, not transactions, so a burst still gives webhooks their turn.
+    let done = 0;
+    while (done < FAN_OUT_BATCH && !stopping.signal.aborted) {
+      const count = await fanOutAlerts(db, channels, FAN_OUT_BATCH - done);
+      if (count === 0) break;
+      done += count;
       sendsIdle.wake();
-      busy = true;
     }
-    return busy;
+    return done > 0;
   };
 
   const fanOutWebhooks = async () => {
     let busy = false;
     for (let done = 0; done < FAN_OUT_BATCH && !stopping.signal.aborted; done++) {
       if (!(await fanOutWebhooksOne(db))) break;
-      sendsIdle.wake();
+      hooksIdle.wake();
       busy = true;
     }
     return busy;
@@ -409,12 +414,12 @@ export function startWorker({
       const job: Promise<void> = work
         .catch((err) => logger.error({ err, deliveryId: row.id }, "webhook could not finish"))
         .finally(() => {
+          if (hooksInFlight.size === IN_FLIGHT) hooksIdle.wake();
           hooksInFlight.delete(job);
-          sendsIdle.wake();
         });
       hooksInFlight.add(job);
     }
-    return rows.length > 0;
+    return rows.length === free;
   };
 
   // Its Shipmail calls can take minutes, so the sweep goes beside the pass and never holds it.
@@ -507,14 +512,15 @@ export function startWorker({
     }
   })();
 
+  // Alert traffic must not poll the webhook queue for every send, or vice versa.
   const sending = (async () => {
     while (!stopping.signal.aborted) {
-      const alerts = await stage("deliveries", startDeliveries);
-      // A stop during the claim above must not start webhooks, which do not stop with the worker.
-      if (stopping.signal.aborted) break;
-      const hooks = await stage("webhooks", startWebhooks);
-      // A full set of slots waits for a send to finish, which wakes it.
-      if (!alerts && !hooks) await sendsIdle.wait(pollMs);
+      if (!(await stage("deliveries", startDeliveries))) await sendsIdle.wait(pollMs);
+    }
+  })();
+  const sendingHooks = (async () => {
+    while (!stopping.signal.aborted) {
+      if (!(await stage("webhooks", startWebhooks))) await hooksIdle.wait(pollMs);
     }
   })();
 
@@ -540,8 +546,9 @@ export function startWorker({
       stopping.abort(new Error("The worker is stopping"));
       fanOutIdle.wake();
       sendsIdle.wake();
+      hooksIdle.wake();
       await Promise.race([
-        Promise.allSettled([makingDeliveries, running, sending]).then(() =>
+        Promise.allSettled([makingDeliveries, running, sending, sendingHooks]).then(() =>
           Promise.allSettled([...inFlight.keys(), ...hooksInFlight, sweepRun, importing]),
         ),
         delay(STOP_WAIT_MS, undefined, { ref: false }),

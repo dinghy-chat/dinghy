@@ -9,7 +9,7 @@ import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { Redis } from "iovalkey";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { fanOutOne } from "../../apps/server/src/alerts.ts";
+import { fanOutAlerts } from "../../apps/server/src/alerts.ts";
 import { type App, createApp } from "../../apps/server/src/app.ts";
 import { createAuth } from "../../apps/server/src/auth.ts";
 import {
@@ -738,7 +738,7 @@ describe("alerts and analytics", () => {
       .where(eq(workspaceMember.workspaceId, acme.workspaceId));
     await reply(early, acme.cookie, acme.workspaceId, link.customerConversationId, "Question");
     await reply(early, julien.cookie, dinghy.id, link.founderConversationId, "Answer");
-    while (await fanOutOne(workerDb, { push: true, telegram: false, email: true }));
+    while (await fanOutAlerts(workerDb, { push: true, telegram: false, email: true }));
     const deliveries = await owner
       .select()
       .from(alertDelivery)

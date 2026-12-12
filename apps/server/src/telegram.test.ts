@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { signedInOperator } from "../test/operators.ts";
-import { fanOutOne } from "./alerts.ts";
+import { fanOutAlerts } from "./alerts.ts";
 import { type App, createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
 import {
@@ -392,14 +392,14 @@ describe("delivery", () => {
         and(eq(workspaceMember.workspaceId, space.id), eq(workspaceMember.operatorId, operatorId)),
       );
     await visitorWrites("Hello?");
-    while (await fanOutOne(workerDb, { push: false, telegram: true, email: false }));
+    while (await fanOutAlerts(workerDb, { push: false, telegram: true, email: false }));
     expect(await deliveries()).toEqual([]);
   });
 
   test("without the bot, a paired chat does not count", async () => {
     await pair();
     await visitorWrites("Hello?");
-    while (await fanOutOne(workerDb, { push: false, telegram: false, email: false }));
+    while (await fanOutAlerts(workerDb, { push: false, telegram: false, email: false }));
     expect(await deliveries()).toEqual([]);
   });
 });
