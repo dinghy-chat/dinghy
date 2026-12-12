@@ -181,7 +181,11 @@ export function SignedInApp({
   const isThreadOpen = opened !== null;
   const { liveCount, setLiveCount } = useLiveCount(api, page !== "visitors" && !isThreadOpen);
 
-  useInboxRefresh(page === "inbox" && !isThreadOpen && !isOffline && isForeground, refreshInbox);
+  useInboxRefresh(
+    page === "inbox" && !isThreadOpen && !isOffline && isForeground,
+    refreshInbox,
+    hasInbox,
+  );
 
   const checkConnection = useCallback(
     async (showChecking = false) => {
@@ -289,8 +293,7 @@ export function SignedInApp({
 
   const accountDeleted = async () => {
     disposePush();
-    // The account is gone on the server, so the phone leaves it even if its storage fails.
-    await clearSession().catch(() => undefined);
+    await clearSession();
     Alert.alert(t("mobileDeleteAccountDeleted"));
     onSignedOut();
   };

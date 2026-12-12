@@ -167,17 +167,17 @@ const INBOX_REFRESH_MS = 30_000;
 export function useInboxRefresh(
   visible: boolean,
   refreshInbox: (showLoading: boolean) => Promise<void>,
+  hasInbox: boolean,
 ) {
-  // While the list shows, it refreshes every 30 seconds, and at once when the operator comes back
-  // to it from a conversation or from another app. The first load shows its own spinner.
-  const lastInbox = useRef(refreshInbox);
-  const listShown = useRef(false);
+  // The initial load and filter changes have their own request. On return, even a filter
+  // selected while offline needs an immediate refresh.
+  const wasVisible = useRef(visible);
   useEffect(() => {
+    const returning = visible && !wasVisible.current;
+    wasVisible.current = visible;
     if (!visible) return;
-    if (listShown.current && lastInbox.current === refreshInbox) void refreshInbox(false);
-    lastInbox.current = refreshInbox;
-    listShown.current = true;
+    if (returning) void refreshInbox(!hasInbox);
     const timer = setInterval(() => void refreshInbox(false), INBOX_REFRESH_MS);
     return () => clearInterval(timer);
-  }, [visible, refreshInbox]);
+  }, [visible, refreshInbox, hasInbox]);
 }
