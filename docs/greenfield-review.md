@@ -79,7 +79,7 @@ The count still examines the whole workspace. The first page carries one extra c
 
 The [history query](../apps/server/src/message-history.ts) now owns paging in both directions and the change cursor. The [web and phone reader](../apps/operator/src/message-history.ts) replaces messages by ID and orders them by their original position. The web inbox shows each page as it arrives. The phone keeps the previous conversation until all pages arrive.
 
-The [shared test](../apps/server/src/message-actions.test.ts) starts from each client's first request. It interrupts the load between an edit and the updated quote, resumes, deletes the original and checks a stale generation. The [browser test](../tests/e2e/images.spec.ts) also checks a restore during an image refresh. The [phone tests](../apps/mobile/src/inbox-api.test.ts) cover a restore or a switch to an older server during a load.
+The [shared test](../apps/server/test/message-history.ts) starts from each client's first request. It interrupts the load between an edit and the updated quote, resumes, deletes the original and checks a stale generation. The [browser test](../tests/e2e/images.spec.ts) also checks a restore during an image refresh. The [phone tests](../apps/mobile/src/inbox-api.test.ts) cover a restore or a switch to an older server during a load.
 
 ## Remaining work, in order
 

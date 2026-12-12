@@ -25,7 +25,10 @@ export async function readMessageChanges<P extends Page>(
   let position: ForwardPosition = { changesAfter: cursor };
   for (;;) {
     const page = await read(position);
-    const reset = page.sync?.resync ?? "changesAfter" in position;
+    // A newest page without a generation cannot establish which messages survived a restore.
+    const reset =
+      "changesAfter" in position &&
+      (position.changesAfter === "0" || !page.sync || page.sync.resync);
     const last = page.messages.at(-1);
     if (page.hasMore && !last) throw new Error("Missing message page");
     take(page, reset);
@@ -40,7 +43,8 @@ export function mergeMessages<T extends { id: string; seq: bigint | string }>(
   incoming: T[],
 ): T[] {
   if (incoming.length === 0) return current;
-  const byId = new Map(current.map((message) => [message.id, message]));
-  for (const message of incoming) byId.set(message.id, message);
-  return [...byId.values()].sort((a, b) => Number(BigInt(a.seq) - BigInt(b.seq)));
+  const changes = new Map(incoming.map((message) => [message.id, message]));
+  const merged = current.filter((message) => !changes.has(message.id));
+  for (const message of changes.values()) merged.push(message);
+  return merged.sort((a, b) => Number(BigInt(a.seq) - BigInt(b.seq)));
 }
