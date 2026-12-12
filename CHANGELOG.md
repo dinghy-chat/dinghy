@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- The server makes fewer database calls during bursts of visitor messages. The capacity check now reports push delays and counts alerts still waiting for recipients.
+
 ## [0.79.0] - 2026-12-12
 
 ### Added

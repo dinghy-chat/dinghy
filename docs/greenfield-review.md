@@ -83,7 +83,7 @@ The [shared test](../apps/server/test/message-history.ts) starts from each clien
 
 ### Time to the first alert
 
-The [worker](../apps/server/src/worker.ts) used to let one workspace occupy all 20 alert slots. It now reserves the last slot for another workspace when a single workspace holds the other 19. This costs one concurrent send on a single-workspace server. Two busy workspaces can still occupy all 20 slots. The change leaves recipient selection, email limits and fan-out unchanged.
+The [worker](../apps/server/src/worker.ts) used to let one workspace occupy all 20 alert slots. It now reserves the last slot for another workspace when a single workspace holds the other 19. This costs one concurrent send on a single-workspace server. Two busy workspaces can still occupy all 20 slots. The slot change left fan-out unchanged. The later [capacity work](measurements.md#local-chat-and-alert-queues) batches visitor alerts and keeps webhook sends independent.
 
 In the [two-workspace test](../apps/server/src/alert-latency.test.ts), I queued 24 pushes for one workspace on local Postgres. For the timing runs, I held those sends for one second after the other workspace started writing its message. The median time from that write to the push stub was 1,020 ms before the scheduling change and 16 ms after it, over three runs each. The regression test keeps the first workspace blocked until the second reaches the stub.
 

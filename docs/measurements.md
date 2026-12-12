@@ -46,6 +46,36 @@ DOCKER_HOST=ssh://root@<server> CAPACITY_HOST=<server> \
 
 The nightly job runs `scripts/capacity-check.sh <image> 1000 20 60 1` on a GitHub runner. The services' limits total 4 GB. It fails if a send or an upload fails, a message or an alert is lost, or a service reaches its limit and is killed.
 
+## Local chat and alert queues
+
+On 2026-12-12 we compared 0.79.0 (`d5c9af5`) with the updated server (`30c58df`). Each run opened 1,000 visitor streams in one workspace. For 30 seconds the visitors sent text messages in turn. Each accepted message went back to its sender and triggered one encrypted push to a local stand-in. The runs excluded TLS, operator streams, uploads and email.
+
+| Server | Requested/s | Accepted | HTTP 503 | Chat p50 ms | Chat p99 ms | Push p99 ms | Sequence update mean ms | Peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.79.0 | 50 | 1,493 | 0 | 37 | 230 | 186 | 6.67 | 386 |
+| Updated | 50 | 1,492 | 0 | 31 | 171 | 195 | 3.15 | 380 |
+| 0.79.0 A | 100 | 2,096 | 881 | 5,049 | 5,139 | 189 | 21.63 | 409 |
+| Updated A | 100 | 2,976 | 0 | 3,174 | 3,412 | 164 | 10.34 | 414 |
+| 0.79.0 B | 100 | 1,818 | 1,149 | 5,063 | 5,157 | 267 | 23.66 | 426 |
+| Updated B | 100 | 2,977 | 0 | 3,128 | 4,825 | 176 | 10.06 | 419 |
+
+Chat time starts when the visitor sends the request and ends when the visitor receives the message over the stream. Push time starts at the event’s database timestamp and ends when the worker records a successful send. It excludes time waiting for a database connection and does not measure receipt on a device. Both percentiles cover successful deliveries only.
+
+At 50 requested sends per second, both versions delivered every message. The updated server reduced the chat p99 from 230 to 171 ms. Push p99 increased from 186 to 195 ms. At 100 requested sends per second, 0.79.0 rejected 2,030 of 5,944 attempts. The update delivered all 5,953 attempts across two runs. Median chat delivery still exceeded three seconds in both. All accepted sends in the six runs reached the visitor and produced a push. No alerts were pending at the end of any run. The high-load runs still show a queue, so these results do not raise the recommended rate.
+
+The workspace sequence update accounted for the most total SQL execution time. Its mean includes execution and row lock waits. The lock keeps commits in cursor order. While holding it, a visitor write now checks for follow-up work in the insert. The widget reads one page of changes in a single query. During a burst the worker can share the operator lookup across eight messages.
+
+The machine was a shared Ryzen 7 255 host. The full install and push stand-in shared two logical CPUs with the usual 4 GB total memory limit. The generator used four different logical CPUs. We used fresh volumes per run and enabled `pg_stat_statements` with `track = all`, resetting it after setup. Run A tested the release first. Run B tested the update first. We ran the 50 sends/s pair between A and B. The timer and host load affect the number of attempted sends. Use the CX23 results above for sizing.
+
+To repeat the workload, build both images and run the updated check against each one. The script sets the memory limits. For the same CPU allocation, pin all four Compose services to CPUs 4 and 5 and the generator to CPUs 2, 3, 6 and 7. The SQL timings require the extension described above.
+
+```sh
+scripts/capacity-check.sh <image> 1000 50 30
+scripts/capacity-check.sh <image> 1000 100 30
+```
+
+The check returns a failure for any rejected send. It now waits up to ten seconds for outstanding responses before the three seconds allowed for stream delivery. `alertsWaitingAtEnd` counts both events awaiting recipients and unfinished deliveries. `pushP99Ms` includes the wait for recipients and the push service’s response.
+
 ## 2026-11-05: a real CX23
 
 **Connections and messages only.** This run measured open streams and message delivery without background jobs or image processing.
