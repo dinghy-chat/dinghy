@@ -42,11 +42,11 @@ import {
 } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import { emailAddressHash } from "./identity.ts";
+import { isUnread } from "./inbox-queries.ts";
 import type { MailExtras, Mailer } from "./mailer.ts";
 import { deleteMessage, editMessage, emailedAt, replyReceipts } from "./message-changes.ts";
 import {
   appendMessage,
-  isUnread,
   listWorkspaceEvents,
   markConversationRead,
   markRead,

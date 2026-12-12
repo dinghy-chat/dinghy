@@ -5,12 +5,13 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { firstBareLink } from "../../../packages/widget/src/markdown.ts";
 import { SESSION } from "./api-security.ts";
 import type { App } from "./app.ts";
+import { findConversation } from "./conversation-rows.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
 import { failure, MEMBER_WRITE_ERRORS, NOT_FOUND, RATE_LIMITED } from "./errors.ts";
 import { decodeEntities } from "./html-entities.ts";
 import { sha256Hex } from "./identity.ts";
 import { conversationParams, OPEN_TO_WELCOME, WORKSPACE_PREFIX as PREFIX } from "./member.ts";
-import { findConversation, refusedAccess, type StoredLink } from "./messages.ts";
+import { refusedAccess, type StoredLink } from "./messages.ts";
 import { type RateLimit, tooManyRequests } from "./rate-limit.ts";
 import { MINUTE_SECONDS } from "./time.ts";
 import {

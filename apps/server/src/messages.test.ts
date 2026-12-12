@@ -8,13 +8,9 @@ import { sendOperatorMessage } from "../test/messages.ts";
 import { type App, createApp } from "./app.ts";
 import { conversation, event, message, operator, workspace, workspaceMember } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
+import { countWaiting, listConversations } from "./inbox-queries.ts";
 import { deleteMessage } from "./message-changes.ts";
-import {
-  appendMessage,
-  countWaiting,
-  listConversations,
-  setConversationStatus,
-} from "./messages.ts";
+import { appendMessage, setConversationStatus } from "./messages.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
 const ORIGIN = "https://app.example.com";
