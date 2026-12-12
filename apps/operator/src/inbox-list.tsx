@@ -32,9 +32,11 @@ import {
   ListFilters,
   type Status,
 } from "./inbox-filters.tsx";
+import { InboxRows } from "./inbox-rows.tsx";
 import { BulkBar, type Selection, useSelection, useTouchSelect } from "./inbox-select.tsx";
 import { LabelPills } from "./labels.tsx";
 import { ListEmpty } from "./list-empty.tsx";
+import type { SendIssue } from "./outbox.ts";
 import { Keys, useShortcutsOn } from "./shortcuts.tsx";
 import { Bone, RowsSkeleton } from "./skeleton.tsx";
 import { plural, t } from "./text.ts";
@@ -77,7 +79,7 @@ const ConversationRow = memo(function ConversationRow({
   replying,
   typing,
   draft,
-  failed,
+  issue,
   matchWords,
   matchCount,
   onSelect,
@@ -101,7 +103,7 @@ const ConversationRow = memo(function ConversationRow({
   typing: boolean;
   /** The operator's unsent reply here. */
   draft: string | undefined;
-  failed: boolean;
+  issue: SendIssue;
   /**
    * Set in search results, which mark the words and mix open and closed conversations, so a closed
    * one says so.
@@ -192,7 +194,7 @@ const ConversationRow = memo(function ConversationRow({
               )}
             </span>
           )}
-          {(failed ||
+          {(issue ||
             waits ||
             matchCount > 0 ||
             snooze !== null ||
@@ -202,7 +204,7 @@ const ConversationRow = memo(function ConversationRow({
             handler !== null ||
             labelIds.length > 0) && (
             <span className="row-meta">
-              {failed && <span className="chip warn">{t("notSent")}</span>}
+              {issue && <span className="chip warn">{t(issue)}</span>}
               {waits && <span className="chip warn">{t("waiting")}</span>}
               {snooze !== null && (
                 <span className="chip">
@@ -508,13 +510,14 @@ export function InboxList({
   selected,
   typing,
   drafts,
-  hasFailed,
+  sendIssue,
   reads,
   replying,
   steps,
   maySetUp,
   onFilter,
   onSelect,
+  loadingMore,
   onMore,
   onChanged,
   onLook,
@@ -540,7 +543,7 @@ export function InboxList({
   typing: Record<string, string>;
   /** The operator's unsent replies and notes, by conversation. */
   drafts: Record<string, Draft>;
-  hasFailed(conversationId: string): boolean;
+  sendIssue(conversationId: string): SendIssue;
   /** Grows with each conversation the operator reads. */
   reads: number;
   replying(conversationId: string): string | null;
@@ -551,6 +554,7 @@ export function InboxList({
   onFilter(filter: Filter): void;
   /** `findWords` are the search's words, when the conversation was found by its messages. */
   onSelect(conversationId: string, clicked: boolean, findWords: string | null): void;
+  loadingMore: boolean;
   onMore(): void;
   /** A bulk action changed conversations, so the list loads again. */
   onChanged(): void;
@@ -658,7 +662,7 @@ export function InboxList({
         </div>
       )}
       {found === null && !listed && !listFailed && <RowsSkeleton />}
-      <ul className={selection.chosen.length > 0 ? "rows selecting" : "rows"} aria-busy={searching}>
+      <InboxRows rows={rows} selecting={selection.chosen.length > 0} searching={searching}>
         {rows.map((conversation) => {
           return (
             <ConversationRow
@@ -674,14 +678,14 @@ export function InboxList({
               replying={replying(conversation.id)}
               typing={conversation.id in typing}
               draft={drafts[conversation.id]?.text}
-              failed={hasFailed(conversation.id)}
+              issue={sendIssue(conversation.id)}
               matchWords={matchCounts === null ? null : words}
               matchCount={matchCounts?.get(conversation.id) ?? 0}
               onSelect={selectRow}
             />
           );
         })}
-      </ul>
+      </InboxRows>
       {found !== null && imported.length > 0 && (
         <ImportedResults conversations={imported} words={words} onOpen={setEarlierId} />
       )}
@@ -700,7 +704,7 @@ export function InboxList({
         />
       )}
       {listed && hasMore && !listFailed && found === null && (
-        <button type="button" className="text-button" onClick={onMore}>
+        <button type="button" className="text-button" disabled={loadingMore} onClick={onMore}>
           {t("loadMore")}
         </button>
       )}

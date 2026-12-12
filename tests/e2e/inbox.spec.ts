@@ -324,7 +324,7 @@ for (const failure of ["a refusal from before the two-step check", "a lost conne
     // No stream, whose first ready would load the list anyway, as in a tab in the background.
     await operator.route(/\/workspaces\/[^/]+\/stream/, (route) => route.abort());
     let failed = false;
-    await operator.route("**/conversations?status=open&limit=50", async (route) => {
+    await operator.route("**/conversations?status=open&limit=50&changesAfter=0", async (route) => {
       if (failed) return route.continue();
       failed = true;
       if (failure.startsWith("a refusal")) {

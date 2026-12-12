@@ -140,6 +140,14 @@ describe("native mobile authentication", () => {
     expect(JSON.parse(secureValues.get(SESSION_KEY) ?? "null")).toEqual(session);
   });
 
+  test("an expired session can end even if the phone cannot remove its local copy", async () => {
+    const { clearSession } = await authModule();
+    const { deleteItemAsync } = await import("expo-secure-store");
+    vi.mocked(deleteItemAsync).mockRejectedValueOnce(new Error("storage unavailable"));
+    await expect(clearSession()).resolves.toBeUndefined();
+    expect(deleteItemAsync).toHaveBeenCalledWith(SESSION_KEY);
+  });
+
   test("removes a proof left by the retired browser flow during migration", async () => {
     secureValues.set(LEGACY_PROOF_KEY, "old-proof");
     const { readSession } = await authModule();

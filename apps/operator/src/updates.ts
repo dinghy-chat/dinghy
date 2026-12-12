@@ -35,6 +35,24 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "inbox-pages",
+    date: "2026-12-12",
+    kind: "improvement",
+    title: "Open a large inbox sooner",
+    text: "The phone shows the first 100 conversations that match your filter. Select Load more for older ones. The waiting count still includes everyone waiting for you. On the web, the inbox keeps your place as new replies move to the top.",
+    opens: { view: "inbox" },
+    docs: "operator-guide#find-a-conversation",
+  },
+  {
+    id: "recover-unsent-replies",
+    date: "2026-12-12",
+    kind: "improvement",
+    title: "Recover a reply after closing the tab",
+    text: "Reopen the inbox in the same browser within 24 hours. Look for Check send, then open the conversation to retry or discard the reply, note or file. Signing out clears saved sends.",
+    opens: { view: "inbox" },
+    docs: "operator-guide#recover-an-interrupted-send",
+  },
+  {
     id: "retry-inbox",
     date: "2026-12-12",
     kind: "fix",
@@ -55,7 +73,7 @@ export const UPDATES: Update[] = [
     date: "2026-12-12",
     kind: "fix",
     title: "Retry a failed reply after switching conversations",
-    text: "Look for Not sent in the list. Open that conversation to retry or discard the reply or file. Reloading the tab or switching workspaces clears unsent replies.",
+    text: "Look for Not sent in the list. Open that conversation to retry or discard the reply or file.",
   },
   {
     id: "inbox-catch-up-after-a-gap",

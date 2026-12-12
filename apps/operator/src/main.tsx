@@ -3,7 +3,7 @@ import { Component, type ReactNode, useCallback, useEffect, useState } from "rea
 import { createRoot } from "react-dom/client";
 import { identifyOperator, startAnalytics } from "../../../ee/operator/analytics.ts";
 import { BillingReturn, FinishPayment, Onboarding, Signup } from "../../../ee/operator/signup.tsx";
-import { getMe, getMeta, loadInboxEarly, type Me, type Meta, signOut } from "./api.ts";
+import { getMeta, loadInboxEarly, type Me, type Meta } from "./api.ts";
 import { AccountDeleted, LinkPage, SignIn } from "./auth.tsx";
 import { ConsentPage, requestingApp } from "./consent.tsx";
 import { Inbox } from "./inbox.tsx";
@@ -12,7 +12,9 @@ import { NativeSignIn } from "./native-sign-in.tsx";
 import { NAVIGATE_EVENT, navigate, replaceAddress } from "./nav.ts";
 import { followNotificationClicks } from "./notifications.tsx";
 import { DeleteAccount } from "./profile.tsx";
+import { clearSavedSends } from "./saved-sends.ts";
 import { AuthPage, Scene, SceneLoading, ShellLoading, setLogoLinksHome } from "./scene.tsx";
+import { currentOperator, signOut } from "./session.ts";
 import { readStored, store } from "./stored.ts";
 import { t } from "./text.ts";
 import { applyTheme, savedTheme } from "./theme.ts";
@@ -60,9 +62,7 @@ function App() {
   // shows for a moment with the account from before the move.
   const [at, setAt] = useState(here);
   const load = useCallback(() => {
-    getMe()
-      .then(setMe)
-      .catch(() => setMe(null));
+    void currentOperator().then(setMe);
   }, []);
   useEffect(load, [load]);
   useEffect(() => {
@@ -82,7 +82,7 @@ function App() {
         setPicked(null);
         setAt(next);
       };
-      getMe().then(show, () => show(null));
+      void currentOperator().then(show);
     };
     addEventListener(NAVIGATE_EVENT, moved);
     return () => removeEventListener(NAVIGATE_EVENT, moved);
@@ -91,7 +91,10 @@ function App() {
   // The workspace this operator just deleted, for a note in the next one.
   const [deletedName, setDeletedName] = useState<string | null>(null);
   const [accountDeleted, setAccountDeleted] = useState(false);
-  const accountGone = useCallback(() => setAccountDeleted(true), []);
+  const accountGone = useCallback(() => {
+    void clearSavedSends();
+    setAccountDeleted(true);
+  }, []);
   const workspaceDeleted = useCallback((name: string) => {
     setDeletedName(name);
     navigate("/");
@@ -223,11 +226,7 @@ function App() {
     return (
       <AuthPage>
         <p className="note">{t("noWorkspace")}</p>
-        <button
-          type="button"
-          className="btn outline"
-          onClick={() => void signOut().finally(signedOut)}
-        >
+        <button type="button" className="btn outline" onClick={() => void signOut(signedOut)}>
           {t("signOut")}
         </button>
         {/* With no workspace there is no Profile page, so the account's delete is here. */}

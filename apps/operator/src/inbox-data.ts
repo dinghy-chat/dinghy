@@ -1,7 +1,7 @@
 // What the Inbox shows and keeps current: the live stream of changes and its chime, the team, who
 // has which conversation open, and the list of conversations for the chosen filter.
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ApiError,
   type Conversation,
@@ -11,6 +11,13 @@ import {
   type WorkspaceApi,
 } from "./api.ts";
 import { type Filter, WHO_ASSIGNEE, type Who } from "./inbox-filters.tsx";
+import {
+  type InboxSnapshot,
+  type ListPosition,
+  nextInboxPage,
+  preserveReads,
+  refreshInboxPages,
+} from "./inbox-pages.ts";
 import { useChanges, usePresence, useTabVisible } from "./live.ts";
 import { useLiveCount, useWaitingBy } from "./live-counts.ts";
 import { useLatestLoad, useLoad } from "./load.ts";
@@ -97,64 +104,61 @@ function useConversationList({
   onSignedOut(): void;
   onWelcome(conversationId: string): void;
 }) {
-  const [conversations, setConversations] = useState<Conversation[]>([]);
-  // The first page has arrived, so an empty list means an empty inbox and not one still loading.
-  const [listed, setListed] = useState(false);
-  const [listFailed, setListFailed] = useState(false);
-  const [limit, setLimit] = useState(INBOX_PAGE_SIZE);
-  const [listedFilter, setListedFilter] = useState(filter);
-  if (listedFilter !== filter) {
-    setListedFilter(filter);
-    setLimit(INBOX_PAGE_SIZE);
-    setConversations([]);
-    setListed(false);
-    setListFailed(false);
-  }
+  const { status, label } = filter;
+  const assignee = WHO_ASSIGNEE[who];
+  const startedByTeam = filter.started === "team";
+  const list = useMemo(
+    () => ({
+      read: (position: ListPosition) => api.list(status, assignee, label, startedByTeam, position),
+      page: null as InboxSnapshot<Conversation> | null,
+      refresh: true,
+      more: false,
+    }),
+    [api, status, assignee, label, startedByTeam],
+  );
+  const shown = useRef(list);
+  useLayoutEffect(() => {
+    shown.current = list;
+  }, [list]);
+  const [failure, setFailure] = useState<typeof list | null>(null);
+  const [loadingMore, setLoadingMore] = useState<typeof list | null>(null);
+  const [rows, setRows] = useState<{ list: typeof list; conversations: Conversation[] } | null>(
+    null,
+  );
+  const listed = rows?.list === list;
+  const conversations = listed ? rows.conversations : [];
   const [waiting, setWaiting] = useState(0);
   // A new object on each load, so even the same delay sets its timer again.
   const [snoozeEnd, setSnoozeEnd] = useState<{ inMs: number } | null>(null);
   const [openBy, setOpenBy] = useState<OpenCounts | null>(null);
-  const [hasMore, setHasMore] = useState(false);
-  const { status, label } = filter;
-  const assignee = WHO_ASSIGNEE[who];
-  const startedByTeam = filter.started === "team";
-  const shown = useRef({ status, assignee, label, startedByTeam, limit });
-  useLayoutEffect(() => {
-    shown.current = { status, assignee, label, startedByTeam, limit };
-  });
   const firstList = useRef(true);
   const welcomeKey = `dinghy.welcome-opened.${workspaceId}`;
-  const reload = useLatestLoad(async () => {
-    const wanted = shown.current;
-    const moved = () =>
-      wanted.status !== shown.current.status ||
-      wanted.assignee !== shown.current.assignee ||
-      wanted.label !== shown.current.label ||
-      wanted.startedByTeam !== shown.current.startedByTeam;
+  const run = useLatestLoad(async () => {
+    const moved = () => shown.current !== list;
+    const refresh = list.refresh;
+    list.refresh = false;
     try {
-      const page = await api.list(
-        wanted.status,
-        wanted.assignee,
-        wanted.label,
-        wanted.startedByTeam,
-        wanted.limit,
-        moved,
-      );
-      // The operator may have picked another filter while this was on its way.
-      if (moved()) return;
-      setConversations(page.conversations);
-      setListed(true);
-      setListFailed(false);
-      setHasMore(page.hasMore);
+      const start = list.page;
+      let page = start;
+      if (refresh || !page) {
+        page = await refreshInboxPages(page, INBOX_PAGE_SIZE, list.read, moved);
+        if (moved()) return;
+      }
+      if (list.more) {
+        page = await nextInboxPage(page, list.read);
+        if (moved()) return;
+      }
+      list.more = false;
+      page = preserveReads(start, list.page, page);
+      list.page = page;
+      setRows({ list, conversations: page.conversations });
+      setFailure(null);
+      setLoadingMore(null);
+      if (!refresh) return;
       setWaiting(page.waiting);
       setSnoozeEnd(page.snoozeEndsInMs === null ? null : { inMs: page.snoozeEndsInMs });
       setOpenBy(page.openBy);
-      if (
-        firstList.current &&
-        wanted.status === "open" &&
-        wanted.assignee === null &&
-        wanted.label === null
-      ) {
+      if (firstList.current && status === "open" && assignee === null && label === null) {
         firstList.current = false;
         const [only, ...rest] = page.conversations;
         if (only?.welcome && rest.length === 0 && !remembered(welcomeKey)) {
@@ -164,11 +168,18 @@ function useConversationList({
       }
     } catch (failure) {
       if (failure instanceof ApiError && failure.status === 401) onSignedOut();
-      else if (!moved()) setListFailed(true);
+      else if (!moved()) {
+        setLoadingMore(null);
+        setFailure(list);
+      }
     }
   });
-  // biome-ignore lint/correctness/useExhaustiveDependencies: each of these asks for a load.
-  useEffect(reload, [reload, status, assignee, label, limit, version]);
+  const reload = useCallback(() => {
+    list.refresh = true;
+    run();
+  }, [list, run]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: each stream change asks for a refresh.
+  useEffect(reload, [reload, version]);
   // A snooze ends with no event, so the list loads again when the workspace's next one ends. The
   // server gives the delay, so this device's clock does not matter, and each load sets a new timer.
   useEffect(() => {
@@ -176,23 +187,34 @@ function useConversationList({
     const timer = setTimeout(reload, Math.min(snoozeEnd.inMs + SNOOZE_END_MARGIN_MS, MAX_TIMER_MS));
     return () => clearTimeout(timer);
   }, [snoozeEnd, reload]);
-  const loadMore = () => setLimit((current) => current + INBOX_PAGE_SIZE);
+  const loadMore = () => {
+    if (list.more) return;
+    list.more = true;
+    setLoadingMore(list);
+    run();
+  };
   // Grows with each read, so a search, which is a snapshot, asks again.
   const [reads, setReads] = useState(0);
   /** The operator read this conversation, so its row is read before the next load says so. */
   const markedRead = useCallback((conversationId: string) => {
-    setConversations((current) =>
-      current.map((row) => (row.id === conversationId ? { ...row, unread: false } : row)),
-    );
+    const list = shown.current;
+    if (list.page) {
+      const conversations = list.page.conversations.map((row) =>
+        row.id === conversationId ? { ...row, unread: false } : row,
+      );
+      list.page = { ...list.page, conversations };
+      setRows({ list, conversations });
+    }
     setReads((current) => current + 1);
   }, []);
   return {
     conversations,
     listed,
-    listFailed,
+    listFailed: failure === list,
+    loadingMore: loadingMore === list,
     waiting,
     openBy,
-    hasMore,
+    hasMore: list.page?.hasMore ?? false,
     reload,
     loadMore,
     markedRead,

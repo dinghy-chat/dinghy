@@ -14,6 +14,10 @@ To sign in on the web, open your Dinghy address and enter your email. Select **E
 
 ### Find a conversation
 
+Select **Load more** at the bottom of the inbox to see older conversations. The web inbox loads 50 at a time. The phone loads the 100 most recent conversations that match your filter, then groups them. Each group counts the rows you loaded. The waiting count covers the whole workspace. The phone shows the longest wait only when the list includes everyone waiting for you.
+
+On the phone, a search with one or two characters checks the conversations you loaded. Select **Load more** to check older ones, or type at least three characters to search the server.
+
 The red number counts people waiting for a reply in conversations assigned to you or to nobody. It excludes snoozed conversations and those assigned to teammates. The browser tab shows the count and a red dot. An installed web app shows the count on its icon.
 
 Open the filter beside the search box. Choose **Open** or **Closed**. Teams of more than one can also choose **All**, **Mine** or **Unassigned**. If your team uses labels, **Label** filters by one label. A dot marks an active filter. The address keeps those choices when you reload or share the link.
@@ -28,7 +32,16 @@ To send an image or a file, paste it, drag it onto the chat, or select the attac
 
 Visitors can send the same files while **Visitors can send files** is on in **Settings > Appearance**. It is on for a new workspace, and off for one from before the release that added files, until an owner or admin turns it on. Your team can always send files.
 
-If a message shows "Not sent", select it to try again. A retry cannot create a second copy.
+### Recover an interrupted send
+
+If a message shows **Not sent**, select it to try again. You can switch conversations without losing it.
+
+If a tab closes during a send, reopen the inbox in the same browser within 24 hours. Use the same account and workspace. Look for **Check send** and open that conversation. Dinghy checks the history for a matching message. It never resends a recovered message automatically.
+
+- Select **Retry send** to try again with the original message ID. The visitor gets at most one copy. An internal note stays private.
+- Select **Discard** to remove the saved copy. This does not recall a message that already reached the server.
+
+This browser stores unconfirmed replies, notes and files locally. The inbox removes copies older than 24 hours when it opens. It also clears saved copies when you sign out or Dinghy confirms that your session ended. On a shared computer, make sure sign-out succeeds before you leave. If the browser cannot store a send, the warning tells you to keep the tab open.
 
 ### Notes and saved replies
 

@@ -57,12 +57,28 @@ Widget, web inbox, phone, email and API
 - The [published capacity test](measurements.md) held 5,000 streams with 20 messages and one upload per second at 539 MB peak. At 1,000 streams and 100 requested messages per second, p99 delivery reached 14.7 seconds. These were different loads on one workspace, without TLS or real push. They justify testing queue delay before buying more memory. They do not measure this patch.
 - [Earlier performance work](performance-work.md) left maintenance separation untested. Blocking storage while a new message arrives changes that decision. A faster idle benchmark would not have exposed the wait.
 
+## Follow-up work
+
+The first follow-up, [recovery after closing a tab](operator-guide.md#recover-an-interrupted-send), now covers text, internal notes and files. [Browser tests](../tests/e2e/outbox.spec.ts) cover lost responses, interrupted requests, multiple tabs, sign-out, expiry, switching workspaces and storage limits.
+
+The second follow-up limits the [phone](../apps/mobile/src/use-inbox.ts) and [web](../apps/operator/src/inbox-data.ts) inboxes to pages the operator requested. [Both clients](../apps/operator/src/inbox-pages.ts) merge the first page by ID when it covers all changes. They recheck loaded pages after a change outside the first page, a gap in history or a timed snooze. A refresh after two minutes also rechecks them for read marks from other devices. The browser test moves a conversation from the second page to the top and checks the selected row’s position.
+
+### Local inbox measurement
+
+I timed the database work until the phone could show rows. The old phone waited for every page. The new one waits for the first 100 rows. Each call included the list, waiting count, open counts and snooze time, using the app role against local Postgres. Each open conversation had one visitor message. These are medians of three runs after a warm-up. They exclude HTTP, account loading and rendering.
+
+| Open conversations | Previous list requests | New list requests | Previous database time | New database time |
+| --- | --- | --- | --- | --- |
+| 100 | 1 | 1 | 13.3 ms | 15.0 ms |
+| 1,000 | 10 | 1 | 104.1 ms | 12.4 ms |
+| 10,000 | 100 | 1 | 4,513.4 ms | 37.9 ms |
+
+The count still examines the whole workspace. The first page carries one extra cursor read. The small run shows no improvement at 100 conversations.
+
 ## Remaining work, in order
 
-1. **Recover after closing a tab.** The web outbox survives navigation inside the same inbox. Reload, sign-out or a workspace switch clears it. [Mobile](../apps/mobile/reply-queue.ts) already persists text in SQLite. The web now offers retry and discard for each failed send. Before storing text or files on disk, define retention and removal on shared devices. Delay automatic retries until the server can confirm whether it has the original ID. Test reload after a lost response, account switch, quota failure and explicit discard. Never silently resend a file that the browser no longer has.
-2. **Bound inbox reads by what the operator can see.** [Mobile](../apps/mobile/src/api.ts) walks every 100-row page on a refresh. [The app](../apps/mobile/App.tsx) refreshes a visible list every 30 seconds. At 1,000 open conversations that is ten serial list requests per refresh, before other calls. [Web](../apps/operator/src/api.ts) refetches an expanding prefix after Load more. Preserve selection, search, waiting counts and the scroll anchor. Refresh the first page first, load older pages on demand, and reconcile rows by ID. Test a row moving across a page boundary. Compare requests and time to the first useful row at 100, 1,000 and 10,000 open conversations.
-3. **Separate the contracts that change for different reasons.** [messages.ts](../apps/server/src/messages.ts) holds send rules, query construction, display fields and cursor logic. Move the read queries behind the existing history and inbox callers as those callers change. Start with a shared contract test for web and mobile covering a late edit, deletion, updated quote, interrupted page and restore. Keep platform storage and rendering local. Avoid a new client framework or general event bus.
-4. **Measure time to the first alert.** A completed worker pass cannot establish delivery. Track the oldest due alert, time to claim, retries and final failures using existing local metrics. Test a slow provider and a quiet workspace beside a busy one. Batch fan-out only if it reduces end-to-end delay without changing recipients or email limits.
+1. **Separate the contracts that change for different reasons.** [messages.ts](../apps/server/src/messages.ts) holds send rules, query construction, display fields and cursor logic. Move the read queries behind the existing history and inbox callers as those callers change. Start with a shared contract test for web and mobile covering a late edit, deletion, updated quote, interrupted page and restore. Keep platform storage and rendering local. Avoid a new client framework or general event bus.
+2. **Measure time to the first alert.** A completed worker pass cannot establish delivery. Track the oldest due alert, time to claim, retries and final failures using existing local metrics. Test a slow provider and a quiet workspace beside a busy one. Batch fan-out only if it reduces end-to-end delay without changing recipients or email limits.
 
 ## Rollout and limits
 

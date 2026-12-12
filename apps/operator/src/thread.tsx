@@ -22,6 +22,7 @@ import { useTabVisible } from "./live.ts";
 import { useLoad } from "./load.ts";
 import { type InfoLine, MessageInfo, QuoteChip } from "./message.tsx";
 import { type Act, quoteOf, useMessageActions } from "./message-actions.tsx";
+import type { Outbox } from "./outbox.ts";
 import { composerPicks, mentionsIn } from "./picker.tsx";
 import { Confirm } from "./popup.tsx";
 import { hasReceipt, receiptOf } from "./receipts.tsx";
@@ -37,7 +38,7 @@ import {
   useSuggestedReplies,
 } from "./thread-drafts.tsx";
 import { ThreadHead } from "./thread-head.tsx";
-import { type Line, type Outbox, useThreadLines } from "./thread-lines.ts";
+import { type Line, useThreadLines } from "./thread-lines.ts";
 import { ThreadLog } from "./thread-log.tsx";
 import { ErrorNote, failureText, Loading } from "./ui.tsx";
 import { replyAuthor, title } from "./visitor.ts";

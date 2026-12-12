@@ -307,7 +307,12 @@ test("the operator edits, blocks and deletes a contact from the contact page's m
     .getByRole("alertdialog", { name: "Delete Nina Park?" })
     .getByRole("button", { name: "Delete contact" })
     .click();
-  await expect(operator.locator("table.contacts")).not.toContainText("Nina Park");
+  // When this test runs alone, deleting the only contact replaces the table with the empty state.
+  const contacts = operator.getByRole("region", { name: "Contacts" });
+  await expect(
+    contacts.locator("table.contacts").or(contacts.getByText("No contacts yet")),
+  ).toBeVisible();
+  await expect(contacts).not.toContainText("Nina Park");
   for (const page of [operator, widget]) await page.context().close();
 });
 

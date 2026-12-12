@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { ApiError, INBOX_PAGE_SIZE, loadInboxEarly, workspaceApi } from "./api.ts";
+import { ApiError, loadInboxEarly, workspaceApi } from "./api.ts";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -46,14 +46,7 @@ test("an early inbox page whose body was cut off is asked for again", async () =
     return new Response(cut);
   });
   loadInboxEarly(WORKSPACE);
-  const list = await workspaceApi(WORKSPACE).list(
-    "open",
-    null,
-    null,
-    false,
-    INBOX_PAGE_SIZE,
-    () => false,
-  );
+  const list = await workspaceApi(WORKSPACE).list("open", null, null, false, { changesAfter: "0" });
   // The second request is the early one asked again, within its deadline.
   expect(signals).toHaveLength(2);
   expect(signals[1]).toBe(signals[0]);

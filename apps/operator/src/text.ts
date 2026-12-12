@@ -243,6 +243,12 @@ const en = {
   mobileOpenFile: "Open {name}",
   // Native harbor inbox. Keep this block together so brand-specific mobile copy is easy to review.
   mobileHarborAllChats: "All chats",
+  mobileQueueCount: " · {count} need reply",
+  mobileRecentConversations:
+    "Showing the {count} most recent conversations. Load more below to see older ones.",
+  mobileSearchLoaded:
+    "Searching the {count} loaded conversations. Enter at least 3 characters to search all conversations.",
+  mobileOfflineRows: "Only the {count} conversations already on this phone are available offline.",
   mobileHarborQueue: " · {count} need reply · longest {longest}",
   mobileHarborYou: "You",
   mobileHarborBotHandoff: "Bot handoff",
@@ -293,6 +299,7 @@ const en = {
     "This workspace needs its first payment before you can make this change. Ask a workspace owner to complete payment.",
   noWorkspace: "You are not in a workspace on this server. Ask a workspace's owner for an invite.",
   signOut: "Sign out",
+  signOutFailed: "Could not sign out. Try again.",
   inbox: "Inbox",
   mainMenu: "Main menu",
   closedContext: "Reopen one to reply again.",
@@ -621,6 +628,11 @@ const en = {
   sending: "Sending...",
   failed: "Not sent. Select to try again.",
   notSent: "Not sent",
+  checkSend: "Check send",
+  recoveredSend: "Delivery unconfirmed. Retrying won’t send a second copy.",
+  retrySend: "Retry send",
+  outboxMemoryOnly: "Only saved in this tab. Keep it open until you retry or discard.",
+  outboxRemoveFailed: "Could not remove the saved copy. It may reappear when you reopen the inbox.",
   discardUnsent: "Discard",
   closedHelp: "This conversation is closed. Reopen it to reply, or add a note.",
   reconnecting: "Connection lost. Trying again...",

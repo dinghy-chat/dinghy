@@ -1,13 +1,14 @@
 /** @jsxImportSource react */
 import type { ReactNode } from "react";
 
-import { type Me, type Role, setAway, signOut } from "./api.ts";
+import { type Me, type Role, setAway } from "./api.ts";
 import { Icon, type IconName } from "./icons.tsx";
 import { ADD_WORKSPACE_ADDRESS, leave, navigate } from "./nav.ts";
 import { leaveDevice } from "./notifications.tsx";
 import { Menu, type MenuItem } from "./popup.tsx";
 import { THEMES } from "./profile.tsx";
 import { Logo } from "./scene.tsx";
+import { signOut } from "./session.ts";
 import { type SettingsPage, settingsPagesFor } from "./settings.tsx";
 import { Keys } from "./shortcuts.tsx";
 import { type TextId, t } from "./text.ts";
@@ -226,13 +227,17 @@ function UserMenu({
   onProfile(): void;
   /** The status is in `me`, which loads again. */
   onStatusChanged(): void;
-  /** Says the operator left, before the session ends. */
-  onLeavePresence(): Promise<void>;
+  /** Stops presence and returns a way to resume it if sign-out fails. */
+  onLeavePresence(): Promise<() => void>;
   onSignedOut(): void;
 }) {
   const status = t(me.away ? "statusAway" : "statusAvailable");
   const switchStatus = () =>
     void setAway(!me.away).then(onStatusChanged, () => toast("statusFailed", false));
+  const endSession = async () => {
+    const [resume] = await Promise.all([onLeavePresence(), leaveDevice()]);
+    await signOut(onSignedOut, resume);
+  };
   const theme = useTheme();
   return (
     <Menu
@@ -265,13 +270,7 @@ function UserMenu({
           divider: true,
           label: t("signOut"),
           lead: <Icon name="exit" size={18} />,
-          onSelect: () =>
-            leave(
-              () =>
-                void Promise.all([onLeavePresence(), leaveDevice()])
-                  .then(signOut)
-                  .finally(onSignedOut),
-            ),
+          onSelect: () => leave(() => void endSession()),
         },
       ]}
     >
@@ -337,7 +336,7 @@ export function Sidebar({
   onSettings(page: SettingsPage): void;
   onSwitch(id: string): void;
   onStatusChanged(): void;
-  onLeavePresence(): Promise<void>;
+  onLeavePresence(): Promise<() => void>;
   onSignedOut(): void;
 }) {
   const waitingText = t("waitingCount", { count: waiting });

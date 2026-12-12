@@ -264,6 +264,37 @@ describe("conversations", () => {
     expect(new Set(seen).size).toBe(5);
   });
 
+  test("a list refresh can reuse older rows only when the first page covers the changes", async () => {
+    const own = await createWorkspace(db, "Refresh", [WIDGET_ORIGIN]);
+    const as = await operatorSession("refresh-pages@example.com", own.id);
+    const older = await visitorStarts(app, own.publicKey, "Older");
+    const newer = await visitorStarts(app, own.publicKey, "Newer");
+    const base = `/v1/operator/workspaces/${own.id}/conversations`;
+    const read = async (after: string) => {
+      const response = await get(`${base}?limit=1&changesAfter=${after}`, as);
+      expect(response.status).toBe(200);
+      return (await response.json()) as {
+        conversations: { id: string }[];
+        sync: { cursor: string; refreshOlder: boolean };
+      };
+    };
+    const first = await read("0");
+    expect(first.sync.cursor).toMatch(/^\d+\.\d+$/);
+    expect((await read(first.sync.cursor)).sync.refreshOlder).toBe(false);
+    await visitorSays(app, own.publicKey, older.token, "Now the newest");
+    const moved = await read(first.sync.cursor);
+    expect(moved.conversations[0]?.id).toBe(older.conversationId);
+    expect(moved.sync.refreshOlder).toBe(false);
+    await write("PATCH", `${base}/${newer.conversationId}`, { status: "closed" }, as);
+    const closed = await read(moved.sync.cursor);
+    expect(closed.sync.refreshOlder).toBe(true);
+    await owner.execute(
+      sql`update workspace set feed_generation = feed_generation + 1 where id = ${own.id}`,
+    );
+    expect((await read(closed.sync.cursor)).sync.refreshOlder).toBe(true);
+    expect((await get(`${base}?changesAfter=bad`, as)).status).toBe(400);
+  });
+
   test("the list pages by newest activity", async () => {
     const own = await createWorkspace(db, "Paged", [WIDGET_ORIGIN]);
     const ownCookie = await operatorSession("paged@example.com", own.id);

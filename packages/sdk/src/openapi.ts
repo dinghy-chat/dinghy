@@ -93,6 +93,8 @@ export interface paths {
           label?: string;
           /** @description `team`: only the conversations an outbound message started, while the visitor has not answered. */
           startedBy?: "team";
+          /** @description On the first page, pass 0 to start or the last sync.cursor for the same filter. Ignored on older pages. */
+          changesAfter?: "0" | string;
           beforeUpdatedAt?: string;
           beforeId?: string;
           limit?: number;
@@ -167,6 +169,11 @@ export interface paths {
              */
             "application/json": {
               conversations: components["schemas"]["Conversation"][];
+              /** @description With changesAfter, refreshOlder asks you to reload any cached older pages. Otherwise merge the first page by ID. Expiring snoozes and read receipts can change without an event. */
+              sync?: {
+                cursor: string;
+                refreshOlder: boolean;
+              };
               hasMore: boolean;
               waiting: number;
               snoozeEndsInMs: number | null;

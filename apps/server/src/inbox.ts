@@ -41,6 +41,7 @@ import {
   UPLOAD_ERRORS,
 } from "./errors.ts";
 import { SearchImportedSchema, searchImported } from "./imports/index.ts";
+import { inboxPage } from "./inbox-page.ts";
 import { Body, ClientId, Filename, Mentions } from "./inputs.ts";
 import { PageContextSchema, visitorPages } from "./journey.ts";
 import { type Limits, STREAM_LIMIT, STREAM_RETRY_SECONDS } from "./limits.ts";
@@ -67,8 +68,6 @@ import {
   CURSOR_PATTERN,
   type Cursor,
   catchClosed,
-  countOpenByAssignee,
-  countWaiting,
   findConversation,
   findMessage,
   formatCursor,
@@ -78,14 +77,12 @@ import {
   type LastMessage,
   type ListFilter,
   listConversationMessages,
-  listConversations,
   listMessagesBefore,
   listWorkspaceEvents,
   markConversationRead,
   memberSender,
   type NewAttachment,
   type NewLink,
-  nextSnoozeEndMs,
   parseCursor,
   QuoteSchema,
   quoteView,
@@ -410,6 +407,13 @@ const listRoute = createRoute({
         description:
           "`team`: only the conversations an outbound message started, while the visitor has not answered.",
       }),
+      changesAfter: z
+        .union([z.literal("0"), z.string().regex(CURSOR_PATTERN)])
+        .optional()
+        .openapi({
+          description:
+            "On the first page, pass 0 to start or the last sync.cursor for the same filter. Ignored on older pages.",
+        }),
       beforeUpdatedAt: z.iso.datetime().optional(),
       beforeId: z.uuid().optional(),
       limit: z.coerce.number().int().min(1).max(100).default(50),
@@ -423,6 +427,10 @@ const listRoute = createRoute({
         "application/json": {
           schema: z.object({
             conversations: z.array(Conversation),
+            sync: z.object({ cursor: z.string(), refreshOlder: z.boolean() }).optional().openapi({
+              description:
+                "With changesAfter, refreshOlder asks you to reload any cached older pages. Otherwise merge the first page by ID. Expiring snoozes and read receipts can change without an event.",
+            }),
             hasMore: z.boolean(),
             // Open conversations whose newest message is from the visitor and that are not snoozed,
             // across all pages: for an operator, those assigned to them or to no one.
@@ -1281,9 +1289,10 @@ export function createInbox({
       filter: ListFilter,
       before: { updatedAt: Date; id: string } | undefined,
       limit: number,
+      changesAfter?: string,
     ) {
-      const page = await withWorkspace(db, workspaceId, async (tx) => {
-        const listed = await listConversations(
+      const { pictures, ...page } = await withWorkspace(db, workspaceId, async (tx) => {
+        const listed = await inboxPage(
           tx,
           workspaceId,
           operatorId,
@@ -1291,23 +1300,18 @@ export function createInbox({
           filter,
           before,
           limit,
+          changesAfter,
         );
         return {
           ...listed,
           pictures: await welcomePictures(tx, workspaceId, listed.conversations, founderPicture),
-          waiting: await countWaiting(tx, workspaceId, operatorId),
-          snoozeEndsInMs: await nextSnoozeEndMs(tx, workspaceId),
-          openBy: await countOpenByAssignee(tx, workspaceId, operatorId),
         };
       });
       return {
+        ...page,
         conversations: page.conversations.map((row) =>
-          listedView(row, page.pictures.get(row.id) ?? null),
+          listedView(row, pictures.get(row.id) ?? null),
         ),
-        hasMore: page.hasMore,
-        waiting: page.waiting,
-        snoozeEndsInMs: page.snoozeEndsInMs,
-        openBy: page.openBy,
       };
     },
 
@@ -1618,7 +1622,7 @@ export function registerInboxRoutes(app: App, options: InboxOptions & { imageUrl
   });
 
   app.openapi(listRoute, async (c) => {
-    const { status, assignee, label, startedBy, beforeUpdatedAt, beforeId, limit } =
+    const { status, assignee, label, startedBy, beforeUpdatedAt, beforeId, limit, changesAfter } =
       c.req.valid("query");
     const actor = c.get("actor");
     if (assignee === "me" && actor.kind === "key") return c.json(KEY_HAS_NO_ASSIGNMENTS, 400);
@@ -1639,6 +1643,7 @@ export function registerInboxRoutes(app: App, options: InboxOptions & { imageUrl
       { assignee: filter, labelId: label, startedByTeam: startedBy === "team" },
       before,
       limit,
+      changesAfter,
     );
     return c.json(page, 200);
   });

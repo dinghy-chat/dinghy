@@ -3,6 +3,8 @@ import { fonts } from "./fonts";
 import { controlShape } from "./theme";
 
 export const inboxStyles = StyleSheet.create({
+  pageNote: { fontFamily: fonts.body, fontSize: 14, marginHorizontal: 22, marginTop: 12 },
+  more: { alignSelf: "center", minWidth: 140, marginBottom: 16 },
   inboxContent: { flexGrow: 1, paddingBottom: 16 },
   inboxCover: { position: "relative", overflow: "hidden" },
   harborArt: { position: "absolute", left: 0, right: 0, bottom: 0, overflow: "hidden" },

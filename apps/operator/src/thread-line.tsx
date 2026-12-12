@@ -195,9 +195,11 @@ export function ThreadLine({
       {line.status === "sending" && <div className="state">{t("sending")}</div>}
       {line.status === "failed" && (
         <div className="retry">
+          {line.recovered && <div>{t("recoveredSend")}</div>}
+          {line.memoryOnly && <div role="alert">{t("outboxMemoryOnly")}</div>}
           {line.problem && <div role="alert">{t(line.problem)}</div>}
           <button type="button" onClick={onRetry}>
-            {t("failed")}
+            {t(line.recovered ? "retrySend" : "failed")}
           </button>{" "}
           <button type="button" className="text-button" onClick={onDiscard}>
             {t("discardUnsent")}

@@ -81,7 +81,8 @@ export async function saveSession(session: Session): Promise<void> {
 }
 
 export async function clearSession(): Promise<void> {
-  await SecureStore.deleteItemAsync(SESSION_KEY);
+  // The server already ended the session. A storage failure must not keep the inbox open.
+  await SecureStore.deleteItemAsync(SESSION_KEY).catch(() => undefined);
 }
 
 function positiveSeconds(value: unknown, fallback: number): number {
