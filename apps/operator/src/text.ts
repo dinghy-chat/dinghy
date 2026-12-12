@@ -439,6 +439,8 @@ const en = {
   outboundMessageLabel: "Your message",
   outboundSend: "Send",
   outboundSent: "Message sent",
+  outboundUnconfirmed:
+    "We couldn't confirm the send. Retry the same text to avoid a duplicate. Changed text sends a separate message.",
   outboundNextVisit: "Waiting for the next visit",
   outboundDelivered: "Shown, not read",
   outboundScheduled: "Scheduled for {time}",
@@ -618,6 +620,8 @@ const en = {
   send: "Send",
   sending: "Sending...",
   failed: "Not sent. Select to try again.",
+  notSent: "Not sent",
+  discardUnsent: "Discard",
   closedHelp: "This conversation is closed. Reopen it to reply, or add a note.",
   reconnecting: "Connection lost. Trying again...",
   attach: "Attach an image or a file",
@@ -1463,6 +1467,9 @@ Ask me before you change anything outside the install. Never ask for a secret or
   pageContextDocsLink: "Tell operators about the page",
   signInDocsLink: "If no sign-in link arrives",
   searchTooShort: "Enter at least 3 characters to search open and closed conversations.",
+  inboxLoadFailed: "Could not load conversations.",
+  inboxStale: "Conversations may be out of date.",
+  retryInbox: "Retry inbox",
   searchFailed: "Dinghy could not search conversations. Try again in a moment.",
   inviteKeep: "Keep invite",
   deleteLinkInvalid:

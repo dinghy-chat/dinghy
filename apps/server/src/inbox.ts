@@ -541,7 +541,7 @@ const conversationRoute = createRoute({
           .optional()
           .openapi({
             description:
-              "The page just before this position instead, still in commit order, with `hasMore` true when older messages exist. Use `end` for the newest page, then the first message's `seq` for the page before it.",
+              "Use `end` for the newest page and save its `sync.cursor` for later changes. While `hasMore` is true, use the first message's `seq` as `before` to load older messages in commit order.",
           }),
         limit: z.coerce.number().int().min(1).max(100).default(100),
         changesAfter: z
@@ -549,7 +549,7 @@ const conversationRoute = createRoute({
           .optional()
           .openapi({
             description:
-              "Use 0 for the initial history, then the returned sync cursor for new and edited messages.",
+              "Use 0 for all history or the sync cursor from `before=end` or a previous change page. Replace messages by ID in change order, display by `seq`, and discard cached history if `sync.resync` is true.",
           }),
       })
       .refine((query) => query.before === undefined || query.changesAfter === undefined, {
@@ -1327,15 +1327,17 @@ export function createInbox({
         const found = await findConversation(tx, workspaceId, conversationId);
         if (found === null) return null;
         const unread = await isUnread(tx, workspaceId, conversationId, operatorId);
+        // Take the cursor before the newest page. A concurrent write may appear twice, but
+        // taking it after the page could skip a write that the page did not see.
+        const newest = "before" in from && from.before === null;
         const [feed] =
-          changes === undefined
+          changes === undefined && !newest
             ? []
             : await tx
-                .select({ generation: workspace.feedGeneration })
+                .select({ generation: workspace.feedGeneration, seq: workspace.eventSeq })
                 .from(workspace)
                 .where(eq(workspace.id, workspaceId));
-        const generation = feed?.generation;
-        const resync = typeof changes === "object" && changes.generation !== generation;
+        const resync = typeof changes === "object" && changes.generation !== feed?.generation;
         const position =
           changes !== undefined
             ? typeof changes === "object" && !resync
@@ -1356,12 +1358,12 @@ export function createInbox({
                 changes !== undefined,
               );
         const sync =
-          generation === undefined
+          feed === undefined
             ? undefined
             : {
                 cursor: formatCursor({
-                  generation,
-                  seq: page.messages.at(-1)?.changeSeq ?? position,
+                  generation: feed.generation,
+                  seq: newest ? feed.seq : (page.messages.at(-1)?.changeSeq ?? position),
                 }),
                 resync,
               };

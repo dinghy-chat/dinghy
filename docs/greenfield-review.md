@@ -1,0 +1,71 @@
+# Dinghy design review · 12 December 2026
+
+**Decision.** Build around a conversation, a pending send and a recoverable view of the conversation. Keep one deployable application. Give each of those three things a single owner. The costliest failures found in this review happened when the owner changed or no longer existed.
+
+This review started at `fbb4219`. It follows a visitor message through storage, replay, the web inbox, the phone and alert delivery. It also covers sending from Contacts. It does not certify every integration, migration or billing path. The code and tests cannot establish author intent.
+
+## What failed
+
+Each row has a regression test that failed before its fix. Severity reflects the effect on a conversation. We reproduced these cases locally. Their production frequency is unknown.
+
+| Priority | What someone experienced | Cause and change | Regression test |
+| --- | --- | --- | --- |
+| High | A second inbox tab still showed text after the operator deleted it in the first tab. | The test changed the feed generation as a restore would. The web inbox asked only for newer positions. The newest page now gives a change cursor. On a generation change, replace the confirmed history. | [Two open inboxes](../tests/e2e/replies.spec.ts), [a deletion outside the newest page](../apps/server/src/inbox.test.ts) |
+| High | A failed reply and its Retry button vanished when the operator switched conversations. | Closing the thread destroyed its only copy. The inbox now keeps pending text, files, failure reasons and original client IDs by conversation. A “Not sent” marker leads back to retry or discard. | [Switch and retry](../tests/e2e/operator.spec.ts), [a file rejected after switching](../tests/e2e/files.spec.ts) |
+| High | Contacts confirmed a correction that it never sent. | When the first response was lost, the dialog reused the first ID for edited text. The same submitted text now keeps its ID within the dialog. Different text gets a separate ID. | [Two lost responses and a correction](../tests/e2e/visitors.spec.ts) |
+| High | The operator waited for a push while storage was deleting an unrelated file. | Alert creation awaited maintenance. A separate loop now creates delivery rows. The push must arrive while the test still holds the deletion open. | [Stalled storage](../apps/server/src/worker-wake.test.ts) |
+| Medium | The inbox stayed on a loading screen or showed an old list with no warning. | A list failure other than a 401 went unnoticed. Keep the last good rows for the current filter and offer Retry inbox. | [Failed initial load, refresh and recovery](../tests/e2e/operator.spec.ts) |
+| Medium | When the visitor reopened the widget after a restore, it sent the old read position. The open inbox skipped a read receipt when a position was reused. | Both clients remembered positions from the previous history. Clear them on replay and measure the visible messages again. | [Reopen after a restore](../tests/e2e/widget.spec.ts), [open inbox](../tests/e2e/replies.spec.ts) |
+| Medium | A host page received old replies as new after a restore. | A live stream could start another replay and never mark its end. Each replay now ends with `ready`. The widget suppresses notifications for restored history. | [Widget replay](../tests/e2e/widget.spec.ts) |
+
+## The design from first principles
+
+The product must let a small team run support on one server. It must keep a reply through ambiguous network failures, show the same history on every device and keep background work out of a live conversation's way.
+
+```text
+Widget, web inbox, phone, email and API
+             |
+             | send with a stable client ID
+             v
+     Conversation commands
+             |
+             | one transaction per accepted change
+             v
+  Postgres · messages and events --------> create deliveries ----> send with retry
+             |                                  ^
+             | read by change position          | idle poll or wake
+             v                                  |
+   Conversation history <----- Valkey signals after commit
+             |
+             v
+   Replace by ID, display by seq
+
+  Independent work in the same image
+  File cleanup, scheduled work, imports and cloud billing
+```
+
+- **Send.** The client owns a pending send until confirmation. A draft can change. A submitted send has one author, destination, client ID and payload. The server deduplicates by workspace, author and client ID. A retry must reuse that ID. A changed send must get another ID. A failed response alone cannot establish that the server rejected the write.
+- **Commit.** The [write path](../apps/server/src/messages.ts) owns conversation state and the event. Keep access, assignment, quote checks and the message in the transaction. Preserve the workspace lock until another ordering scheme proves that a transaction committing late cannot fall behind an acknowledged cursor. A sequence allocated outside commit order cannot give that guarantee.
+- **Read.** The workspace event cursor tells the inbox which views need work. The conversation cursor tells it which messages changed. A line's `seq` tells it where to draw the line. Never substitute one for another. Keep the widget's visitor-only view separate from operator history. Use the same [replay rules](api.md#read-message-history) across clients.
+- **Notify.** Postgres holds the jobs. Valkey shortens the wait. Keep a bounded number of sends in progress and let expired claims run again. A push can repeat after a crash. Never make a visitor's send wait on a provider. The [worker](../apps/server/src/worker.ts) now creates, sends and maintains jobs in separate loops.
+- **Operate.** Keep self-hosted features outside `ee/`. Make the web server and worker independently runnable from one image. Share the same database schema, deployment and restore procedure. Changes to live state stay under `withWorkspace` and an explicit workspace filter.
+
+### Why this architecture
+
+- A single application can commit the message and event together. Separate services would still need an ordering and retry contract across processes. There is no measured need for another queue or database.
+- One embedded database and in-process signals would simplify a single-process install. They would also require a second design for shared workers, multiple web processes and cloud operation. Postgres and Valkey already serve both deployments.
+- The [published capacity test](measurements.md) held 5,000 streams with 20 messages and one upload per second at 539 MB peak. At 1,000 streams and 100 requested messages per second, p99 delivery reached 14.7 seconds. These were different loads on one workspace, without TLS or real push. They justify testing queue delay before buying more memory. They do not measure this patch.
+- [Earlier performance work](performance-work.md) left maintenance separation untested. Blocking storage while a new message arrives changes that decision. A faster idle benchmark would not have exposed the wait.
+
+## Remaining work, in order
+
+1. **Recover after closing a tab.** The web outbox survives navigation inside the same inbox. Reload, sign-out or a workspace switch clears it. [Mobile](../apps/mobile/reply-queue.ts) already persists text in SQLite. The web now offers retry and discard for each failed send. Before storing text or files on disk, define retention and removal on shared devices. Delay automatic retries until the server can confirm whether it has the original ID. Test reload after a lost response, account switch, quota failure and explicit discard. Never silently resend a file that the browser no longer has.
+2. **Bound inbox reads by what the operator can see.** [Mobile](../apps/mobile/src/api.ts) walks every 100-row page on a refresh. [The app](../apps/mobile/App.tsx) refreshes a visible list every 30 seconds. At 1,000 open conversations that is ten serial list requests per refresh, before other calls. [Web](../apps/operator/src/api.ts) refetches an expanding prefix after Load more. Preserve selection, search, waiting counts and the scroll anchor. Refresh the first page first, load older pages on demand, and reconcile rows by ID. Test a row moving across a page boundary. Compare requests and time to the first useful row at 100, 1,000 and 10,000 open conversations.
+3. **Separate the contracts that change for different reasons.** [messages.ts](../apps/server/src/messages.ts) holds send rules, query construction, display fields and cursor logic. Move the read queries behind the existing history and inbox callers as those callers change. Start with a shared contract test for web and mobile covering a late edit, deletion, updated quote, interrupted page and restore. Keep platform storage and rendering local. Avoid a new client framework or general event bus.
+4. **Measure time to the first alert.** A completed worker pass cannot establish delivery. Track the oldest due alert, time to claim, retries and final failures using existing local metrics. Test a slow provider and a quiet workspace beside a busy one. Batch fan-out only if it reduces end-to-end delay without changing recipients or email limits.
+
+## Rollout and limits
+
+Deploy the server before new clients when mixing versions. The extra cursor on `before=end` is additive. A previous server with `changesAfter` can start at zero. Existing clients can ignore the new field. There is no migration, extra service or new setting. A rollback restores the old behavior and needs no data conversion.
+
+The generation tests change the feed generation in a real test database. They do not perform a full backup restore. The alert test uses a controlled store and push recipient. The tests establish ordering and recovery. They do not measure production throughput. Run the existing [capacity checks](measurements.md) before changing published limits.

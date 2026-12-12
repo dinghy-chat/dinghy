@@ -64,9 +64,11 @@ A workspace API key (`dk_...`) names its workspace in the token, so its lookup r
 
 A message and its row in the `event` table commit in one Postgres transaction. The first statement takes the workspace row's lock and increments its event sequence, so the order of the sequence matches the order of commits. A client that holds cursor N can never miss an event below N that commits later.
 
-An edit or a delete keeps the message's row and its `seq`, and writes its own event in the same transaction. The message keeps that event's sequence as its change position, and the widget's stream reads messages by change position, so a visitor's cursor also catches every later edit or delete. The operator app reloads a conversation's messages when a `message.updated` or `message.deleted` change names it.
+An edit or a delete keeps the message's row and its `seq`, and writes its own event in the same transaction. The message keeps that event's sequence as its change position, and the widget's stream reads messages by change position, so a visitor's cursor also catches every later edit or delete. The operator app and phone also read by change position. A reply that quotes an edited or deleted message gets its own change position, so its quote updates too.
 
-A cursor is `generation.seq`. A restore or an import gives the workspace a new random generation. A client sends its cursor when it reconnects, and the server replays the events after it. When the cursor's generation is old, or its events were pruned, the server answers `resync`, and the client loads everything again.
+The web inbox loads the newest page first. The server reads the workspace sequence before it reads that page, so a concurrent write can appear twice but cannot fall between the page and its cursor. Older pages use the first message's `seq`. Refreshes use the [change cursor](api.md#read-message-history). The inbox replaces confirmed messages by ID. It keeps pending sends in memory by operator, workspace and conversation until a response or a page confirms them. Switching conversations keeps them. Reloading the tab clears them.
+
+A cursor is `generation.seq`. A restore or an import gives the workspace a new random generation. A client sends its cursor when it reconnects, and the server replays the events after it. When the cursor's generation is old, or its events were pruned, the server answers `resync`, and the client reloads the affected data. The stream sends `ready` at the end of each replay, including one that starts while the stream is open.
 
 Each send carries an ID that the client made. A retry with the same ID returns the first message, so it cannot create a duplicate.
 
@@ -100,16 +102,21 @@ A signed-out solo owner whose mailbox is stolen has nobody to warn, so the wait 
 
 ## The worker's jobs
 
-Background work lives in Postgres tables, and the worker claims rows with `FOR UPDATE SKIP LOCKED` and a claim that expires. So several workers can run at once, and a crashed worker's rows come back after the claim ends. One loop, in `apps/server/src/worker.ts`, runs these in order:
+Background work lives in Postgres tables, and the worker claims rows with `FOR UPDATE SKIP LOCKED` and a claim that expires. So several workers can run at once, and a crashed worker's rows come back after the claim ends. The loops in `apps/server/src/worker.ts` share the same database pools. A Valkey signal wakes the loop that creates delivery rows. It also checks for work every two seconds when idle.
 
 1. Fan out alerts: turn new visitor messages into one push delivery per operator, for their devices and Telegram chat, and one email delivery.
 2. Fan out webhooks: turn each event that a workspace's webhooks asked for into one delivery per webhook. An event is flagged for this only when its workspace had an enabled webhook when it committed.
-3. Send the claimed deliveries: web push, native push, Telegram, email and webhooks. Webhooks have their own slots, so a slow receiver never holds an alert back.
-4. Delete stored images and files that are queued for deletion.
-5. Send the warnings of requests to remove two-step sign-in, and complete the requests whose wait ended.
-6. At start and once an hour, sweep the Shipmail mailbox. Each minute it also checks in the database whether a workspace whose emails the last sweep left has opened again, and sweeps at once if one has, so Shipmail gets about 24 calls a day. The sweep lists its messages older than 10 minutes, as a younger one is still in its webhook delivery, and takes each one as the webhook does: an email kept for a workspace that opened again, or one whose webhook delivery failed. It skips an email whose workspace is still closed without downloading it, and deletes one older than 90 days, whose reply address has expired. It runs beside the loop, as its Shipmail calls can take minutes, one instance at a time under a Postgres advisory lock, and it writes the messages through the app's database role, so the worker's role writes none.
-7. Prune old events and finished rows, expired chat links and reply addresses unused for 90 days. Events go only from the start of a workspace's feed, so a client can tell a gap from its cursor.
-8. Purge workspaces that an owner deleted.
+
+A separate loop sends the claimed deliveries by web push, native push, Telegram, email and webhooks. Webhooks have their own slots, so a slow receiver never holds an alert back.
+
+Maintenance runs independently, so a slow file store or billing request can delay other maintenance work while alerts continue.
+
+1. Delete stored images and files that are queued for deletion.
+2. Send the warnings of requests to remove two-step sign-in, and complete the requests whose wait ended.
+3. Send scheduled outbound messages and run campaigns.
+4. At start and once an hour, sweep the Shipmail mailbox. Each minute it also checks in the database whether a workspace whose emails the last sweep left has opened again, and sweeps at once if one has, so Shipmail gets about 24 calls a day. The sweep lists its messages older than 10 minutes, as a younger one is still in its webhook delivery, and takes each one as the webhook does: an email kept for a workspace that opened again, or one whose webhook delivery failed. It skips an email whose workspace is still closed without downloading it, and deletes one older than 90 days, whose reply address has expired. It runs beside the loop, as its Shipmail calls can take minutes, one instance at a time under a Postgres advisory lock, and it writes the messages through the app's database role, so the worker's role writes none.
+5. Prune old events and finished rows, expired chat links and reply addresses unused for 90 days. Events go only from the start of a workspace's feed, so a client can tell a gap from its cursor.
+6. Purge workspaces that an owner deleted.
 
 Imports from another chat tool run in a loop of their own beside this one, so a slow tool never holds an alert back. The worker's role finds the due jobs with `import_jobs_due()`, which returns only their IDs and workspaces, and writes each page through the app's role, as the Shipmail sweep does. A worker claims a job for 10 minutes and commits, fetches one page from the tool outside any transaction, stores the page's files, then writes the page in one short transaction. That transaction takes the workspace row's lock, checks that the workspace takes writes, takes the job row with `SKIP LOCKED`, and writes only while the job still runs at the position the page came from. Otherwise the page goes and its files are queued for deletion. When a write fails, its commit may still have worked, so only the files that no row names are queued. Each file's key is recorded before its upload. A cancel leaves it to the upload, and a key that a stopped worker left is swept once it is 10 minutes old, by the job's next page or, once the job ended, by the worker through `import_staged_ended()`. An upload that finishes after its key was swept deletes its object itself. Three failures in a row on one page end the job, and a tool that asks to wait with a 429 or `Retry-After` sets when the job is due again.
 
@@ -119,7 +126,7 @@ Imported history lives in its own tables, `imported_contact`, `imported_conversa
 
 The purge is the Postgres function `purge_deleted_workspaces()`. Older tables have a `DELETE` line in it. A new table that a workspace owns declares its `workspace_id` with `ownedByWorkspace()` in `schema.ts` instead. That references `workspace` with `ON DELETE CASCADE`, so its rows go with the workspace row and a new feature does not rewrite the function. The imported history has lines of its own all the same: its files must join the deletions, and its jobs and messages name members, which the purge deletes before the workspace.
 
-Each step runs on its own, so a step that fails is logged and the others still run. Every 30 seconds at most, a worker records that its loop still finishes, and `/readyz` reports `"worker":"stale"` when no worker did for 5 minutes. On Dinghy Cloud, the subscription lifecycle runs in the same loop with its own 10-minute claim, because one step can wait on Stripe and on email.
+Each step runs on its own, so a step that fails is logged and the others still run. Every 30 seconds at most, a worker records that both maintenance and the loop that creates deliveries finished a pass, and `/readyz` reports `"worker":"stale"` when no worker did for 5 minutes. On Dinghy Cloud, the subscription lifecycle runs in the same loop with its own 10-minute claim, because one step can wait on Stripe and on email.
 
 A webhook checks every address its host resolves to when it connects, so a name that later points at a private address cannot reach this server's network.
 

@@ -1381,12 +1381,13 @@ export function workspaceApi(workspaceId: string) {
         }
       }
     },
-    /** A page after a position, or the page before one: `end` for the newest. */
-    messages: (id: string, page: { after: string } | { before: string }) =>
+    /** History in display order, or updates since a change cursor. */
+    messages: (id: string, page: { changesAfter: string } | { before: string }) =>
       call<{
         conversation: Conversation;
         messages: Message[];
         hasMore: boolean;
+        sync?: { cursor: string; resync: boolean };
         /** A widget stream of the visitor's is open. Null when the server cannot tell. */
         visitorOnline: boolean | null;
         /** The visitor's newest pages, newest first, at most 20. */
@@ -1394,9 +1395,7 @@ export function workspaceApi(workspaceId: string) {
         /** A welcome chat on Dinghy Cloud, which has no visit or pages. Null otherwise. */
         welcome: WelcomeChat | null;
         receipts: ReplyReceipts;
-      }>(
-        `${conversation(id)}/messages?${"after" in page ? `after=${page.after}` : `before=${page.before}`}`,
-      ),
+      }>(`${conversation(id)}/messages?${new URLSearchParams(page)}`),
     /** Open and closed conversations by visitor or message text. A newer search aborts this one. */
     search: (query: string, signal: AbortSignal) =>
       call<{ conversations: FoundConversation[]; imported: ImportedConversation[] }>(

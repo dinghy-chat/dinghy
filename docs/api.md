@@ -139,7 +139,11 @@ The widget's send also takes `outboundIds`, up to 5 IDs of [outbound messages](#
 - In the widget, use `GET /v1/widget/{key}/messages`. Pass the returned `cursor` as `after` to read later changes. An edit or deletion returns the same message ID again. Replace that message and keep sorting by `seq`.
 - In the inbox, use `GET /v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/messages?before=end` for the newest page. While `hasMore` is true, use the first message's `seq` as `before` to read the previous page.
 
-For new messages as they arrive, [open a stream](#live-updates).
+Save the newest page's `sync.cursor` before you load older pages. To catch up, pass it as `changesAfter` on the same route, without `before`. Use `changesAfter=0` to read all messages in change order instead. Replace each message by ID and display messages in `seq` order. An edit or deletion can also update replies that quote the message.
+
+If `sync.resync` is true, discard the previous history before you apply this page. Keep pending sends. After you apply each page, save its `sync.cursor`. While `hasMore` is true, request the next change page with that cursor.
+
+For new messages as they arrive, [open a stream](#live-updates). On an open stream, each `resync` starts a new replay. Wait for the next `ready` before announcing live messages again.
 
 ### Close, reopen and snooze
 

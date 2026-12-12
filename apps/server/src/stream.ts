@@ -87,6 +87,8 @@ export function openLiveStream(c: Context, stream: LiveStream): Response {
     // True until the first read, so a wake during the subscribe wait cannot start it early.
     let reading = true;
     let wakeAgain = false;
+    // A restore can start another replay on an already open stream.
+    let replaying = true;
     const { promise: finished, resolve: finish } = Promise.withResolvers<void>();
 
     const close = async (reason: CloseReason) => {
@@ -115,6 +117,7 @@ export function openLiveStream(c: Context, stream: LiveStream): Response {
           return;
         }
         if (page.resync) {
+          replaying = true;
           cursor = page.cursor;
           await sse.writeSSE({
             event: "resync",
@@ -145,6 +148,13 @@ export function openLiveStream(c: Context, stream: LiveStream): Response {
         do {
           wakeAgain = false;
           await readOnce();
+          if (replaying && !closed) {
+            await sse.writeSSE({
+              event: "ready",
+              data: JSON.stringify({ cursor: cursor === undefined ? null : formatCursor(cursor) }),
+            });
+            replaying = false;
+          }
         } while (wakeAgain && !closed);
       } catch (err) {
         // The client reconnects from its last cursor, so nothing is lost.
@@ -194,20 +204,10 @@ export function openLiveStream(c: Context, stream: LiveStream): Response {
             Math.max(0, stream.expiresAt.getTime() - Date.now()),
           );
 
-    const firstRead = async () => {
-      reading = false;
-      await wake();
-      if (!closed) {
-        await sse.writeSSE({
-          event: "ready",
-          data: JSON.stringify({ cursor: cursor === undefined ? null : formatCursor(cursor) }),
-        });
-      }
-    };
-
     try {
       // A stalled client can block the first read, and it must not hold back the cleanup below.
-      void firstRead().catch(() => close("error"));
+      reading = false;
+      void wake();
       await finished;
     } finally {
       clearInterval(heartbeat);

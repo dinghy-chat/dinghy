@@ -100,6 +100,7 @@ function useConversationList({
   const [conversations, setConversations] = useState<Conversation[]>([]);
   // The first page has arrived, so an empty list means an empty inbox and not one still loading.
   const [listed, setListed] = useState(false);
+  const [listFailed, setListFailed] = useState(false);
   const [limit, setLimit] = useState(INBOX_PAGE_SIZE);
   const [listedFilter, setListedFilter] = useState(filter);
   if (listedFilter !== filter) {
@@ -107,6 +108,7 @@ function useConversationList({
     setLimit(INBOX_PAGE_SIZE);
     setConversations([]);
     setListed(false);
+    setListFailed(false);
   }
   const [waiting, setWaiting] = useState(0);
   // A new object on each load, so even the same delay sets its timer again.
@@ -124,12 +126,12 @@ function useConversationList({
   const welcomeKey = `dinghy.welcome-opened.${workspaceId}`;
   const reload = useLatestLoad(async () => {
     const wanted = shown.current;
+    const moved = () =>
+      wanted.status !== shown.current.status ||
+      wanted.assignee !== shown.current.assignee ||
+      wanted.label !== shown.current.label ||
+      wanted.startedByTeam !== shown.current.startedByTeam;
     try {
-      const moved = () =>
-        wanted.status !== shown.current.status ||
-        wanted.assignee !== shown.current.assignee ||
-        wanted.label !== shown.current.label ||
-        wanted.startedByTeam !== shown.current.startedByTeam;
       const page = await api.list(
         wanted.status,
         wanted.assignee,
@@ -142,6 +144,7 @@ function useConversationList({
       if (moved()) return;
       setConversations(page.conversations);
       setListed(true);
+      setListFailed(false);
       setHasMore(page.hasMore);
       setWaiting(page.waiting);
       setSnoozeEnd(page.snoozeEndsInMs === null ? null : { inMs: page.snoozeEndsInMs });
@@ -161,6 +164,7 @@ function useConversationList({
       }
     } catch (failure) {
       if (failure instanceof ApiError && failure.status === 401) onSignedOut();
+      else if (!moved()) setListFailed(true);
     }
   });
   // biome-ignore lint/correctness/useExhaustiveDependencies: each of these asks for a load.
@@ -182,7 +186,18 @@ function useConversationList({
     );
     setReads((current) => current + 1);
   }, []);
-  return { conversations, listed, waiting, openBy, hasMore, reload, loadMore, markedRead, reads };
+  return {
+    conversations,
+    listed,
+    listFailed,
+    waiting,
+    openBy,
+    hasMore,
+    reload,
+    loadMore,
+    markedRead,
+    reads,
+  };
 }
 
 /**

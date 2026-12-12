@@ -93,6 +93,49 @@ async function hideNewTabs(context: BrowserContext) {
   });
 }
 
+test("a live resync replays history quietly and announces the next reply once", async ({
+  page,
+}) => {
+  await page.goto(`${server.hostOrigin}/plain`);
+  await sendMessage(page, "An open chat");
+  await server.reply("Original answer");
+  await expect(page.getByText("Original answer", { exact: true })).toBeVisible();
+  await page.evaluate(() => {
+    const { Dinghy } = window as Window & { Dinghy: DinghyApi };
+    Dinghy.on("message:received", ({ body }) => {
+      document.title += `|${body}`;
+    });
+  });
+  await server.changeGeneration();
+  await server.reply("Restored history");
+  await expect(page.getByText("Restored history", { exact: true })).toBeVisible();
+  await server.reply("New answer");
+  await expect(page.getByText("New answer", { exact: true })).toBeVisible();
+  await expect(page).toHaveTitle("Host|New answer");
+});
+
+test("a closed chat forgets the old read position after a restore", async ({ page }) => {
+  await page.goto(`${server.hostOrigin}/plain`);
+  await sendMessage(page, "How late are you open?");
+  const positions: bigint[] = [];
+  page.on("response", (response) => {
+    if (response.url().endsWith("/read") && response.request().method() === "POST") {
+      positions.push(BigInt(response.request().postDataJSON().seq));
+    }
+  });
+  const earlier = await server.reply("Until six");
+  const later = await server.reply("Until seven on Fridays");
+  await expect(page.getByText("Until seven on Fridays")).toBeVisible();
+  await expect.poll(() => positions).toContain(later);
+  await page.keyboard.press("Escape");
+  await expect(launcher(page)).toBeVisible();
+  await server.restoreBeforeReply(later);
+  await expect(page.getByRole("button", { name: "Open chat (1)" })).toBeVisible();
+  const read = page.waitForRequest("**/read");
+  await launcher(page).click();
+  expect((await read).postDataJSON().seq).toBe(earlier.toString());
+});
+
 test("a visitor chats on a hostile page, and a refresh keeps the history @smoke", async ({
   page,
 }) => {

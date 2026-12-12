@@ -310,3 +310,37 @@ test("the operator edits, blocks and deletes a contact from the contact page's m
   await expect(operator.locator("table.contacts")).not.toContainText("Nina Park");
   for (const page of [operator, widget]) await page.context().close();
 });
+
+test("a contact message reuses the ID for a retry and sends changed text separately", async ({
+  browser,
+}) => {
+  const page = await signedIn(browser, server, "vera@example.com");
+  const customer = await visitor(browser, server, "/pricing", "When will the order ship?");
+  await page.locator(".row", { hasText: "When will the order ship?" }).click();
+  await page.getByRole("button", { name: "View contact" }).click();
+  await page.locator(".contact-page").getByRole("button", { name: "Message", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  const input = dialog.getByRole("textbox");
+  const send = dialog.getByRole("button", { name: "Send", exact: true });
+  const attempts: { id: string; body: string }[] = [];
+  await page.route("**/outbound-messages", async (route) => {
+    const response = await route.fetch();
+    attempts.push((await response.json()).outboundMessage);
+    // The server accepted both attempts but the browser lost the responses.
+    if (attempts.length < 3) return route.abort();
+    return route.fulfill({ response });
+  });
+  await input.fill("It ships on Friday.");
+  await send.click();
+  await expect(dialog.getByRole("alert")).toContainText("Retry the same text");
+  await send.click();
+  await expect.poll(() => attempts.length).toBe(2);
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await input.fill("Correction, it ships on Monday.");
+  await send.click();
+  await expect(dialog).toHaveCount(0);
+  expect(attempts[1]?.id).toBe(attempts[0]?.id);
+  expect(attempts[2]?.id).not.toBe(attempts[0]?.id);
+  expect(attempts[2]?.body).toBe("Correction, it ships on Monday.");
+  for (const tab of [customer, page]) await tab.context().close();
+});

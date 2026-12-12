@@ -522,6 +522,28 @@ describe("replies", () => {
     expect(both.status).toBe(400);
   });
 
+  test("the newest page starts change tracking even for messages on an older page", async () => {
+    const { conversationId, first, token } = await visitorStarts(app, a.publicKey, "Old");
+    await visitorSays(app, a.publicKey, token, "Newest");
+    const path = inA(`/conversations/${conversationId}/messages`);
+    const newest = await (await get(`${path}?before=end&limit=1`)).json();
+    expect(newest).toMatchObject({
+      messages: [{ body: "Newest" }],
+      hasMore: true,
+      sync: { cursor: expect.any(String), resync: false },
+    });
+    const changes = `${path}?changesAfter=${newest.sync.cursor}`;
+    expect(await (await get(changes)).json()).toMatchObject({ messages: [] });
+    expect((await write("DELETE", `${path}/${first.id}`, {})).status).toBe(200);
+    await visitorSays(app, a.publicKey, token, "Later");
+    const delta = await (await get(`${changes}&limit=1`)).json();
+    expect(delta).toMatchObject({ messages: [{ id: first.id, deleted: true }], hasMore: true });
+    expect(await (await get(`${path}?changesAfter=${delta.sync.cursor}`)).json()).toMatchObject({
+      messages: [{ body: "Later" }],
+      hasMore: false,
+    });
+  });
+
   test("thread sync sends only new and changed messages, and resets an old generation", async () => {
     const { conversationId } = await visitorStarts(app, a.publicKey, "Question");
     const path = inA(`/conversations/${conversationId}/messages`);

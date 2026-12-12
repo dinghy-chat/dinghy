@@ -4,7 +4,13 @@ import { pino } from "pino";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
-import { operator, pushSubscription, visitor, workspaceMember } from "./db/schema.ts";
+import {
+  operator,
+  pushSubscription,
+  storageDeletion,
+  visitor,
+  workspaceMember,
+} from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
 import { createSignals, OPERATORS, WORKER_CHANNEL } from "./live.ts";
 import { appendMessage } from "./messages.ts";
@@ -51,6 +57,19 @@ async function until(check: () => Promise<boolean>) {
   }
 }
 
+async function visitorWrites() {
+  const visitorId = randomUUID();
+  await withWorkspace(app, space.id, async (tx) => {
+    await tx.insert(visitor).values({ workspaceId: space.id, id: visitorId, tokenHash: visitorId });
+    await appendMessage(
+      tx,
+      space.id,
+      { kind: "visitor", visitorId },
+      { clientId: randomUUID(), body: "Hello" },
+    );
+  });
+}
+
 test("a wake ends the idle worker's wait, so a new alert goes out at once", async () => {
   let pushes = 0;
   const push: Push = {
@@ -74,22 +93,55 @@ test("a wake ends the idle worker's wait, so a new alert goes out at once", asyn
   try {
     // The first pass finds nothing, and the worker waits.
     await new Promise((resolve) => setTimeout(resolve, 300));
-    const visitorId = randomUUID();
-    await withWorkspace(app, space.id, async (tx) => {
-      await tx
-        .insert(visitor)
-        .values({ workspaceId: space.id, id: visitorId, tokenHash: visitorId });
-      await appendMessage(
-        tx,
-        space.id,
-        { kind: "visitor", visitorId },
-        { clientId: randomUUID(), body: "Hello" },
-      );
-    });
+    await visitorWrites();
     expect(pushes).toBe(0);
     worker.wake();
     await until(async () => pushes === 1);
   } finally {
+    await worker.stop();
+  }
+});
+
+test("a new alert reaches the operator while a file deletion waits for storage", async () => {
+  const owner = database.connect("migrator").db;
+  await withWorkspace(owner, space.id, (tx) =>
+    tx.insert(storageDeletion).values({ workspaceId: space.id, storageKey: randomUUID() }),
+  );
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  let sent = false;
+  const worker = startWorker({
+    db: workerDb,
+    appDb: app,
+    logger,
+    publicUrl: PUBLIC_URL,
+    secret: AUTH_SECRET,
+    pollMs: LONG_POLL_MS,
+    store: {
+      async put() {},
+      async get() {
+        return null;
+      },
+      delete() {
+        started.resolve();
+        return finish.promise;
+      },
+    },
+    push: {
+      publicKey: "test",
+      async send() {
+        sent = true;
+        return "sent";
+      },
+    },
+  });
+  try {
+    await started.promise;
+    await visitorWrites();
+    worker.wake();
+    await expect.poll(() => sent, { timeout: 3000 }).toBe(true);
+  } finally {
+    finish.resolve();
     await worker.stop();
   }
 });

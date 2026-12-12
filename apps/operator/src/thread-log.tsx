@@ -264,6 +264,7 @@ export function ThreadLog({
   shown,
   onUploadError,
   onRetry,
+  onDiscard,
 }: {
   conversation: Conversation;
   /** The team, to name whom a bot handed the conversation to, and to mention in a note's edit. */
@@ -298,6 +299,7 @@ export function ThreadLog({
   shown: boolean;
   onUploadError(): void;
   onRetry(line: Line): void;
+  onDiscard(id: string): void;
 }) {
   const log = useRef<HTMLDivElement>(null);
   const { flashId, jump } = useJump(log);
@@ -393,6 +395,7 @@ export function ThreadLog({
           onView={() => setViewing(line.id)}
           onUploadError={onUploadError}
           onRetry={() => onRetry(line)}
+          onDiscard={() => onDiscard(line.id)}
         />
       </>
     );

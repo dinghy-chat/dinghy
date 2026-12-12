@@ -37,7 +37,7 @@ import {
   useSuggestedReplies,
 } from "./thread-drafts.tsx";
 import { ThreadHead } from "./thread-head.tsx";
-import { type Line, useThreadLines } from "./thread-lines.ts";
+import { type Line, type Outbox, useThreadLines } from "./thread-lines.ts";
 import { ThreadLog } from "./thread-log.tsx";
 import { ErrorNote, failureText, Loading } from "./ui.tsx";
 import { replyAuthor, title } from "./visitor.ts";
@@ -51,6 +51,7 @@ function useMarkRead(
   api: WorkspaceApi,
   conversationId: string,
   lines: Line[],
+  historyVersion: number,
   inView: boolean,
   onRead: (conversationId: string) => void,
 ) {
@@ -59,20 +60,21 @@ function useMarkRead(
     (max, line) => (line.seq !== null && (max === null || line.seq > max) ? line.seq : max),
     null,
   );
-  const sent = useRef<bigint | null>(null);
+  const sent = useRef<{ historyVersion: number; seq: bigint } | null>(null);
   useEffect(() => {
     if (!visible || !inView || newest === null) return;
-    if (sent.current !== null && sent.current >= newest) return;
-    sent.current = newest;
+    if (sent.current?.historyVersion === historyVersion && sent.current.seq >= newest) return;
+    const mark = { historyVersion, seq: newest };
+    sent.current = mark;
     onRead(conversationId);
     // Again once saved, as a list load that left before the save may have brought the dot back.
     api.markRead(conversationId, newest.toString()).then(
       () => onRead(conversationId),
       () => {
-        if (sent.current === newest) sent.current = null;
+        if (sent.current === mark) sent.current = null;
       },
     );
-  }, [api, conversationId, newest, visible, inView, onRead]);
+  }, [api, conversationId, newest, historyVersion, visible, inView, onRead]);
 }
 
 /** What the info dialog says about a line: its time, its author and, for a reply, its receipt. */
@@ -106,11 +108,11 @@ export function Thread({
   readOnly,
   suspended,
   draft,
+  outbox,
   setDraft,
   staged,
   setStaged,
   receiptsVersion,
-  rewriteVersion,
   savedReplies,
   draftsVersion,
   typingDraft,
@@ -130,6 +132,7 @@ export function Thread({
   meId: string;
   /** The operator's unsent reply or note here. The inbox keeps it, so it outlives this thread. */
   draft: Draft;
+  outbox: Outbox;
   setDraft(draft: Draft): void;
   /**
    * The files the next reply sends. They wait for Send, so the operator can add words to them, and
@@ -161,8 +164,6 @@ export function Thread({
   version: number;
   /** Goes up when this visitor read replies or got a reply email. */
   receiptsVersion(visitorId: string): number;
-  /** Goes up when someone edits or deletes a message here, so this loads every message again. */
-  rewriteVersion: number;
   savedReplies: SavedReply[];
   /** Goes up when a bot's suggested reply here changed. */
   draftsVersion: number;
@@ -223,17 +224,23 @@ export function Thread({
     api,
     conversationId,
     meId,
+    outbox,
     version,
     receiptsVersion,
-    rewriteVersion,
-    setProblem,
     onBack,
     onChanged,
     onLoaded,
   });
   const { conversation, online, welcome, receipts, lines } = thread;
   // The log stays hidden until it loads, and the operator has not read what it hides.
-  useMarkRead(api, conversationId, lines, inView && !away && thread.shown, onRead);
+  useMarkRead(
+    api,
+    conversationId,
+    lines,
+    thread.historyVersion,
+    inView && !away && thread.shown,
+    onRead,
+  );
   const actions = useMessageActions({ api, conversationId, act, keep: thread.keep });
   const suggestions = useSuggestedReplies({
     api,
@@ -551,6 +558,7 @@ export function Thread({
           }}
           onUploadError={thread.refreshUploads}
           onRetry={thread.retry}
+          onDiscard={thread.discard}
         />
         <ErrorNote text={problem} />
         {repliesOffReason !== null ? (

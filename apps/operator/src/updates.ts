@@ -35,6 +35,36 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "retry-inbox",
+    date: "2026-12-12",
+    kind: "fix",
+    title: "Retry the inbox without reloading the page",
+    text: "If the list cannot update, the inbox keeps the last conversations it loaded and warns you that they may be out of date. Select Retry inbox to check again.",
+    opens: { view: "inbox" },
+  },
+  {
+    id: "retry-contact-message",
+    date: "2026-12-12",
+    kind: "fix",
+    title: "Retry a message from Contacts",
+    text: "If you lose the connection after you press Send, retry the same text in the open window. The contact gets it once. If you change the text, the contact can get both messages.",
+    opens: { view: "contacts" },
+  },
+  {
+    id: "retry-after-switching-conversations",
+    date: "2026-12-12",
+    kind: "fix",
+    title: "Retry a failed reply after switching conversations",
+    text: "Look for Not sent in the list. Open that conversation to retry or discard the reply or file. Reloading the tab or switching workspaces clears unsent replies.",
+  },
+  {
+    id: "inbox-catch-up-after-a-gap",
+    date: "2026-12-12",
+    kind: "fix",
+    title: "See edits and deletions after reconnecting",
+    text: "An open conversation now catches up even when the server no longer has the live updates you missed. After a restore, visitors can read the chat history without getting new alerts for old replies.",
+  },
+  {
     id: "whats-new-opens-the-page",
     date: "2026-12-11",
     kind: "improvement",
