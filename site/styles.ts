@@ -12,6 +12,7 @@ const styles = [
   "docs.css",
   "responsive.css",
   "articles.css",
+  "pricing.css",
   "calculators.css",
   "charts-generators.css",
   "widget-blog.css",

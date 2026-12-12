@@ -100,7 +100,7 @@ export interface Rendered {
   html: string;
   sections: { id: string; text: string }[];
   images: string[];
-  /** The questions under a "FAQ" or "Questions…" heading, each from its h3 and the text under it. */
+  /** The questions under a "FAQ" or "Questions…" heading, each from its heading or summary and the text under it. */
   faqs: { question: string; answer: string }[];
 }
 
@@ -116,7 +116,7 @@ function chatQuotes(html: string): string {
 }
 
 export function render(page: Page): Rendered {
-  const liftLede = !page.description;
+  const liftLede = !page.description || page.path === "/pricing";
   const sections: { id: string; text: string }[] = [];
   const images: string[] = [];
   const seen = new Map<string, number>();
@@ -216,7 +216,7 @@ const FAQ_HEADINGS = new Set(["FAQ", "Questions", "Questions people ask"]);
  * collects sections and images. */
 const PLAIN_MARKED = new Marked({ gfm: true });
 
-/** The FAQ section's questions, each from its h3 and the text under it. */
+/** The FAQ section's questions, each from its heading or summary and the text under it. */
 function faqsOf(tokens: Token[]): Rendered["faqs"] {
   const start = tokens.findIndex(
     (token) => token.type === "heading" && token.depth === 2 && FAQ_HEADINGS.has(token.text),
@@ -225,8 +225,11 @@ function faqsOf(tokens: Token[]): Rendered["faqs"] {
   const faqs: { question: Token; answer: Token[] }[] = [];
   for (const token of tokens.slice(start + 1)) {
     if (token.type === "heading" && token.depth <= 2) break;
-    if (token.type === "heading" && token.depth === 3) faqs.push({ question: token, answer: [] });
-    else faqs.at(-1)?.answer.push(token);
+    const heading = token.type === "heading" && token.depth === 3;
+    const summary = token.type === "html" && token.text.includes("<summary>");
+    if (heading || summary) {
+      faqs.push({ question: token, answer: [] });
+    } else faqs.at(-1)?.answer.push(token);
   }
   const text = (tokens: Token[]) => plain(PLAIN_MARKED.parser(tokens)).replace(/\s+/g, " ").trim();
   return faqs

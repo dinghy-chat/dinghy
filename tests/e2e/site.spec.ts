@@ -381,7 +381,7 @@ test("titles and content share the same width across public page layouts", async
   }
 });
 
-test("pricing uses the full width of the original homepage plans", async ({ page }) => {
+test("pricing keeps both plans and actions in view on a laptop", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(site);
   await expect(page.locator("h1")).toContainText("80% cheaper than Crisp");
@@ -390,6 +390,11 @@ test("pricing uses the full width of the original homepage plans", async ({ page
   await expect(page).toHaveURL(`${site}/pricing`);
   await expect(page.locator(".price-cards")).toHaveCSS("width", `${width}px`);
   await expect(page.locator(".docs-band-text")).toHaveCSS("width", `${width}px`);
+  for (const action of ["Get Dinghy Cloud", "Host it yourself"]) {
+    await expect(page.getByRole("main").getByRole("link", { name: action })).toBeInViewport({
+      ratio: 1,
+    });
+  }
 });
 
 test("the public site only fetches the interactive modules used by each page", async ({ page }) => {
@@ -445,16 +450,28 @@ test("the first section and later dividers follow the same spacing on support an
   expect(layouts[2]).toEqual(layouts[0]);
 });
 
-test("the pricing page keeps plan and column headings accessible on a phone", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 800 });
-  await page.goto(`${site}/pricing`);
-  const plans = page.getByRole("region", { name: "Hosting plans" });
-  await expect(plans.getByRole("heading", { level: 2 })).toHaveCount(1);
-  await expect(plans.getByRole("heading", { level: 3 })).toHaveCount(2);
-  const table = page.getByRole("table").first();
-  await expect(table.getByRole("columnheader")).toHaveText([
-    "Feature",
-    "Dinghy Cloud",
-    "Self-hosted",
-  ]);
+test.describe("pricing without JavaScript", () => {
+  test.use({ javaScriptEnabled: false, viewport: { width: 390, height: 800 } });
+
+  test("a phone shows both prices before the expandable answers", async ({ page }) => {
+    await page.goto(`${site}/pricing`);
+    const plans = page.getByRole("region", { name: "Hosting plans" });
+    await expect(plans.getByRole("heading", { level: 2 })).toHaveCount(1);
+    await expect(plans.getByRole("heading", { level: 3 })).toHaveText([
+      "Dinghy Cloud",
+      "Self-hosted",
+    ]);
+    for (const price of ["$9 a month for the team", "Free on your own server"]) {
+      await expect(plans.getByText(price)).toBeInViewport({ ratio: 1 });
+    }
+    const limits = page.getByText("What happens if I reach a Cloud limit?");
+    const answer = page.getByText(/Text chat keeps working/);
+    await expect(answer).toBeHidden();
+    await limits.click();
+    await expect(answer).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(answer).toBeHidden();
+    await page.setViewportSize({ width: 320, height: 640 });
+    expect(await page.locator("main").evaluate((el) => el.scrollWidth)).toBe(320);
+  });
 });

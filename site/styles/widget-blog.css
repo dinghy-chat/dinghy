@@ -189,7 +189,6 @@
 .doc-meta a { font-weight: 650; }
 .doc .update { scroll-margin-top: 96px; margin-block: 32px; }
 .update .doc-meta { color: var(--mute); font-size: 15px; margin-block: 6px; }
-.doc .price-card h3 { margin: 0; }
 #agent-prompt { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; }
 .copy-reply, .blog-topics button {
   border: 0;

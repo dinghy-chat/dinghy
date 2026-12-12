@@ -37,7 +37,6 @@ function homeFragment(pattern: RegExp): string {
 
 const HEADER = homeFragment(/  <header class="site-header">[\s\S]*?<\/header>/);
 const SITE_FOOTER = homeFragment(/  <footer class="site-footer"[\s\S]*?<\/footer>/);
-const PLANS = homeFragment(/        <div class="price-cards">[\s\S]*?\n        <\/div>/);
 
 function header(page: Page): string {
   const section = page.kind === "docs" ? "/docs/" : page.group === "Blog" ? "/blog/" : page.path;
@@ -239,7 +238,8 @@ function buildStory(page: Page): { html: string; images: string[] } {
   const doc = render(page);
   const description = page.description ?? plain(doc.lede);
   const index = isIndex(page);
-  const wide = index || page.path === "/pricing" || ["Compare", "Free tools", "Templates"].includes(page.group);
+  const pricing = page.path === "/pricing";
+  const wide = index || ["Compare", "Free tools", "Templates"].includes(page.group);
   let meta = "";
   if (page.group === "Blog" && !index && page.date)
     meta = `<a href="https://x.com/JulienCoulaud">Julien Coulaud</a> · ${longDate(page.date)} · ${minutesToRead(page)} min read`;
@@ -250,11 +250,9 @@ function buildStory(page: Page): { html: string; images: string[] } {
   const trail = !index && parent !== "/"
     ? `<a class="back-link" href="${parent}">← ${page.topic ? "All posts" : page.group}</a>`
     : "";
-  const showContents = !index && page.path !== "/pricing" && doc.sections.length >= 5 && !["Templates", "Free tools"].includes(page.group);
-  const intro = index && page.group === "Blog" ? escape(description) : "";
-  let body = doc.html.trim()
-    .replace("<!-- blog -->", blogIndex)
-    .replace("<!-- plans -->", PLANS);
+  const showContents = !index && !pricing && doc.sections.length >= 5 && !["Templates", "Free tools"].includes(page.group);
+  const intro = index && page.group === "Blog" ? escape(description) : doc.lede;
+  let body = doc.html.trim().replace("<!-- blog -->", blogIndex);
   body = body.replace("<!-- updates -->", updatesList);
   body = body.replace(/<!-- pages(?: (\d+)-(\d+))? -->/g, (_, from?: string, to?: string) =>
     cards(
@@ -269,7 +267,7 @@ function buildStory(page: Page): { html: string; images: string[] } {
     : undefined;
   const step = nextStep(page.path, page.topic ?? page.group, guide);
   const destination = step?.[3].split("#")[0];
-  const next = index ? [] : related(page).filter((other) => other.path !== destination).slice(0, 3);
+  const next = index || pricing ? [] : related(page).filter((other) => other.path !== destination).slice(0, 3);
   const nextBlock = next.length
     ? `\n      <section class="story-next" aria-labelledby="next-title">
         <h2 id="next-title">Keep reading</h2>
@@ -282,12 +280,12 @@ function buildStory(page: Page): { html: string; images: string[] } {
 
 ${header(page)}
 
-  <main id="main" class="${wide ? "collection-page" : "reading-page"}">
+  <main id="main" class="${pricing ? "pricing-page" : wide ? "collection-page" : "reading-page"}">
 ${BAND(`${trail}${logoTile(page)}\n          <h1>${doc.title}</h1>`, intro, metaLine, "story-band")}
 
     <div class="story${page.path === "/blog/" ? " blog-index" : ""}">
       ${showContents ? contents(sectionLinks(doc)) : ""}
-      <article class="doc story-doc">
+      <article class="${pricing ? "pricing-content" : "doc story-doc"}">
 ${body}
       </article>
 ${step ? nextStepCard(step) : ""}${nextBlock}
