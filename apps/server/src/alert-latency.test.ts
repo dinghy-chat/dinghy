@@ -4,6 +4,7 @@ import { pino } from "pino";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL } from "../test/env.ts";
+import { untilWaiting } from "../test/locks.ts";
 import {
   claimDeliveries,
   finishDelivery,
@@ -70,6 +71,27 @@ async function inbox(name: string) {
     );
   return { write, workspaceId };
 }
+
+test("a worker waiting on an email limit leaves the next workspace free", async () => {
+  const busy = await inbox("busy");
+  const other = await inbox("other");
+  await busy.write();
+  await other.write();
+  const mail = { ...channels, email: true };
+  let waiting: Promise<number> | undefined;
+  try {
+    await withWorkspace(owner, busy.workspaceId, async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${busy.workspaceId}))`);
+      waiting = fanOutAlerts(workerDb, mail);
+      await untilWaiting(owner);
+      expect(await fanOutAlerts(database.connect("worker").db, mail)).toBe(1);
+      const rows = await owner.select().from(alertDelivery);
+      expect(rows.map((row) => row.workspaceId)).toEqual([other.workspaceId]);
+    });
+  } finally {
+    await waiting;
+  }
+});
 
 test("the web role sees aggregate queue ages, first claims, retries and final failures", async () => {
   const { write, workspaceId } = await inbox("metrics");

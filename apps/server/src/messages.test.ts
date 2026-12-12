@@ -599,6 +599,38 @@ describe("history", () => {
     expect(second.hasMore).toBe(false);
   });
 
+  test("a merged visitor pages changes across both conversations without private notes", async () => {
+    const { token, visitorId } = await newVisitor();
+    const first = (await (await send(token, "one", "First")).json()) as WireMessage;
+    const secondId = randomUUID();
+    await withWorkspace(db, a.id, async (tx) => {
+      await tx.insert(conversation).values({ workspaceId: a.id, visitorId, id: secondId });
+      const reply = (conversationId: string, body: string, note = false) =>
+        appendMessage(
+          tx,
+          a.id,
+          { kind: "operator", operatorId: OPERATOR, conversationId },
+          { clientId: randomUUID(), body, note },
+        );
+      await reply(secondId, "Private", true);
+      await reply(secondId, "Another conversation");
+      await reply(first.conversationId, "Original conversation");
+      await deleteMessage(tx, a.id, first.conversationId, first.id, {
+        operatorId: OPERATOR,
+        mayDeleteAnyone: true,
+      });
+    });
+    const page = await history(token, undefined, 2);
+    expect(page.messages.map((row) => row.body)).toEqual([
+      "Another conversation",
+      "Original conversation",
+    ]);
+    expect(page.hasMore).toBe(true);
+    const rest = await history(token, page.cursor, 2);
+    expect(rest.messages.map((row) => [row.id, row.body])).toEqual([[first.id, null]]);
+    expect(rest.hasMore).toBe(false);
+  });
+
   test("a cursor from another feed generation gets a resync", async () => {
     const { token } = await newVisitor();
     await send(token, "g", "m");

@@ -457,18 +457,42 @@ export function fanOutAlerts(
   remaining = ALERT_BATCH_SIZE,
 ): Promise<number> {
   return db.transaction(async (tx) => {
+    const limit = Math.min(remaining, ALERT_BATCH_SIZE);
+    // Lock the oldest available event, then only its workspace's neighbours. While this worker
+    // waits for an email limit, another worker can still claim the next workspace's event.
+    const candidates = () =>
+      tx
+        .select({ workspaceId: event.workspaceId, seq: event.seq })
+        .from(event)
+        .where(eq(event.needsAlert, true))
+        .orderBy(event.createdAt);
+    const head = tx.$with("head").as(candidates().limit(1).for("update", { skipLocked: true }));
+    // Bound the lookahead before filtering by workspace. The queue is indexed by time.
+    const nearby = candidates().limit(limit).as("nearby");
+    const keys = tx
+      .select()
+      .from(head)
+      .union(
+        tx
+          .select({ workspaceId: nearby.workspaceId, seq: nearby.seq })
+          .from(nearby)
+          .innerJoin(head, eq(nearby.workspaceId, head.workspaceId)),
+      )
+      .as("keys");
     const pending = await tx
+      .with(head)
       .select({
         workspaceId: event.workspaceId,
         seq: event.seq,
         kind: event.kind,
         payload: event.payload,
       })
-      .from(event)
+      .from(keys)
+      .innerJoin(event, and(eq(event.workspaceId, keys.workspaceId), eq(event.seq, keys.seq)))
       .where(eq(event.needsAlert, true))
       .orderBy(event.createdAt)
-      .limit(Math.min(remaining, ALERT_BATCH_SIZE))
-      .for("update", { skipLocked: true });
+      .limit(limit)
+      .for("update", { of: event, skipLocked: true });
     const first = pending[0];
     if (!first) return 0;
     const { workspaceId } = first;
@@ -485,7 +509,7 @@ export function fanOutAlerts(
         | MessagePayload
         | StatusPayload
         | Extract<HandledPayload, { change: "handoff" }>;
-      if (next.workspaceId !== workspaceId || next.kind !== first.kind) break;
+      if (next.kind !== first.kind) break;
       bases.push({
         workspaceId,
         eventSeq: next.seq,
