@@ -44,7 +44,7 @@
     },
     "apps/operator": {
       "name": "@dinghy/operator",
-      "version": "0.79.0",
+      "version": "0.80.0",
       "devDependencies": {
         "@tiptap/extensions": "3.35.1",
         "@tiptap/pm": "3.35.1",
@@ -60,7 +60,7 @@
     },
     "apps/server": {
       "name": "@dinghy/server",
-      "version": "0.79.0",
+      "version": "0.80.0",
       "dependencies": {
         "@better-auth/utils": "^0.5.2",
         "@hono/node-server": "^2.1.11",
@@ -91,7 +91,7 @@
     },
     "ee": {
       "name": "@dinghy/ee",
-      "version": "0.79.0",
+      "version": "0.80.0",
       "dependencies": {
         "@hono/zod-openapi": "^1.6.4",
         "drizzle-orm": "^0.45.4",
@@ -109,7 +109,7 @@
     },
     "packages/sdk": {
       "name": "@dinghy-chat/sdk",
-      "version": "0.79.0",
+      "version": "0.80.0",
       "devDependencies": {
         "esbuild": "^0.28.2",
         "openapi-typescript": "^7.13.0",
@@ -118,7 +118,7 @@
     },
     "packages/widget": {
       "name": "@dinghy-chat/widget",
-      "version": "0.79.0",
+      "version": "0.80.0",
       "devDependencies": {
         "esbuild": "^0.28.2",
         "preact": "^11.3.0",
