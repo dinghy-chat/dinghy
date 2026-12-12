@@ -19,7 +19,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Fixed
 
-- Refreshing an expired attachment link in the web inbox respects a backup restore. The phone keeps earlier messages when a server downgrade interrupts a conversation load.
+- After a restore, refreshing an expired attachment link in the web inbox removes replies missing from the backup.
+- The web inbox can finish loading a long conversation from servers before 0.77.0. If a server switches to a version before 0.59.1 during a load, the phone keeps earlier messages.
 - If the web inbox cannot load conversations, it keeps the last list and offers Retry inbox.
 - In Contacts, retrying the same text in the open Message window keeps the original message ID. Editing the text sends a separate message instead of confirming the earlier one.
 - When a send fails in the web inbox, you can switch conversations and return to retry or discard the message or file. The inbox marks the conversation as Not sent.

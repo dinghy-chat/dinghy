@@ -39,7 +39,7 @@ export const UPDATES: Update[] = [
     date: "2026-12-12",
     kind: "fix",
     title: "See the right messages after a restore",
-    text: "If an image link expires while your team restores a backup, the web inbox now removes replies missing from that backup. On the phone, switching to an older server during a load no longer hides earlier messages.",
+    text: "If an image link expires while your team restores a backup, the web inbox now removes replies missing from that backup.",
     opens: { view: "inbox" },
   },
   {

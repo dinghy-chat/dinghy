@@ -224,6 +224,11 @@ export function useThreadLines({
       changesAfter.current = fromStart(changesAfter.current ?? "0");
       olderBefore.current = null;
     }
+    const catchUp = (cursor: string) =>
+      readMessageChanges(cursor, read, (page, reset) => {
+        take(page, reset);
+        changesAfter.current = page.sync?.cursor ?? "0";
+      });
     if (changesAfter.current === null) {
       const newest = await read({ before: "end" });
       take(newest);
@@ -232,13 +237,15 @@ export function useThreadLines({
       olderBefore.current = newest.hasMore ? (newest.messages[0]?.seq ?? null) : null;
       setShown(true);
     } else {
-      await readMessageChanges(changesAfter.current, read, (page, reset) => {
-        take(page, reset);
-        changesAfter.current = page.sync?.cursor ?? "0";
-      });
+      await catchUp(changesAfter.current);
     }
     while (olderBefore.current !== null) {
       const page = await read({ before: olderBefore.current });
+      // Older servers ignore before and send their first page again. Finish in forward order.
+      if (page.messages[0]?.seq === olderBefore.current) {
+        await catchUp("0");
+        break;
+      }
       take(page);
       olderBefore.current = page.hasMore ? (page.messages[0]?.seq ?? null) : null;
     }
