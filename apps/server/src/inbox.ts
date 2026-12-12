@@ -6,6 +6,7 @@ import { type Actor, actorId, type KeyActor, keyStillValid } from "./api-keys.ts
 import { SESSION, SESSION_OR_KEY } from "./api-security.ts";
 import type { App } from "./app.ts";
 import { keyGate, takeOver } from "./bots.ts";
+import { type ConversationRow, findConversation } from "./conversation-rows.ts";
 import {
   CHAT_KINDS,
   CONVERSATION_STARTERS,
@@ -41,6 +42,14 @@ import {
 } from "./errors.ts";
 import { SearchImportedSchema, searchImported } from "./imports/index.ts";
 import { inboxPage } from "./inbox-page.ts";
+import {
+  type AssigneeFilter,
+  type ConversationSummary,
+  isUnread,
+  type LastMessage,
+  type ListFilter,
+  searchConversations,
+} from "./inbox-queries.ts";
 import { Body, ClientId, Filename, Mentions } from "./inputs.ts";
 import { PageContextSchema, visitorPages } from "./journey.ts";
 import { type Limits, STREAM_LIMIT, STREAM_RETRY_SECONDS } from "./limits.ts";
@@ -57,23 +66,16 @@ import {
 import { deleteMessage, editMessage, emailedAt, replyReceipts } from "./message-changes.ts";
 import { type HistoryPosition, listConversationMessages } from "./message-history.ts";
 import {
-  type AssigneeFilter,
   type Author,
   appendMessage,
   authorNames,
   CHANNELS,
   ConversationClosedError,
-  type ConversationRow,
-  type ConversationSummary,
   CURSOR_PATTERN,
   catchClosed,
-  findConversation,
   findMessage,
   InvalidReplyToError,
-  isUnread,
   type KeySource,
-  type LastMessage,
-  type ListFilter,
   listWorkspaceEvents,
   markConversationRead,
   memberSender,
@@ -84,7 +86,6 @@ import {
   quoteView,
   type Snooze,
   type StoredMessage,
-  searchConversations,
   setConversationStatus,
   snoozeConversation,
   WorkspaceClosedError,

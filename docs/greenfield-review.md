@@ -89,9 +89,11 @@ In the [two-workspace test](../apps/server/src/alert-latency.test.ts), I queued 
 
 The [alert gauges](self-hosting.md#alert-metrics) show queue age, retries, failures and the time to the first claim and successful send. Device receipt remains outside the measurement.
 
-## Remaining work
+### Inbox queries
 
-**Separate inbox list queries as they change.** [messages.ts](../apps/server/src/messages.ts) still holds list filters, counts and display fields alongside send rules. Keep the existing [inbox page](../apps/server/src/inbox-page.ts) as the caller and preserve the query plan tests.
+The [inbox page](../apps/server/src/inbox-page.ts) still reads the change cursor before the list. [Inbox queries](../apps/server/src/inbox-queries.ts) own pagination, filters, search, unread checks, counts and snooze timing. The inbox, bulk actions and webhooks use the same [conversation fields](../apps/server/src/conversation-rows.ts). Message writes and read marks stay in [messages.ts](../apps/server/src/messages.ts).
+
+The [query plan tests](../apps/server/src/inbox.test.ts) check that Postgres can read a later page in index order and limit the page before it looks up the newest messages.
 
 ## Rollout and limits
 

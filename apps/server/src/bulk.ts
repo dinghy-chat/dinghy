@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { BULK_MAX, MESSAGE_MAX } from "../../../packages/widget/src/shared.ts";
 import { SESSION } from "./api-security.ts";
 import type { App } from "./app.ts";
+import { type ConversationRow, findConversations } from "./conversation-rows.ts";
 import { label } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace, writable } from "./db/tenant.ts";
 import {
@@ -14,17 +15,15 @@ import {
   NOT_FOUND,
   ROLE_WRITE_ERRORS,
 } from "./errors.ts";
+import { waitingSince } from "./inbox-queries.ts";
 import { setLabel } from "./labels.ts";
 import { type Live, OPERATORS } from "./live.ts";
 import { closedFailure, OPEN_WHILE_CLOSED, WORKSPACE_PREFIX, workspaceParams } from "./member.ts";
 import {
   appendMessage,
-  type ConversationRow,
-  findConversations,
   lockWorkspace,
   markConversationsRead,
   setConversationStatus,
-  waitingSince,
 } from "./messages.ts";
 import { deleteConversations } from "./moderation.ts";
 import { allowed, assignIn, isActiveMember, NOT_A_MEMBER } from "./team.ts";

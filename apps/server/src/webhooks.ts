@@ -12,6 +12,7 @@ import type { App } from "./app.ts";
 import { audit } from "./audit.ts";
 import type { HandledPayload } from "./bots.ts";
 import { campaignViews } from "./campaigns.ts";
+import { findConversation, findConversations } from "./conversation-rows.ts";
 import {
   apiKey,
   draftChangeRequest,
@@ -47,13 +48,7 @@ import {
 } from "./errors.ts";
 import { conversationView, messageView } from "./inbox.ts";
 import { OPEN_WHILE_CLOSED, workspaceParams } from "./member.ts";
-import {
-  authorNames,
-  findConversation,
-  findConversations,
-  findMessage,
-  findMessages,
-} from "./messages.ts";
+import { authorNames, findMessage, findMessages } from "./messages.ts";
 import { outboundViews } from "./outbound.ts";
 import { retryDelayMs } from "./retry.ts";
 import { requireSetUp, SETUP_DENIED } from "./team.ts";

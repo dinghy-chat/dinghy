@@ -13,8 +13,8 @@ import { createAuth } from "./auth.ts";
 import * as schema from "./db/schema.ts";
 import { session } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
+import { listConversations } from "./inbox-queries.ts";
 import type { Live, OperatorNotice } from "./live.ts";
-import { listConversations } from "./messages.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
 const WIDGET_ORIGIN = "https://app.example.com";
