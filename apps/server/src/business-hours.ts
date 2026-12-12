@@ -1,6 +1,6 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { eq } from "drizzle-orm";
-import { DAY_RANGES_MAX, type Weekday } from "../../../packages/widget/src/shared.ts";
+import { DAY_RANGES_MAX, HOLIDAYS_MAX, type Weekday } from "../../../packages/widget/src/shared.ts";
 import { SESSION_OR_SETUP_KEY } from "./api-security.ts";
 import type { App } from "./app.ts";
 import { forgetAppearances } from "./appearance-cache.ts";
@@ -44,8 +44,12 @@ const Week = z
   .object({ mon: Day, tue: Day, wed: Day, thu: Day, fri: Day, sat: Day, sun: Day })
   .openapi("BusinessWeek") satisfies z.ZodType<Record<Weekday, [string, string][]>>;
 
+const holidays = z.array(z.iso.date()).max(HOLIDAYS_MAX).optional().openapi({
+  description: "Dates closed all day in the workspace time zone, overriding the weekly hours.",
+});
+
 /** The hours as the widget's appearance carries them, while they are on. */
-export const WidgetHoursSchema = z.object({ timeZone: z.string(), week: Week });
+export const WidgetHoursSchema = z.object({ timeZone: z.string(), week: Week, holidays });
 
 /** What an owner or an admin saves, and what an export carries. */
 export const BusinessHoursSchema = z
@@ -53,6 +57,7 @@ export const BusinessHoursSchema = z
     enabled: z.boolean(),
     timeZone: TimeZone,
     week: Week,
+    holidays,
   })
   .openapi("BusinessHours", {
     example: {
@@ -94,7 +99,7 @@ const putRoute = createRoute({
   path: PATH,
   security: SESSION_OR_SETUP_KEY,
   summary:
-    "Replace the business hours. Outside these hours the widget shows the away message and when the team is back, and asks for an email: before the first message, or after it for a visitor who has chatted. Sites show it within 5 minutes. Owners, admins and Full access (`setup`) API keys only",
+    "Replace the business hours. Outside these hours the widget shows the away message and when the team is back. If email delivery is available, it asks for an address before the first message or after it for a returning visitor. Sites show it within 5 minutes. Owners, admins and Full access (`setup`) API keys only",
   request: { params: workspaceParams, body: jsonBody(BusinessHoursSchema) },
   responses: { ...KEY_LIMITED, 200: answer, ...ROLE_WRITE_ERRORS },
 });
@@ -112,7 +117,14 @@ export async function readBusinessHours(
     })
     .from(businessHours)
     .where(eq(businessHours.workspaceId, workspaceId));
-  return row;
+  if (!row) return undefined;
+  const { holidays, ...week } = row.week;
+  return { ...row, week, ...(holidays && { holidays }) };
+}
+
+// Keep the calendar in the existing JSON column. Older rows contain only the seven weekdays.
+function calendar({ holidays, week, ...settings }: SavedHours) {
+  return { ...settings, week: { ...week, ...(holidays && { holidays }) } };
 }
 
 /** Saves the hours, making the row on the first save. Run it in the workspace's context. */
@@ -121,10 +133,11 @@ export async function saveBusinessHours(
   workspaceId: string,
   hours: SavedHours,
 ): Promise<void> {
+  const values = calendar(hours);
   await tx
     .insert(businessHours)
-    .values({ workspaceId, ...hours })
-    .onConflictDoUpdate({ target: businessHours.workspaceId, set: hours });
+    .values({ workspaceId, ...values })
+    .onConflictDoUpdate({ target: businessHours.workspaceId, set: values });
 }
 
 /** Saves the hours only when the workspace has none. True when it saved them. */
@@ -135,7 +148,7 @@ export async function saveBusinessHoursUnlessSet(
 ): Promise<boolean> {
   const saved = await tx
     .insert(businessHours)
-    .values({ workspaceId, ...hours })
+    .values({ workspaceId, ...calendar(hours) })
     .onConflictDoNothing({ target: businessHours.workspaceId })
     .returning({ workspaceId: businessHours.workspaceId });
   return saved.length > 0;

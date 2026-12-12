@@ -13,6 +13,7 @@ import {
   takesList,
   takesValue,
 } from "./campaign-conditions.ts";
+import { choiceLabel, hasChoices } from "./choice-values.ts";
 import { weekdayNames } from "./format.ts";
 import { plural, type TextId, t } from "./text.ts";
 
@@ -59,16 +60,16 @@ const OP_TEXT: Record<Op, TextId> = {
 /** A time compares as before and after, not as more and less. */
 const TIME_OP_TEXT: Partial<Record<Op, TextId>> = {
   gt: "conditionAfter",
-  gte: "conditionAfter",
+  gte: "conditionAfterOrAt",
   lt: "conditionBefore",
-  lte: "conditionBefore",
+  lte: "conditionBeforeOrAt",
 };
 
 /** An operator's words for a rule's field, such as "is after" for a time. */
 export const opText = (field: FieldChoice, op: Op) =>
   t((kindOf(field) === "time" ? TIME_OP_TEXT[op] : undefined) ?? OP_TEXT[op]);
 
-const DURATION_UNITS = {
+export const DURATION_UNITS = {
   m: ["durationMinuteOne", "durationMinuteMany"],
   h: ["durationHourOne", "durationHourMany"],
   d: ["durationDayOne", "durationDayMany"],
@@ -123,16 +124,25 @@ const OR_LIST = new Intl.ListFormat(undefined, { type: "disjunction" });
 
 /** A rule's value in words: "trial or pro", "7 days", or a day. */
 function valueWords(rule: RuleDraft): string {
+  const name = (value: string) =>
+    hasChoices(rule.field) && rule.op !== "contains" ? choiceLabel(rule.field, value) : value;
   if (takesList(rule.op)) {
     return OR_LIST.format(
       rule.text
         .split(",")
         .map((part) => part.trim())
-        .filter((part) => part !== ""),
+        .filter((part) => part !== "")
+        .map(name),
     );
   }
   if (rule.op === "older_than") return durationWords(rule.text);
-  return kindOf(rule.field) === "time" ? new Date(rule.text).toLocaleDateString() : rule.text;
+  if (kindOf(rule.field) === "time") {
+    return new Date(rule.text).toLocaleString(undefined, {
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
+  }
+  return name(rule.text);
 }
 
 /** A list compares as one value: "is trial or pro", "is not trial or pro". */
@@ -265,6 +275,46 @@ export function triggerWords(trigger: CampaignTrigger): string {
   }
 }
 
+export function qualification(trigger: CampaignTrigger) {
+  switch (trigger.type) {
+    case "page":
+      return t("campaignPageRequired", { seconds: trigger.seconds, url: trigger.url });
+    case "match":
+      return t("campaignExistingMatch");
+    case "event":
+      return t("campaignExistingEvent", { event: trigger.name });
+    case "schedule":
+      return t("campaignExistingSchedule", { schedule: scheduleWords(trigger) });
+    case "api":
+      return t("campaignExistingApi");
+  }
+}
+
+export function previewAddress(trigger: CampaignTrigger) {
+  if (trigger.type !== "page") return t("previewSampleAddress");
+  const example =
+    trigger.url.replace(/\*$/, "").replaceAll("*", "example") ||
+    t("campaignSamplePath", { path: "/" });
+  return trigger.url.startsWith("/") ? t("campaignSamplePath", { path: example }) : example;
+}
+
+export function changedParts(before: CampaignDefinition, after: CampaignDefinition) {
+  const sections: [keyof CampaignDefinition, TextId][] = [
+    ["name", "campaignName"],
+    ["audience", "stepWho"],
+    ["trigger", "stepWhen"],
+    ["message", "stepMessage"],
+    ["variants", "campaignVariants"],
+    ["presentation", "campaignShow"],
+    ["rules", "campaignRules"],
+    ["delivery", "campaignDelivery"],
+  ];
+  return sections
+    .filter(([key]) => JSON.stringify(before[key]) !== JSON.stringify(after[key]))
+    .map(([, label]) => t(label))
+    .join(", ");
+}
+
 const SHOW_WORDS: Record<Presentation["show"], TextId> = {
   badge: "summaryShowBadge",
   preview: "summaryShowPreview",
@@ -308,6 +358,12 @@ function eventCountWords(audience: Condition | undefined, trigger: CampaignTrigg
 /** The list's sentence: who, when and how it shows. */
 export function campaignSentence({ audience, trigger, presentation }: CampaignDefinition) {
   const show = showWords(presentation);
+  if (trigger.type === "api")
+    return t("summarySentence", {
+      who: t("campaignCodeRecipients"),
+      when: triggerWords(trigger),
+      show,
+    });
   const eventCount = eventCountWords(audience, trigger);
   if (eventCount !== null) return t("summarySentenceWhen", { when: eventCount, show });
   return t("summarySentence", { who: audienceWords(audience), when: triggerWords(trigger), show });

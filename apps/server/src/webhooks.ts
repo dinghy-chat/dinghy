@@ -377,7 +377,22 @@ const listRoute = createRoute({
   request: { params: workspaceParams },
   responses: {
     ...KEY_LIMITED,
-    200: jsonAnswer("The webhooks", z.object({ webhooks: z.array(Webhook) })),
+    200: jsonAnswer(
+      "The webhooks",
+      z.object({
+        webhooks: z.array(
+          Webhook.extend({
+            latestDelivery: z
+              .object({
+                status: z.enum(["pending", "sent", "failed"]),
+                at: z.string(),
+                lastStatus: z.number().int().nullable(),
+              })
+              .nullable(),
+          }),
+        ),
+      }),
+    ),
     ...SETUP_DENIED,
   },
 });
@@ -559,14 +574,40 @@ export function createWebhooks({
   return {
     /** Oldest first, each with who added it. With `only`, that one webhook or none. */
     async list(workspaceId: string, only?: string) {
-      const rows = await withWorkspace(db, workspaceId, (tx) =>
-        tx
+      const rows = await withWorkspace(db, workspaceId, (tx) => {
+        const latest = tx
+          .select({
+            createdAt: webhookDelivery.createdAt,
+            replayedAt: webhookDelivery.replayedAt,
+            finishedAt: webhookDelivery.finishedAt,
+            outcome: webhookDelivery.outcome,
+            lastStatus: webhookDelivery.lastStatus,
+          })
+          .from(webhookDelivery)
+          .where(
+            and(
+              eq(webhookDelivery.workspaceId, workspaceId),
+              eq(webhookDelivery.webhookId, webhook.id),
+            ),
+          )
+          .orderBy(desc(sql`coalesce(${webhookDelivery.replayedAt}, ${webhookDelivery.createdAt})`))
+          .limit(1)
+          .as("latest");
+        return tx
           .select({
             ...webhookColumns,
+            latest: {
+              createdAt: latest.createdAt,
+              replayedAt: latest.replayedAt,
+              finishedAt: latest.finishedAt,
+              outcome: latest.outcome,
+              lastStatus: latest.lastStatus,
+            },
             operatorName: operator.name,
             keyName: apiKey.name,
           })
           .from(webhook)
+          .leftJoinLateral(latest, sql`true`)
           .leftJoin(operator, eq(operator.id, webhook.createdByOperatorId))
           .leftJoin(
             apiKey,
@@ -580,10 +621,19 @@ export function createWebhooks({
               ? eq(webhook.workspaceId, workspaceId)
               : ofWebhook(workspaceId, only),
           )
-          .orderBy(webhook.createdAt),
-      );
-      return rows.map(({ operatorName, keyName, ...row }) =>
-        view(
+          .orderBy(webhook.createdAt);
+      });
+      return rows.map(({ operatorName, keyName, latest, ...row }) => ({
+        latestDelivery:
+          latest === null
+            ? null
+            : {
+                status:
+                  latest.finishedAt === null ? ("pending" as const) : (latest.outcome ?? "failed"),
+                at: (latest.finishedAt ?? latest.replayedAt ?? latest.createdAt).toISOString(),
+                lastStatus: latest.lastStatus,
+              },
+        ...view(
           row,
           keyName !== null
             ? { kind: "key", name: keyName }
@@ -591,7 +641,7 @@ export function createWebhooks({
               ? { kind: "operator", name: operatorName }
               : null,
         ),
-      );
+      }));
     },
 
     async create(

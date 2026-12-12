@@ -21,7 +21,7 @@ import { Icon } from "./icons.tsx";
 import { Menu, Select } from "./popup.tsx";
 import { TemplateText, type TemplateTextHandle } from "./template-text.tsx";
 import { type TextId, t } from "./text.ts";
-import { Choices, Switch } from "./ui.tsx";
+import { Choices, DeleteButton, Switch } from "./ui.tsx";
 
 export type CampaignMessage = CampaignDefinition["message"];
 type Button = NonNullable<CampaignMessage["buttons"]>[number];
@@ -239,14 +239,7 @@ function ButtonRow({
           onChange={(event) => set({ url: event.target.value })}
         />
       )}
-      <button
-        type="button"
-        className="round"
-        aria-label={t("buttonRemove")}
-        onClick={() => onChange(null)}
-      >
-        <Icon name="close" size={16} />
-      </button>
+      <DeleteButton label={t("buttonRemove")} onClick={() => onChange(null)} />
     </div>
   );
 }
@@ -466,16 +459,13 @@ function TranslationFields({
             set(withPart(translation, "buttons", own ? (message.buttons ?? []) : undefined))
           }
         />
-        <button
-          type="button"
-          className="text-button"
+        <DeleteButton
+          label={t("campaignRemoveLanguage", { language: t(LOCALE_TEXT[locale]) })}
           onClick={() => {
             set(undefined);
             onRemoved();
           }}
-        >
-          {t("campaignRemoveLanguage", { language: t(LOCALE_TEXT[locale]) })}
-        </button>
+        />
       </div>
     </>
   );

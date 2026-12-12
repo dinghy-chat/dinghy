@@ -1,25 +1,16 @@
 /** @jsxImportSource react */
 import { type ReactNode, useEffect, useState } from "react";
-import type {
-  Contact,
-  ContactDetail,
-  ContactSort,
-  ImportedContact,
-  Role,
-  WorkspaceApi,
-} from "./api.ts";
-import { ContactData } from "./contact-data.tsx";
+import type { ContactDetail, ImportedContact, Role, WorkspaceApi } from "./api.ts";
+import { ContactsHome, CountryCell } from "./contacts-home.tsx";
 import { duration, shortDate } from "./format.ts";
 import { Icon } from "./icons.tsx";
 import { EarlierCards, ImportedThread } from "./imported.tsx";
-import { ImportedContactList, ImportedContactView, importedName } from "./imported-contacts.tsx";
+import { ImportedContactView, importedName } from "./imported-contacts.tsx";
 import { useTabVisible } from "./live.ts";
-import { useLoad, useSettled } from "./load.ts";
+import { useLoad } from "./load.ts";
 import { MessageButton, OutboundList } from "./outbound.tsx";
-import { countryName, flag, zoneCity, zoneClock } from "./place.ts";
-import { Confirm, Menu, type MenuItem, Select } from "./popup.tsx";
-import { EmptyArt } from "./scene.tsx";
-import { TableSkeleton } from "./skeleton.tsx";
+import { zoneCity, zoneClock } from "./place.ts";
+import { Confirm, Menu, type MenuItem } from "./popup.tsx";
 import { plural, type TextId, t } from "./text.ts";
 import { ONLINE_EVERY_MS } from "./thread-lines.ts";
 import { toast } from "./toast.tsx";
@@ -32,7 +23,6 @@ import {
   FormDialog,
   failureText,
   Loading,
-  Page,
   Tip,
 } from "./ui.tsx";
 import {
@@ -52,198 +42,6 @@ import {
   Tile,
   useNow,
 } from "./visitor-panel.tsx";
-
-/**
- * Who the list shows: people with a conversation, also those your server created or messaged, or
- * people from another tool who have not visited yet.
- */
-type Shown = "chatted" | "everyone" | "imported";
-const SHOWN: { value: Shown; label: TextId }[] = [
-  { value: "chatted", label: "contactsHasChatted" },
-  { value: "everyone", label: "contactsEveryone" },
-  { value: "imported", label: "contactsImported" },
-];
-const SORTS: { value: ContactSort; label: TextId }[] = [
-  { value: "lastSeen", label: "sortLastSeen" },
-  { value: "firstSeen", label: "sortFirstSeen" },
-];
-
-/** A country as a flag and its name, or nothing. */
-function CountryCell({ country }: { country: string | null }) {
-  if (country === null) return null;
-  return (
-    <>
-      <span aria-hidden="true">{flag(country)} </span>
-      {countryName(country)}
-    </>
-  );
-}
-
-function ContactRow({ contact, onOpen }: { contact: Contact; onOpen(): void }) {
-  const name = visitorName(contact);
-  return (
-    <tr>
-      <td>
-        <button type="button" className="who-cell contact-open" onClick={onOpen}>
-          <Avatar name={name} letters={avatarLetters(contact)} pictureUrl={contact.pictureUrl} />
-          <span className="who-lines">
-            <b>{name}</b>
-            {contact.email !== null && contact.email !== name && <span>{contact.email}</span>}
-          </span>
-        </button>
-      </td>
-      <td className="wide-cell">{contact.company}</td>
-      <td className="wide-cell">
-        <CountryCell country={contact.country} />
-      </td>
-      <td>
-        {contact.lastSeenAt !== null && (
-          <time dateTime={contact.lastSeenAt}>{ago(contact.lastSeenAt)}</time>
-        )}
-      </td>
-      <td className="number-cell">{contact.conversationCount}</td>
-      <td className="wide-cell">
-        <time dateTime={contact.createdAt}>{shortDate(contact.createdAt)}</time>
-      </td>
-    </tr>
-  );
-}
-
-/** Everyone who chatted: a table to search, sort and page through, and a CSV of them all. */
-function ContactList({
-  api,
-  tabs,
-  shownFilter,
-  onShownFilter,
-  onOpen,
-  onOpenImported,
-}: {
-  api: WorkspaceApi;
-  /** People, or attributes and events, above the list. */
-  tabs: ReactNode;
-  shownFilter: Shown;
-  onShownFilter(shown: Shown): void;
-  onOpen(visitorId: string): void;
-  onOpenImported(importedContactId: string): void;
-}) {
-  const [typed, setTyped] = useState("");
-  const q = useSettled(typed);
-  const [sort, setSort] = useState<ContactSort>("lastSeen");
-  const isImported = shownFilter === "imported";
-  const hasChatted = shownFilter === "chatted";
-  const [pages, setPages] = useState<{ contacts: Contact[]; next: string | null } | null>(null);
-  const [failure, setFailure] = useState<TextId | null>(null);
-  const first = useLoad(
-    () => (isImported ? null : api.contacts({ q, sort, before: null, hasChatted })),
-    [api, q, sort, hasChatted, isImported],
-  );
-  // A new search or sort starts at its first page.
-  const [shown, setShown] = useState(first.data);
-  if (shown !== first.data) {
-    setShown(first.data);
-    setPages(first.data);
-  }
-  const more = async () => {
-    if (pages?.next == null) return;
-    setFailure(null);
-    try {
-      const page = await api.contacts({ q, sort, before: pages.next, hasChatted });
-      setPages({ contacts: [...pages.contacts, ...page.contacts], next: page.next });
-    } catch (error) {
-      setFailure(failureText(error, {}, "actionFailed"));
-    }
-  };
-  const searching = q.trim() !== "";
-  return (
-    <Page
-      title={t("contacts")}
-      context={t("contactsContext")}
-      actions={
-        <a className="pill" href={api.contactsExportUrl} download>
-          <Icon name="download" size={18} />
-          {t("contactsExport")}
-        </a>
-      }
-    >
-      {tabs}
-      <div className="contacts-tools">
-        <div className="search">
-          <Icon name="search" size={18} />
-          <input
-            type="search"
-            aria-label={t("contactsSearch")}
-            placeholder={t("contactsSearchPlaceholder")}
-            value={typed}
-            onChange={(event) => setTyped(event.target.value)}
-          />
-        </div>
-        <Select<Shown>
-          label={t("contactsShown")}
-          value={shownFilter}
-          choices={SHOWN.map((one) => ({ value: one.value, label: t(one.label) }))}
-          onChange={onShownFilter}
-          side="end"
-        />
-        {!isImported && (
-          <Select<ContactSort>
-            label={t("contactsSort")}
-            value={sort}
-            choices={SORTS.map((one) => ({ value: one.value, label: t(one.label) }))}
-            onChange={setSort}
-            side="end"
-          />
-        )}
-      </div>
-      {isImported ? (
-        <ImportedContactList api={api} q={q} onOpen={onOpenImported} />
-      ) : pages === null ? (
-        <Loading failure={first.failure}>
-          <TableSkeleton />
-        </Loading>
-      ) : pages.contacts.length === 0 ? (
-        <div className="nothing empty-boat">
-          <EmptyArt />
-          <b>{t(searching ? "contactsNone" : "contactsEmpty")}</b>
-          {!searching && t("contactsEmptyHint")}
-        </div>
-      ) : (
-        <>
-          <table className="members contacts">
-            <thead>
-              <tr>
-                <th scope="col">{t("colName")}</th>
-                <th scope="col" className="wide-cell">
-                  {t("colCompany")}
-                </th>
-                <th scope="col" className="wide-cell">
-                  {t("colCountry")}
-                </th>
-                <th scope="col">{t("sortLastSeen")}</th>
-                <th scope="col" className="number-cell">
-                  {t("colConversations")}
-                </th>
-                <th scope="col" className="wide-cell">
-                  {t("sortFirstSeen")}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {pages.contacts.map((contact) => (
-                <ContactRow key={contact.id} contact={contact} onOpen={() => onOpen(contact.id)} />
-              ))}
-            </tbody>
-          </table>
-          {pages.next !== null && (
-            <button type="button" className="text-button" onClick={() => void more()}>
-              {t("loadMore")}
-            </button>
-          )}
-          <ErrorNote text={failure} />
-        </>
-      )}
-    </Page>
-  );
-}
 
 type ContactConversation = ContactDetail["conversations"][number];
 type SameEmailConversation = ContactDetail["sameEmail"][number];
@@ -483,6 +281,7 @@ function ContactView({
   role,
   version,
   onBack,
+  onChanged,
   onOpenConversation,
 }: {
   api: WorkspaceApi;
@@ -490,6 +289,7 @@ function ContactView({
   role: Role;
   version: number;
   onBack(): void;
+  onChanged(): void;
   onOpenConversation(id: string, status: "open" | "closed"): void;
 }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: version asks for a load.
@@ -521,10 +321,12 @@ function ContactView({
   };
   const change = async (next: Parameters<WorkspaceApi["changeContact"]>[1]) => {
     loaded.setData(await api.changeContact(visitorId, next));
+    if ("name" in next || "email" in next) onChanged();
   };
   const remove = async () => {
     try {
       await api.deleteContact(visitorId);
+      onChanged();
       onBack();
     } catch (error) {
       setConfirming(null);
@@ -739,75 +541,50 @@ export function ContactsPage({
   onContact(visitorId: string | null): void;
   onOpenConversation(id: string, status: "open" | "closed"): void;
 }) {
-  if (contactId !== null) {
-    return (
-      <ContactView
-        api={api}
-        visitorId={contactId}
-        role={role}
-        version={version}
-        onBack={() => onContact(null)}
-        onOpenConversation={onOpenConversation}
-      />
-    );
-  }
-  return <ContactsHome api={api} canDelete={role !== "member"} onOpen={onContact} />;
-}
-
-type ContactsView = "people" | "data";
-
-/** The list of people, or the attributes and events your app sends about them. */
-function ContactsHome({
-  api,
-  canDelete,
-  onOpen,
-}: {
-  api: WorkspaceApi;
-  /** An owner or admin, who may delete an imported contact. */
-  canDelete: boolean;
-  onOpen(visitorId: string): void;
-}) {
-  const [view, setView] = useState<ContactsView>("people");
-  const [shownFilter, setShownFilter] = useState<Shown>("chatted");
-  const [importedId, setImportedId] = useState<string | null>(null);
-  if (importedId !== null) {
-    return (
-      <ImportedContactView
-        api={api}
-        id={importedId}
-        canDelete={canDelete}
-        onBack={() => setImportedId(null)}
-      />
-    );
-  }
-  const tabs = (
-    <Choices<ContactsView>
-      label={t("contactsViews")}
-      variant="pills"
-      value={view}
-      options={[
-        { value: "people", label: "contactsPeople" },
-        { value: "data", label: "contactDataTab" },
-      ]}
-      onChange={setView}
-    />
-  );
-  if (view === "people") {
-    return (
-      <ContactList
-        api={api}
-        tabs={tabs}
-        shownFilter={shownFilter}
-        onShownFilter={setShownFilter}
-        onOpen={onOpen}
-        onOpenImported={setImportedId}
-      />
-    );
-  }
+  const [revision, setRevision] = useState(0);
+  const [opened, setOpened] = useState<string | null>(null);
+  const refreshed = () => setRevision((value) => value + 1);
+  const open = (id: string) => {
+    setOpened(id);
+    onContact(id);
+  };
+  const back = () => {
+    // A direct link has no list behind it in this tab.
+    if (opened === contactId) window.history.back();
+    else onContact(null);
+  };
   return (
-    <Page title={t("contacts")} context={t("contactsContext")}>
-      {tabs}
-      <ContactData api={api} />
-    </Page>
+    <>
+      {/* Keep the loaded rows, filters and scroll position while reading a contact. */}
+      {(contactId === null || opened !== null) && (
+        <div className="contacts-home" hidden={contactId !== null}>
+          <ContactsHome api={api} revision={revision} open={open} />
+        </div>
+      )}
+      {contactId !== null &&
+        (contactId.startsWith("imported-") ? (
+          <ImportedContactView
+            api={api}
+            id={contactId.slice("imported-".length)}
+            canDelete={role !== "member"}
+            onBack={back}
+            onDeleted={() => {
+              refreshed();
+              back();
+            }}
+          />
+        ) : (
+          <ContactView
+            key={contactId}
+            api={api}
+            visitorId={contactId}
+            role={role}
+            version={version}
+            onBack={back}
+            onChanged={refreshed}
+            onOpenConversation={onOpenConversation}
+          />
+        ))}
+    </>
   );
 }

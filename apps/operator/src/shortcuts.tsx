@@ -1,6 +1,7 @@
 /** @jsxImportSource react */
-import { Fragment, useEffect, useId, useRef, useSyncExternalStore } from "react";
-import { Icon } from "./icons.tsx";
+import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
+import { enterSends } from "../../../packages/widget/src/compose.ts";
+import { Icon, type IconName } from "./icons.tsx";
 import { readStored, store } from "./stored.ts";
 import { type TextId, t } from "./text.ts";
 import { DocLink, Modal } from "./ui.tsx";
@@ -129,101 +130,195 @@ export function Keys({ keys }: { keys: string }) {
   );
 }
 
-const GROUPS: { title: TextId; rows: [keys: string, text: TextId][] }[] = [
-  {
-    title: "keysGroupAnywhere",
-    rows: [
-      ["?", "keysHelp"],
-      ["/", "keysSearch"],
-      ["g i", "keysGoInbox"],
-      ["g c", "keysGoContacts"],
-      ["g v", "keysGoVisitors"],
-      ["g a", "keysGoAnalytics"],
-      ["g m", "keysGoCampaigns"],
-      ["g s", "keysGoSettings"],
-    ],
-  },
-  {
-    title: "keysGroupInbox",
-    rows: [
-      [NEXT_ROW_KEY, "keysNext"],
-      ["k", "keysPrevious"],
-      ["x", "keysSelect"],
-      ["Escape", "keysBack"],
-    ],
-  },
-  {
-    title: "keysGroupConversation",
-    rows: [
-      ["r", "keysReply"],
-      ["n", "keysNote"],
-      ["E", "keysClose"],
-      ["a", "keysAssign"],
-      ["i", "keysAssignMe"],
-      ["l", "keysLabels"],
-      ["f", "keysFind"],
-      [".", "keysMore"],
-      ["p", "keysPanel"],
-    ],
-  },
-  {
-    title: "keysGroupComposer",
-    rows: [
-      ["Enter", "keysSend"],
-      ["Escape", "keysLeaveComposer"],
-    ],
-  },
-];
+type Shortcut = [keys: string, text: TextId];
+function shortcutGroups(
+  sendOnEnter: boolean,
+): { title: TextId; icon: IconName; rows: Shortcut[] }[] {
+  const enter: Shortcut[] = sendOnEnter
+    ? [
+        ["Enter", "keysSend"],
+        ["Shift+Enter", "keysNewLine"],
+      ]
+    : [["Enter", "keysNewLine"]];
+  return [
+    {
+      title: "keysGroupAnywhere",
+      icon: "globe",
+      rows: [
+        ["?", "keysHelp"],
+        ["/", "keysSearch"],
+        ["g i", "keysGoInbox"],
+        ["g c", "keysGoContacts"],
+        ["g v", "keysGoVisitors"],
+        ["g a", "keysGoAnalytics"],
+        ["g m", "keysGoCampaigns"],
+        ["g s", "keysGoSettings"],
+      ],
+    },
+    {
+      title: "keysGroupConversation",
+      icon: "reply",
+      rows: [
+        ["r", "keysReply"],
+        ["n", "keysNote"],
+        ["E", "keysClose"],
+        ["a", "keysAssign"],
+        ["i", "keysAssignMe"],
+        ["l", "keysLabels"],
+        ["f", "keysFind"],
+        [".", "keysMore"],
+        ["p", "keysPanel"],
+      ],
+    },
+    {
+      title: "keysGroupInbox",
+      icon: "inbox",
+      rows: [
+        [NEXT_ROW_KEY, "keysNext"],
+        ["k", "keysPrevious"],
+        ["x", "keysSelect"],
+        ["Escape", "bulkClear"],
+        ["Escape", "keysBack"],
+      ],
+    },
+    {
+      title: "keysGroupComposer",
+      icon: "pencil",
+      rows: [
+        ["/", "insertReply"],
+        ["@", "insertMention"],
+        ...enter,
+        ["Escape", "keysLeaveComposer"],
+      ],
+    },
+  ];
+}
 
-/** Every key, and the switch that turns the single keys off. */
+/** Sequence arrows mean "then". A plus joins keys held down together. */
+function ShortcutKeys({ keys }: { keys: string }) {
+  return (
+    <dd>
+      {keys.split(" ").map((key, index) => (
+        <Fragment key={key}>
+          {index > 0 && (
+            <>
+              <span className="visually-hidden">{t("keysThen")}</span>
+              <Icon name="arrowRight" size={14} />
+            </>
+          )}
+          {keyName(key)
+            .split("+")
+            .map((part, position) => (
+              <Fragment key={part}>
+                {position > 0 && <span>{t("keysPlus")}</span>}
+                <kbd>{part}</kbd>
+              </Fragment>
+            ))}
+        </Fragment>
+      ))}
+    </dd>
+  );
+}
+
+function matchesShortcut([keys, text]: Shortcut, query: string) {
+  const names = keys.split(" ").map((key) => keyName(key).toLowerCase());
+  // A single letter looks up a key, not every action containing that letter.
+  if (names.some((name) => name.split("+").includes(query))) return true;
+  if (query.length === 1) return false;
+  const sequence = names.join(" ");
+  return (
+    t(text).toLowerCase().includes(query) ||
+    names.join(` ${t("keysThen")} `) === query ||
+    sequence.replace(/[ +]/g, "") === query.replace(/[ +→]/g, "") ||
+    keys.toLowerCase() === query
+  );
+}
+
+/** The shortcuts switch controls navigation and conversation actions. Typing still works. */
 export function ShortcutsDialog({ onClose }: { onClose(): void }) {
   const titleId = useId();
   const on = useShortcutsOn();
+  const [search, setSearch] = useState("");
+  const query = search.trim().toLowerCase();
+  const sendOnEnter = enterSends();
+  const groups = shortcutGroups(sendOnEnter)
+    .map((group) => {
+      const { rows } = group;
+      const whole = !query || (query.length > 1 && t(group.title).toLowerCase().includes(query));
+      return { ...group, rows: whole ? rows : rows.filter((row) => matchesShortcut(row, query)) };
+    })
+    .filter((group) => group.rows.length > 0);
   return (
     <Modal className="dialog shortcuts" labelledBy={titleId} onClose={onClose}>
       {(close) => (
         <div className="dialog-body">
-          <div className="shortcuts-head">
+          <header className="shortcuts-head">
             <h2 id={titleId}>{t("keysTitle")}</h2>
-            <DocLink path="operator-guide#keyboard-shortcuts" text="keysDocsLink" />
-            <button type="button" className="icon-button" aria-label={t("close")} onClick={close}>
+            <div className="search">
+              <Icon name="search" size={17} />
+              <input
+                type="search"
+                aria-label={t("keysFilter")}
+                placeholder={t("keysFilter")}
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && search && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    setSearch("");
+                  }
+                }}
+              />
+            </div>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t("close")}
+              data-autofocus={sendOnEnter ? undefined : true}
+              onClick={close}
+            >
               <Icon name="close" size={18} />
             </button>
+          </header>
+          <div className="keys-groups" key={query}>
+            {groups.length === 0 && <p role="status">{t("keysEmpty")}</p>}
+            {groups.map((group) => {
+              const off = !on && group.title !== "keysGroupComposer";
+              return (
+                <section key={group.title} className={off ? "keys-off" : undefined}>
+                  <h3>
+                    <span className={`shortcut-icon ${group.icon}`}>
+                      <Icon name={group.icon} size={17} />
+                    </span>
+                    {t(group.title)}
+                    {off && <span className="chip">{t("keysOff")}</span>}
+                  </h3>
+                  <dl>
+                    {group.rows.map(([keys, text]) => (
+                      <div key={keys + text}>
+                        <dt>{t(text)}</dt>
+                        <ShortcutKeys keys={keys} />
+                      </div>
+                    ))}
+                  </dl>
+                </section>
+              );
+            })}
           </div>
-          <div className={on ? "keys-groups" : "keys-groups off"}>
-            {GROUPS.map((group) => (
-              <section key={group.title}>
-                <h3>{t(group.title)}</h3>
-                <dl>
-                  {group.rows.map(([keys, text]) => (
-                    <div key={keys + text}>
-                      <dt>{t(text)}</dt>
-                      <dd>
-                        {/* The Keys chip hides with the keys off, so the sheet keeps its own. */}
-                        {keys.split(" ").map((key, index) => (
-                          <Fragment key={key}>
-                            {index > 0 && <span className="then">{t("keysThen")}</span>}
-                            <kbd>{keyName(key)}</kbd>
-                          </Fragment>
-                        ))}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              </section>
-            ))}
-          </div>
-          <label className="check keys-switch">
-            <span className="setting-label">
-              {t("keysOn")}
-              <small className="hint">{t("keysOnHelp")}</small>
-            </span>
-            <input
-              type="checkbox"
-              checked={on}
-              onChange={(event) => setShortcutsOn(event.target.checked)}
-            />
-          </label>
+          <footer className="shortcuts-foot">
+            <label className="check keys-switch">
+              <input
+                type="checkbox"
+                checked={on}
+                onChange={(event) => setShortcutsOn(event.target.checked)}
+              />
+              <span className="setting-label">
+                {t("keysOn")}
+                <small className="hint">{t(on ? "keysOnHelp" : "keysOffHelp")}</small>
+              </span>
+            </label>
+            <DocLink path="operator-guide#keyboard-shortcuts" text="keysDocsLink" />
+          </footer>
         </div>
       )}
     </Modal>

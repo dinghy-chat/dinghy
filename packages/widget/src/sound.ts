@@ -40,7 +40,7 @@ const NOTES = [
   { hz: 988, atSeconds: 0.14, fadeSeconds: 0.45 },
 ];
 
-function playChime(audio: AudioContext): void {
+export function playChime(audio: AudioContext): void {
   const start = audio.currentTime;
   for (const note of NOTES) {
     const at = start + note.atSeconds;

@@ -3,11 +3,22 @@ import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "rea
 import { type CodeLanguage, highlight } from "../../../packages/widget/src/highlight.ts";
 import { type AgentClient, agentPrompt } from "./agent-prompt.ts";
 import type { WorkspaceApi, WorkspaceSettings } from "./api.ts";
+import { timeOrDate } from "./format.ts";
 import { Icon } from "./icons.tsx";
+import { useLoad } from "./load.ts";
 import { Confirm } from "./popup.tsx";
 import { type TextId, t } from "./text.ts";
 import { toast } from "./toast.tsx";
-import { Choices, CopyButton, ErrorNote, failureText, type Option, Page, PageRow } from "./ui.tsx";
+import {
+  Choices,
+  CopyButton,
+  DeleteButton,
+  ErrorNote,
+  failureText,
+  type Option,
+  Page,
+  PageRow,
+} from "./ui.tsx";
 
 /** The code's lines as text and colored spans. Each span's key is where it starts in the code. */
 function codeNodes(value: string, language: CodeLanguage): ReactNode[] {
@@ -223,11 +234,8 @@ function OriginsRow({
           {sites.map((site) => (
             <li key={site} className="site-card">
               <span>{site}</span>
-              <button
-                type="button"
-                className="icon-button quiet-danger"
-                aria-label={t("originsRemove", { site })}
-                title={t("originsRemove", { site })}
+              <DeleteButton
+                label={t("originsRemove", { site })}
                 disabled={busy}
                 onClick={() =>
                   void save(
@@ -235,9 +243,7 @@ function OriginsRow({
                     "originsRemoved",
                   )
                 }
-              >
-                <Icon name="close" size={16} />
-              </button>
+              />
             </li>
           ))}
         </ul>
@@ -362,6 +368,84 @@ function SecretRow({
   );
 }
 
+function InstallStep({
+  done,
+  label,
+  children,
+}: {
+  done: boolean;
+  label: TextId;
+  children?: ReactNode;
+}) {
+  return (
+    <li>
+      <span className={done ? "complete" : undefined}>
+        <Icon name={done ? "check" : "clock"} size={16} />
+      </span>
+      <div>
+        <strong>{t(label)}</strong>
+        {children && <small>{children}</small>}
+      </div>
+    </li>
+  );
+}
+
+function ConnectionRow({ api }: { api: WorkspaceApi }) {
+  // Keep the last result visible while checking again.
+  const [attempt, setAttempt] = useState(0);
+  const { data, failure } = useLoad(async () => {
+    const [status, steps] = await Promise.all([api.installCheck(), api.getStarted()]);
+    // The server lists the most recently seen site first.
+    const site = status.sites.find((row) => row.lastSeenAt !== null);
+    return { attempt, site, seenAt: site?.lastSeenAt ?? status.widgetSeenAt, chat: steps.chat };
+  }, [api, attempt]);
+  const checking = failure === null && data?.attempt !== attempt;
+  return (
+    <PageRow title={t("installStatus")} help={t("installSeenHelp")}>
+      <div className="install-check">
+        <div aria-live="polite" aria-busy={checking}>
+          {data && (
+            <ul className="install-milestones">
+              <InstallStep
+                done={!!data.seenAt}
+                label={data.seenAt ? "installLoaded" : "installNever"}
+              >
+                {data.seenAt ? (
+                  <>
+                    {data.site && <bdi>{data.site.origin}</bdi>}
+                    <time dateTime={data.seenAt}>
+                      {t(data.site ? "installLastSeen" : "installFirstSeen", {
+                        time: timeOrDate(data.seenAt),
+                      })}
+                    </time>
+                  </>
+                ) : (
+                  t("installVisit")
+                )}
+              </InstallStep>
+              <InstallStep
+                done={data.chat}
+                label={data.chat ? "installReceived" : "installWaiting"}
+              >
+                {!data.chat && t("installTestHint")}
+              </InstallStep>
+            </ul>
+          )}
+          <ErrorNote text={failure} />
+        </div>
+        <button
+          type="button"
+          className="pill small"
+          disabled={checking}
+          onClick={() => setAttempt(attempt + 1)}
+        >
+          {t(checking ? "installChecking" : "installRefresh")}
+        </button>
+      </div>
+    </PageRow>
+  );
+}
+
 /**
  * Install: a prompt for a coding agent, the code, the sites that may show the chat, and the
  * optional identity secret.
@@ -380,11 +464,29 @@ export function InstallPage({
   waiting: boolean;
   onSaved(saved: WorkspaceSettings): void;
 }) {
+  const [method, setMethod] = useState<"agent" | "manual">("manual");
   return (
     <Page title={t("pageInstall")} context={t("installContext")}>
-      <AgentRow workspace={workspaceName} waiting={waiting} />
-      <SnippetRow publicKey={settings.publicKey} waiting={waiting} />
+      <ConnectionRow api={api} />
       <OriginsRow api={api} settings={settings} onSaved={onSaved} />
+      {!waiting && (
+        <div className="install-method">
+          <Choices<typeof method>
+            label={t("installMethod")}
+            value={method}
+            onChange={setMethod}
+            options={[
+              { value: "agent", label: "agentTitle", icon: "terminal" },
+              { value: "manual", label: "snippetTitle", icon: "code" },
+            ]}
+          />
+        </div>
+      )}
+      {!waiting && method === "agent" ? (
+        <AgentRow workspace={workspaceName} waiting={waiting} />
+      ) : (
+        <SnippetRow publicKey={settings.publicKey} waiting={waiting} />
+      )}
       <SecretRow api={api} settings={settings} onSaved={onSaved} />
     </Page>
   );

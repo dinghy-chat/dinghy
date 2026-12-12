@@ -294,7 +294,13 @@ async function readAppearance(
     logoUrl: urls.logo(row.publicKey, logoUpdatedAt),
     team: team.map(toFace),
     faces: faces.map(toFace),
-    hours: hours?.enabled ? { timeZone: hours.timeZone, week: hours.week } : null,
+    hours: hours?.enabled
+      ? {
+          timeZone: hours.timeZone,
+          week: hours.week,
+          ...(hours.holidays && { holidays: hours.holidays }),
+        }
+      : null,
   };
 }
 

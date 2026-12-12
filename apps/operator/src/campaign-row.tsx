@@ -38,7 +38,7 @@ function RowStat({
 /** A share of the messages sent, as a percent with its bar. */
 function RowRate({ count, sent, label }: { count: number; sent: number; label: TextId }) {
   const share = shareOf(count, sent);
-  return <RowStat value={percent(share)} label={t(label)} share={share} />;
+  return <RowStat value={sent === 0 ? "—" : percent(share)} label={t(label)} share={share} />;
 }
 
 /** A campaign that went live: sent, read, replied, and its goal. */

@@ -37,7 +37,7 @@ if (typeof document !== "undefined") {
  * Runs `act` only when the pointer moved. A layout change under a still pointer sends a
  * pointermove too, and it must not undo the item that the keys chose.
  */
-function whenMoved(event: Pointer, act: () => void) {
+export function whenMoved(event: Pointer, act: () => void) {
   if (lastPointer?.clientX !== event.clientX || lastPointer.clientY !== event.clientY) act();
 }
 /** Where a menu opens: under its button, over it, or placed in the window, out of any scrolling area. */
@@ -187,9 +187,9 @@ function clippingElement(element: Element): Element | null {
  * `side` of the button and kept inside the window. It follows its button when the thread scrolls,
  * as it does when a message arrives, and closes once the button scrolls out of view.
  */
-function useFloating(
+export function useFloating(
   open: boolean,
-  button: RefObject<HTMLButtonElement | null>,
+  button: RefObject<HTMLElement | null>,
   popup: RefObject<HTMLDivElement | null>,
   side: Side,
   close: () => void,
@@ -733,9 +733,9 @@ export function Popover({
 }: {
   /** The button's accessible name. */
   label: string;
-  /** The card's heading. */
-  title: string;
-  children: ReactNode;
+  /** Without a visible heading, the card takes the button's name. */
+  title?: string;
+  children: ReactNode | ((finish: () => void) => ReactNode);
   buttonClass: string;
   buttonContent: ReactNode;
   /** The key that opens the card from anywhere. */
@@ -748,10 +748,16 @@ export function Popover({
   const titleId = useId();
 
   const keysOn = useShortcutsOn();
+  const finish = () => {
+    setOpen(false);
+    button.current?.focus();
+  };
   // A card with a field to type in starts there, and one of choices on the chosen one.
   useLayoutEffect(() => {
     if (open)
-      card.current?.querySelector<HTMLElement>("input[type='text'], input:checked")?.focus();
+      card.current
+        ?.querySelector<HTMLElement>("[data-initial-focus], input[type='text'], input:checked")
+        ?.focus({ preventScroll: true });
   }, [open]);
   const close = useCallback(() => setOpen(false), []);
   useOutsidePress(open, wrap, close);
@@ -777,7 +783,8 @@ export function Popover({
           ref={card}
           className="popup popover floating"
           role="dialog"
-          aria-labelledby={titleId}
+          aria-labelledby={title ? titleId : undefined}
+          aria-label={title ? undefined : label}
           onBlur={(event) => {
             // Tab past the last control. A click on the card's padding moves the focus nowhere.
             const to = event.relatedTarget;
@@ -786,14 +793,15 @@ export function Popover({
           onKeyDown={(event) => {
             if (event.key !== "Escape") return;
             event.stopPropagation();
-            setOpen(false);
-            button.current?.focus();
+            finish();
           }}
         >
-          <h3 id={titleId} className="popover-title">
-            {title}
-          </h3>
-          {children}
+          {title && (
+            <h3 id={titleId} className="popover-title">
+              {title}
+            </h3>
+          )}
+          {typeof children === "function" ? children(finish) : children}
         </div>
       )}
     </div>

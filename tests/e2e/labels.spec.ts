@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
 import { signedIn } from "./links.ts";
+import { openSettings } from "./settings.ts";
 
 let server: Awaited<ReturnType<typeof startE2EServer>>;
 
@@ -44,6 +45,67 @@ test("L adds a new label by its name, and the filter lists only the conversation
   await expect(page.locator(".rows .row")).toHaveCount(1);
   await expect(page.locator(".rows .row")).toContainText("labels message 0");
   expect(new URL(page.url()).searchParams.get("label")).not.toBeNull();
+
+  await page.goto(server.apiOrigin);
+  await openSettings(page, "Labels");
+  const billing = page.locator(".label-row", { hasText: "Billing" });
+  await billing.getByRole("link", { name: "1 open" }).click();
+  await expect(page).toHaveURL(/label=/);
+  await expect(page.locator(".rows .row")).toHaveCount(1);
+  await expect(page.locator(".rows .row")).toContainText("labels message 0");
+});
+
+test("label dialogs preview changes, cancel edits and confirm deletion", async ({ browser }) => {
+  const page = await signedIn(browser, server, "owner@example.com");
+  await openSettings(page, "Labels");
+  const open = page.getByRole("button", { name: "New label" });
+  await open.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toHaveAccessibleName("New label");
+  const name = dialog.getByRole("textbox", { name: "Name" });
+  await expect(name).toBeFocused();
+  const add = dialog.getByRole("button", { name: "Add label" });
+  await expect(add).toBeDisabled();
+  await name.fill("Renewal");
+  await dialog.getByRole("radio", { name: "Teal" }).check();
+  const preview = dialog.locator(".label-pill");
+  await expect(preview).toHaveText("Renewal");
+  await expect(preview).toHaveAttribute("data-color", "teal");
+  await add.click();
+  const edit = page.getByRole("button", { name: "Edit Renewal" });
+  await edit.click();
+  await expect(dialog).toHaveAccessibleName("Edit Renewal");
+  await expect(dialog.getByRole("radio", { name: "Teal" })).toBeChecked();
+  const save = dialog.getByRole("button", { name: "Save" });
+  await expect(save).toBeDisabled();
+  await name.fill("Discard this");
+  await dialog.getByRole("radio", { name: "Blue" }).check();
+  await page.keyboard.press("Escape");
+  await expect(edit).toBeFocused();
+  await page.setViewportSize({ width: 360, height: 640 });
+  await edit.click();
+  await expect(name).toHaveValue("Renewal");
+  await expect(preview).toHaveAttribute("data-color", "teal");
+  await name.fill("Renewals");
+  await dialog.getByRole("radio", { name: "Purple" }).check();
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await save.click();
+  const row = page.locator(".label-row", { hasText: "Renewals" });
+  await expect(row.locator(".label-pill")).toHaveAttribute("data-color", "purple");
+  const remove = row.getByRole("button", { name: "Delete Renewals" });
+  await expect(remove).toHaveText("");
+  await expect(remove.locator("svg")).toBeVisible();
+  await remove.hover();
+  await expect(page.locator(".tooltip, .tip-text:visible")).toHaveText(["Delete Renewals"]);
+  await expect(remove).not.toHaveAttribute("title");
+  await remove.click();
+  const confirm = page.getByRole("alertdialog", { name: "Delete Renewals?" });
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await expect(row).toBeVisible();
+  await remove.click();
+  await confirm.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(row).toHaveCount(0);
+  await page.context().close();
 });
 
 test("X, Shift-click and the box beside the count choose rows, and Close closes them all", async ({

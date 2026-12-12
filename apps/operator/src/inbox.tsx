@@ -17,6 +17,7 @@ import {
   type Filter,
   filterAddress,
   filterInAddress,
+  NEEDS_REPLY,
   type Status,
   sameFilter,
 } from "./inbox-filters.tsx";
@@ -26,11 +27,15 @@ import { leave, NAVIGATE_EVENT, navigate, pushAddress, replaceAddress } from "./
 import { useDeviceSync } from "./notifications.tsx";
 import { useOutbox } from "./outbox.ts";
 import { Settings, type SettingsPage, settingsAddress, settingsInAddress } from "./settings.tsx";
+import { ShiftHandoff } from "./shift-handoff.tsx";
 import { NEXT_ROW_KEY, ShortcutsDialog, useShortcuts } from "./shortcuts.tsx";
 import { Sidebar, type View } from "./sidebar.tsx";
 import type { StagedFile } from "./staged-files.tsx";
+import { readStored, store } from "./stored.ts";
+import { useWaitingBadge } from "./tab-badge.ts";
 import { t } from "./text.ts";
 import { Thread } from "./thread.tsx";
+import { toast } from "./toast.tsx";
 import { VisitorsPage } from "./visitors.tsx";
 
 /** The views with an address of their own besides the Inbox and Settings, as `/contacts`. */
@@ -149,10 +154,20 @@ export function Inbox({
   onAccountDeleted(): void;
 }) {
   // One editor for every thread: a switch moves it, as building one was a third of a switch's script.
-  const composer = useComposerEditor(false);
+  const composer = useComposerEditor("draft");
+  const [leavingShift, setLeavingShift] = useState(false);
   const api = useMemo(() => workspaceApi(workspaceId), [workspaceId]);
   useDeviceSync();
-  const [filter, setFilter] = useState(filterInAddress);
+  const [filter, setFilter] = useState(() => filterInAddress());
+  const [query, setQuery] = useState("");
+  const [compact, setCompact] = useState(() => readStored("dinghy.compact") ?? "auto");
+  const [laptop] = useState(() => matchMedia("(max-width: 1330px)"));
+  const [narrow, setNarrow] = useState(laptop.matches);
+  useEffect(() => {
+    const resize = () => setNarrow(laptop.matches);
+    laptop.addEventListener("change", resize);
+    return () => laptop.removeEventListener("change", resize);
+  }, [laptop]);
   const [drafts, setDraft] = useDrafts(me.id, workspaceId);
   const outbox = useOutbox(me.id, workspaceId);
   // Files cannot go in stored drafts, so they stay in memory, by conversation.
@@ -198,6 +213,7 @@ export function Inbox({
   const shownFilter = { ...filter, who };
   const membership = me.workspaces.find((one) => one.workspaceId === workspaceId);
   const name = membership?.name ?? t("appName");
+  useWaitingBadge(data.badge, name, t(view));
   const logoUrl = membership?.logoUrl ?? null;
   // The roster is newer than `me`, because a role can change while this page is open.
   const role = members.find((member) => member.id === me.id)?.role ?? membership?.role ?? "member";
@@ -245,6 +261,21 @@ export function Inbox({
     if (address !== here()) pushAddress(address);
   };
   const openSettings = (page: SettingsPage | null) => leave(() => showView("settings", page));
+  const setupHint =
+    steps.data && !steps.data.install && !readOnly && !suspended ? (
+      <div className="replying widget-jumps">
+        {role === "member" ? (
+          t("testInboxMember")
+        ) : (
+          <>
+            {t("testInboxReady")}
+            <button type="button" className="text-button" onClick={() => openSettings("install")}>
+              {t("stepInstall")}
+            </button>
+          </>
+        )}
+      </div>
+    ) : null;
   // The conversation and the contact on screen stay in the address, in place, so a reload keeps
   // them and Back does not step through each one.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a filter writes its own address.
@@ -256,6 +287,7 @@ export function Inbox({
 
   /** Shows another filter, and puts it in the address, so a reload or a shared link keeps it. */
   const showFilter = (next: Filter) => {
+    if (next.status === "closed" && next.queue !== null) next = { ...next, queue: null };
     if (sameFilter(next, shownFilter)) return;
     replaceAddress(filterAddress(next));
     setFilter(next);
@@ -304,6 +336,33 @@ export function Inbox({
       });
     }
   };
+  const showWaiting = () =>
+    leave(() => {
+      setQuery("");
+      setSelected(null);
+      setFilter(NEEDS_REPLY);
+      setView("inbox");
+      if (view !== "inbox")
+        pushAddress(
+          viewAddress("inbox", workspaceId, { selected: null, itemId: null, filter: NEEDS_REPLY }),
+        );
+      else replaceAddress(filterAddress(NEEDS_REPLY));
+    });
+  const openLongest = async () => {
+    const result = await api
+      .list("open", null, null, false, { changesAfter: "0" }, "personal", 1)
+      .catch(() => null);
+    if (result === null) {
+      toast("actionFailed", false);
+      return;
+    }
+    const first = result.conversations[0];
+    if (first && selectedNow.current === null && location.pathname === "/") {
+      setQuery("");
+      showFilter(NEEDS_REPLY);
+      setSelected(first.id);
+    } else reload();
+  };
   useShortcuts({
     "?": openKeys,
     "/": () =>
@@ -324,13 +383,29 @@ export function Inbox({
 
   return (
     <div className="shell">
+      {leavingShift && (
+        <ShiftHandoff
+          api={api}
+          workspace={name}
+          members={members.filter((member) => member.id !== me.id)}
+          onClose={() => setLeavingShift(false)}
+          onChanged={() => {
+            setLeavingShift(false);
+            onAccountChanged();
+            reload();
+          }}
+        />
+      )}
       {keysSheet !== null && (
         <ShortcutsDialog
           key={keysSheet}
           onClose={() => setKeysSheet((shown) => (shown === keysSheet ? null : shown))}
         />
       )}
-      <div className={view !== "inbox" ? "app paging" : selected === null ? "app" : "app showing"}>
+      <div
+        data-compact={compact === "auto" ? narrow : compact === "yes"}
+        className={view !== "inbox" ? "app paging" : selected === null ? "app" : "app showing"}
+      >
         <Sidebar
           me={me}
           role={role}
@@ -348,6 +423,13 @@ export function Inbox({
           steps={
             role === "member" ? null : <GetStarted api={api} steps={steps} onOpen={openSettings} />
           }
+          onGoAway={data.isTeam && !readOnly && !suspended ? () => setLeavingShift(true) : null}
+          onWaiting={showWaiting}
+          onToggleNav={(collapse) => {
+            const preference = collapse ? "yes" : "no";
+            store("dinghy.compact", preference);
+            setCompact(preference);
+          }}
           onView={openView}
           onShortcuts={openKeys}
           onSettings={openSettings}
@@ -407,6 +489,7 @@ export function Inbox({
             {view === "analytics" && <AnalyticsPage api={api} />}
             {view === "visitors" && (
               <VisitorsPage
+                members={members}
                 api={api}
                 onOpenConversation={(id) => openConversation(id, "open")}
                 onOpenContact={openContact}
@@ -418,7 +501,7 @@ export function Inbox({
                 role={role}
                 contactId={itemId}
                 version={version}
-                onContact={setItemId}
+                onContact={(id) => (id === null ? setItemId(null) : openContact(id))}
                 onOpenConversation={openConversation}
               />
             )}
@@ -438,6 +521,9 @@ export function Inbox({
             <div className="split">
               <InboxList
                 api={api}
+                storageKey={`dinghy.views.${me.id}.${workspaceId}`}
+                query={query}
+                setQuery={setQuery}
                 filter={shownFilter}
                 isTeam={data.isTeam}
                 openBy={data.openBy}
@@ -474,10 +560,17 @@ export function Inbox({
               />
               {selected === null ? (
                 <div className="thread">
-                  <GullPane look={look} rowCount={data.conversations.length} api={api} />
+                  {data.conversations.some((row) => row.visitor.isTest) && setupHint}
+                  <GullPane
+                    onLongest={waiting > 0 && !query ? openLongest : null}
+                    look={look}
+                    rowCount={data.conversations.length}
+                    api={api}
+                  />
                 </div>
               ) : (
                 <Thread
+                  setupHint={setupHint}
                   key={selected}
                   api={api}
                   meId={me.id}

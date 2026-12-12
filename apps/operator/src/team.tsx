@@ -11,13 +11,14 @@ import type {
 } from "./api.ts";
 import { shortDate } from "./format.ts";
 import { Icon } from "./icons.tsx";
-import { Confirm, Select } from "./popup.tsx";
+import { Confirm, Menu, Select } from "./popup.tsx";
 import { plural, type TextId, t } from "./text.ts";
+import { toast } from "./toast.tsx";
 import {
   Avatar,
   Choices,
   CopyField,
-  CopyId,
+  DeleteButton,
   DocLink,
   ErrorNote,
   Field,
@@ -196,7 +197,7 @@ function MemberRow({
               {self && <span className="you">{t("you")}</span>}
             </strong>
             <span className="phone-only">{member.email}</span>
-            <CopyId value={member.id} label="memberId" />
+            <span>{t(member.away ? "teamAway" : "teamAvailable")}</span>
             {phoneTwoFactor !== null && <span className="phone-only">{t(phoneTwoFactor)}</span>}
           </span>
         </div>
@@ -218,6 +219,26 @@ function MemberRow({
       </td>
       <td className="two-factor-cell">{t(TWO_FACTOR_TEXT[member.twoFactor])}</td>
       <td className="end-cell">
+        <Menu
+          label={t("teamMemberActions", { name: member.name })}
+          buttonClass="icon-button"
+          items={[
+            {
+              label: t("teamCopyId"),
+              lead: <Icon name="copy" size={16} />,
+              onSelect: async () => {
+                try {
+                  await navigator.clipboard.writeText(member.id);
+                  toast("copied");
+                } catch {
+                  toast("actionFailed", false);
+                }
+              },
+            },
+          ]}
+        >
+          <Icon name="dots" size={18} />
+        </Menu>
         {role !== "member" && !self && member.twoFactor !== "off" && (
           <ResetTwoFactorButton member={member} onReset={onResetTwoFactor} />
         )}
@@ -269,16 +290,9 @@ function InviteRow({ pending, onRevoke }: { pending: PendingInvite; onRevoke(): 
       <td>
         <span className="chip">{t(ROLE_TEXT[pending.role])}</span>
       </td>
+      <td className="two-factor-cell" />
       <td className="end-cell">
-        <button
-          type="button"
-          className="icon-button quiet-danger"
-          aria-label={revokeText}
-          title={revokeText}
-          onClick={onRevoke}
-        >
-          <Icon name="trash" size={18} />
-        </button>
+        <DeleteButton label={revokeText} onClick={onRevoke} />
       </td>
     </tr>
   );
@@ -526,6 +540,9 @@ export function TeamPage({
       }
       actions={manages ? <InviteButton onClick={() => setInviting(true)} /> : undefined}
     >
+      {role !== "owner" && (
+        <p className="hint">{t(role === "admin" ? "teamAdminLimits" : "teamMemberLimits")}</p>
+      )}
       <table className="members">
         <thead>
           <tr>
@@ -543,6 +560,10 @@ export function TeamPage({
           </tr>
         </thead>
         <tbody>
+          {manages &&
+            team.invites.map((pending) => (
+              <InviteRow key={pending.id} pending={pending} onRevoke={() => setRevoking(pending)} />
+            ))}
           {team.members.map((member) => (
             <MemberRow
               key={member.id}
@@ -555,10 +576,6 @@ export function TeamPage({
               onResetTwoFactor={() => setResetting(member)}
             />
           ))}
-          {manages &&
-            team.invites.map((pending) => (
-              <InviteRow key={pending.id} pending={pending} onRevoke={() => setRevoking(pending)} />
-            ))}
         </tbody>
       </table>
       {lastOwner && (

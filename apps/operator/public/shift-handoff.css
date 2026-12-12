@@ -1,0 +1,98 @@
+.dialog.shift-dialog {
+  width: min(540px, calc(100vw - 32px));
+  max-height: 90dvh;
+  overflow: auto;
+}
+.shift-dialog .dialog-body,
+.shift-list {
+  grid-template-columns: minmax(0, 1fr);
+}
+.shift-assignee {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+}
+.shift-assignee > svg {
+  grid-area: 1 / 1;
+  justify-self: end;
+  margin-inline-end: 14px;
+  pointer-events: none;
+}
+.shift-assignee select {
+  grid-area: 1 / 1;
+  appearance: none;
+  cursor: pointer;
+  font: inherit;
+  min-height: 44px;
+  width: 100%;
+  padding-inline: 14px 42px;
+  text-overflow: ellipsis;
+  color: var(--navy);
+  border: 1.5px solid var(--field-line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.shift-assignee select:enabled:hover {
+  border-color: var(--field-line-hover);
+}
+.shift-list {
+  display: grid;
+  max-height: 28vh;
+  overflow: auto;
+  gap: 6px;
+  margin-block: 0;
+}
+.shift-list label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--soft-edge);
+  border-radius: 12px;
+}
+.shift-list label:hover {
+  border-color: var(--field-line-hover);
+}
+.shift-list label:has(:checked) {
+  border-color: var(--blue-deep);
+  background: var(--tile-blue);
+}
+.shift-list label input {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+}
+.shift-list input:not(:checked) {
+  border-color: var(--mute);
+}
+.shift-list label input:checked::after {
+  width: 6px;
+  height: 11px;
+}
+.shift-list input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+.shift-list label > span {
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.shift-list b {
+  display: block;
+  color: var(--navy);
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.shift-list span > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  margin-top: 2px;
+}

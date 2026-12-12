@@ -1,0 +1,361 @@
+/* Let the source picker span both settings columns. */
+.page-row:has(> .page-controls > .import-tools) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.page-controls:has(> .import-tools) {
+  max-width: none;
+}
+.import-tools {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.import-tool {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 100%;
+  min-height: 76px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--navy);
+  font: 650 15.5px / 1.3 var(--body);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.import-tool > :last-child {
+  color: var(--mute);
+}
+.import-tool:is(:hover, :focus-visible) {
+  border-color: var(--field-line-hover);
+  background: var(--row-hover);
+}
+.import-tool:active {
+  background: var(--soft);
+}
+@container (max-width: 860px) {
+  .import-tool {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    gap: 9px;
+    padding: 16px 8px;
+    text-align: center;
+  }
+  .import-tool > :last-child {
+    display: none;
+  }
+}
+@container (max-width: 560px) {
+  .import-tools {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
+/* A teammate or a past import has no icon, so its row is text and tools. */
+.item-row.tool-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.tool-row .item-name {
+  white-space: normal;
+}
+.import-detail {
+  width: 100%;
+  max-width: 1152px;
+  padding: 18px 34px 40px;
+  overflow-wrap: anywhere;
+}
+.import-detail > .text-button {
+  margin-left: -5px;
+}
+.import-head,
+.import-head h2,
+.import-stages,
+.import-stages li,
+.import-guide h3,
+.import-selected li {
+  display: flex;
+  align-items: center;
+}
+.import-head {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin: 12px 0 28px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--line);
+}
+.import-head h2 {
+  gap: 12px;
+  font-size: 28px;
+  line-height: 1.15;
+  outline: none;
+}
+.import-head h2 svg {
+  flex: none;
+}
+.import-stages {
+  margin: 0;
+  padding: 0;
+  color: var(--mute);
+  list-style: none;
+  font-size: 14px;
+  font-weight: 600;
+}
+.import-stages li {
+  gap: 7px;
+}
+.import-stages span,
+.import-steps li::before {
+  display: grid;
+  place-items: center;
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  background: var(--soft);
+  font-size: 13px;
+  font-weight: 650;
+}
+.import-selected li > span {
+  flex: 1;
+}
+.import-stages [aria-current] {
+  color: var(--navy);
+}
+.import-stages [aria-current] span {
+  background: var(--fill);
+  color: var(--on-fill);
+}
+.import-stages [data-complete="true"] span {
+  background: var(--tile-mint);
+  color: var(--green);
+}
+.import-setup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(24px, 5cqw, 64px);
+}
+.import-detail h3 {
+  font-size: 20px;
+  line-height: 1.25;
+}
+.import-guide {
+  font-size: 15px;
+}
+.import-notes {
+  margin-top: 23px;
+  border-top: 1px solid var(--line);
+}
+.import-notes h3 {
+  gap: 7px;
+  margin: 20px 0 5px;
+  font: 650 15px / 1.4 var(--body);
+  letter-spacing: 0;
+}
+.import-notes h3:first-child svg {
+  color: var(--green);
+}
+.import-notes h3:last-of-type svg {
+  color: var(--mute);
+}
+.import-steps {
+  display: grid;
+  gap: 13px;
+  margin: 17px 0 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: instruction;
+}
+.import-steps li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 11px;
+  counter-increment: instruction;
+}
+.import-steps li::before {
+  content: counter(instruction);
+  color: var(--navy);
+}
+.import-stages li + li::before {
+  content: "";
+  width: 22px;
+  height: 1px;
+  margin: 0 4px 0 11px;
+  background: var(--soft-edge);
+}
+.import-panel {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--surface-dim);
+}
+.import-detail > .import-panel {
+  max-width: 680px;
+  margin-inline: auto;
+}
+.import-panel > fieldset,
+.import-files {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 15px;
+}
+.import-panel > .actions {
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
+.import-panel > .actions .pill {
+  width: 100%;
+}
+.import-input {
+  position: relative;
+}
+.import-input:has(button) input {
+  padding-right: 50px;
+}
+.import-input .icon-button {
+  position: absolute;
+  right: 4px;
+  bottom: 3px;
+  color: var(--text);
+}
+.import-files {
+  gap: 6px;
+}
+.import-files > label:first-child {
+  color: var(--navy);
+  font-weight: 600;
+  font-size: 14.5px;
+}
+.import-drop {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 18px 10px;
+  border: 1.5px dashed var(--field-line);
+  border-radius: 12px;
+  background: var(--surface);
+  text-align: center;
+  font-size: 14.5px;
+  cursor: pointer;
+}
+.import-drop > :not(input) {
+  pointer-events: none;
+}
+.import-drop b {
+  font-weight: 600;
+  color: var(--blue-deep);
+}
+.import-drop:is(:hover, :focus-within, [data-dragging="true"]) {
+  border-color: var(--blue-deep);
+  background: var(--tile-blue);
+}
+.import-drop:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.import-selected li {
+  gap: 8px;
+  font-size: 14px;
+}
+.import-panel .hint {
+  margin: 0;
+}
+@container (max-width: 740px) {
+  .import-setup {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .import-guide {
+    display: contents;
+  }
+  .import-notes {
+    order: 1;
+    margin-top: 0;
+    border-top: 0;
+  }
+  .import-notes h3:first-child {
+    margin-top: 0;
+  }
+  .import-head {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+@container (max-width: 520px) {
+  .import-detail {
+    padding: 6px 18px 32px;
+  }
+  .import-head {
+    margin: 8px 0 20px;
+    padding-bottom: 18px;
+  }
+  .import-head h2 {
+    font-size: 24px;
+    gap: 9px;
+  }
+  .import-stages {
+    font-size: 13px;
+  }
+  .import-stages span {
+    width: 21px;
+    height: 21px;
+    font-size: 12px;
+  }
+  .import-stages li {
+    gap: 4px;
+  }
+  .import-stages li + li::before {
+    width: 12px;
+    margin: 0 1px 0 5px;
+  }
+  .import-panel {
+    padding: 16px;
+  }
+}
+.import-ids,
+.import-skipped,
+.import-names {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+.import-ids code {
+  font: 13px / 1.4 var(--mono);
+}
+.import-skipped {
+  max-height: 320px;
+  overflow-y: auto;
+}
+.import-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--navy);
+  font-weight: 600;
+}
+.import-progress .spinner {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--line);
+  border-top-color: var(--blue);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .import-progress .spinner {
+    animation: none;
+  }
+}

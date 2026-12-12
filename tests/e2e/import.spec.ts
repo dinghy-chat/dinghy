@@ -100,16 +100,106 @@ async function expectReadOnlyThread(page: Page) {
   await expect(thread).toHaveCount(0);
 }
 
+const importHome = (page: Page) => page.getByRole("button", { name: "Back to import sources" });
+
+test("import source cards show every icon and open the selected tool", async ({ browser }) => {
+  const page = await signedIn(browser, server, "owner@example.com");
+  await page.setViewportSize({ width: 1450, height: 900 });
+  await openSettings(page, "Import");
+  const grid = page.locator(".import-tools");
+  const cards = grid.getByRole("button");
+  const columns = () =>
+    grid.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(" ").length);
+  await expect(cards).toHaveCount(16);
+  await expect(page.getByRole("searchbox")).toHaveCount(0);
+  await expect.poll(columns).toBe(4);
+  const icons = grid.locator("use");
+  await expect
+    .poll(() =>
+      icons.evaluateAll(
+        (items) => items.filter((icon) => (icon as SVGUseElement).getBBox().width > 0).length,
+      ),
+    )
+    .toBe(16);
+  await grid.getByRole("button", { name: "Choose Crisp" }).click({ position: { x: 10, y: 30 } });
+  await expect(page.getByRole("heading", { name: "Import from Crisp" })).toBeVisible();
+  await expect(page.getByText("Past imports")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Check connection" })).toBeDisabled();
+  const key = page.getByLabel("Token key", { exact: true });
+  await expect(key).toHaveAttribute("type", "password");
+  await page.getByRole("button", { name: "Show Token key" }).click();
+  await expect(key).toHaveAttribute("type", "text");
+  await page.getByRole("button", { name: "Hide Token key" }).click();
+  await expect(key).toHaveAttribute("type", "password");
+  await importHome(page).click();
+  await page.setViewportSize({ width: 360, height: 720 });
+  await expect.poll(columns).toBe(2);
+  await expect(grid).toBeVisible();
+  expect(await grid.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await grid.getByRole("button", { name: "Choose tawk.to" }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Import from tawk.to" })).toBeVisible();
+  await expect(importHome(page)).toBeInViewport();
+  await expect(page.locator(".page [aria-current=step]")).toContainText("Upload");
+  const exports = page.getByLabel("Export files", { exact: true });
+  await exports.setInputFiles(
+    ["one.zip", "two.json"].map((name) => ({
+      name,
+      mimeType: "application/octet-stream",
+      buffer: Buffer.from("data"),
+    })),
+  );
+  await page.getByRole("button", { name: "Remove one.zip" }).click();
+  await expect(page.getByText("two.json")).toBeVisible();
+  await importHome(page).click();
+  await expect(grid).toBeVisible();
+  await page.context().close();
+});
+
+test("drop a file, edit the selection after review, or go straight back to sources", async ({
+  browser,
+}) => {
+  const page = await signedIn(browser, server, "owner@example.com");
+  await openSettings(page, "Import");
+  await page.getByRole("button", { name: "Choose CSV file" }).click();
+  const target = page.locator(".import-drop").first();
+  const drop = async (name: string) => {
+    const dataTransfer = await page.evaluateHandle(
+      ({ name, csv }) => {
+        const transfer = new DataTransfer();
+        transfer.items.add(new File([csv], name));
+        return transfer;
+      },
+      { name, csv: CONTACTS_CSV },
+    );
+    await target.dispatchEvent("drop", { dataTransfer });
+    await dataTransfer.dispose();
+  };
+  const check = page.getByRole("button", { name: "Check files" });
+  await drop("other.txt");
+  await expect(page.getByRole("alert")).toContainText(".csv");
+  await expect(check).toBeDisabled();
+  await drop("contacts.csv");
+  await check.click();
+  await expect(page.locator(".page [aria-current=step]")).toContainText("Review");
+  await page.getByRole("button", { name: "Edit details" }).click();
+  await expect(page.getByText("contacts.csv", { exact: true })).toBeVisible();
+  await check.click();
+  await expect(page.getByRole("button", { name: "Start import" })).toBeVisible();
+  await importHome(page).click();
+  await expect(page.getByRole("button", { name: "Choose CSV file" })).toBeVisible();
+  await page.context().close();
+});
+
 test("a CSV of contacts imports to its summary", async ({ browser }) => {
   const page = await signedIn(browser, server, "owner@example.com");
   await openSettings(page, "Import");
-  await page.getByRole("button", { name: "Choose A CSV file" }).click();
+  await page.getByRole("button", { name: "Choose CSV file" }).click();
   await page.getByLabel("Contacts file").setInputFiles({
     name: "contacts.csv",
     mimeType: "text/csv",
     buffer: Buffer.from(CONTACTS_CSV),
   });
-  await page.getByRole("button", { name: "Check", exact: true }).click();
+  await page.getByRole("button", { name: "Check files", exact: true }).click();
   await expect(page.getByText("Found 3 contacts.")).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "Contacts" })).toBeChecked();
   await expect(page.getByRole("checkbox", { name: "Saved replies" })).toHaveCount(0);
@@ -118,24 +208,34 @@ test("a CSV of contacts imports to its summary", async ({ browser }) => {
   await page.getByRole("button", { name: "Start import" }).click();
   await expect(page.getByText("Importing from a CSV file…")).toBeVisible();
   await expect(page.getByRole("button", { name: "Cancel import" })).toBeVisible();
+  await importHome(page).click();
+  const past = page.locator(".page-row", { hasText: "Past imports" });
+  await expect(past.getByText("Running")).toBeVisible();
+  await past.getByRole("button", { name: /View the import/ }).click();
+  await expect(page.getByRole("button", { name: "Cancel import" })).toBeVisible();
   await runImportWorker();
 
   await expect(page.getByRole("heading", { name: "Finished" })).toBeVisible();
   await expect(page.getByText("Came in: 2 contacts.")).toBeVisible();
   await expect(page.locator(".import-skipped")).toHaveText("Row 4 It has no email and no user ID.");
-  await expect(
-    page.locator(".page-row", { hasText: "Past imports" }).getByText("Finished"),
-  ).toBeVisible();
+  await expect(past).toHaveCount(0);
+  await importHome(page).click();
+  await expect(past.getByText("Finished")).toBeVisible();
+  await past.getByRole("button", { name: /View the import/ }).click();
 
   await page.getByRole("button", { name: "Import again" }).click();
   await expect(page.getByLabel("Contacts file")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Check", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Check files", exact: true })).toBeDisabled();
 
   await page.getByRole("button", { name: "Contacts", exact: true }).click();
   await page.getByRole("button", { name: /^Show/ }).click();
   await page.getByRole("option", { name: "Imported, not visited yet" }).click();
   const row = page.getByRole("row", { name: /Maya Chen/ });
   await expect(row.getByText("From a CSV file")).toBeVisible();
+  const bounds = await row.boundingBox();
+  if (!bounds) throw new Error("Missing imported contact row");
+  await row.click({ position: { x: bounds.width - 8, y: bounds.height / 2 } });
+  await expect(page.getByRole("heading", { name: "Maya Chen" })).toBeVisible();
   await page.context().close();
 });
 

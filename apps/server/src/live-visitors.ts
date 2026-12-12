@@ -226,6 +226,7 @@ const LiveVisitorSchema = z
         // When that conversation is open, not snoozed, and its newest message is theirs: the time of
         // their first message since the team's latest one.
         waitingSince: z.string().nullable(),
+        assigneeOperatorId: z.string().nullable().optional(),
       })
       .nullable(),
   })
@@ -321,7 +322,7 @@ export async function liveVisitorList(
   const conversationIds = distinct(tabs.map((tab) => tab.conversationId));
   const { people, waiting } =
     ids.length === 0
-      ? { people: [], waiting: new Map<string, string>() }
+      ? { people: [], waiting: new Map<string, never>() }
       : await withWorkspace(db, id, async (tx) => ({
           people: await tx
             .select({
@@ -338,6 +339,7 @@ export async function liveVisitorList(
   return tabs
     .sort((one, other) => other.startedAt - one.startedAt)
     .map(({ visitorId, conversationId, startedAt, seenAt: _seen, ...tab }) => {
+      const reply = conversationId === null ? undefined : waiting.get(conversationId);
       const person = visitorId === null ? undefined : byId.get(visitorId);
       return {
         ...tab,
@@ -348,8 +350,8 @@ export async function liveVisitorList(
             : {
                 ...person,
                 conversationId,
-                waitingSince:
-                  conversationId === null ? null : (waiting.get(conversationId) ?? null),
+                waitingSince: reply?.since ?? null,
+                ...(reply?.assigneeOperatorId && { assigneeOperatorId: reply.assigneeOperatorId }),
               },
       };
     });

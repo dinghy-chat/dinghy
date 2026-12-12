@@ -4,8 +4,33 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- Migration 0140 adds a trigram index for company searches. Contact lists include exact totals on the first page. CSV exports accept the same filters as the lists.
+- Open the conversations behind the Inbox count, save filtered views in this browser, and hand off selected waiting conversations with a private note before going away. The bulk API supports handoff.
+- Inspect conversations without a first reply in Analytics, read the charts as tables, and open replies from campaign results.
+- Business hours uses the same clock and calendar as Campaigns. Mark holidays as closed, copy opening hours between days, and preview the widget when the team is away or closed.
+
+### Fixed
+
+- The dashboard explains when its address differs from the server’s public URL, including during two-step sign-in setup.
+- Contacts exports follow the selected search and filters across pages. Exporting everyone who chatted is a separate choice. Open a contact from anywhere on the row. Returning from a contact restores the list.
+- Hovering over an action in Business hours or Team settings shows a single tooltip.
+- Business hours warns before leaving with unsaved edits. The widget preview respects the server's email settings.
+
 ### Changed
 
+- Search keyboard shortcuts by action or key. The shortcut list distinguishes keys you press together from keys you press in sequence.
+- Notifications names the missing service for each channel. Hovering highlights only the button. Select anywhere on the row to open the setup instructions. You can also preview the chime without changing your sound setting.
+- Settings > Import shows sources in a grid. Each source has setup instructions, a connection form or file drop area, and a review step. Return to the grid from any step without stopping a running import.
+- Create and edit labels in a dialog with a color palette and a live preview. Dashboard delete actions use a trash icon.
+- Saved replies open in dialogs with the same rich text editor as the Inbox. Search by shortcut or text and use the trash icon to delete a reply.
+- In Settings > Bots, API & webhooks, create API keys and add or edit webhooks in dialogs. Select webhook events by category or individually. The action buttons stay visible as you scroll.
+- Install shows separate checks for a site loading the widget and the first visitor message, with the two installation methods in one switch.
+- Appearance keeps the chat button in view below the sample conversation. Pick a color from the palette or enter a hex code.
+- The operator app shows wait times, optional compact navigation, and the workspace and page in the browser tab. Visitors counts active tabs, groups known contacts and lets operators filter by page and source. Map dots show a single hover card. Visitor actions fit on one row.
+- Setup separates test messages from site connections. Campaigns show their trigger, sender and live edits before launch. Campaign rules let you search for time zones, countries and languages, and choose a unit for each duration. Schedules check the end date. Business hours also supports time zone search. The calendar and time picker follow the dashboard theme in schedules, rules and end dates, including the scrollbars for hours and minutes. Analytics separates outreach from service. The daily chart fills its card and shows each count above its bar on hover. Conversation reports show names, dates and status together.
+- Settings now show alert scope, team availability, label counts, searchable saved replies, bot modes, recent webhook deliveries and upcoming Cloud billing events.
 - One workspace can use up to 19 of a worker's 20 alert slots. Another workspace can still send an alert when those 19 sends stall. The optional Prometheus endpoint now reports alert delays, retries and failures.
 - The phone inbox opens after the first 100 conversations. Use Load more for older ones. Web and phone inboxes can reuse earlier results when the first page covers all changes. The conversation list accepts an optional `changesAfter` cursor.
 - The web inbox now saves unconfirmed replies, notes and files in this browser for recovery within 24 hours. Open the conversation to check delivery, retry or discard. Signing out clears saved sends.

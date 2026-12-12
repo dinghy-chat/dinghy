@@ -265,18 +265,20 @@ function PlanCard({
           <span>{perPeriod(price)}</span>
         </p>
       )}
-      <p className="plan-state">{withDate(STATE_TEXT[billing.state], billing.date)}</p>
-      {action !== null && (
-        <div className="actions">
-          <PayButton
-            api={api}
-            workspaceId={workspaceId}
-            billing={{ ...billing, payWith: action.payWith }}
-            label={action.label}
-            className="pill dark"
-          />
-        </div>
-      )}
+      <div className="plan-event">
+        <p className="plan-state">{withDate(STATE_TEXT[billing.state], billing.date)}</p>
+        {action !== null && (
+          <div className="actions">
+            <PayButton
+              api={api}
+              workspaceId={workspaceId}
+              billing={{ ...billing, payWith: action.payWith }}
+              label={action.label}
+              className="pill dark"
+            />
+          </div>
+        )}
+      </div>
     </section>
   );
 }

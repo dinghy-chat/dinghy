@@ -670,6 +670,14 @@ describe("who sees imported history", () => {
       contacts: { id: string; email: string }[];
     };
     expect(listed.contacts.map((one) => one.email)).toEqual(["jo@example.com"]);
+    expect(listed).toMatchObject({ total: 1 });
+    const csv = await (await call("GET", "/contacts/export?imported=true&q=jo@")).text();
+    expect(csv.trim().split("\r\n")).toEqual([
+      expect.stringContaining("imported_at"),
+      expect.stringContaining("jo@example.com"),
+    ]);
+    const empty = await (await call("GET", "/contacts/export?imported=true&q=missing")).text();
+    expect(empty.trim().split("\r\n")).toHaveLength(1);
     const gone = await call("DELETE", `/imported-contacts/${listed.contacts[0]?.id}`);
     expect(gone.status).toBe(200);
     expect(await rowsOf(space.id)).toMatchObject({

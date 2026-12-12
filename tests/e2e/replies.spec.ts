@@ -29,7 +29,7 @@ async function messageAction(page: Page, text: string, item: string, row = ".bub
   const bubble = page.locator(row, { hasText: text });
   await bubble.hover();
   await bubble.getByRole("button", { name: "Message actions" }).click();
-  await page.getByRole("menuitem", { name: item }).click();
+  await page.getByRole("menuitem", { name: item, exact: true }).click();
 }
 
 test("an operator quotes the visitor, and the visitor quotes the operator back", async ({
@@ -297,17 +297,38 @@ test("a member saves a reply in Settings, and / inserts it; @ mentions a teammat
 
   await openSettings(alice, "Saved replies");
   await alice.getByRole("button", { name: "New saved reply" }).click();
-  await alice.getByRole("textbox", { name: "Shortcut" }).fill("refund");
-  await alice
-    .getByRole("textbox", { name: "Text" })
-    .fill("You get a **full refund** within 30 days.");
-  await alice.getByRole("button", { name: "Add saved reply" }).click();
+  const create = alice.getByRole("dialog", { name: "New saved reply" });
+  await create.getByRole("textbox", { name: "Shortcut" }).fill("refund");
+  const body = create.getByRole("textbox", { name: "Reply text" });
+  await body.pressSequentially("You get a ");
+  const bold = create.getByRole("button", { name: /^Bold/ });
+  await bold.click();
+  await body.pressSequentially("full refund");
+  await bold.click();
+  await body.pressSequentially(" within 30 days.");
+  await expect(body.locator("strong")).toHaveText("full refund");
+  await create.getByRole("button", { name: "Add saved reply" }).click();
+  await expect(create).toHaveCount(0);
   await expect(alice.locator(".item-row", { hasText: "/refund" })).toBeVisible();
   await alice.getByRole("button", { name: "Inbox", exact: true }).click();
   await alice.locator(".row", { hasText: "How do refunds work?" }).click();
 
-  // "/" at the start of a word opens the picker, which finds the reply by its shortcut only.
   const reply = alice.getByRole("textbox", { name: "Your reply" });
+  const insert = alice.getByRole("button", { name: "Insert a saved reply" });
+  await reply.fill("Keep my draft.");
+  await insert.click();
+  const search = alice.getByRole("combobox", { name: "Search shortcuts and reply text" });
+  await search.fill("30 days");
+  await expect(alice.getByRole("option", { name: /refund/ })).toBeVisible();
+  await search.press("Escape");
+  await expect(reply).toBeFocused();
+  await expect(reply).toHaveText("Keep my draft.");
+  await reply.fill("");
+  await insert.click();
+  await search.press("Enter");
+  await expect(reply).toHaveText("You get a full refund within 30 days.");
+  await reply.fill("");
+  // "/" at the start of a word finds the reply by its shortcut only.
   await reply.pressSequentially("Hi! /30");
   const replies = alice.getByRole("listbox", { name: "Saved replies" });
   await expect(replies.getByRole("option")).toHaveCount(0);
@@ -329,6 +350,16 @@ test("a member saves a reply in Settings, and / inserts it; @ mentions a teammat
   await expect(
     customer.locator(".msg", { hasText: "full refund within 30 days. Anything else?" }),
   ).toBeVisible();
+
+  await messageAction(alice, "Anything else?", "Save as reply");
+  const draft = alice.getByRole("dialog", { name: "New saved reply" });
+  await expect(draft.getByRole("textbox", { name: "Reply text" })).toHaveText(
+    "Hi! You get a full refund within 30 days. Anything else?",
+  );
+  await draft.getByText("Message preview").click();
+  await expect(draft.locator(".saved-reply-preview strong")).toHaveText("full refund");
+  await expect(draft.getByRole("button", { name: "Share with team" })).toBeDisabled();
+  await draft.getByRole("button", { name: "Cancel" }).click();
 
   // "@" offers the other teammates in a note, and not in a reply.
   await reply.pressSequentially("@be");
@@ -352,6 +383,67 @@ test("a member saves a reply in Settings, and / inserts it; @ mentions a teammat
   await expect(customer.getByText("Can you check this")).toHaveCount(0);
 
   for (const page of [customer, alice]) await page.context().close();
+});
+
+test("the saved reply editor keeps formatting, search and cancellation on a small screen", async ({
+  browser,
+}) => {
+  const page = await signedIn(browser, server, "alice@example.com");
+  await openSettings(page, "Saved replies");
+  await page.setViewportSize({ width: 360, height: 640 });
+  const open = page.getByRole("button", { name: "New saved reply" });
+  await open.click();
+  const dialog = page.getByRole("dialog");
+  const shortcut = dialog.getByRole("textbox", { name: "Shortcut" });
+  await expect(shortcut).toBeFocused();
+  await shortcut.fill("shipping");
+  const body = dialog.getByRole("textbox", { name: "Reply text" });
+  await body.pressSequentially("Track it");
+  await body.press("Enter");
+  await body.pressSequentially("Details");
+  await expect(dialog).toBeVisible();
+  for (const _ of "Details") await body.press("Shift+ArrowLeft");
+  await dialog.getByRole("button", { name: /^Link/ }).click();
+  const address = dialog.getByRole("textbox", { name: "Link address" });
+  await address.fill("example.com/shipping");
+  await expect(dialog.getByRole("button", { name: "Add saved reply" })).toBeDisabled();
+  await dialog.getByRole("button", { name: "Save link" }).click();
+  await expect(body.locator('a[href="https://example.com/shipping"]')).toHaveText("Details");
+  await expect(dialog.getByRole("button", { name: "Add saved reply" })).toBeInViewport({
+    ratio: 1,
+  });
+  expect(
+    await dialog.locator(".dialog-fields").evaluate((el) => el.scrollWidth <= el.clientWidth),
+  ).toBe(true);
+  await dialog.getByRole("button", { name: "Add saved reply" }).click();
+  const search = page.getByRole("searchbox", { name: "Search shortcuts and reply text" });
+  await expect(search).toHaveAttribute("placeholder", "Search saved replies");
+  await search.fill("unknown-shortcut");
+  await expect(page.getByText("No saved replies match your search.")).toBeVisible();
+  await search.fill("Track it");
+  const edit = page.getByRole("button", { name: "Edit /shipping" });
+  await edit.click();
+  await expect(body.locator("a")).toHaveText("Details");
+  await expect(body.locator("br")).toHaveCount(1);
+  await shortcut.fill("discard");
+  await body.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(edit).toBeFocused();
+  await edit.click();
+  await expect(shortcut).toHaveValue("shipping");
+  await shortcut.fill("tracking");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(search).toHaveValue("Track it");
+  await search.fill("/tracking");
+  const remove = page.getByRole("button", { name: "Delete /tracking" });
+  await expect(remove.locator("svg")).toBeVisible();
+  await remove.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+  await expect(remove).toBeVisible();
+  await remove.click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(remove).toHaveCount(0);
+  await page.context().close();
 });
 
 test("a visitor's reply by email says so to the team, and from which address", async ({

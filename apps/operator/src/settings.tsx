@@ -1,4 +1,5 @@
 /** @jsxImportSource react */
+import { useEffect } from "react";
 import { BillingPage } from "../../../ee/operator/billing.tsx";
 import type { BillingState, Me, Member, Role, WorkspaceApi } from "./api.ts";
 import { AppearancePage } from "./appearance.tsx";
@@ -200,9 +201,16 @@ export function Settings({
   const hasBilling = pages.includes("billing");
   const current = page !== null && pages.includes(page) ? page : null;
   const shown = current ?? "profile";
+  // A member can change their availability between visits to Team.
+  useEffect(() => {
+    if (shown === "team") onMembersChanged();
+  }, [shown, onMembersChanged]);
   // Owners and admins read them, and only on a page that shows them.
   const readsSettings = role !== "member" && SETTINGS_READERS.includes(shown);
   const settings = useLoad(() => (readsSettings ? api.settings() : null), [api, readsSettings]);
+  // Visitor replies use the notification service, which can be off even with sign-in mail.
+  const showsAvailability = shown === "appearance" || shown === "business-hours";
+  const alerts = useLoad(() => (showsAvailability ? api.alerts() : null), [api, showsAvailability]);
   const counted = settings.data?.usage ?? null;
   // The plan's limit counts pending invites as operators, so the bar and the line count them too.
   const usage =
@@ -241,7 +249,7 @@ export function Settings({
             api={api}
             workspaceId={workspaceId}
             inboxBilling={billing}
-            usage={usage !== null && <PlanRow usage={usage} />}
+            usage={usage !== null && <PlanRow usage={usage} workspaceId={workspaceId} />}
           />
         );
       case "team":
@@ -268,6 +276,7 @@ export function Settings({
       case "appearance":
         return (
           <AppearancePage
+            emailAvailable={alerts.data?.emailAvailable === true}
             api={api}
             me={me}
             workspaceId={workspaceId}
@@ -276,7 +285,9 @@ export function Settings({
           />
         );
       case "business-hours":
-        return <BusinessHoursPage api={api} />;
+        return (
+          <BusinessHoursPage api={api} emailAvailable={alerts.data?.emailAvailable === true} />
+        );
       case "install":
         return settings.data === null ? (
           <Page title={t("pageInstall")}>

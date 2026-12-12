@@ -58,18 +58,19 @@ function setFavicon(href: string) {
  * a red dot on the favicon, as a number at 16 pixels is hard to read, and the count on the
  * installed app's icon where the system supports it.
  */
-export function useWaitingBadge(waiting: number) {
+export function useWaitingBadge(waiting: number, workspace: string, view: string) {
+  useEffect(() => {
+    document.title = `${waiting > 0 ? `(${waiting}) ` : ""}${view} · ${workspace} · ${t("appName")}`;
+  }, [waiting, workspace, view]);
   useEffect(() => {
     let current = true;
     // Only an installed app shows the app badge, and a browser may refuse. Neither is worth a message.
     if (waiting > 0) {
-      document.title = `(${waiting}) ${t("appName")}`;
       void dottedIcon().then((href) => {
         if (current && href !== null) setFavicon(href);
       });
       navigator.setAppBadge?.(waiting).catch(() => {});
     } else {
-      document.title = t("appName");
       setFavicon(ICON);
       navigator.clearAppBadge?.().catch(() => {});
     }

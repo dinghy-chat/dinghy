@@ -74,6 +74,28 @@ const listRoute = createRoute({
   },
 });
 
+const usageRoute = createRoute({
+  method: "get",
+  path: `${PREFIX}/usage`,
+  security: SESSION,
+  summary: "List labels with open and total conversation counts",
+  request: { params: workspaceParams },
+  responses: {
+    200: jsonAnswer(
+      "Label usage",
+      z.object({
+        labels: z.array(
+          Label.extend({
+            openCount: z.number().int(),
+            totalCount: z.number().int(),
+          }),
+        ),
+      }),
+    ),
+    ...MEMBER_ERRORS,
+  },
+});
+
 const addRoute = createRoute({
   method: "post",
   path: PREFIX,
@@ -273,6 +295,35 @@ export function registerLabelRoutes(app: App, db: Database, live: Live): void {
   app.openapi(listRoute, async (c) => {
     const id = c.get("memberWorkspaceId");
     const labels = await withWorkspace(db, id, (tx) => listLabels(tx, id));
+    return c.json({ labels }, 200);
+  });
+
+  // Keep the aggregate off the Inbox's frequent picker reads.
+  app.openapi(usageRoute, async (c) => {
+    const id = c.get("memberWorkspaceId");
+    const labels = await withWorkspace(db, id, (tx) =>
+      tx
+        .select({
+          ...columns,
+          openCount: sql<number>`count(*) filter (where ${conversation.status} = 'open')::int`,
+          totalCount: sql<number>`count(${conversation.id})::int`,
+        })
+        .from(label)
+        .leftJoin(
+          conversationLabel,
+          and(eq(conversationLabel.workspaceId, id), eq(conversationLabel.labelId, label.id)),
+        )
+        .leftJoin(
+          conversation,
+          and(
+            eq(conversation.workspaceId, id),
+            eq(conversation.id, conversationLabel.conversationId),
+          ),
+        )
+        .where(eq(label.workspaceId, id))
+        .groupBy(label.id, label.name, label.color)
+        .orderBy(sql`lower(${label.name})`),
+    );
     return c.json({ labels }, 200);
   });
 

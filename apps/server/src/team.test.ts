@@ -1377,6 +1377,10 @@ describe("presence routes", () => {
     expect(await away.json()).toEqual({ away: true });
     const me = await call("GET", "/v1/operator/me", member);
     expect(await me.json()).toMatchObject({ away: true });
+    const members = await call("GET", inSpace("/members"), member);
+    expect(await members.json()).toMatchObject({
+      members: expect.arrayContaining([expect.objectContaining({ id: member.id, away: true })]),
+    });
     // BetterAuth's own route must not reach the column.
     await call("POST", "/v1/auth/update-user", member, { away: false });
     expect(await (await call("GET", "/v1/operator/me", member)).json()).toMatchObject({

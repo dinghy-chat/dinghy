@@ -1,0 +1,1 @@
+CREATE INDEX "visitor_company_trgm_idx" ON "visitor" USING gin ("workspace_id",("attributes"->>'company') gin_trgm_ops);

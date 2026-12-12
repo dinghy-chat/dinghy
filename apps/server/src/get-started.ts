@@ -20,7 +20,7 @@ const GetStartedSchema = z
     // Browser or native notifications on a device of this operator's, their Telegram chat, or
     // email alerts here.
     notifications: z.boolean(),
-    // A conversation, other than the cloud's welcome chat and a bot's test visitor's.
+    // A real visitor wrote, excluding welcome chats and test visitors.
     chat: z.boolean(),
     // This member hid the steps.
     dismissed: z.boolean(),
@@ -84,7 +84,10 @@ export function registerGetStartedRoutes(app: App, db: Database, isTelegramOn: b
            or coalesce((select alert_email from workspace_member
              where workspace_id = ${id} and operator_id = ${operatorId}), false)) as notifications,
           exists (select 1 from conversation c
-            where c.workspace_id = ${id} and ${countedConversation(sql`c`)}) as chat,
+            where c.workspace_id = ${id} and ${countedConversation(sql`c`)}
+              and exists (select 1 from message m
+                where m.workspace_id = ${id} and m.conversation_id = c.id
+                  and m.author_visitor_id is not null)) as chat,
           coalesce((select get_started_dismissed_at is not null from workspace_member
             where workspace_id = ${id} and operator_id = ${operatorId}), false) as dismissed`),
     );

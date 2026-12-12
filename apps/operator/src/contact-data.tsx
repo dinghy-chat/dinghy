@@ -10,6 +10,9 @@ import { ago } from "./visitor.ts";
 // The Contacts page's "Attributes and events": the names your app sends about contacts, how many
 // of them have each, and the campaigns that read it, so a typo or an unused name shows.
 
+export type ContactField = { kind: "attribute" | "event"; name: string };
+type ShowContacts = (field: ContactField) => void;
+
 interface NameRow {
   name: string;
   contacts: number;
@@ -38,7 +41,9 @@ function NameTable({
   atLabel,
   rows,
   usedBy,
+  onShow,
 }: {
+  onShow(name: string): void;
   title: TextId;
   empty: TextId;
   atLabel: TextId;
@@ -70,7 +75,16 @@ function NameTable({
                 <td>
                   <code>{row.name}</code>
                 </td>
-                <td className="number-cell">{row.contacts.toLocaleString()}</td>
+                <td className="number-cell">
+                  <button
+                    type="button"
+                    className="text-button"
+                    aria-label={t("contactsShowMatching", { name: row.name })}
+                    onClick={() => onShow(row.name)}
+                  >
+                    {row.contacts.toLocaleString()}
+                  </button>
+                </td>
                 <td>
                   <time dateTime={row.at}>{ago(row.at)}</time>
                 </td>
@@ -88,7 +102,15 @@ function NameTable({
   );
 }
 
-function NameTables({ fields, campaigns }: { fields: ContactFields; campaigns: Campaign[] }) {
+function NameTables({
+  fields,
+  campaigns,
+  onShow,
+}: {
+  fields: ContactFields;
+  campaigns: Campaign[];
+  onShow: ShowContacts;
+}) {
   const used = usedIn(campaigns);
   return (
     <>
@@ -98,6 +120,7 @@ function NameTables({ fields, campaigns }: { fields: ContactFields; campaigns: C
         atLabel="sortLastSeen"
         rows={fields.attributes.map(({ lastSeenAt, ...row }) => ({ ...row, at: lastSeenAt }))}
         usedBy={used.attributes}
+        onShow={(name) => onShow({ kind: "attribute", name })}
       />
       <NameTable
         title="contactDataEvents"
@@ -105,13 +128,14 @@ function NameTables({ fields, campaigns }: { fields: ContactFields; campaigns: C
         atLabel="contactDataLastTime"
         rows={fields.events.map(({ lastAt, ...row }) => ({ ...row, at: lastAt }))}
         usedBy={used.events}
+        onShow={(name) => onShow({ kind: "event", name })}
       />
     </>
   );
 }
 
 /** The attributes and events of the contacts seen last, each with the campaigns that read it. */
-export function ContactData({ api }: { api: WorkspaceApi }) {
+export function ContactData({ api, onShow }: { api: WorkspaceApi; onShow: ShowContacts }) {
   const fields = useLoad(() => api.contactFields(), [api]);
   const campaigns = useLoad(() => api.campaigns(), [api]);
   return (
@@ -122,7 +146,7 @@ export function ContactData({ api }: { api: WorkspaceApi }) {
           <TableSkeleton />
         </Loading>
       ) : (
-        <NameTables fields={fields.data} campaigns={campaigns.data.campaigns} />
+        <NameTables onShow={onShow} fields={fields.data} campaigns={campaigns.data.campaigns} />
       )}
     </>
   );

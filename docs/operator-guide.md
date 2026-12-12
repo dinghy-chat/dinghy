@@ -119,6 +119,8 @@ Dinghy checks each step for you. Inviting a teammate is optional and does not co
 
 Press **?** anywhere in the app, or open **Help** at the bottom of the sidebar, for the list of keys. **Help** also links to these docs. The app shows a key where it applies too: next to a sidebar item when you point at it, in the empty search and reply boxes, and in a button's tooltip.
 
+Search the list by action or key. An arrow means press the next key in sequence. A plus sign means press the keys together. Press **Esc** to clear a search, then **Esc** again to close the list.
+
 | Key | What it does |
 |---|---|
 | **?** | Shows every shortcut |
@@ -173,12 +175,12 @@ Every member can read campaigns and send a test to themselves. Only owners and a
 
 ## Get alerts
 
-Open **Settings > Notifications**. These settings affect only you, and each one has its own scope.
+Open **Settings > Notifications**. These settings affect only you. If a service is missing, select anywhere on its row to see what your server administrator needs to configure. Refresh this page after setup.
 
 - **Browser notifications** sends a push notification when a visitor writes, and when a teammate mentions you in a note. It is set per browser, and covers every workspace you are in. Turn it on in each browser you use. Select **Turn on**, then **Send a test** to see if it works. A private window usually cannot turn this on.
-- **Telegram** sends the same alerts to your own Telegram chat, for every workspace you are in. It shows only when your server has a Telegram bot. Select **Connect Telegram**, then **Open Telegram**, and press **Start** in the chat. The link works for 10 minutes. Select **Disconnect** to stop.
-- **Email me about new messages** is set per workspace, so turn it on in each workspace where you want emails. It needs a mail server on your Dinghy install. A burst of messages in one conversation sends one email. A note that mentions you sends its own email each time.
-- **Play a sound for new messages** is set per browser. It plays a short chime when a visitor writes in a conversation you don't have open, or while the app's window is in the background. It is on unless you turn it off. The browser plays it only after your first click or key press in the app. A tab you are not on holds no live connection, so it stays silent: turn on notifications for that.
+- **Telegram** sends the same alerts to your own Telegram chat, for every workspace you are in. It needs a Telegram bot on your server. Select **Connect Telegram**, then **Open Telegram**, and press **Start** in the chat. The link works for 10 minutes. Select **Disconnect** to stop.
+- **Email** is set per workspace, so turn it on in each workspace where you want emails. It needs a mail server on your Dinghy install. A burst of messages in one conversation sends one email. A note that mentions you sends its own email each time.
+- **Sound** is set per browser. Select **Preview** to hear the chime without changing the setting. It plays a short chime when a visitor writes in a conversation you don't have open, or while the app's window is in the background. It is on unless you turn it off. The browser plays it only after your first click or key press in the app. A tab you are not on holds no live connection, so it stays silent: turn on notifications for that.
 
 ## Phone notifications
 
@@ -341,9 +343,9 @@ The hours repeat every week. For a holiday, change that week's ranges and the aw
 
 ### Import from another chat tool
 
-**Settings > Import** brings your contacts and past conversations from another chat tool, for owners and admins. Pick the tool, follow its steps to get a key, and select **Check**: Dinghy reads a sample and shows about how much it will bring. Choose what to bring, then start. The import runs in the background, so you can leave the page, and live chat goes on as usual. **Cancel** stops it, and what came in stays. The summary lists what came in and what was left out, and why.
+**Settings > Import** brings your contacts and past conversations from another chat tool, for owners and admins. Choose your tool and follow its instructions. Select **Check connection**, or drop in your files and select **Check files**. Review the sample and choose what to bring. Select **Start import**. You can select **Back to import sources** at any step. A running import continues in the background and live chat stays available. Open **Past imports** to check progress. **Cancel import** stops the import and keeps the data already imported. The summary lists what came in and what was left out, and why.
 
-- **Crisp** brings contacts, conversations with their notes and files, and segments as labels. Its API has no saved replies, so export your shortcuts from Crisp and bring them with **A CSV file**.
+- **Crisp** brings contacts, conversations with their notes and files, and segments as labels. Its API has no saved replies, so export your shortcuts from Crisp and bring them with **CSV file**.
 - **Intercom** brings contacts with their user IDs, conversations with their notes and files, and tags as labels. It asks for the workspace ID from Intercom's address and an access token from a Developer Hub app. Its API has no macros or office hours.
 - **Help Scout** brings customers, conversations with their notes and files, tags as labels, and saved replies from every inbox. It asks for the App ID and App Secret of an app under **Your Profile > My Apps**. Help Scout keeps no user IDs from your app.
 - **Front** brings contacts, conversations with their files, comments as notes, tags as labels, and message templates as saved replies. It asks for an API token with read access. Its API has no business hours.
@@ -358,13 +360,13 @@ The hours repeat every week. For a holiday, change that week's ranges and the aw
 - **Tidio** brings contacts with their distinct IDs, and each contact's messages as one conversation, on the Plus and Premium plans. Its API has no notes, files, tags or saved replies.
 - **tawk.to** brings visitors, chats with their whispers as notes and files, and tags as labels, from the ZIP files of its Inbox export. Shortcuts and tickets stay in tawk.to, and replies keep their tawk.to names, because the export has no teammate emails.
 - **Olark** brings the contacts with an email from its transcript report. The report holds no message text, so conversations stay in Olark.
-- **A CSV file** works for any tool: a contacts file with `email`, `name` and `user_id` columns, where every other column becomes an attribute, and a saved replies file with `shortcut` and `text` columns.
+- **CSV file** works for any tool: a contacts file with `email`, `name` and `user_id` columns, where every other column becomes an attribute, and a saved replies file with `shortcut` and `text` columns.
 
 A teammate from the old tool shows as the member with the same email. Invite the others first, so their replies keep their names. Dinghy deletes the key when the import ends, so **Import again** asks for it again, and brings only what is new.
 
 Imported history is for your team, and visitors never see it. Earlier conversations show under **Earlier conversations from** the tool's name, in the conversation's side panel and on the contact page, for a contact with the same email or the same confirmed user ID. An email does not match when both have user IDs and they differ. They open read-only. **Contacts** lists the imported people who have not chatted yet, and deleting a contact deletes the imported contacts that match it. Search shows imported conversations under their own heading.
 
-If your tool's user IDs are the ones your app signs in for [signed-in users](add-to-your-site.md#show-who-is-chatting), answer yes when Check asks. Then imported contacts also match your contacts by user ID. **Import again** takes the user IDs the tool has now. Answer no on a later import, and the contacts it brings lose their user IDs.
+If your tool's user IDs are the ones your app signs in for [signed-in users](add-to-your-site.md#show-who-is-chatting), answer yes during review. Then imported contacts also match your contacts by user ID. **Import again** takes the user IDs the tool has now. Answer no on a later import, and the contacts it brings lose their user IDs.
 
 **Settings > Workspace** is for owners and admins. It has these sections:
 

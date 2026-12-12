@@ -33,6 +33,27 @@ async function turnOn(page: Page) {
   return key;
 }
 
+test("Profile explains a dashboard address mismatch and lets the operator retry", async ({
+  browser,
+}) => {
+  const page = await signedIn(browser, server, "ben@example.com");
+  await openProfile(page);
+  await page.route(
+    "**/v1/operator/two-factor/setup",
+    (route) => route.fulfill({ status: 403, json: { error: { code: "origin_not_allowed" } } }),
+    { times: 1 },
+  );
+  const start = page.getByRole("button", { name: "Turn on", exact: true });
+  await start.click();
+  await expect(page.getByRole("alert")).toContainText(
+    "This address does not match the server’s public URL.",
+  );
+  await start.click();
+  await expect(page.getByRole("img", { name: "QR code for your authenticator app" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await page.context().close();
+});
+
 test("an operator turns on two-step sign-in, and the next sign-in asks for a code", async ({
   browser,
 }) => {

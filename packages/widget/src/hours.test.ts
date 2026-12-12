@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { hoursState, knownHours } from "./hours.ts";
+import { hoursState, knownHours, nextOpening } from "./hours.ts";
 import type { BusinessHours } from "./shared.ts";
 
 const NINE_TO_SIX: [string, string][] = [["09:00", "18:00"]];
@@ -24,12 +24,42 @@ const reopens = (hours: BusinessHours, now: string) => {
 };
 
 describe("business hours", () => {
+  test("holidays follow the workspace date and skip consecutive weekly openings", () => {
+    const hours = {
+      ...PARIS,
+      holidays: ["2026-11-16", "2026-11-23", "2026-11-30"],
+      week: { ...PARIS.week, tue: [], wed: [], thu: [], fri: [] },
+    };
+    expect(reopens(hours, "2026-11-15T23:30:00Z")).toBe("2026-12-07T08:00:00.000Z");
+    expect(reopens(hours, "2026-11-16T11:30:00Z")).toBe("2026-12-07T08:00:00.000Z");
+  });
+
+  test("a distant holiday interrupts an otherwise continuous week at local midnight", () => {
+    const all: [string, string][] = [["00:00", "24:00"]];
+    const hours = {
+      ...PARIS,
+      holidays: ["2026-12-25"],
+      week: { mon: all, tue: all, wed: all, thu: all, fri: all, sat: all, sun: all },
+    };
+    expect(hoursState(hours, at("2026-11-16T10:00:00Z"))).toEqual({
+      open: true,
+      closesAt: new Date("2026-12-24T23:00:00Z"),
+    });
+    expect(reopens(hours, "2026-12-24T23:00:00Z")).toBe("2026-12-25T23:00:00.000Z");
+  });
   test("are open inside a range, on the workspace's clock", () => {
     // 11:00 in Paris on a Monday.
     expect(reopens(PARIS, "2026-11-16T10:00:00Z")).toBe("open");
     // 09:00 sharp opens, and 18:00 sharp closes.
     expect(reopens(PARIS, "2026-11-16T08:00:00Z")).toBe("open");
     expect(reopens(PARIS, "2026-11-16T17:00:00Z")).toBe("2026-11-17T08:00:00.000Z");
+  });
+
+  test("the preview shows the same next opening from both sides of closing time", () => {
+    const hours = { ...PARIS, holidays: ["2026-11-17"] };
+    const back = new Date("2026-11-18T08:00:00Z");
+    expect(nextOpening(hours, at("2026-11-16T13:00:00Z"))).toEqual(back);
+    expect(nextOpening(hours, at("2026-11-16T19:00:00Z"))).toEqual(back);
   });
 
   test("before the day's opening, reopen that morning", () => {

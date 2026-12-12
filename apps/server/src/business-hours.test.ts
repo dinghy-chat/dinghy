@@ -96,6 +96,20 @@ describe("business hours", () => {
     expect(await read(space, boss.cookie)).toEqual({ ...HOURS, enabled: false });
   });
 
+  test("holiday closures reach the widget and can be removed", async () => {
+    const { space, boss } = await workspaceWithOwner();
+    const holidays = ["2026-12-25"];
+    expect((await save(space, boss.cookie, { ...HOURS, holidays })).status).toBe(200);
+    expect(await read(space, boss.cookie)).toEqual({ ...HOURS, holidays });
+    expect(await appearanceHours(space)).toEqual({
+      timeZone: HOURS.timeZone,
+      week: WEEK,
+      holidays,
+    });
+    await save(space, boss.cookie, HOURS);
+    expect(await read(space, boss.cookie)).toEqual(HOURS);
+  });
+
   test("a time zone in another case is saved under its one spelling", async () => {
     const { space, boss } = await workspaceWithOwner();
     const saved = await save(space, boss.cookie, { ...HOURS, timeZone: "europe/paris" });
@@ -116,6 +130,7 @@ describe("business hours", () => {
   });
 
   test.each([
+    ["an invalid holiday", { holidays: ["2026-02-29"] }],
     ["an unknown time zone", { timeZone: "Mars/Olympus" }],
     ["an hour past 23", { week: { ...WEEK, mon: [["25:00", "26:00"]] } }],
     ["a range that ends before it starts", { week: { ...WEEK, mon: [["18:00", "09:00"]] } }],

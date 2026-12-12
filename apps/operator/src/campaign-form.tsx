@@ -4,7 +4,13 @@ import { missingLocales, withLanguage, withPart } from "./campaign-draft.ts";
 import { AddTranslation, type Language, MessageFields } from "./campaign-message.tsx";
 import { DeliveryFields, GoalFields, RulesFields, ShowCards } from "./campaign-rules.tsx";
 import { Fold, Step } from "./campaign-steps.tsx";
-import { deliveryWords, goalWords, peopleWords, rulesWords } from "./campaign-summary.ts";
+import {
+  deliveryWords,
+  goalWords,
+  peopleWords,
+  qualification,
+  rulesWords,
+} from "./campaign-summary.ts";
 import { TriggerFields } from "./campaign-trigger.tsx";
 import { newVariants, VariantsFields } from "./campaign-variants.tsx";
 import { ConditionBuilder, NameLists } from "./condition-builder.tsx";
@@ -30,7 +36,12 @@ function MatchingBadge({ estimate }: { estimate: Estimate }) {
   if (estimate.data === null) return null;
   return (
     <span className="count-badge" role="status">
-      {t("campaignMatchingNow", { people: peopleWords(estimate.data.matching) })}
+      {t(
+        estimate.data.matching.count === 1 && !estimate.data.matching.more
+          ? "campaignMatchingOne"
+          : "campaignMatchingNow",
+        { people: peopleWords(estimate.data.matching) },
+      )}
     </span>
   );
 }
@@ -108,6 +119,9 @@ export function CampaignSteps({
     <div className="campaign-steps">
       <NameLists api={api} />
       <Step number={1} title={t("stepWho")} aside={<MatchingBadge estimate={estimate} />}>
+        {(isPage || definition.trigger.type === "api") && (
+          <p className="hint">{qualification(definition.trigger)}</p>
+        )}
         <ConditionBuilder
           initial={definition.audience}
           emptyText="campaignAudienceEveryone"

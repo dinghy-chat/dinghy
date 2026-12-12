@@ -110,6 +110,20 @@ test("the operator sees the visitor's draft, the read receipt and the visitor's 
   await expect(operator.locator(".live-row")).toContainText("Pricing");
   await expect(operator.getByRole("link", { name: "IP geolocation by DB-IP" })).toBeVisible();
   await picture(operator, "visitors");
+  const actions = operator.locator(".live-row .live-actions");
+  await expect(actions.getByRole("button")).toHaveCount(3);
+  for (const width of [1440, 390, 360, 320]) {
+    await operator.setViewportSize({ width, height: 844 });
+    const fits = await actions.evaluate((row) => {
+      const buttons = Array.from(row.querySelectorAll("button"));
+      return (
+        new Set(buttons.map((button) => button.offsetTop)).size === 1 &&
+        row.scrollWidth <= row.clientWidth
+      );
+    });
+    expect(fits, `Visitor actions at ${width}px`).toBe(true);
+  }
+  await operator.setViewportSize({ width: 1280, height: 800 });
   await operator.locator(".live-row").getByRole("button", { name: "Open chat" }).click();
   await expect(operator.locator(".msg.visitor", { hasText: "And monthly too" })).toBeVisible();
 
@@ -154,7 +168,7 @@ test("the operator filters who is on the site and picks a country on the map", a
   const count = await rows.count();
   await expect(
     operator.getByRole("img", {
-      name: `People on your site each minute of the last hour, ${count} now`,
+      name: `Active tabs on your site each minute of the last hour, ${count} now`,
     }),
   ).toBeVisible();
   // Under the list, their time on site; daytime or night depends on the hour in Paris.
@@ -181,6 +195,10 @@ test("the operator filters who is on the site and picks a country on the map", a
   await picture(operator, "visitors-live");
   await pagesNow.scrollIntoViewIfNeeded();
   await picture(operator, "visitors-tiles");
+  await long.getByRole("button").click();
+  await expect(rows).toHaveCount(1);
+  await operator.getByRole("button", { name: /^Clear filter · Pricing/ }).click();
+  await expect(claire).toBeVisible();
 
   // Known keeps the people with a name, Chatting only those in a conversation, and Waiting nobody
   // yet, as no chat waits.
@@ -198,7 +216,16 @@ test("the operator filters who is on the site and picks a country on the map", a
 
   // A dot's card says who is there, and its click keeps only that country.
   const map = operator.getByRole("figure", { name: "Where your visitors are" });
-  const france = map.getByRole("button", { name: "France: 2 people" });
+  const france = map.getByRole("button", { name: "France: 2 active tabs" });
+  // A single tab has no number inside the dot. Its map card already supplies the tooltip.
+  const us = map.getByRole("button", { name: "United States: 1 active tab" });
+  await operator.clock.install();
+  await us.hover();
+  await operator.clock.fastForward(600);
+  await expect(map.locator(".live-card")).toContainText("United States: 1 active tab");
+  await expect(operator.locator(".tooltip")).toHaveCount(0);
+  await operator.keyboard.press("Escape");
+  await expect(map.locator(".live-card")).toHaveCount(0);
   await france.hover();
   await expect(map.locator(".live-card")).toContainText("Claire Martin");
   await expect(claire).toHaveClass(/lit/);
@@ -217,7 +244,7 @@ test("the operator filters who is on the site and picks a country on the map", a
   await expect(map).not.toHaveClass(/zoomed/);
 
   // The keys work too: Enter on a dot picks it, and Escape shows every country again.
-  await map.getByRole("button", { name: "United States: 1 person" }).focus();
+  await us.focus();
   await operator.keyboard.press("Enter");
   await expect(rows).toHaveCount(1);
   await operator.keyboard.press("Escape");
@@ -229,7 +256,11 @@ test("the operator filters who is on the site and picks a country on the map", a
   await expect(map).not.toHaveClass(/zoomed/);
 
   // On a phone, everything fits the width: nothing scrolls sideways.
-  await operator.setViewportSize({ width: 390, height: 844 });
+  for (const width of [360, 390]) {
+    await operator.setViewportSize({ width, height: 844 });
+    expect(await show.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect(show.getByText(/^Known/)).toBeInViewport();
+  }
   await expect(claire).toBeVisible();
   const overflow = await operator.evaluate(() =>
     [document.documentElement, ...document.querySelectorAll<HTMLElement>(".page, .page-body")]
@@ -270,10 +301,10 @@ test("the card over the last minute follows the live count while the pointer sta
   const count = await rows.count();
   await operator.locator(".live-spark .spark-point").last().hover();
   const card = operator.locator(".chart-tip");
-  await expect(card).toContainText(`${count} ${count === 1 ? "person" : "people"}`);
+  await expect(card).toContainText(`${count} ${count === 1 ? "active tab" : "active tabs"}`);
 
   await server.openTabs([{ ...details, title: "Docs" }]);
-  await expect(card).toContainText(`${count + 1} people`, { timeout: 20_000 });
+  await expect(card).toContainText(`${count + 1} active tabs`, { timeout: 20_000 });
 });
 
 test("the operator edits, blocks and deletes a contact from the contact page's menu", async ({
@@ -323,7 +354,10 @@ test("a contact message reuses the ID for a retry and sends changed text separat
   const customer = await visitor(browser, server, "/pricing", "When will the order ship?");
   await page.locator(".row", { hasText: "When will the order ship?" }).click();
   await page.getByRole("button", { name: "View contact" }).click();
-  await page.locator(".contact-page").getByRole("button", { name: "Message", exact: true }).click();
+  await page
+    .locator(".contact-page")
+    .getByRole("button", { name: "Send a message", exact: true })
+    .click();
   const dialog = page.getByRole("dialog");
   const input = dialog.getByRole("textbox");
   const send = dialog.getByRole("button", { name: "Send", exact: true });

@@ -170,6 +170,7 @@ const Member = z
     name: z.string(),
     email: z.string(),
     role: roleEnum,
+    away: z.boolean(),
     // The member's picture, which they set on their profile. Null with none.
     pictureUrl: z.string().nullable(),
     // Whether the member turned on two-step sign-in. `removal_requested`: it is on, and a request to
@@ -808,6 +809,7 @@ export function listMembers(tx: Transaction, workspaceId: string) {
       name: operator.name,
       email: operator.email,
       role: workspaceMember.role,
+      away: operator.away,
       pictureUpdatedAt: operator.pictureUpdatedAt,
       twoFactor: TWO_FACTOR_STATE,
       isInOtherWorkspace: sql<boolean>`exists (

@@ -373,6 +373,12 @@ export const visitor = pgTable(
       table.email.op("gin_trgm_ops"),
       table.userId.op("gin_trgm_ops"),
     ),
+    // The Contacts search includes company alongside name, email and user ID.
+    index("visitor_company_trgm_idx").using(
+      "gin",
+      table.workspaceId,
+      sql`(${table.attributes}->>'company') gin_trgm_ops`,
+    ),
     unique("visitor_user_id_key").on(table.workspaceId, table.userId),
     unique("visitor_token_hash_key").on(table.tokenHash),
     // A visitor is signed in or signed out, so one identity can never merge into the other.
@@ -1797,7 +1803,7 @@ export const businessHours = pgTable(
     enabled: boolean("enabled").notNull().default(false),
     // IANA, such as Europe/Paris. The server checks the name with Intl, which the database cannot.
     timeZone: text("time_zone").notNull(),
-    week: jsonb("week").$type<BusinessHours["week"]>().notNull(),
+    week: jsonb("week").$type<BusinessHours["week"] & Pick<BusinessHours, "holidays">>().notNull(),
   },
   (table) => [check("business_hours_time_zone_length", sql`char_length(${table.timeZone}) <= 64`)],
 );

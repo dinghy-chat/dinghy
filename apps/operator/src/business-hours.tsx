@@ -1,20 +1,23 @@
 /** @jsxImportSource react */
-import { type FormEvent, useMemo, useRef, useState } from "react";
-import { hoursState, knownHours } from "../../../packages/widget/src/hours.ts";
+import { useEffect, useRef, useState } from "react";
+import { hoursState, knownHours, nextOpening } from "../../../packages/widget/src/hours.ts";
 import {
   type BusinessHours,
   DAY_RANGES_MAX,
+  HOLIDAYS_MAX,
   WEEKDAYS,
 } from "../../../packages/widget/src/shared.ts";
 import type { BusinessHoursSettings, WorkspaceApi } from "./api.ts";
+import { LeaveGuard, SettingsSave } from "./appearance.tsx";
 import { type Range, withBreak } from "./business-week.ts";
-import { browserTimeZone, dayTime, weekdayNames } from "./format.ts";
+import { ChoiceSearch } from "./choice-search.tsx";
+import { browserTimeZone, dayTime, MINUTE_MS, weekdayNames } from "./format.ts";
 import { Icon } from "./icons.tsx";
 import { useLoad } from "./load.ts";
-import { Select } from "./popup.tsx";
+import { ScheduleField } from "./schedule-field.tsx";
 import { type TextId, t } from "./text.ts";
 import { toast } from "./toast.tsx";
-import { ErrorNote, failureText, Loading, Page, SettingRow, Switch, Tip } from "./ui.tsx";
+import { DeleteButton, failureText, Loading, Page, SettingRow, Switch } from "./ui.tsx";
 
 type Week = BusinessHours["week"];
 
@@ -23,16 +26,6 @@ const MIDNIGHT = "00:00";
 const END_OF_DAY = "24:00";
 // A new day's hours, and a weekday's before the first save.
 const DEFAULT_RANGE: Range = ["09:00", "17:00"];
-
-/** Every zone the browser knows, and the saved one first when the browser does not know it. */
-export function zoneChoices(saved: string) {
-  // An older browser cannot list them, and then offers the saved zone only.
-  const known = Intl.supportedValuesOf?.("timeZone") ?? [];
-  return (known.includes(saved) ? known : [saved, ...known]).map((zone) => ({
-    value: zone,
-    label: zone.replaceAll("_", " "),
-  }));
-}
 
 /** What the page shows before the first save: off, in the browser's zone, on weekdays from 9 to 5. */
 function firstHours(): BusinessHoursSettings {
@@ -70,8 +63,8 @@ const sortedWeek = (week: Week): Week =>
   ) as Week;
 
 /** Whether the team is open now with these hours, and when that changes, in the hours' zone. */
-function nowText(hours: BusinessHoursSettings): string {
-  const state = hoursState(hours, Date.now());
+function nowText(hours: BusinessHoursSettings, now: number): string {
+  const state = hoursState(hours, now);
   const at = state.open ? state.closesAt : state.reopensAt;
   if (at === null) return t(state.open ? "businessHoursOpenAlways" : "businessHoursClosedAlways");
   return t(state.open ? "businessHoursOpenNow" : "businessHoursClosedNow", {
@@ -85,10 +78,12 @@ function nowText(hours: BusinessHoursSettings): string {
  */
 function DayHours({
   name,
+  copy,
   ranges,
   onChange,
 }: {
   name: string;
+  copy(): void;
   ranges: Range[];
   onChange(ranges: Range[]): void;
 }) {
@@ -116,57 +111,54 @@ function DayHours({
         {!isOpen && <span className="day-closed">{t("businessHoursClosed")}</span>}
         {ranges.map(([start, end], index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: a range has no ID, and its place is its name.
-          <span className="day-range" key={index}>
-            <input
+          <div className="day-range" key={index}>
+            <ScheduleField
               type="time"
-              aria-label={t("businessHoursOpens", { day: name })}
+              inline
+              label={t("businessHoursOpens", { day: name })}
               value={start}
               required
-              onChange={(event) => set(index, [event.target.value, end])}
+              onChange={(time) => set(index, [time, end])}
             />
             <span aria-hidden="true">–</span>
-            <input
+            <ScheduleField
               type="time"
-              aria-label={t("businessHoursCloses", { day: name })}
+              inline
+              label={t("businessHoursCloses", { day: name })}
               value={end === END_OF_DAY ? MIDNIGHT : end}
               required
-              onChange={(event) =>
-                set(index, [
-                  start,
-                  event.target.value === MIDNIGHT ? END_OF_DAY : event.target.value,
-                ])
-              }
+              onChange={(time) => set(index, [start, time === MIDNIGHT ? END_OF_DAY : time])}
             />
             {/* The switch closes a day with one range. */}
             {ranges.length > 1 && (
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={t("businessHoursRemove", { day: name, start, end })}
+              <DeleteButton
+                label={t("businessHoursRemove", { day: name, start, end })}
                 onClick={() => onChange(ranges.filter((_, at) => at !== index))}
-              >
-                <Icon name="close" size={16} />
-              </button>
+              />
             )}
-          </span>
+          </div>
         ))}
       </div>
-      {split !== null && (
-        <div className="day-actions">
-          <Tip text={t("businessHoursBreak")}>
-            {() => (
-              <button
-                type="button"
-                className="icon-button"
-                aria-label={t("businessHoursBreakOn", { day: name })}
-                onClick={() => onChange(split)}
-              >
-                <Icon name="plus" size={18} />
-              </button>
-            )}
-          </Tip>
-        </div>
-      )}
+      <div className="day-actions">
+        {split !== null && (
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={t("businessHoursBreakOn", { day: name })}
+            onClick={() => onChange(split)}
+          >
+            <Icon name="plus" size={18} />
+          </button>
+        )}
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={t("businessHoursCopy", { day: name })}
+          onClick={copy}
+        >
+          <Icon name="copy" size={16} />
+        </button>
+      </div>
     </li>
   );
 }
@@ -175,16 +167,26 @@ function DayHours({
  * Settings > Business hours: a switch, the time zone and the week, one line per day. Outside the
  * hours the widget shows the away message from Appearance. Owners and admins only.
  */
-export function BusinessHoursPage({ api }: { api: WorkspaceApi }) {
+export function BusinessHoursPage({
+  api,
+  emailAvailable,
+}: {
+  api: WorkspaceApi;
+  emailAvailable: boolean;
+}) {
+  const [visitorZone, setVisitorZone] = useState(browserTimeZone);
+  const [date, setDate] = useState("");
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), MINUTE_MS);
+    return () => clearInterval(timer);
+  }, []);
   const loaded = useLoad(() => api.businessHours().then((saved) => saved ?? firstHours()), [api]);
   // Null until the first change, so the page shows what is saved until then.
   const [edited, setEdited] = useState<BusinessHoursSettings | null>(null);
   const [error, setError] = useState<TextId | null>(null);
   const [busy, setBusy] = useState(false);
   const saved = loaded.data;
-  // The browser knows hundreds of zones, so the list is built again only for another saved zone.
-  const savedZone = saved?.timeZone;
-  const zones = useMemo(() => (savedZone === undefined ? [] : zoneChoices(savedZone)), [savedZone]);
   if (saved === null) {
     return (
       <Page title={t("pageBusinessHours")}>
@@ -198,72 +200,180 @@ export function BusinessHoursPage({ api }: { api: WorkspaceApi }) {
     setError(null);
   };
   const week = sortedWeek(hours.week);
-  const save = async (event: FormEvent) => {
-    event.preventDefault();
+  const holidays = hours.holidays ?? [];
+  const unsaved =
+    edited !== null &&
+    (saved.enabled !== hours.enabled ||
+      saved.timeZone !== hours.timeZone ||
+      (saved.holidays ?? []).join() !== holidays.join() ||
+      WEEKDAYS.some((day) => saved.week[day].join() !== hours.week[day].join()));
+  const preview =
+    hours.enabled && isValidWeek(week) && knownHours(hours) !== null ? { ...hours, week } : null;
+  const opening = preview && nextOpening(preview, now);
+  const openingTime = (timeZone: string) =>
+    opening?.toLocaleString([], {
+      timeZone,
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    }) ?? "";
+  const save = async () => {
     if (!isValidWeek(week)) {
       setError("businessHoursInvalid");
-      return;
+      return false;
     }
     setBusy(true);
     try {
       loaded.setData(await api.setBusinessHours({ ...hours, week }));
       setEdited(null);
       toast("businessHoursSaved");
+      return true;
     } catch (failure) {
       setError(failureText(failure, {}));
+      return false;
     } finally {
       setBusy(false);
     }
   };
   return (
-    <Page title={t("pageBusinessHours")} context={t("businessHoursContext")}>
-      <form className="widget-form" onSubmit={save}>
-        <div className="setting-rows">
-          <div className="setting-row setting-switch">
-            <Switch
-              label={t("businessHoursOn")}
-              hint={t("businessHoursOnHelp")}
-              checked={hours.enabled}
-              onChange={(enabled) => change({ enabled })}
-            />
-          </div>
-          <SettingRow label={t("businessHoursZone")} hint={t("businessHoursZoneHelp")}>
-            {() => (
-              <Select
-                label={t("businessHoursZone")}
-                side="end"
-                value={hours.timeZone}
-                choices={zones}
-                onChange={(timeZone) => change({ timeZone })}
+    <Page
+      title={t("pageBusinessHours")}
+      context={t(emailAvailable ? "businessHoursContext" : "businessHoursNoMail")}
+    >
+      <LeaveGuard unsaved={unsaved} save={save} busy={busy} />
+      <form
+        className="widget-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
+        <fieldset className="widget-sections" disabled={busy}>
+          <div className="setting-rows">
+            <div className="setting-row setting-switch">
+              <Switch
+                label={t("businessHoursOn")}
+                hint={t("businessHoursOnHelp")}
+                checked={hours.enabled}
+                onChange={(enabled) => change({ enabled })}
               />
-            )}
-          </SettingRow>
-        </div>
-        <section className="week-hours">
-          <div className="week-head">
-            <h3>{t("businessHoursWeek")}</h3>
-            {/* An older browser may not know the zone, and then cannot tell the time there. */}
-            {hours.enabled && isValidWeek(week) && knownHours(hours) !== null && (
-              <span className="hint">{nowText({ ...hours, week })}</span>
-            )}
+            </div>
+            <SettingRow label={t("businessHoursZone")} hint={t("businessHoursZoneHelp")}>
+              {() => (
+                <ChoiceSearch
+                  label={t("businessHoursZone")}
+                  field="timeZone"
+                  value={hours.timeZone}
+                  onChange={(timeZone) => change({ timeZone })}
+                />
+              )}
+            </SettingRow>
           </div>
-          <ul className="week-days">
-            {WEEKDAYS.map((day, index) => (
-              <DayHours
-                key={day}
-                name={DAY_NAMES[index] ?? day}
-                ranges={hours.week[day]}
-                onChange={(ranges) => change({ week: { ...hours.week, [day]: ranges } })}
+          <section className="week-hours">
+            <div className="week-head">
+              <h3>{t("businessHoursWeek")}</h3>
+              {/* An older browser may not know the zone, and then cannot tell the time there. */}
+              {preview && <span className="hint">{nowText(preview, now)}</span>}
+            </div>
+            <ul className="week-days">
+              {WEEKDAYS.map((day, index) => (
+                <DayHours
+                  key={day}
+                  name={DAY_NAMES[index] ?? day}
+                  ranges={hours.week[day]}
+                  copy={() =>
+                    change({
+                      week: Object.fromEntries(
+                        WEEKDAYS.map((key) => [key, hours.week[day]]),
+                      ) as Week,
+                    })
+                  }
+                  onChange={(ranges) => change({ week: { ...hours.week, [day]: ranges } })}
+                />
+              ))}
+            </ul>
+          </section>
+          <section className="week-hours">
+            <h3>{t("businessHoursHolidays")}</h3>
+            <p className="hint">{t("businessHoursHolidayHelp")}</p>
+            <div className="widget-jumps">
+              <ScheduleField
+                type="date"
+                inline
+                label={t("businessHoursHolidays")}
+                timeZone={knownHours(hours)?.timeZone ?? browserTimeZone()}
+                value={date}
+                onChange={setDate}
               />
-            ))}
-          </ul>
-        </section>
-        <div className="widget-save">
-          <button type="submit" className="pill dark" disabled={busy || edited === null}>
-            {t("save")}
-          </button>
-          <ErrorNote text={error} />
-        </div>
+              <button
+                type="button"
+                className="pill"
+                disabled={
+                  date.length !== 10 || holidays.includes(date) || holidays.length >= HOLIDAYS_MAX
+                }
+                onClick={() => {
+                  change({ holidays: [...holidays, date].sort() });
+                  setDate("");
+                }}
+              >
+                {t("businessHoursAdd")}
+              </button>
+            </div>
+            <div className="widget-jumps">
+              {holidays.map((day) => (
+                <button
+                  key={day}
+                  type="button"
+                  className="pill"
+                  aria-label={t("businessHoursRemoveDate", { date: day })}
+                  onClick={() => change({ holidays: holidays.filter((other) => day !== other) })}
+                >
+                  {day}
+                  <Icon name="trash" size={15} />
+                </button>
+              ))}
+            </div>
+          </section>
+          {opening && (
+            <section className="week-hours">
+              <h3>{t("businessHoursNext")}</h3>
+              <p>
+                {t("businessHoursWorkspaceTime", {
+                  zone: hours.timeZone,
+                  time: openingTime(hours.timeZone),
+                })}
+              </p>
+              <p>
+                {t("businessHoursVisitorTime", {
+                  zone: visitorZone,
+                  time: openingTime(visitorZone),
+                })}
+              </p>
+              <SettingRow label={t("businessHoursVisitor")}>
+                {() => (
+                  <ChoiceSearch
+                    label={t("businessHoursVisitor")}
+                    field="timeZone"
+                    value={visitorZone}
+                    onChange={setVisitorZone}
+                  />
+                )}
+              </SettingRow>
+            </section>
+          )}
+        </fieldset>
+        <SettingsSave
+          unsaved={unsaved}
+          busy={busy}
+          error={error}
+          discard={() => {
+            setEdited(null);
+            setDate("");
+            setError(null);
+          }}
+        />
       </form>
     </Page>
   );

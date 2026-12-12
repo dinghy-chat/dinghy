@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Member, SavedReply } from "./api.ts";
-import { chosenIndex, composerPicks, mentionsIn } from "./picker.tsx";
+import { chosenIndex, composerPicks, matchesReply, mentionsIn } from "./picker.tsx";
 
 const member = (id: string, name: string): Member => ({
   id,
@@ -9,6 +9,7 @@ const member = (id: string, name: string): Member => ({
   role: "member",
   pictureUrl: null,
   twoFactor: "off",
+  away: false,
   canResetTwoFactor: false,
 });
 
@@ -82,4 +83,12 @@ test("the picker builds at most 8 saved replies, those that start with the word 
   const items = composerPicks(replies, [], "me", false)["/"]?.("refund") ?? [];
   expect(items.map((item) => item.label)).toHaveLength(8);
   expect(items[0]).toMatchObject({ label: "/refund", detail: "Hello" });
+});
+
+test("search saved replies by shortcut with or without a slash, or by text", () => {
+  const reply = { shortcut: "shipping", body: "Allow **five** business days." };
+  expect(matchesReply(reply, " /SHIPP ")).toBe(true);
+  expect(matchesReply(reply, "ipp")).toBe(true);
+  expect(matchesReply(reply, "BUSINESS DAYS")).toBe(true);
+  expect(matchesReply(reply, "refund")).toBe(false);
 });

@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import type { ImportedContact, WorkspaceApi } from "./api.ts";
 import { shortDate } from "./format.ts";
 import { Icon } from "./icons.tsx";
@@ -10,7 +10,7 @@ import { Confirm } from "./popup.tsx";
 import { EmptyArt } from "./scene.tsx";
 import { TableSkeleton } from "./skeleton.tsx";
 import { type TextId, t } from "./text.ts";
-import { Avatar, ErrorNote, failureText, Loading } from "./ui.tsx";
+import { Avatar, DeleteButton, ErrorNote, failureText, Loading } from "./ui.tsx";
 import { ContactDetails, hasDetails } from "./visitor-panel.tsx";
 
 /** "Maya Chen", or the email, or "Imported contact". */
@@ -25,34 +25,40 @@ function FromChip({ source }: { source: string }) {
 /** The imported contacts that match the search, a page at a time. */
 export function ImportedContactList({
   api,
-  q,
+  filters,
+  searching,
+  actions,
   onOpen,
 }: {
   api: WorkspaceApi;
-  q: string;
+  filters: string;
+  searching: boolean;
+  actions(total: number): ReactNode;
   onOpen(id: string): void;
 }) {
-  const first = useLoad(() => api.importedContacts(q, null), [api, q]);
-  const [pages, setPages] = useState(first.data);
-  const [shown, setShown] = useState(first.data);
+  const {
+    data: pages,
+    setData,
+    failure: loadFailure,
+  } = useLoad(() => api.importedContacts(filters, null), [api, filters]);
   const [failure, setFailure] = useState<TextId | null>(null);
-  if (shown !== first.data) {
-    setShown(first.data);
-    setPages(first.data);
-  }
+  const [busy, setBusy] = useState(false);
   const more = async () => {
-    if (pages?.next == null) return;
+    if (pages?.next == null || busy) return;
+    setBusy(true);
     setFailure(null);
     try {
-      const page = await api.importedContacts(q, pages.next);
-      setPages({ contacts: [...pages.contacts, ...page.contacts], next: page.next });
+      const page = await api.importedContacts(filters, pages.next);
+      setData({ ...pages, next: page.next, contacts: [...pages.contacts, ...page.contacts] });
     } catch (error) {
       setFailure(failureText(error, {}, "actionFailed"));
+    } finally {
+      setBusy(false);
     }
   };
   if (pages === null) {
     return (
-      <Loading failure={first.failure}>
+      <Loading failure={loadFailure}>
         <TableSkeleton />
       </Loading>
     );
@@ -61,12 +67,13 @@ export function ImportedContactList({
     return (
       <div className="nothing empty-boat">
         <EmptyArt />
-        <b>{t(q.trim() === "" ? "importedContactsEmpty" : "contactsNone")}</b>
+        <b>{t(!searching ? "importedContactsEmpty" : "contactsNone")}</b>
       </div>
     );
   }
   return (
     <>
+      {pages.total !== undefined && actions(pages.total)}
       <table className="members contacts">
         <thead>
           <tr>
@@ -106,7 +113,7 @@ export function ImportedContactList({
         </tbody>
       </table>
       {pages.next !== null && (
-        <button type="button" className="text-button" onClick={() => void more()}>
+        <button type="button" className="text-button" disabled={busy} onClick={() => void more()}>
           {t("loadMore")}
         </button>
       )}
@@ -121,11 +128,13 @@ export function ImportedContactView({
   id,
   canDelete,
   onBack,
+  onDeleted,
 }: {
   api: WorkspaceApi;
   id: string;
   canDelete: boolean;
   onBack(): void;
+  onDeleted(): void;
 }) {
   const loaded = useLoad(() => api.importedContact(id), [api, id]);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -135,7 +144,7 @@ export function ImportedContactView({
   const remove = async () => {
     try {
       await api.deleteImportedContact(id);
-      onBack();
+      onDeleted();
     } catch (error) {
       setConfirming(false);
       setFailure(failureText(error, {}, "deleteFailed"));
@@ -178,10 +187,7 @@ export function ImportedContactView({
         </div>
         <div className="contact-actions">
           {canDelete && (
-            <button type="button" className="pill" onClick={() => setConfirming(true)}>
-              <Icon name="trash" size={16} />
-              {t("deleteContact")}
-            </button>
+            <DeleteButton label={t("deleteContact")} onClick={() => setConfirming(true)} />
           )}
         </div>
       </header>

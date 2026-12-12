@@ -15,6 +15,7 @@ const ASSETS: Record<string, { type: string; cache: string }> = {
   "icon.svg": { type: "image/svg+xml", cache: SHORT_CACHE },
   // The Visitors page's map, drawn once from Natural Earth.
   "world.svg": { type: "image/svg+xml", cache: SHORT_CACHE },
+  "import-tools.svg": { type: "image/svg+xml", cache: SHORT_CACHE },
   "icon-180.png": { type: "image/png", cache: SHORT_CACHE },
   "icon-192.png": { type: "image/png", cache: SHORT_CACHE },
   "icon-512.png": { type: "image/png", cache: SHORT_CACHE },

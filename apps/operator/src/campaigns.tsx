@@ -3,6 +3,7 @@
 // to start from, and one campaign's editor and results.
 import { useEffect, useState } from "react";
 import { CAMPAIGN_GAP_HOURS_MAX, type TeamFace } from "../../../packages/widget/src/shared.ts";
+import { messagesOf } from "../../server/src/campaign-parts.ts";
 import type {
   Campaign,
   CampaignSettingsView,
@@ -384,6 +385,10 @@ function CampaignList({
       {asked?.action === "rename" && (
         <RenameDialog
           name={asked.campaign.definition.name}
+          live={asked.campaign.status === "live"}
+          usesSaver={messagesOf(asked.campaign.definition).some(
+            (message) => message.sender === undefined,
+          )}
           onSave={(name) =>
             run(() => api.renameCampaign(asked.campaign.id, name), "campaignRenamed")
           }

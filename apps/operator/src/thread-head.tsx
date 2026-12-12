@@ -132,17 +132,19 @@ export function ThreadHead({
       ? [{ label: t("giveBack"), lead: <Icon name="robot" size={18} />, onSelect: onGiveBack }]
       : []),
     {
-      label: blocked ? t("unblockVisitor") : t("blockVisitor"),
-      lead: <Icon name="prohibit" size={18} />,
-      onSelect: () => onBlocked(!blocked),
-    },
-    {
       label: t("emailTranscript"),
       lead: <Icon name="envelope" size={18} />,
       ...(noEmail === undefined ? {} : { unavailable: noEmail }),
       onSelect: onTranscript,
     },
     ...snoozeItems(conversation, onSnooze),
+    {
+      label: blocked ? t("unblockVisitor") : t("blockVisitor"),
+      lead: <Icon name="prohibit" size={18} />,
+      onSelect: () => onBlocked(!blocked),
+      divider: true,
+      danger: !blocked,
+    },
   ];
   if (mayDeleteAnyone) {
     more.push({

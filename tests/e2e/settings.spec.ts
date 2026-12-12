@@ -18,7 +18,7 @@ const PAGES = [
   { name: "Appearance", path: "appearance", heading: "Appearance" },
   { name: "Business hours", path: "business-hours", heading: "Business hours" },
   { name: "Install", path: "install", heading: "Install" },
-  { name: "API & webhooks", path: "developers", heading: "API & webhooks" },
+  { name: "Bots, API & webhooks", path: "developers", heading: "Bots, API & webhooks" },
 ];
 const MEMBER_PAGES = ["Profile", "Notifications", "Team", "Saved replies", "Appearance"];
 
@@ -97,6 +97,51 @@ test("the sidebar keeps Inbox, Contacts, Visitors, Analytics, Campaigns and Sett
   await page.getByRole("menuitem", { name: "Profile" }).click();
   await expect(page).toHaveURL(/\/settings\/profile\?workspace=/);
   await expect(pageTitle(page, "Profile")).toBeVisible();
+  await page.context().close();
+});
+
+test("only collapsed sidebar labels need hover tips", async ({ browser }) => {
+  const page = await signedIn(browser, server, "owner@example.com");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const inbox = page
+    .getByRole("navigation", { name: "Main menu" })
+    .getByRole("button", { name: "Inbox", exact: true });
+  const tip = page.locator(".tooltip");
+  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  await inbox.hover();
+  await expect(tip).toHaveText("Inbox");
+  await page.getByRole("button", { name: "Help", exact: true }).hover();
+  await expect(tip).toHaveText("Help");
+  await page.getByRole("button", { name: "What's new" }).hover();
+  await expect(tip).toContainText("What's new");
+  await page.getByRole("button", { name: "Your account" }).hover();
+  await expect(tip).toContainText("Your account");
+  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  await inbox.hover();
+  await expect(inbox).not.toHaveAttribute("title");
+  await expect(inbox).not.toHaveAttribute("data-tip");
+  await expect(tip).toHaveCount(0);
+  await page.context().close();
+});
+
+test("appearance and business hours only offer chat replies without visitor mail", async ({
+  browser,
+}) => {
+  const page = await signedIn(browser, server, "owner@example.com");
+  await openSettings(page, "Appearance");
+  const preview = page.locator(".preview-stage");
+  for (const name of ["Online", "Away", "Closed"]) {
+    await page
+      .getByRole("group", { name: "Team availability" })
+      .getByRole("radio", { name })
+      .check();
+    await expect(preview.locator(".compose")).toBeVisible();
+    await expect(preview.locator("input[type=email]")).toHaveCount(0);
+    if (name !== "Online")
+      await expect(preview.locator(".scene small").first()).toHaveText("Away, we reply here");
+  }
+  await settingsList(page).getByRole("link", { name: "Business hours" }).click();
+  await expect(page.getByText(/Outside these hours, visitors see your away message/)).toBeVisible();
   await page.context().close();
 });
 

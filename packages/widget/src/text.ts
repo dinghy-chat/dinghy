@@ -11,6 +11,7 @@ const en = {
   title: DEFAULT_TITLE,
   launcher: LAUNCHER_LABEL,
   teamOnline: "Online",
+  teamAwayChat: "Away, we reply here",
   teamAway: "Away, we reply here and by email",
   replyMinutes: "Usually replies in {n} min",
   replyHours: "Usually replies in {n} h",

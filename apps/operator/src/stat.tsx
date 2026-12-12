@@ -26,7 +26,8 @@ function tipAt(area: HTMLElement | null, target: EventTarget | null): Tip | null
   // A part that left the area, as a re-render can remove it, shows nothing.
   if (part === null || area === null || !area.contains(part)) return null;
   const outer = area.getBoundingClientRect();
-  const inner = part.getBoundingClientRect();
+  // A full-height column catches the pointer even above a short or empty bar.
+  const inner = (part.querySelector("[data-tip-anchor]") ?? part).getBoundingClientRect();
   const { tip, value, label } = part.dataset;
   return {
     ...(tip === undefined ? { value: value ?? "", label: label ?? "" } : { text: tip }),

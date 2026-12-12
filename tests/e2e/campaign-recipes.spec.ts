@@ -139,6 +139,58 @@ test("recipe 5: text in the dashboard, trigger in code", async ({ browser }) => 
   await expect
     .poll(async () => (await resultsOf("onboarding-done"))[0])
     .toMatchObject({ sent: 1, delivered: 1, read: 1, replied: 1 });
+  const operator = await (await browser.newContext()).newPage();
+  await openInbox(operator, server, "julien@shipmail.example");
+  await operator.getByRole("button", { name: "Campaigns", exact: true }).click();
+  await operator.getByRole("button", { name: /^Onboarding done/ }).click();
+  await operator.getByRole("radio", { name: "Results" }).check();
+  await operator.getByRole("button", { name: "View conversations with replies" }).click();
+  const dialog = operator.getByRole("dialog");
+  const reply = dialog.getByRole("link", { name: /Grace Hopper/ });
+  await expect(reply).toHaveAttribute("target", "_blank");
+  const href = await reply.getAttribute("href");
+  expect(href).toMatch(/^\/\?workspace=.+&conversation=.+/);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await operator.getByRole("button", { name: "Analytics", exact: true }).click();
+  await operator.getByRole("radio", { name: "7 days" }).check();
+  await expect(operator.locator(".day-bar")).toHaveCount(7);
+  // A day's whole column responds, but the tooltip sits just above its actual value.
+  const bars = operator.locator(".day-bar");
+  for (const bar of [bars.first(), bars.last()]) {
+    await bar.hover({ position: { x: 2, y: 2 } });
+    const tip = operator.locator(".chart-tip");
+    await expect(tip).toContainText((await bar.getAttribute("data-value")) ?? "");
+    const gap = await bar.evaluate((column) => {
+      const mark = column.querySelector("i");
+      const card = document.querySelector(".chart-tip");
+      if (!mark || !card) throw new Error("Missing daily value or tooltip");
+      return mark.getBoundingClientRect().top - card.getBoundingClientRect().bottom;
+    });
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThanOrEqual(12);
+  }
+  for (const [label, count] of [
+    ["Show daily counts", 7],
+    ["Show hourly counts", 24],
+  ] as const) {
+    const summary = operator.getByText(label);
+    await summary.focus();
+    await summary.press("Enter");
+    await expect(operator.locator("details[open].report-table tbody tr")).toHaveCount(count);
+    await summary.press("Enter");
+  }
+  await operator.getByRole("button", { name: /^No first reply/ }).click();
+  await expect(dialog).toContainText("7 days through");
+  await expect(dialog.getByRole("link", { name: /Grace Hopper/ }).locator("time")).toBeVisible();
+  await expect(dialog.getByRole("link", { name: /Grace Hopper/ }).locator(".chip")).toHaveText(
+    "Open",
+  );
+  await expect(dialog.getByRole("link", { name: /Grace Hopper/ })).toHaveAttribute(
+    "href",
+    href ?? "",
+  );
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(operator.getByRole("radio", { name: "7 days" })).toBeChecked();
 });
 
 test("an open Campaigns page counts a page card's shows, which record no event, within a minute", async ({

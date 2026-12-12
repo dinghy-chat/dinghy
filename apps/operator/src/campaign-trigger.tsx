@@ -1,5 +1,4 @@
 /** @jsxImportSource react */
-import { useMemo } from "react";
 import {
   PAGE_SECONDS_DEFAULT,
   PAGE_SECONDS_MAX,
@@ -7,15 +6,16 @@ import {
   type Weekday,
 } from "../../../packages/widget/src/shared.ts";
 import type { CampaignTrigger } from "./api.ts";
-import { zoneChoices } from "./business-hours.tsx";
 import { dateInput, withPart } from "./campaign-draft.ts";
 import { DAY_NAMES, durationWords } from "./campaign-summary.ts";
 import { TINT, Tile, type Tint } from "./campaign-tile.tsx";
+import { ChoiceSearch } from "./choice-search.tsx";
 import { EVENT_NAMES } from "./condition-builder.tsx";
 import { browserTimeZone } from "./format.ts";
 import { Icon, type IconName } from "./icons.tsx";
 import { CodeBlock } from "./install.tsx";
 import { Select } from "./popup.tsx";
+import { ScheduleField } from "./schedule-field.tsx";
 import { type TextId, t } from "./text.ts";
 import { Choices, Field, type Option, type OptionCard, OptionCards } from "./ui.tsx";
 
@@ -149,7 +149,6 @@ function ScheduleFields({
   trigger: Schedule;
   onChange(trigger: Schedule): void;
 }) {
-  const zones = useMemo(() => zoneChoices(trigger.timeZone), [trigger.timeZone]);
   const change = (next: Partial<Schedule>) => onChange({ ...trigger, ...next });
   return (
     <>
@@ -176,22 +175,25 @@ function ScheduleFields({
         />
       )}
       <div className="field-row">
-        <Field
+        <ScheduleField
           label={t("scheduleTime")}
           type="time"
           required
           value={trigger.time}
           onChange={(time) => change({ time })}
         />
-        <Field
+        <ScheduleField
           label={t("scheduleStart")}
+          timeZone={trigger.timeZone}
           type="date"
           required
           value={trigger.startDate}
           onChange={(startDate) => change({ startDate })}
         />
-        <Field
+        <ScheduleField
           label={t("scheduleEnd")}
+          min={trigger.startDate}
+          timeZone={trigger.timeZone}
           type="date"
           value={trigger.endDate ?? ""}
           onChange={(endDate) =>
@@ -201,10 +203,10 @@ function ScheduleFields({
       </div>
       <div className="field">
         <span>{t("businessHoursZone")}</span>
-        <Select
+        <ChoiceSearch
           label={t("businessHoursZone")}
           value={trigger.timeZone}
-          choices={zones}
+          field="timeZone"
           onChange={(timeZone) => change({ timeZone })}
         />
       </div>
@@ -240,6 +242,8 @@ function TriggerDetails({
             label={t("conditionEventName")}
             hint={t("triggerEventNameHelp")}
             list={EVENT_NAMES}
+            autoCapitalize="none"
+            spellCheck={false}
             required
             placeholder="export.finished"
             value={trigger.name}

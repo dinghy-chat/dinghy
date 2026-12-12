@@ -238,7 +238,7 @@ test("an owner pauses every bot from the workspace menu, everyone sees the banne
   await expect(banner(member)).toBeVisible();
   await expect(member.getByRole("button", { name: "Resume bots" })).toHaveCount(0);
 
-  await openSettings(owner, "API & webhooks");
+  await openSettings(owner, "Bots, API & webhooks");
   await expect(owner.getByRole("checkbox", { name: "Pause bots" })).toBeChecked();
   await expect(owner.locator(".status-card")).toContainText("Paused by owner@example.com.");
   await owner.getByRole("button", { name: /E2E/ }).click();
@@ -250,6 +250,40 @@ test("an owner pauses every bot from the workspace menu, everyone sees the banne
   await expect(owner.getByRole("checkbox", { name: "Pause bots" })).not.toBeChecked();
   await owner.context().close();
   await member.context().close();
+});
+
+test("the API key dialog resets after Escape and shows a new key once", async ({ browser }) => {
+  const page = await signedIn(browser, server, "owner@example.com");
+  await openSettings(page, "Bots, API & webhooks");
+  const open = page.getByRole("button", { name: "New API key" });
+  const dialog = page.getByRole("dialog", { name: "New API key" });
+  await open.click();
+  const name = dialog.getByRole("textbox", { name: "Reply name" });
+  await expect(name).toBeFocused();
+  await name.fill("Discarded");
+  await dialog.getByRole("radio", { name: "Send directly" }).check();
+  await page.keyboard.press("Escape");
+  await expect(open).toBeFocused();
+
+  await page.setViewportSize({ width: 360, height: 640 });
+  await open.click();
+  await expect(name).toHaveValue("");
+  await expect(dialog.getByRole("radio", { name: "Drafts only" })).toBeChecked();
+  const create = dialog.getByRole("button", { name: "Create key" });
+  await expect(create).toBeDisabled();
+  await name.fill("Support bot");
+  await dialog.getByRole("checkbox").last().scrollIntoViewIfNeeded();
+  await expect(create).toBeInViewport({ ratio: 1 });
+  await expect(dialog.getByRole("heading")).toBeInViewport({ ratio: 1 });
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await create.click();
+  await expect(dialog).toHaveCount(0);
+  const copy = page.getByRole("button", { name: "Copy the key Support bot" });
+  await expect(copy).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("button", { name: "Permissions of Support bot" })).toBeVisible();
+  await expect(copy).toHaveCount(0);
+  await page.context().close();
 });
 
 test("a failed delivery shows the receiver's answer and can be replayed", async ({ browser }) => {
@@ -280,11 +314,15 @@ test("a failed delivery shows the receiver's answer and can be replayed", async 
   });
 
   const page = await signedIn(browser, server, "owner@example.com");
-  await openSettings(page, "API & webhooks");
+  await openSettings(page, "Bots, API & webhooks");
+  const endpoint = page.locator(".hook", { hasText: "hooks.example.com/dinghy" });
+  await expect(endpoint).toContainText("Delivery stopped");
+  await expect(endpoint).toContainText("HTTP 500");
   await page
     .getByRole("button", { name: "Edit the webhook https://hooks.example.com/dinghy" })
     .click();
-  await page.getByRole("button", { name: "Show deliveries" }).click();
+  const edit = page.getByRole("dialog", { name: "Edit webhook" });
+  await edit.getByRole("button", { name: "Show deliveries" }).click();
   const deliveries = page.getByRole("list", { name: "Recent deliveries" });
   await expect(deliveries.getByText("Delivery stopped")).toBeVisible();
   await deliveries.getByText("The server's answer").click();
@@ -296,14 +334,27 @@ test("a failed delivery shows the receiver's answer and can be replayed", async 
   await expect(
     deliveries.getByRole("button", { name: /Replay the message\.created delivery/ }),
   ).toHaveCount(1);
+  const save = edit.getByRole("button", { name: "Save" });
+  await expect(save).toBeDisabled();
+  await expect(edit.getByRole("checkbox", { name: "Messages", exact: true })).toBeChecked({
+    indeterminate: true,
+  });
+  await edit.getByRole("button", { name: "Conversations 0 / 5" }).click();
+  await edit.getByRole("checkbox", { name: /conversation\.created/ }).check();
+  await edit.getByRole("button", { name: "Replace the secret" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+  await save.click();
+  await expect(edit).toHaveCount(0);
+  await expect(endpoint).toContainText("conversation.created");
   await page.context().close();
 });
 
 test("the Install page shows a short, whole prompt per coding agent", async ({ browser }) => {
   const page = await signedIn(browser, server, "owner@example.com");
   await openSettings(page, "Install");
-  await expect(page.getByRole("heading", { name: "Set up with an agent" })).toBeVisible();
-  const agentRow = page.locator(".page-row", { hasText: "Set up with an agent" });
+  await page.getByRole("radio", { name: "Use a coding agent" }).check();
+  await expect(page.getByRole("heading", { name: "Use a coding agent" })).toBeVisible();
+  const agentRow = page.locator(".page-row", { hasText: "Use a coding agent" });
   await expect(agentRow.getByRole("button", { name: "Copy prompt" })).toHaveText("Copy prompt");
   await expect(agentRow.getByRole("button", { name: /Copy/ })).toHaveCount(1);
   const prompt = agentRow.locator(".prompt-text");

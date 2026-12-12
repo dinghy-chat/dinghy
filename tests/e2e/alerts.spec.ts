@@ -14,6 +14,60 @@ test.afterAll(async () => {
   await server.stop();
 });
 
+test("previewing the chime keeps alerts off and each channel explains its setup", async ({
+  page,
+}) => {
+  await page.route("**/workspaces/*/alerts", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), pushKey: null, telegramAvailable: false },
+    });
+  });
+  await signInOn(page, server, "anna@example.com");
+  await openSettings(page, "Notifications");
+  const actions = [
+    ["Turn on", "Browser notifications", "web push keys", "self-hosting#install-it-by-hand"],
+    ["Connect Telegram", "Telegram", "Telegram bot", "self-hosting#telegram-alerts"],
+    ["Enable email", "Email", "outgoing mail", "self-hosting#settings"],
+  ] as const;
+  for (const [action, title, requirement, guide] of actions) {
+    const button = page.getByRole("button", { name: action, exact: true });
+    await expect(button).toHaveAccessibleDescription(new RegExp(requirement));
+    await button.hover();
+    await expect(button).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    const dialog = page.getByRole("dialog", { name: title, exact: true });
+    await button.getByText(requirement).click();
+    await expect(dialog).toContainText(requirement);
+    await expect(dialog.getByRole("link", { name: "Setup guide" })).toHaveAttribute(
+      "href",
+      `https://dinghy.chat/docs/${guide}`,
+    );
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(button).toBeFocused();
+    for (const label of [title, action]) {
+      await button.getByText(label, { exact: true }).click();
+      await expect(dialog).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+    }
+  }
+  await expect(page.getByText("Alerts on · Sound")).toBeVisible();
+  const sound = page.getByRole("checkbox", { name: "Play a sound for new messages" });
+  await sound.uncheck();
+  await expect(page.getByText("Alerts off", { exact: true })).toBeVisible();
+  const preview = page.getByRole("button", { name: "Preview", exact: true });
+  await preview.click();
+  await expect(preview).toBeDisabled();
+  await expect(preview).toBeEnabled();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  await expect(sound).not.toBeChecked();
+  await page.reload();
+  await expect(sound).not.toBeChecked();
+  await sound.check();
+  await expect(page.getByText("Alerts on · Sound")).toBeVisible();
+});
+
 // A browser in CI cannot reach a real push service, so only the call to it is replaced. A real
 // phone check covers that part by hand.
 const FAKE_PUSH = () => {
@@ -55,15 +109,16 @@ test("an operator turns on notifications and receives a test, and sign-out ends 
   await openSettings(page, "Notifications");
   await page.getByRole("button", { name: "Turn on" }).click();
   await expect(page.getByRole("status")).toContainText("The test was sent");
+  await expect(page.getByText(/^Alerts on/)).toContainText("Browser notifications");
   expect(server.pushed.length).toBe(before + 1);
   expect(server.pushed.at(-1)).toContain("fcm.googleapis.com");
   await page.getByRole("button", { name: "Send a test" }).click();
   await expect.poll(() => server.pushed.length).toBe(before + 2);
 
-  // With no mail server, the settings say what that means.
-  await expect(
-    page.getByText("Email is not set up on this server.", { exact: false }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Enable email" })).toHaveAccessibleDescription(
+    /outgoing mail/,
+  );
+  await expect(page.getByText(/web push keys|Telegram bot/)).toHaveCount(0);
   await page.getByRole("button", { name: "Inbox", exact: true }).click();
   await expect(page.locator(".page")).toHaveCount(0);
 
@@ -94,6 +149,7 @@ test("an operator connects Telegram, sends a test there and disconnects", async 
   await server.telegramStart(code);
   await expect(page.getByText("Alerts go to Anna in Telegram.")).toBeVisible();
 
+  await expect(page.getByText(/^Alerts on/)).toContainText("Telegram");
   const before = server.telegramMessages().length;
   await page.getByRole("button", { name: "Send a test" }).click();
   await expect(page.getByRole("status")).toContainText("It should appear in Telegram");

@@ -21,10 +21,15 @@ import {
 } from "./campaign-conditions.ts";
 import { replaceAt } from "./campaign-draft.ts";
 import { FIELD_TEXT, opText } from "./campaign-summary.ts";
+import { ChoiceSearch } from "./choice-search.tsx";
+import { choiceLabel, hasChoices } from "./choice-values.ts";
+import { DurationField } from "./duration-field.tsx";
 import { Icon } from "./icons.tsx";
 import { useLoad } from "./load.ts";
 import { Select } from "./popup.tsx";
+import { ScheduleField } from "./schedule-field.tsx";
 import { type TextId, t } from "./text.ts";
+import { DeleteButton } from "./ui.tsx";
 
 const MATCHES: { value: GroupMatch; label: TextId }[] = [
   { value: "all", label: "conditionMatchAll" },
@@ -50,7 +55,9 @@ const valuesOf = (text: string) => [
 ];
 
 /** A list's values as tokens, each removed with its ×, and a box that adds one on Enter or a comma. */
-function ValueTokens({ text, onChange }: { text: string; onChange(text: string): void }) {
+function ValueTokens({ rule, onChange }: { rule: RuleDraft; onChange(text: string): void }) {
+  const { text, field } = rule;
+  const fixed = hasChoices(field);
   const [typed, setTyped] = useState("");
   const values = valuesOf(text);
   const add = () => {
@@ -61,41 +68,66 @@ function ValueTokens({ text, onChange }: { text: string; onChange(text: string):
     <>
       {values.map((value) => (
         <span key={value} className="value-token">
-          {value}
+          {fixed ? choiceLabel(field, value) : value}
           <button
             type="button"
             className="token-remove"
-            aria-label={t("conditionRemoveValue", { value })}
+            aria-label={t("conditionRemoveValue", {
+              value: fixed ? choiceLabel(field, value) : value,
+            })}
             onClick={() => onChange(values.filter((one) => one !== value).join(", "))}
           >
             <Icon name="close" size={12} />
           </button>
         </span>
       ))}
-      <input
-        className="value-add"
-        aria-label={t("conditionValue")}
-        placeholder={t("conditionAddValue")}
-        value={typed}
-        // A list with no value matches nobody, so the form asks for one.
-        required={values.length === 0}
-        onChange={(event) => setTyped(event.target.value)}
-        onBlur={add}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" && event.key !== ",") return;
-          event.preventDefault();
-          add();
-        }}
-      />
+      {fixed ? (
+        <ChoiceSearch
+          field={field}
+          label={t(FIELD_TEXT[field])}
+          value=""
+          exclude={values}
+          onChange={(next) => onChange([...values, next].join(", "))}
+        />
+      ) : (
+        <input
+          className="value-add"
+          aria-label={t("conditionValue")}
+          placeholder={t("conditionAddValue")}
+          value={typed}
+          // A list with no value matches nobody, so the form asks for one.
+          required={values.length === 0}
+          onChange={(event) => setTyped(event.target.value)}
+          onBlur={add}
+          onKeyDown={(event) => {
+            if (event.key !== "Enter" && event.key !== ",") return;
+            event.preventDefault();
+            add();
+          }}
+        />
+      )}
     </>
   );
 }
+
+const EXAMPLES = { country: "FR", language: "en", timeZone: "Europe/" };
 
 /** The box for a rule's value, by its field's kind and its operator. */
 function ValueInput({ rule, onChange }: { rule: RuleDraft; onChange(text: string): void }) {
   const kind = kindOf(rule.field);
   const label = t("conditionValue");
-  if (takesList(rule.op)) return <ValueTokens text={rule.text} onChange={onChange} />;
+  if (takesList(rule.op)) return <ValueTokens rule={rule} onChange={onChange} />;
+  const { field, op } = rule;
+  if (hasChoices(field) && op !== "contains") {
+    return (
+      <ChoiceSearch
+        field={field}
+        label={t(FIELD_TEXT[field])}
+        value={rule.text}
+        onChange={onChange}
+      />
+    );
+  }
   if (kind === "boolean") {
     return (
       <Select
@@ -109,19 +141,39 @@ function ValueInput({ rule, onChange }: { rule: RuleDraft; onChange(text: string
       />
     );
   }
-  const type =
-    kind === "number"
-      ? "number"
-      : kind === "time" && rule.op !== "older_than"
-        ? "datetime-local"
-        : "text";
-  const placeholder = rule.op === "older_than" ? t("durationPlaceholder") : undefined;
+  if (rule.op === "older_than") {
+    return (
+      <DurationField
+        label={label}
+        inline
+        required
+        value={rule.text}
+        onChange={(duration) => onChange(duration ?? "")}
+      />
+    );
+  }
+  if (kind === "time") {
+    return (
+      <ScheduleField
+        label={label}
+        inline
+        type="datetime-local"
+        value={rule.text}
+        required
+        onChange={onChange}
+      />
+    );
+  }
   return (
     <input
       aria-label={label}
-      type={type}
+      type={
+        kind === "number" ? "number" : field === "email" && op !== "contains" ? "email" : "text"
+      }
+      min={kind === "number" ? 0 : undefined}
+      inputMode={kind === "number" ? "numeric" : field === "email" ? "email" : undefined}
+      placeholder={op === "contains" && hasChoices(field) ? EXAMPLES[field] : undefined}
       value={rule.text}
-      placeholder={placeholder}
       required
       onChange={(event) => onChange(event.target.value)}
     />
@@ -183,6 +235,8 @@ function RuleRow({
             rule.field === "attribute" ? "conditionAttributeKey" : "conditionEventName",
           )}
           value={rule.key}
+          autoCapitalize="none"
+          spellCheck={false}
           required
           onChange={(event) => onChange({ ...rule, key: event.target.value })}
         />
@@ -191,18 +245,23 @@ function RuleRow({
         label={t("conditionOp")}
         value={rule.op}
         choices={opsFor(rule).map((op) => ({ value: op, label: opText(rule.field, op) }))}
-        onChange={(op) => onChange({ ...rule, op })}
+        onChange={(op) => {
+          const changesTime = (op === "older_than") !== (rule.op === "older_than");
+          const needsOne = takesList(rule.op) && !takesList(op) && valuesOf(rule.text).length > 1;
+          const partial = rule.op === "contains" && hasChoices(rule.field);
+          onChange({ ...rule, op, text: changesTime || needsOne || partial ? "" : rule.text });
+        }}
       />
       {takesValue(rule.op) && (
         <ValueInput rule={rule} onChange={(text) => onChange({ ...rule, text })} />
       )}
       <button
         type="button"
-        className="condition-remove"
+        className="condition-remove quiet-danger"
         aria-label={t("conditionRemove")}
         onClick={onRemove}
       >
-        <Icon name="close" size={14} />
+        <Icon name="trash" size={16} />
       </button>
     </li>
   );
@@ -250,9 +309,7 @@ function GroupBox({
             onChange={(match) => onChange({ ...group, match })}
           />
           {onRemove !== undefined && (
-            <button type="button" className="text-button" onClick={onRemove}>
-              {t("conditionRemoveGroup")}
-            </button>
+            <DeleteButton label={t("conditionRemoveGroup")} onClick={onRemove} />
           )}
         </div>
       )}

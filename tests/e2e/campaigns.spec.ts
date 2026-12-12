@@ -68,11 +68,11 @@ test("an owner writes a campaign, starts it, tests it and reads its results", as
 
   // Who gets it: the attribute plan is pro, with the count of who matches now in the step's head.
   const who = page.getByRole("region", { name: "Who gets it" });
-  await expect(who.getByText("3 people match now")).toBeVisible();
+  await expect(who.getByText("3 people match the audience")).toBeVisible();
   await who.getByRole("button", { name: "Add a rule" }).click();
   await who.getByPlaceholder("Attribute key").fill("plan");
   await who.getByLabel("Value", { exact: true }).fill("pro");
-  await expect(who.getByText("2 people match now")).toBeVisible();
+  await expect(who.getByText("2 people match the audience")).toBeVisible();
   await expect(page.getByText("Would have reached 2 people in the last 7 days.")).toBeVisible();
 
   // When it goes: the customer's code, which shows the call to make.
@@ -91,7 +91,7 @@ test("an owner writes a campaign, starts it, tests it and reads its results", as
   // Going live asks first, with what the campaign does.
   await page.getByRole("button", { name: "Go live" }).click();
   const goLive = page.getByRole("dialog", { name: "Go live with Pro welcome?" });
-  await expect(goLive).toContainText("People whose plan is pro, when your code sends it");
+  await expect(goLive).toContainText("Recipients your code selects, when your code sends it");
   await goLive.getByRole("button", { name: "Go live" }).click();
   await expect(page.getByText("Campaign live.")).toBeVisible();
   await expect(page.locator(".campaign-title .chip")).toHaveText("Live");
@@ -130,7 +130,9 @@ test("an owner writes a campaign, starts it, tests it and reads its results", as
   await expect(page.getByText("1 live · 1 sent in the last 7 days")).toBeVisible();
   const row = page.getByRole("button", { name: /^Pro welcome/ });
   await expect(row.locator(".chip")).toHaveText("Live");
-  await expect(row).toContainText("People whose plan is pro, when your code sends it · as a card");
+  await expect(row).toContainText(
+    "Recipients your code selects, when your code sends it · as a card",
+  );
   await expect(row.locator(".row-stat").first()).toContainText("1sent");
 
   // Pause all campaigns from the header's menu, with who paused them, and the resume.
@@ -323,7 +325,7 @@ test("the editor's steps: option cards, value tokens, variables and folded parts
   const delivery = page.getByRole("region", { name: "Delivery" });
   await expect(delivery).toContainText("Conversation starts on reply");
   await delivery.getByRole("button", { name: "Edit Delivery" }).click();
-  await expect(delivery.getByText("Email if unread after")).toBeVisible();
+  await expect(delivery.getByLabel("Email if unread after", { exact: true })).toBeVisible();
 });
 
 test("a template makes a draft with a free key, and opens it", async ({ page }) => {
@@ -361,6 +363,11 @@ test("a pause keeps the changes not saved yet", async ({ page }) => {
   const text = page.getByLabel("Text", { exact: true });
   await text.fill("A text not saved yet");
   await expect(page.getByText("Changes not saved")).toBeVisible();
+  await page.getByRole("button", { name: "Apply live changes" }).click();
+  const apply = page.getByRole("dialog", { name: "Apply live changes to Pause keeps?" });
+  await expect(apply).toContainText("Changed sections · The message");
+  await expect(apply).toContainText("Whoever saves it");
+  await apply.getByRole("button", { name: "Cancel" }).click();
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await expect(page.locator(".campaign-title .chip")).toHaveText("Paused");
   await expect(text).toHaveText("A text not saved yet");
@@ -564,6 +571,11 @@ test("a row's menu renames a campaign, deletes one that never sent and ends one 
 test("Contacts lists the attributes and events, with the campaigns that read them", async ({
   page,
 }) => {
+  const tracked = await api("POST", "/track", {
+    visitor: { userId: "plan-reader-contact", attributes: { plan: "pro" } },
+    name: "signed.up",
+  });
+  expect(tracked.status).toBe(200);
   const saved = await api("PUT", "/campaigns/by-key/plan-reader", {
     key: "plan-reader",
     name: "Plan reader",
@@ -582,4 +594,212 @@ test("Contacts lists the attributes and events, with the campaigns that read the
     .getByRole("region", { name: "Events" })
     .getByRole("row", { name: /^signed\.up/ });
   await expect(signedUp).toContainText("Plan reader");
+});
+
+test("the pricing card fits a phone and explains when it sends", async ({ page }) => {
+  await openCampaigns(page, "julien@shipmail.example");
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.getByRole("button", { name: /Help on your pricing page/ }).click();
+  await expect(page.getByRole("radio", { name: "Phone", exact: true })).toBeChecked();
+  await expect(page.locator(".browser-address")).toHaveText("yoursite.com/pricing");
+  await expect(page.getByText(/Visitors must spend 20 seconds on/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send me a test" })).toBeEnabled();
+  for (const width of [360, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    const card = preview(page).locator("aside.preview");
+    await expect(card).toBeVisible();
+    const box = await card.boundingBox();
+    const frame = await preview(page).boundingBox();
+    if (!box || !frame) throw new Error("Missing campaign preview");
+    expect(box.x).toBeGreaterThanOrEqual(frame.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(frame.x + frame.width);
+    expect((await page.locator(".widget-form").boundingBox())?.y).toBeLessThan(frame.y);
+  }
+  await page.getByRole("button", { name: "Hide the preview" }).click();
+  await expect(preview(page)).toBeHidden();
+  await page.getByRole("radio", { name: "Results" }).check();
+  await expect(page.getByText("No messages sent yet")).toBeVisible();
+  await expect(page.locator(".stat-value")).toHaveText(["0", "—", "—", "—"]);
+});
+
+test("campaign schedule picks dates and exact times without changing a cancelled edit", async ({
+  page,
+}) => {
+  await openCampaigns(page, "julien@shipmail.example");
+  await page.getByRole("button", { name: "New campaign" }).click();
+  await page.getByRole("radio", { name: "On a schedule" }).check();
+  const start = page.getByLabel("Starts on", { exact: true });
+  const end = page.getByLabel("Ends on", { exact: true });
+  const time = page.getByLabel("Time", { exact: true });
+  await start.fill("2028-01-31");
+  const calendar = page.getByRole("button", { name: "Starts on · Open picker" });
+  await calendar.click();
+  const popup = page.getByRole("dialog");
+  await popup.getByRole("button", { name: "Next month" }).click();
+  await expect(popup.getByText("February 2028")).toBeVisible();
+  await popup.getByRole("button", { name: /February 29/ }).click();
+  await expect(start).toHaveValue("2028-02-29");
+  await expect(calendar).toBeFocused();
+  await calendar.click();
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Enter");
+  await expect(start).toHaveValue("2028-03-01");
+  await calendar.click();
+  await page.keyboard.press("PageDown");
+  await page.keyboard.press("Enter");
+  await expect(start).toHaveValue("2028-04-01");
+  await end.fill("2028-03-31");
+  await expect(end).toHaveAttribute("aria-invalid", "true");
+  await page.getByRole("button", { name: "Ends on · Open picker" }).click();
+  await expect(popup.getByRole("button", { name: /March 31,/ })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await end.fill("2028-04-15");
+  await page.getByRole("button", { name: "Ends on · Open picker" }).click();
+  await popup.getByRole("button", { name: "Clear date" }).click();
+  await expect(end).toHaveValue("");
+  const clock = page.getByRole("button", { name: "Time · Open picker" });
+  await clock.click();
+  await popup.getByRole("group", { name: "Hours" }).getByText("14").click();
+  await popup.getByRole("group", { name: "Minutes" }).getByText("37").click();
+  await page.keyboard.press("Tab");
+  await expect(popup.getByRole("button", { name: "Done" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(time).toHaveValue("14:37");
+  await clock.click();
+  await page.keyboard.press("ArrowDown");
+  await expect(popup.getByText("15:37")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(time).toHaveValue("14:37");
+  const zone = page.getByRole("combobox", { name: "Time zone", exact: true });
+  await zone.fill("Madeira");
+  await zone.press("Enter");
+  await expect(zone).toHaveValue("Atlantic/Madeira");
+  await time.fill("22:59");
+  await expect(time).toHaveValue("22:59");
+});
+
+test("campaign rules take a number and unit or a confirmed date and time", async ({ page }) => {
+  await openCampaigns(page, "julien@shipmail.example");
+  await page.getByRole("button", { name: "New campaign" }).click();
+  const who = page.getByRole("region", { name: "Who gets it" });
+  await who.getByRole("button", { name: "Add a rule" }).click();
+  await who.getByRole("button", { name: /^Field / }).click();
+  await page.getByRole("option", { name: "Last seen" }).click();
+  const value = who.getByLabel("Value", { exact: true });
+  const units = who.getByRole("button", { name: /^Value unit/ });
+  await expect(units).toHaveText("days");
+  await value.fill("3");
+  await value.blur();
+  await expect(value).toHaveCSS(
+    "color",
+    await units.evaluate((unit) => getComputedStyle(unit).color),
+  );
+  await value.fill("");
+  await units.click();
+  await page.getByRole("option", { name: "hours" }).click();
+  await value.pressSequentially("a1d");
+  await expect(value).toHaveValue("1");
+  await expect(units).toHaveText("hour");
+  await value.fill("10000");
+  await expect(value).toHaveAttribute("aria-invalid", "true");
+  await expect(who.getByText("Enter a number from 1 to 9999.")).toBeVisible();
+  await value.fill("");
+  await value.pressSequentially("024");
+  await expect(value).toHaveValue("24");
+  await expect(units).toHaveText("hours");
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Copy as code" }).click();
+  const code = page.getByRole("dialog", { name: "Copy as code" });
+  await expect(code).toContainText('"value": "24h"');
+  await code.getByRole("button", { name: "Done" }).click();
+
+  await who.getByRole("button", { name: /^Comparison/ }).click();
+  await page.getByRole("option", { name: "is before" }).click();
+  await expect(value).toHaveValue("");
+  await value.fill("2028-04-04T12:15");
+  const pick = who.getByRole("button", { name: "Value · Open picker" });
+  await pick.click();
+  const popup = page.getByRole("dialog");
+  await popup.getByRole("button", { name: /April 12,/ }).click();
+  await popup.getByRole("button", { name: /Change date/ }).click();
+  await popup.getByRole("button", { name: /April 13,/ }).click();
+  await page.keyboard.press("Escape");
+  await expect(value).toHaveValue("2028-04-04T12:15");
+  await pick.click();
+  await popup.getByRole("button", { name: /April 12,/ }).click();
+  await popup.getByRole("group", { name: "Minutes" }).getByText("42").click();
+  await popup.getByRole("button", { name: "Done" }).click();
+  await expect(value).toHaveValue("2028-04-12T12:42");
+  await who.getByRole("button", { name: /^Comparison/ }).click();
+  await page.getByRole("option", { name: "is longer ago than" }).click();
+  await expect(value).toHaveValue("");
+
+  const rules = page.getByRole("region", { name: "Rules" });
+  await rules.getByRole("button", { name: "Edit Rules" }).click();
+  const end = rules.getByLabel("Ends at", { exact: true });
+  await end.fill("2028-05-01T10:00");
+  await rules.getByRole("button", { name: "Ends at · Open picker" }).click();
+  await popup.getByRole("button", { name: "Clear date" }).click();
+  await expect(end).toHaveValue("");
+});
+
+test("audience choices show names and store the exact codes for single and list rules", async ({
+  page,
+}) => {
+  await openCampaigns(page, "julien@shipmail.example");
+  await page.getByRole("button", { name: "New campaign" }).click();
+  const who = page.getByRole("region", { name: "Who gets it" });
+  await who.getByRole("button", { name: "Add a rule" }).click();
+  const rule = who.locator(".condition-rule").first();
+  const field = rule.getByRole("button", { name: /^Field / });
+  const comparison = rule.getByRole("button", { name: /^Comparison / });
+  await field.click();
+  await page.getByRole("option", { name: "Time zone", exact: true }).click();
+  const zone = who.getByRole("combobox", { name: "Time zone" });
+  await zone.click();
+  await expect(page.getByRole("option", { name: "UTC", exact: true })).toBeVisible();
+  await zone.fill("new york");
+  await zone.press("Enter");
+  await expect(zone).toHaveValue("America/New York");
+  await zone.fill("no such city");
+  await expect(who.getByText("No matches. Try another name or code.")).toBeVisible();
+  await zone.press("Escape");
+  await expect(zone).toHaveValue("America/New York");
+  await comparison.click();
+  await page.getByRole("option", { name: "is one of", exact: true }).click();
+  await zone.fill("paris");
+  await page.getByRole("option", { name: "Europe/Paris" }).click();
+  await expect(rule.locator(".value-token")).toHaveText(["America/New York", "Europe/Paris"]);
+  await zone.fill("Paris");
+  await expect(page.getByRole("option", { name: "Europe/Paris" })).toHaveCount(0);
+  await zone.press("Escape");
+  await who.getByRole("button", { name: "And a rule" }).click();
+  const second = who.locator(".condition-rule").nth(1);
+  await second.getByRole("button", { name: /^Field / }).click();
+  await page.getByRole("option", { name: "Country", exact: true }).click();
+  const country = second.getByRole("combobox", { name: "Country" });
+  await country.fill("us");
+  await country.press("Enter");
+  await expect(country).toHaveValue("United States");
+  await who.getByRole("button", { name: "And a rule" }).click();
+  const third = who.locator(".condition-rule").nth(2);
+  await third.getByRole("button", { name: /^Field / }).click();
+  await page.getByRole("option", { name: "Language", exact: true }).click();
+  const language = third.getByRole("combobox", { name: "Language" });
+  await language.fill("French");
+  await language.press("Enter");
+  await expect(language).toHaveValue("French");
+  await page.getByRole("button", { name: "More actions" }).click();
+  await page.getByRole("menuitem", { name: "Copy as code" }).click();
+  const code = page.getByRole("dialog", { name: "Copy as code" });
+  for (const raw of ["America/New_York", "Europe/Paris", "US", "fr"]) {
+    await expect(code).toContainText(JSON.stringify(raw));
+  }
+  await code.getByRole("button", { name: "Done" }).click();
+  await comparison.click();
+  await page.getByRole("option", { name: "contains", exact: true }).click();
+  await rule.getByLabel("Value", { exact: true }).fill("Europe/");
+  await comparison.click();
+  await page.getByRole("option", { name: "is set", exact: true }).click();
+  await expect(rule.locator("input")).toHaveCount(0);
 });

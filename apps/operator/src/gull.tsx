@@ -343,13 +343,18 @@ function GullScene({
 }
 
 /** The list has rows and none is open: the words, and the small gull on its post in the corner. */
-function CornerGull() {
+function CornerGull({ onLongest }: { onLongest: (() => void) | null }) {
   const { canvas } = useGull("small", SMALL_SCALE);
   const keysOn = useShortcutsOn();
   return (
     <div className="gull-pane">
       <h3>{t("pickOne")}</h3>
       {keysOn && <KeyLine text="pickOneKey" />}
+      {onLongest && (
+        <button type="button" className="pill dark open-longest" onClick={onLongest}>
+          {t("queueOpenFirst")}
+        </button>
+      )}
       <canvas ref={canvas} className="gull-corner" role="img" aria-label={t("gullPost")} />
     </div>
   );
@@ -360,11 +365,13 @@ function CornerGull() {
  * the moving gull shows, and the gull keeps still for someone who asks for less motion.
  */
 export function GullPane({
+  onLongest,
   look,
   rowCount,
   api,
 }: {
   look: PaneLook;
+  onLongest: (() => void) | null;
   /** The conversations in the list, for the words after the first ones come in. */
   rowCount: number;
   api: WorkspaceApi;
@@ -372,6 +379,6 @@ export function GullPane({
   const held = useHeld(look);
   const scene = held?.look ?? look;
   if (scene.kind === "loading") return <div className="gull-pane" />;
-  if (scene.kind === "pick") return <CornerGull />;
+  if (scene.kind === "pick") return <CornerGull onLongest={onLongest} />;
   return <GullScene look={scene} why={held?.why ?? null} rowCount={rowCount} api={api} />;
 }

@@ -26,6 +26,7 @@ export const quoteOf = (line: Line, author: string): Quote => ({
 interface LineActions {
   reply(): void;
   copyText(): void;
+  saveReply(): void;
   edit(): void;
   info(): void;
   copyLink(): void;
@@ -62,6 +63,7 @@ export function lineMenu(
   if (who.canReply && line.kind !== "note") items.push(item("messageReply", "reply", act.reply));
   if (isText) items.push(item("messageCopyText", "copy", act.copyText));
   if (isMine && isText && who.canWrite) {
+    if (line.kind === "text") items.push(item("messageSaveReply", "reply", act.saveReply));
     const seen = seenReason(line, receipts);
     items.push({
       ...item("messageEdit", "pencil", act.edit),
@@ -125,6 +127,7 @@ export function useMessageActions({
   const [quoting, setQuoting] = useState<Line | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [info, setInfo] = useState<Line | null>(null);
+  const [replyDraft, setReplyDraft] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Line | null>(null);
 
   /**
@@ -154,6 +157,7 @@ export function useMessageActions({
       setEditing(null);
       setQuoting(line);
     },
+    saveReply: () => setReplyDraft(line.body),
     copyText: () => void copy(line.body, "copied"),
     edit: () => {
       setQuoting(null);
@@ -171,6 +175,8 @@ export function useMessageActions({
   });
 
   return {
+    replyDraft,
+    setReplyDraft,
     quoting,
     setQuoting,
     editing,

@@ -578,6 +578,7 @@ export function VisitorPanel({
 }) {
   const { visitor } = conversation;
   const name = visitorName(visitor);
+  const owner = members.find((member) => member.id === conversation.assigneeOperatorId);
   const presence = presenceLine(visitor.lastSeenAt, online);
   return (
     <aside
@@ -589,12 +590,25 @@ export function VisitorPanel({
     >
       <header className="panel-head">
         <div className="panel-who">
-          <span className="avatar-wrap">
-            <Avatar name={name} letters={avatarLetters(visitor)} pictureUrl={visitor.pictureUrl} />
-            {online === true && <i className="presence-dot" />}
-          </span>
+          {overlay && (
+            <span className="avatar-wrap">
+              <Avatar
+                name={name}
+                letters={avatarLetters(visitor)}
+                pictureUrl={visitor.pictureUrl}
+              />
+              {online === true && <i className="presence-dot" />}
+            </span>
+          )}
           <div className="panel-name">
-            <PanelName key={name} name={name} />
+            {overlay || name.includes("@") ? (
+              <PanelName key={name} name={name} />
+            ) : (
+              <div className="panel-contact">
+                <strong>{t("panelContact")}</strong>
+                <CopyIcon value={name} label={t("copyValue", { name: t("nameLabel") })} />
+              </div>
+            )}
             {visitor.email !== null && visitor.email !== name && (
               <p>
                 <CopyButton value={visitor.email} what="email">
@@ -602,7 +616,7 @@ export function VisitorPanel({
                 </CopyButton>
               </p>
             )}
-            {presence !== null && (
+            {overlay && presence !== null && (
               <p className={online === true ? "online" : undefined}>{presence}</p>
             )}
           </div>
@@ -629,6 +643,11 @@ export function VisitorPanel({
         </div>
         {hasPlace(visitor) && <PlaceTiles visitor={visitor} />}
       </header>
+      {conversation.handler && conversation.handler.kind !== "person" && (
+        <p className="handler-owner">
+          {owner ? t("handlerOwner", { name: owner.name }) : t("unassigned")}
+        </p>
+      )}
       <div className="panel-bar">
         <HandlerSelect
           conversation={conversation}

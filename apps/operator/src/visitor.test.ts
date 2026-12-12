@@ -151,7 +151,7 @@ describe("pages of the customer's site", () => {
 
 describe("the line under the visitor's name", () => {
   test("says the chat is open, or when the visitor was last seen, or nothing", () => {
-    expect(presenceLine(null, true)).toBe("Chat is open");
+    expect(presenceLine(null, true)).toBe("Visitor has the widget open");
     expect(presenceLine(new Date().toISOString(), false)).toMatch(/^Last seen /);
     expect(presenceLine(null, null)).toBeNull();
   });

@@ -102,6 +102,14 @@ describe("labels", () => {
       expect.objectContaining({ id: conversationId, labelIds: [billing.id] }),
     ]);
 
+    const usage = await asOperator(app, boss.cookie, "GET", inSpace(space.id, "/labels/usage"));
+    expect(await usage.json()).toMatchObject({
+      labels: [
+        { name: "Billing", openCount: 1, totalCount: 1 },
+        { name: "bug", openCount: 0, totalCount: 0 },
+      ],
+    });
+
     const path = inSpace(space.id, `/labels/${billing.id}`);
     expect((await asOperator(app, member.cookie, "PATCH", path, { name: "Money" })).status).toBe(
       403,
@@ -118,6 +126,23 @@ describe("labels", () => {
     expect(await labelsOf(boss.cookie, space.id)).toEqual([
       expect.objectContaining({ labelIds: [] }),
     ]);
+  });
+
+  test("closed conversations still count in a label deletion warning", async () => {
+    const { space, boss, add, onConversation, conversationId } = await team();
+    const label = await add(boss.cookie, "Returns");
+    await asOperator(app, boss.cookie, "PUT", onConversation(label.id));
+    await asOperator(
+      app,
+      boss.cookie,
+      "PATCH",
+      inSpace(space.id, `/conversations/${conversationId}`),
+      { status: "closed" },
+    );
+    const usage = await asOperator(app, boss.cookie, "GET", inSpace(space.id, "/labels/usage"));
+    expect(await usage.json()).toMatchObject({
+      labels: [{ id: label.id, openCount: 0, totalCount: 1 }],
+    });
   });
 
   test("a name is unique in its workspace, ignoring case, and on one line", async () => {

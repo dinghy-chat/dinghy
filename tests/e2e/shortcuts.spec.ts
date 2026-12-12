@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
 import { visitor } from "./chat.ts";
-import { signedIn } from "./links.ts";
+import { signedIn, signInOn } from "./links.ts";
 
 const SNIPPET = '<script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>';
 
@@ -125,6 +125,8 @@ test("Help opens the shortcuts, which the operator can turn off", async ({ brows
   const sheet = operator.getByRole("dialog", { name: "Keyboard shortcuts" });
   await expect(sheet).toBeVisible();
   await sheet.getByRole("checkbox", { name: /Single-key shortcuts/ }).uncheck();
+  await expect(sheet.getByRole("heading", { name: /Off$/ })).toHaveCount(3);
+  await expect(sheet.getByRole("heading", { name: "While you write", exact: true })).toBeVisible();
   await sheet.getByRole("button", { name: "Close" }).click();
   await expect(sheet).toHaveCount(0);
 
@@ -147,10 +149,77 @@ test("Help opens the shortcuts, which the operator can turn off", async ({ brows
   await expect(sheet).toBeVisible();
 });
 
+test("shortcut search finds actions, key sequences and chords without running them", async ({
+  browser,
+}) => {
+  const operator = await signedIn(browser, server, "alice@example.com");
+  await operator.keyboard.press("?");
+  const sheet = operator.getByRole("dialog", { name: "Keyboard shortcuts" });
+  const search = sheet.getByRole("searchbox", { name: "Find an action or key" });
+  await expect(search).toBeFocused();
+  await search.fill("assign");
+  await expect(sheet.locator("dt")).toHaveText(["Assign conversation", "Assign to me"]);
+  await search.fill("G then I");
+  await expect(sheet.locator("dt")).toHaveText(["Go to Inbox"]);
+  await expect(sheet.locator("kbd")).toHaveText(["G", "I"]);
+  await search.fill("Shift+E");
+  await expect(sheet.locator("kbd")).toHaveText(["Shift", "E"]);
+  await search.fill("shift + e");
+  await expect(sheet.locator("kbd")).toHaveText(["Shift", "E"]);
+  await search.fill("/");
+  await expect(sheet.locator("dt")).toHaveText(["Search", "Insert a saved reply"]);
+  await search.fill("zzzz");
+  await expect(sheet.getByRole("status")).toContainText("No shortcuts found");
+  await search.press("Escape");
+  await expect(search).toHaveValue("");
+  await expect(sheet.getByRole("heading", { level: 3 })).toHaveCount(4);
+  await operator.setViewportSize({ width: 360, height: 640 });
+  await sheet.getByText("Leave the message box").scrollIntoViewIfNeeded();
+  await expect(sheet.getByRole("button", { name: "Close" })).toBeInViewport();
+  await expect(sheet.getByRole("checkbox")).toBeInViewport();
+  await expect(sheet.getByText("Leave the message box")).toBeInViewport();
+  await operator.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+});
+
+test("the shortcut list reflects how Enter works with a touch keyboard", async ({ browser }) => {
+  const page = await browser.newPage({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 360, height: 720 },
+  });
+  await signInOn(page, server, "alice@example.com");
+  await page.getByRole("button", { name: "Help", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Keyboard shortcuts" }).click();
+  const sheet = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await expect(sheet.getByRole("button", { name: "Close" })).toBeFocused();
+  await expect(
+    sheet.locator("dl > div").filter({ hasText: "Start a new line" }).locator("kbd"),
+  ).toHaveText(["Enter"]);
+  await expect(sheet.getByText("Send message")).toHaveCount(0);
+  await page.close();
+});
+
 test("a view's keys never cover its label in the sidebar", async ({ browser }) => {
+  await server.closeConversations();
+  await visitor(browser, server, "/", "Waiting in the Inbox");
   const operator = await signedIn(browser, server, "alice@example.com");
   await operator.setViewportSize({ width: 1280, height: 800 });
+  await operator.getByRole("button", { name: "Expand sidebar" }).click();
+  await operator.reload();
+  await expect(operator.getByRole("button", { name: "Collapse sidebar" })).toBeVisible();
   const nav = operator.getByRole("navigation", { name: "Main menu" });
+  // A clickable waiting count takes the place of the Inbox shortcut.
+  const inbox = nav.getByRole("button", { name: "Inbox", exact: true });
+  const count = nav.getByRole("button", { name: "1 waiting for you" });
+  await expect(count).toBeVisible();
+  await inbox.hover();
+  await expect(inbox.locator(".keys")).toBeHidden();
+  await expect(count).toBeVisible();
+  await server.closeConversations();
+  await operator.reload();
+  await expect(inbox).toBeVisible();
+  await expect(count).toHaveCount(0);
   for (const item of await nav.getByRole("button").all()) {
     await item.hover();
     const keys = item.locator(".keys");

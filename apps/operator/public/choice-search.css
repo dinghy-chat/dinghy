@@ -1,0 +1,44 @@
+.choice-search {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  width: min(100%, 300px);
+  min-width: 0;
+}
+.choice-search > input:not([type="checkbox"]) {
+  grid-area: 1 / 1;
+  min-width: 0;
+  padding-inline-end: 36px;
+  text-overflow: ellipsis;
+}
+.choice-search > svg {
+  grid-area: 1 / 1;
+  justify-self: end;
+  margin-right: 14px;
+  pointer-events: none;
+  color: var(--text);
+}
+.choice-search:has([aria-expanded="true"]) > svg {
+  transform: rotate(180deg);
+}
+.choice-search .popup.choice-options {
+  width: min(320px, calc(100vw - 24px));
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.choice-options > .hint {
+  margin: 0;
+  padding: 10px 12px;
+}
+.choice-options .item-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.condition-rule .choice-search {
+  flex: 1 1 190px;
+}
+@media (min-width: 761px) {
+  .condition-rule .choice-search > input:not([type="checkbox"]) {
+    min-height: 36px;
+  }
+}

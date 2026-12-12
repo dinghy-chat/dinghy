@@ -155,7 +155,7 @@ const newLine = (editor: Editor) =>
  * open, it takes the arrows, Enter, Tab and Escape first. It also keeps the Markdown within a
  * message's length, so a reply cannot fail on the server for its size.
  */
-const composerExtension = (latest: RefObject<Latest>) =>
+const composerExtension = (latest: RefObject<Latest>, savedReply: boolean) =>
   Extension.create({
     name: "composer",
     // Ahead of the lists', the code block's and the marks' own keys.
@@ -173,7 +173,7 @@ const composerExtension = (latest: RefObject<Latest>) =>
       // On a phone, the return key starts a line, and the Send button sends.
       Enter({ editor }) {
         if (latest.current.pick("Enter")) return true;
-        if (!enterSends()) return newLine(editor);
+        if (savedReply || !enterSends()) return newLine(editor);
         latest.current.send();
         return true;
       },
@@ -239,9 +239,9 @@ export interface ComposerEditor {
  * The editor, kept in step with the draft, which stays Markdown. The editor holds the live text,
  * and a new reply's draft saves once the typing pauses, so a key renders only the composer.
  * A waiting draft saves at once when the box loses the caret, closes, or the page goes. An edit of
- * a sent reply saves each key, as its cancel closes the box and must not bring the edit back.
+ * a sent reply and a saved reply field update their local state immediately.
  */
-export function useComposerEditor(editing: boolean, draft = ""): ComposerEditor {
+export function useComposerEditor(mode: "draft" | "edit" | "saved", draft = ""): ComposerEditor {
   const latest = useRef(NO_LATEST);
   const shown = useRef(draft);
   const used = useRef(false);
@@ -267,12 +267,12 @@ export function useComposerEditor(editing: boolean, draft = ""): ComposerEditor 
         },
       }),
       Placeholder.configure({ placeholder: () => latest.current.placeholder }),
-      composerExtension(latest),
+      composerExtension(latest, mode === "saved"),
     ],
     // The app's content security policy refuses inline styles, so app.css holds Tiptap's.
     injectCSS: false,
     content: markdownHtml(draft),
-    autofocus: editing && "end",
+    autofocus: mode === "edit" && "end",
     editorProps: {
       attributes: (): Record<string, string> => {
         const { listId, activeId } = latest.current.picking;
@@ -280,7 +280,7 @@ export function useComposerEditor(editing: boolean, draft = ""): ComposerEditor 
           role: "textbox",
           "aria-multiline": "true",
           "aria-label": latest.current.label,
-          "aria-autocomplete": "list",
+          ...(mode !== "saved" && { "aria-autocomplete": "list" }),
           class: "compose-field",
           ...(listId !== undefined && { "aria-controls": listId }),
           ...(activeId !== undefined && { "aria-activedescendant": activeId }),
@@ -312,7 +312,7 @@ export function useComposerEditor(editing: boolean, draft = ""): ComposerEditor 
     },
     onUpdate: ({ editor }) => {
       shown.current = markdownOf(editor.state.doc);
-      if (editing) latest.current.setDraft(shown.current);
+      if (mode !== "draft") latest.current.setDraft(shown.current);
       else {
         waitingFor.current = latest.current.setDraft;
         later.queue(shown.current);
@@ -373,9 +373,142 @@ function useDraft({ editor, shown, later, used }: ComposerEditor, draft: string)
   };
 }
 
+/** The Inbox and saved replies use the same commands, keyboard shortcuts and link editor. */
+function useFormatting({ editor, latest }: ComposerEditor, layout: "composer" | "dialog") {
+  const compact = layout === "dialog";
+  const formatsId = useId();
+  // The address being typed for a link, or null while the link field is closed.
+  const [typedLink, setTypedLink] = useState<string | null>(null);
+  const active = useEditorState({
+    editor,
+    selector: ({ editor: current }) =>
+      FORMATS.map((one) => one.active.some((name) => current.isActive(name))),
+  });
+  const href = typedLink === null ? undefined : linkHref(typedLink);
+  const closeLink = () => {
+    setTypedLink(null);
+    editor.commands.focus();
+  };
+  const saveLink = () => {
+    if (href === undefined) return;
+    const { empty } = editor.state.selection;
+    const isNew = empty && !editor.isActive("link");
+    run(editor, (chain) => {
+      // A caret inside a link changes the whole link, and a selection changes what it selects.
+      const target = empty ? chain.extendMarkRange("link") : chain;
+      if (href === "") return target.unsetLink();
+      if (isNew) {
+        const text = { type: "text", text: href, marks: [{ type: "link", attrs: { href } }] };
+        return target.insertContent(text);
+      }
+      return target.setLink({ href });
+    });
+    // The caret goes after the link, and the link ends there: a Tiptap link takes in the words
+    // typed at its end.
+    run(editor, (chain) => chain.setTextSelection(editor.state.selection.to).unsetMark("link"));
+    setTypedLink(null);
+  };
+
+  const openLink = () => setTypedLink(editor.getAttributes("link").href ?? "");
+  const linkField =
+    typedLink === null ? null : (
+      <div className="link-field">
+        <input
+          // Text, not url, so the browser's own check cannot stop the form's Send.
+          type="text"
+          className="link-address"
+          inputMode="url"
+          autoComplete="off"
+          // biome-ignore lint/a11y/noAutofocus: the operator asked for a link, so its address is next.
+          autoFocus
+          aria-label={t("linkAddress")}
+          placeholder={t(compact ? "linkAddress" : "linkPlaceholder")}
+          aria-invalid={href === undefined}
+          value={typedLink}
+          onChange={(event) => setTypedLink(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              saveLink();
+            } else if (event.key === "Escape") {
+              event.preventDefault();
+              closeLink();
+            }
+          }}
+        />
+        <button
+          type="button"
+          className={compact ? "icon-button" : "pill"}
+          aria-label={compact ? t("cancelLink") : undefined}
+          onClick={closeLink}
+        >
+          {compact ? <Icon name="close" size={17} /> : t("cancel")}
+        </button>
+        <button
+          type="button"
+          className={compact ? "icon-button" : "pill dark"}
+          aria-label={compact ? t("saveLink") : undefined}
+          disabled={href === undefined}
+          onClick={saveLink}
+        >
+          {compact ? <Icon name="check" size={18} /> : t("save")}
+        </button>
+      </div>
+    );
+  const tools = (
+    <fieldset id={formatsId} className="format-tools" aria-label={t("formatTools")}>
+      {FORMATS.map((one, index) => {
+        const label = shortcutLabel(one.name, one.key);
+        return (
+          <button
+            key={one.name}
+            type="button"
+            className="icon-button"
+            aria-label={label}
+            aria-pressed={active[index]}
+            aria-expanded={one.icon === "link" ? typedLink !== null : undefined}
+            // The editor keeps its selection while the button is pressed.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => one.apply(editor, latest.current)}
+          >
+            <Icon name={one.icon} size={18} />
+          </button>
+        );
+      })}
+    </fieldset>
+  );
+  return { formatsId, tools, linkField, openLink };
+}
+
+/** A form field with the Inbox's formatting, without the send action or thread draft. */
+export function useSavedReplyEditor(body: string, setBody: (body: string) => void) {
+  const shared = useComposerEditor("saved", body);
+  const { editor, latest } = shared;
+  const { tools, linkField, openLink } = useFormatting(shared, "dialog");
+  latest.current = {
+    ...NO_LATEST,
+    label: t("savedReplyBody"),
+    placeholder: t("replyPlaceholder"),
+    setDraft: setBody,
+    onEscape: () => editor.view.dom.closest("dialog")?.close(),
+    openLink,
+  };
+  useEffect(() => editor.view.dispatch(editor.state.tr), [editor]);
+  return {
+    linking: linkField !== null,
+    field: (
+      <div className="box saved-reply-editor">
+        {tools}
+        {linkField}
+        <EditorContent editor={editor} className="compose-text" />
+      </div>
+    ),
+  };
+}
+
 /** The composer that edits a sent reply, in place of its bubble, with an editor of its own. */
 export function EditComposer(props: Omit<ComposerProps, "editing" | "shared">) {
-  const shared = useComposerEditor(true, props.draft);
+  const shared = useComposerEditor("edit", props.draft);
   return <Composer {...props} editing shared={shared} />;
 }
 
@@ -418,9 +551,7 @@ export function Composer({
   const fileInput = useRef<HTMLInputElement>(null);
   // A phone keeps the formatting buttons behind one toggle, so the field gets the row.
   const [showsFormats, setShowsFormats] = useState(false);
-  const formatsId = useId();
-  // The address being typed for a link, or null while the link field is closed.
-  const [typedLink, setTypedLink] = useState<string | null>(null);
+  const { formatsId, tools, linkField, openLink } = useFormatting(shared, "composer");
   const isNote = mode?.value === "note";
 
   const send = () => {
@@ -443,7 +574,7 @@ export function Composer({
     send,
     onEscape,
     onFiles,
-    openLink: () => setTypedLink(editor.getAttributes("link").href ?? ""),
+    openLink,
     pick: (key) => picker.press(key),
     picking: {},
   };
@@ -452,39 +583,9 @@ export function Composer({
   const clear = useDraft(shared, draft);
   const picker = usePicker(editor, picks);
   now.picking = { listId: picker.listId, activeId: picker.activeId };
-  const active = useEditorState({
-    editor,
-    selector: ({ editor: current }) =>
-      FORMATS.map((one) => one.active.some((name) => current.isActive(name))),
-  });
   // The label, the placeholder and the picker's chosen item show once the editor draws again.
   // biome-ignore lint/correctness/useExhaustiveDependencies: isNote and the chosen item change them.
   useEffect(() => editor.view.dispatch(editor.state.tr), [editor, isNote, picker.activeId]);
-
-  const href = typedLink === null ? undefined : linkHref(typedLink);
-  const closeLink = () => {
-    setTypedLink(null);
-    editor.commands.focus();
-  };
-  const saveLink = () => {
-    if (href === undefined) return;
-    const { empty } = editor.state.selection;
-    const isNew = empty && !editor.isActive("link");
-    run(editor, (chain) => {
-      // A caret inside a link changes the whole link, and a selection changes what it selects.
-      const target = empty ? chain.extendMarkRange("link") : chain;
-      if (href === "") return target.unsetLink();
-      if (isNew) {
-        const text = { type: "text", text: href, marks: [{ type: "link", attrs: { href } }] };
-        return target.insertContent(text);
-      }
-      return target.setLink({ href });
-    });
-    // The caret goes after the link, and the link ends there: a Tiptap link takes in the words
-    // typed at its end.
-    run(editor, (chain) => chain.setTextSelection(editor.state.selection.to).unsetMark("link"));
-    setTypedLink(null);
-  };
 
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: arrows and Space on a radio fire this click too.
@@ -494,7 +595,7 @@ export function Composer({
         editing && "editing",
         isNote && "note",
         showsFormats && "formatting",
-        typedLink !== null && "linking",
+        linkField !== null && "linking",
       ]
         .filter(Boolean)
         .join(" ")}
@@ -524,44 +625,24 @@ export function Composer({
         {!editing && draft === "" && <Keys keys={isNote ? "n" : "r"} />}
         {picker.list}
         <EditorContent editor={editor} className="compose-text" />
-        {typedLink !== null && (
-          <div className="link-field">
-            <input
-              // Text, not url, so the browser's own check cannot stop the form's Send.
-              type="text"
-              inputMode="url"
-              autoComplete="off"
-              // biome-ignore lint/a11y/noAutofocus: the operator asked for a link, so its address is next.
-              autoFocus
-              aria-label={t("linkAddress")}
-              placeholder={t("linkPlaceholder")}
-              aria-invalid={href === undefined}
-              value={typedLink}
-              onChange={(event) => setTypedLink(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault();
-                  saveLink();
-                } else if (event.key === "Escape") {
-                  event.preventDefault();
-                  closeLink();
-                }
-              }}
-            />
-            <button type="button" className="pill" onClick={closeLink}>
-              {t("cancel")}
-            </button>
+        {linkField}
+        <div className="compose-tools">
+          {picks["/"] && (
             <button
               type="button"
-              className="pill dark"
-              disabled={href === undefined}
-              onClick={saveLink}
+              className="icon-button reply-picker"
+              title={t("insertReply")}
+              aria-label={t("insertReply")}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                // Commit the draft before search takes focus. A late blur save can overwrite the pick.
+                shared.later.flush();
+                picker.openReplies();
+              }}
             >
-              {t("save")}
+              <Icon name="book" size={18} />
             </button>
-          </div>
-        )}
-        <div className="compose-tools">
+          )}
           {onFiles !== undefined && (
             <>
               <input
@@ -601,26 +682,7 @@ export function Composer({
             <Icon name="textAa" size={18} />
           </button>
           <span className="tools-divider" aria-hidden="true" />
-          <fieldset id={formatsId} className="format-tools" aria-label={t("formatTools")}>
-            {FORMATS.map((one, index) => {
-              const label = shortcutLabel(one.name, one.key);
-              return (
-                <button
-                  key={one.name}
-                  type="button"
-                  className="icon-button"
-                  aria-label={label}
-                  title={label}
-                  aria-pressed={active[index]}
-                  // The editor keeps its selection while the button is pressed.
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={() => one.apply(editor, latest.current)}
-                >
-                  <Icon name={one.icon} size={18} />
-                </button>
-              );
-            })}
-          </fieldset>
+          {tools}
           {editing ? (
             <span className="edit-actions">
               <button type="button" className="pill" onClick={onEscape}>

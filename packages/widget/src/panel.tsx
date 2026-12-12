@@ -229,8 +229,9 @@ const OWN_TEXTS: Partial<Record<TextId, "title" | "greeting" | "away">> = {
 
 /** The texts of a workspace's saved settings. */
 export const sayer =
-  (saved: SavedAppearance): Say =>
+  (saved: SavedAppearance, emailReplies: boolean): Say =>
   (id) => {
+    if (id === "teamAway" && !emailReplies && !saved.away) return t("teamAwayChat");
     const own = OWN_TEXTS[id];
     return own === undefined ? t(id) : (saved[own] ?? t(id));
   };

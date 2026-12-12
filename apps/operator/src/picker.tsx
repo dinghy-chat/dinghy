@@ -1,6 +1,6 @@
 /** @jsxImportSource react */
 import { type Editor, useEditorState } from "@tiptap/react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { markdownHtml, plainText } from "../../../packages/widget/src/markdown.ts";
 import { MENTIONS_MAX } from "../../../packages/widget/src/shared.ts";
 import type { Member, SavedReply } from "./api.ts";
@@ -22,7 +22,9 @@ interface PickerItem {
  * What each trigger offers for the words typed after it, at most SHOWN_MAX. A trigger left out opens
  * nothing.
  */
-export type PickerSources = Partial<Record<Trigger, (typed: string) => PickerItem[]>>;
+export type PickerSources = Partial<
+  Record<Trigger, (typed: string, searchBody?: boolean) => PickerItem[]>
+>;
 
 /** The keys the picker takes while it is open. Any other key types as usual. */
 export type PickerKey = "ArrowUp" | "ArrowDown" | "Enter" | "Tab" | "Escape";
@@ -80,10 +82,26 @@ function typedTrigger(editor: Editor): Typed | null {
  * Escape closes the picker until the next trigger.
  */
 export function usePicker(editor: Editor, sources: PickerSources) {
-  const typed = useEditorState({
+  const [query, setQuery] = useState<string | null>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const searching = query !== null;
+  useEffect(() => {
+    if (searching) search.current?.focus();
+  }, [searching]);
+  const trigger = useEditorState({
     editor,
     selector: ({ editor: current }) => typedTrigger(current),
   });
+  // A toolbar search leaves the draft and selection untouched until an item is chosen.
+  const typed: Typed | null =
+    query === null
+      ? trigger
+      : {
+          trigger: "/",
+          word: query,
+          from: editor.state.selection.from,
+          to: editor.state.selection.to,
+        };
   const [chosen, setChosen] = useState<Chosen>({ from: -1, word: "", index: 0 });
   // Where Escape closed it. Once the trigger is gone, after a space or a send, the next one opens.
   const [closedAt, setClosedAt] = useState<number | null>(null);
@@ -95,13 +113,15 @@ export function usePicker(editor: Editor, sources: PickerSources) {
   const [picked] = useState(() => new Map<string, string>());
   const listId = useId();
   const find = typed === null ? undefined : sources[typed.trigger];
-  const active = typed !== null && find !== undefined && typed.from !== closedAt ? typed : null;
-  const items = active === null || find === undefined ? [] : find(active.word);
+  const active =
+    typed !== null && find !== undefined && (searching || typed.from !== closedAt) ? typed : null;
+  const items = active === null || find === undefined ? [] : find(active.word, searching);
   const index = active === null ? 0 : chosenIndex(chosen, active, items.length);
   const optionId = (at: number) => `${listId}-${at}`;
 
   const insert = (item: PickerItem) => {
     if (active === null) return;
+    setQuery(null);
     item.insert(editor, active);
     if (active.trigger === "@") picked.set(item.label, item.id);
   };
@@ -109,6 +129,10 @@ export function usePicker(editor: Editor, sources: PickerSources) {
   const press = (key: PickerKey): boolean => {
     if (active === null) return false;
     if (key === "Escape") {
+      if (searching) {
+        setQuery(null);
+        editor.view.focus();
+      }
       setClosedAt(active.from);
       return true;
     }
@@ -123,39 +147,64 @@ export function usePicker(editor: Editor, sources: PickerSources) {
   };
 
   const list = active !== null && (
-    <div
-      className="popup up side-start picker"
-      id={listId}
-      role="listbox"
-      aria-label={t(TEXT[active.trigger].list)}
-    >
-      {items.length === 0 ? (
-        <p className="picker-none">{t(TEXT[active.trigger].none)}</p>
-      ) : (
-        items.map((item, at) => (
-          <div
-            key={item.id}
-            id={optionId(at)}
-            role="option"
-            tabIndex={-1}
-            aria-selected={at === index}
-            className={at === index ? "item active" : "item"}
-            // The editor keeps the focus and the caret, as with the formatting buttons.
-            onMouseDown={(event) => {
+    <div className="popup up side-start picker">
+      {searching && (
+        <input
+          ref={search}
+          type="search"
+          role="combobox"
+          aria-controls={listId}
+          aria-expanded="true"
+          aria-activedescendant={items[index] === undefined ? undefined : optionId(index)}
+          aria-label={t("savedReplySearch")}
+          placeholder={t("savedReplySearch")}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onBlur={() => setQuery(null)}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing) return;
+            const key = event.key;
+            if (key === "Escape" || key === "Enter" || key === "ArrowDown" || key === "ArrowUp") {
               event.preventDefault();
-              insert(item);
-            }}
-          >
-            <span className="item-label">
-              {item.label}
-              {item.detail !== null && <small>{item.detail}</small>}
-            </span>
-          </div>
-        ))
+              event.stopPropagation();
+              press(key);
+            }
+          }}
+        />
       )}
+      <div id={listId} role="listbox" aria-label={t(TEXT[active.trigger].list)}>
+        {items.length === 0 ? (
+          <p className="picker-none">{t(TEXT[active.trigger].none)}</p>
+        ) : (
+          items.map((item, at) => (
+            <div
+              key={item.id}
+              id={optionId(at)}
+              role="option"
+              tabIndex={-1}
+              aria-selected={at === index}
+              className={at === index ? "item active" : "item"}
+              // The editor keeps the focus and the caret, as with the formatting buttons.
+              onMouseDown={(event) => {
+                event.preventDefault();
+                insert(item);
+              }}
+            >
+              <span className="item-label">
+                {item.label}
+                {item.detail !== null && <small>{item.detail}</small>}
+              </span>
+            </div>
+          ))
+        )}
+      </div>
     </div>
   );
   return {
+    openReplies: () => {
+      setChosen({ from: -1, word: "", index: 0 });
+      setQuery(searching ? null : "");
+    },
     press,
     list,
     picked,
@@ -165,16 +214,22 @@ export function usePicker(editor: Editor, sources: PickerSources) {
   };
 }
 
+/** Settings also searches the message text. */
+export function matchesReply(reply: Pick<SavedReply, "shortcut" | "body">, query: string) {
+  const term = query.trim().toLowerCase();
+  return `/${reply.shortcut}`.includes(term) || reply.body.toLowerCase().includes(term);
+}
+
 /**
  * The saved replies whose shortcut holds the typed word, those that start with it first. Only the
  * shortcut, so Enter after ordinary text such as `/billing` sends it.
  */
 const savedReplyItems =
   (replies: SavedReply[]) =>
-  (typed: string): PickerItem[] => {
+  (typed: string, searchBody = false): PickerItem[] => {
     const word = typed.toLowerCase();
     return replies
-      .filter((reply) => reply.shortcut.includes(word))
+      .filter((reply) => (searchBody ? matchesReply(reply, word) : reply.shortcut.includes(word)))
       .sort((a, b) => Number(b.shortcut.startsWith(word)) - Number(a.shortcut.startsWith(word)))
       .slice(0, SHOWN_MAX)
       .map((reply) => ({

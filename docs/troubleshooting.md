@@ -64,7 +64,7 @@ If every message says “Not sent. Select to try again”, your site is probably
 
 For the Android app, [check the notification permission and test a conversation](operator-guide.md#android). For web push, start in the browser you use to answer chats. In **Settings > Notifications**, select **Send a test**. Browser notifications are set per browser, so turn them on in each browser you use.
 
-- "Browser notifications are not set up on this server" means `docker compose restart app` has not run since the setup.
+- If **Browser notifications** reports missing web push keys, ask the server administrator to run `docker compose restart app` after setup.
 - "Notification permission is not enabled" means you must allow notifications for this site in the browser's settings. Dismissing the browser's question has the same effect.
 - "Dinghy could not turn on notifications" often means a private window. Use a normal one.
 - On an iPhone, [open the app from the Home Screen](operator-guide.md#iphone-web-app).

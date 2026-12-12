@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   cancelTelegramPairing,
   connectTelegram,
@@ -13,16 +13,218 @@ import {
   testTelegram,
   type WorkspaceApi,
 } from "./api.ts";
-import { useLoad } from "./load.ts";
+import { Icon } from "./icons.tsx";
+import { type Loaded, useLoad } from "./load.ts";
 import { navigate } from "./nav.ts";
-import { setSoundOn, soundOn } from "./sound.ts";
+import { previewSound, setSoundOn, soundOn } from "./sound.ts";
 import { type TextId, t } from "./text.ts";
 import { toast } from "./toast.tsx";
-import { ErrorNote, failureText, Loading, Page, PageRow } from "./ui.tsx";
+import { DocLink, ErrorNote, failureText, Loading, Modal, Page } from "./ui.tsx";
 
 const TELEGRAM_POLL_MS = 2000;
 
-const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window;
+const CHANNELS = {
+  sound: { title: "soundTitle", scope: "scopeBrowser", help: "soundHelp" },
+  browser: {
+    title: "pushThisDevice",
+    scope: "scopeBrowser",
+    help: "pushHelp",
+    action: "pushOn",
+    missing: "pushMissing",
+    setup: "pushSetup",
+    guide: "self-hosting#install-it-by-hand",
+  },
+  telegram: {
+    title: "telegramTitle",
+    scope: "scopeAll",
+    help: "telegramHelp",
+    action: "telegramConnect",
+    missing: "telegramMissing",
+    setup: "telegramSetup",
+    guide: "self-hosting#telegram-alerts",
+  },
+  email: {
+    title: "email",
+    scope: "scopeWorkspace",
+    help: "emailAlertsHelp",
+    action: "emailEnable",
+    missing: "emailMissing",
+    setup: "emailSetup",
+    guide: "self-hosting#settings",
+  },
+} as const satisfies Record<
+  string,
+  {
+    title: TextId;
+    scope: TextId;
+    help: TextId;
+    action?: TextId;
+    missing?: TextId;
+    setup?: TextId;
+    guide?: string;
+  }
+>;
+
+type Channel = keyof typeof CHANNELS;
+
+function ChannelIcon({ channel }: { channel: Channel }) {
+  return (
+    <span className={`notification-icon ${channel}`}>
+      {channel === "browser" || channel === "email" ? (
+        <Icon name={channel === "browser" ? "monitor" : "envelope"} size={23} />
+      ) : (
+        <svg
+          width="23"
+          height="23"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.7"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          {channel === "sound" ? (
+            <path d="M3 9h4l5-4v14l-5-4H3z M16 9a4.5 4.5 0 0 1 0 6 M19 6a8.6 8.6 0 0 1 0 12" />
+          ) : (
+            <path d="m2 11 19-8-4 18-7-6 6-7-9 5z M10 15l-1 4 3.5-2" />
+          )}
+        </svg>
+      )}
+    </span>
+  );
+}
+
+function ChannelRow({
+  channel,
+  children,
+  failure,
+  description,
+}: {
+  channel: Channel;
+  children?: ReactNode;
+  failure?: TextId | null;
+  description?: ReactNode;
+}) {
+  const { title, scope, help } = CHANNELS[channel];
+  return (
+    <section className="notification-row" aria-label={t(title)}>
+      <ChannelIcon channel={channel} />
+      <div className="notification-info">
+        <h3 className="notification-title">
+          {t(title)} <span className="notification-scope">{t(scope)}</span>
+        </h3>
+        <p>{description ?? t(help)}</p>
+      </div>
+      {children && <div className="notification-actions">{children}</div>}
+      <ErrorNote text={failure ?? null} />
+    </section>
+  );
+}
+
+function SetupRow({
+  channel,
+  browserIssue,
+}: {
+  channel: Exclude<Channel, "sound">;
+  browserIssue?: "pushDenied" | "pushUnsupported";
+}) {
+  const [open, setOpen] = useState(false);
+  const titleId = useId();
+  const statusId = useId();
+  const { title, scope, action, missing, setup, guide } = CHANNELS[channel];
+  const status =
+    browserIssue === "pushDenied" ? "pushBlocked" : browserIssue ? "pushUnavailable" : missing;
+  return (
+    <>
+      <button
+        type="button"
+        className="notification-row notification-trigger"
+        aria-haspopup="dialog"
+        aria-label={t(action)}
+        aria-describedby={statusId}
+        onClick={() => setOpen(true)}
+      >
+        <ChannelIcon channel={channel} />
+        <span className="notification-info">
+          <span className="notification-title">
+            <span>{t(title)}</span> <span className="notification-scope">{t(scope)}</span>
+          </span>
+          <span className="notification-reason" id={statusId}>
+            {t(status)}
+          </span>
+        </span>
+        <span className="pill small">
+          {t(action)} <Icon name="chevronRight" size={15} />
+        </span>
+      </button>
+      {open && (
+        <Modal labelledBy={titleId} onClose={() => setOpen(false)}>
+          {(close) => (
+            <div className="dialog-body notification-setup">
+              <div className="notification-setup-title">
+                <ChannelIcon channel={channel} />
+                <h2 id={titleId}>{t(title)}</h2>
+              </div>
+              <p>{t(browserIssue ?? setup)}</p>
+              <div className="dialog-actions">
+                <DocLink
+                  path={browserIssue ? "troubleshooting#alerts" : guide}
+                  text={browserIssue ? "pushDocsLink" : "notificationsGuide"}
+                />
+                <button type="button" className="pill dark" data-autofocus onClick={close}>
+                  {t("close")}
+                </button>
+              </div>
+            </div>
+          )}
+        </Modal>
+      )}
+    </>
+  );
+}
+
+function SoundRow({ sound, onChange }: { sound: boolean; onChange: (value: boolean) => void }) {
+  const [failure, setFailure] = useState<TextId | null>(null);
+  const { isBusy, run } = useOneAtATime();
+  const preview = async () => {
+    setFailure(null);
+    try {
+      await previewSound();
+      const chimeDurationMs = 650;
+      await new Promise((resolve) => setTimeout(resolve, chimeDurationMs));
+    } catch {
+      setFailure("soundPreviewFailed");
+    }
+  };
+  return (
+    <ChannelRow channel="sound" failure={failure}>
+      <button
+        type="button"
+        className="pill small"
+        disabled={isBusy}
+        onClick={() => void run(preview)}
+      >
+        <Icon name="play" size={16} />
+        {t("soundPreview")}
+      </button>
+      <label className="check">
+        <input
+          aria-label={t("soundToggle")}
+          type="checkbox"
+          checked={sound}
+          onChange={(event) => {
+            setSoundOn(event.target.checked);
+            onChange(event.target.checked);
+          }}
+        />
+      </label>
+    </ChannelRow>
+  );
+}
+
+const pushSupported = () =>
+  "Notification" in window && "serviceWorker" in navigator && "PushManager" in window;
 
 async function currentDevice(): Promise<PushSubscription | null> {
   if (!pushSupported()) return null;
@@ -69,11 +271,41 @@ function decodeKey(key: string): Uint8Array<ArrayBuffer> {
   return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
 
+/** Chromium can report denied on Notification even when its permissions service grants access. */
+function usePushPermission() {
+  const [permission, setPermission] = useState<PermissionState | null>(null);
+  useEffect(() => {
+    if (!pushSupported() || !navigator.permissions?.query) return;
+    const controller = new AbortController();
+    void navigator.permissions
+      .query({ name: "notifications" })
+      .then((status) => {
+        if (controller.signal.aborted) return;
+        const sync = () => setPermission(status.state);
+        sync();
+        status.addEventListener("change", sync, { signal: controller.signal });
+      })
+      .catch(() => {
+        /* Some browsers support push but not this permission query. */
+      });
+    return () => controller.abort();
+  }, []);
+  return permission ?? (pushSupported() ? Notification.permission : "denied");
+}
+
 /** Browser notifications on this device, for every workspace: turn them on, test them, or off. */
-function PushRow({ pushKey }: { pushKey: string | null }) {
-  const device = useLoad(() => currentDevice(), []);
+function PushRow({
+  pushKey,
+  device,
+  permission,
+}: {
+  pushKey: string;
+  permission: PermissionState | "default";
+  device: Loaded<PushSubscription | null>;
+}) {
   const [note, setNote] = useState<TextId | null>(null);
 
+  const { isBusy, run } = useOneAtATime();
   const sendTest = async () => {
     setNote(null);
     const result = await testPush().catch(() => null);
@@ -108,33 +340,40 @@ function PushRow({ pushKey }: { pushKey: string | null }) {
     device.setData(null);
   };
 
+  if (!pushSupported()) return <SetupRow channel="browser" browserIssue="pushUnsupported" />;
+  if (permission === "denied") return <SetupRow channel="browser" browserIssue="pushDenied" />;
   return (
-    <PageRow
-      title={t("pushThisDevice")}
-      help={`${t("pushHelp")} ${t("pushNote")}`}
-      docs={[{ path: "troubleshooting#alerts", text: "pushDocsLink" }]}
-    >
-      {pushKey === null ? (
-        <p className="note">{t("pushNoKeys")}</p>
-      ) : !pushSupported() ? (
-        <p className="note">{t("pushUnsupported")}</p>
-      ) : device.data === null ? (
-        // A browser that cannot tell shows the button to turn alerts on.
-        <button type="button" className="pill dark" onClick={() => void turnOn(pushKey)}>
+    <ChannelRow channel="browser" failure={note}>
+      {device.data === null ? (
+        <button
+          type="button"
+          className="pill dark small"
+          disabled={isBusy}
+          onClick={() => void run(() => turnOn(pushKey))}
+        >
           {t("pushOn")}
         </button>
       ) : (
-        <div className="actions">
-          <button type="button" className="pill dark" onClick={() => void sendTest()}>
+        <>
+          <button
+            type="button"
+            className="pill small"
+            disabled={isBusy}
+            onClick={() => void run(sendTest)}
+          >
             {t("pushTest")}
           </button>
-          <button type="button" className="pill" onClick={() => void turnOff()}>
+          <button
+            type="button"
+            className="pill small"
+            disabled={isBusy}
+            onClick={() => void run(turnOff)}
+          >
             {t("pushOff")}
           </button>
-        </div>
+        </>
       )}
-      <ErrorNote text={note} />
-    </PageRow>
+    </ChannelRow>
   );
 }
 
@@ -182,8 +421,7 @@ function useChatWait(
 }
 
 /** Alerts in the operator's own Telegram chat, for every workspace: connect it, test it, or not. */
-function TelegramRow() {
-  const status = useLoad(() => getTelegram(), []);
+function TelegramRow({ status }: { status: Loaded<TelegramStatus> }) {
   const [pairing, setPairing] = useState<TelegramPairing | null>(null);
   const [note, setNote] = useState<TextId | null>(null);
   const { setData } = status;
@@ -263,65 +501,72 @@ function TelegramRow() {
     });
 
   const chat = status.data?.chat ?? null;
+  const description = chat ? (
+    t("telegramConnected", { name: chat.name })
+  ) : pairing ? (
+    <>
+      <strong role="status">{t("telegramWaiting")}</strong> {t("telegramWaitingHint")}
+    </>
+  ) : null;
   return (
-    <PageRow title={t("telegramTitle")} help={t("telegramHelp")}>
+    <ChannelRow channel="telegram" description={description} failure={note ?? status.failure}>
       {status.data === null ? null : chat !== null ? (
         <>
-          <p className="note">{t("telegramConnected", { name: chat.name })}</p>
-          <div className="actions">
-            <button
-              type="button"
-              className="pill dark"
-              disabled={isBusy}
-              onClick={() => void sendTest()}
-            >
-              {t("pushTest")}
-            </button>
-            <button
-              type="button"
-              className="pill"
-              disabled={isBusy}
-              onClick={() => void disconnect()}
-            >
-              {t("telegramDisconnect")}
-            </button>
-          </div>
+          <button
+            type="button"
+            className="pill small"
+            disabled={isBusy}
+            onClick={() => void sendTest()}
+          >
+            {t("pushTest")}
+          </button>
+          <button
+            type="button"
+            className="pill small"
+            disabled={isBusy}
+            onClick={() => void disconnect()}
+          >
+            {t("telegramDisconnect")}
+          </button>
         </>
       ) : pairing !== null ? (
         <>
-          <p className="note" role="status">
-            {t("telegramWaiting")}
-          </p>
-          <p className="hint">{t("telegramWaitingHint")}</p>
-          <div className="actions">
-            <a className="pill dark" href={pairing.url} target="_blank" rel="noopener noreferrer">
-              {t("telegramOpen")}
-            </a>
-            <button type="button" className="pill" disabled={isBusy} onClick={() => void cancel()}>
-              {t("cancel")}
-            </button>
-          </div>
+          <a
+            className="pill dark small"
+            href={pairing.url}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {t("telegramOpen")}
+          </a>
+          <button
+            type="button"
+            className="pill small"
+            disabled={isBusy}
+            onClick={() => void cancel()}
+          >
+            {t("cancel")}
+          </button>
         </>
       ) : (
         <button
           type="button"
-          className="pill dark"
+          className="pill dark small"
           disabled={isBusy}
           onClick={() => void connect()}
         >
           {t("telegramConnect")}
         </button>
       )}
-      <ErrorNote text={note ?? status.failure} />
-    </PageRow>
+    </ChannelRow>
   );
 }
 
-/** Notifications: browser notifications for every workspace, email for this one, and sound. */
 export function NotificationsPage({ api }: { api: WorkspaceApi }) {
   const alerts = useLoad(() => api.alerts(), [api]);
   const [failure, setFailure] = useState<TextId | null>(null);
   const [sound, setSound] = useState(soundOn);
+  const { isBusy, run } = useOneAtATime();
 
   const setEmail = async (email: boolean) => {
     setFailure(null);
@@ -333,54 +578,82 @@ export function NotificationsPage({ api }: { api: WorkspaceApi }) {
   };
 
   const settings = alerts.data;
+  const device = useLoad(currentDevice, []);
+  const telegram = useLoad(
+    () => (settings?.telegramAvailable ? getTelegram() : null),
+    [settings?.telegramAvailable],
+  );
+  const permission = usePushPermission();
+  const channels = [];
+  if (sound) channels.push(t("soundTitle"));
+  if (settings?.pushKey && device.data && permission === "granted")
+    channels.push(t("pushThisDevice"));
+  if (settings?.telegramAvailable && telegram.data?.chat) channels.push(t("telegramTitle"));
+  if (settings?.emailAvailable && settings.email) channels.push(t("email"));
   return (
-    <Page title={t("pageNotifications")} context={t("notificationsContext")}>
+    <Page
+      title={t("pageNotifications")}
+      context={t("notificationsContext")}
+      actions={
+        settings && (
+          <span
+            aria-live="polite"
+            className="notification-summary"
+            data-active={channels.length > 0}
+          >
+            {channels.length ? (
+              <>
+                <span className="notification-summary-full">
+                  {t("alertSummary", { channels: channels.join(", ") })}
+                </span>
+                <span className="notification-summary-short">
+                  {t("alertsCount", { count: channels.length })}
+                </span>
+              </>
+            ) : (
+              t("alertNone")
+            )}
+          </span>
+        )
+      }
+    >
       {settings === null ? (
         <Loading failure={alerts.failure} />
       ) : (
-        <>
-          <PushRow pushKey={settings.pushKey} />
-          {settings.telegramAvailable && <TelegramRow />}
-          <PageRow
-            title={t("email")}
-            help={t(settings.emailAvailable ? "emailAlertsHelp" : "emailUnavailable")}
-            docs={
-              settings.emailAvailable
-                ? []
-                : [{ path: "self-hosting#settings", text: "emailDocsLink" }]
-            }
-          >
-            {settings.emailAvailable && (
-              <label className="check">
-                {t("emailAlerts")}
-                <input
-                  type="checkbox"
-                  checked={settings.email}
-                  onChange={(event) => void setEmail(event.target.checked)}
-                />
-              </label>
+        <div className="notification-settings">
+          <div className="notification-channels">
+            <SoundRow sound={sound} onChange={setSound} />
+            {settings.pushKey === null ? (
+              <SetupRow channel="browser" />
+            ) : (
+              <PushRow pushKey={settings.pushKey} device={device} permission={permission} />
             )}
-            <ErrorNote text={failure} />
-          </PageRow>
-          <PageRow
-            title={t("soundTitle")}
-            help={t("soundHelp")}
-            docs={[{ path: "operator-guide#get-alerts", text: "notificationsDocsLink" }]}
-          >
-            <label className="check">
-              {t("soundToggle")}
-              <input
-                type="checkbox"
-                checked={sound}
-                onChange={(event) => {
-                  setSoundOn(event.target.checked);
-                  setSound(event.target.checked);
-                }}
-              />
-            </label>
-            <p className="hint">{t("soundNote")}</p>
-          </PageRow>
-        </>
+            {settings.telegramAvailable ? (
+              <TelegramRow status={telegram} />
+            ) : (
+              <SetupRow channel="telegram" />
+            )}
+            {settings.emailAvailable ? (
+              <ChannelRow channel="email" failure={failure}>
+                <label className="check">
+                  <input
+                    aria-label={t("emailAlerts")}
+                    type="checkbox"
+                    disabled={isBusy}
+                    checked={settings.email}
+                    onChange={(event) => {
+                      const email = event.target.checked;
+                      void run(() => setEmail(email));
+                    }}
+                  />
+                </label>
+              </ChannelRow>
+            ) : (
+              <SetupRow channel="email" />
+            )}
+          </div>
+          <DocLink path="operator-guide#get-alerts" text="notificationsDocsLink" />
+        </div>
       )}
     </Page>
   );

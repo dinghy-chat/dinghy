@@ -287,6 +287,8 @@ const Conversation = z
     id: z.string(),
     status: z.enum(["open", "closed"]),
     updatedAt: z.string(),
+    waitingSince: z.string().optional(),
+    queueAt: z.string().optional(),
     assigneeOperatorId: z.string().nullable(),
     // The page where the visitor started it, as origin and path, if the widget reported one.
     startedPage: z.string().nullable(),
@@ -387,11 +389,15 @@ const listRoute = createRoute({
   method: "get",
   path: `${PREFIX}/{workspaceId}/conversations`,
   security: SESSION_OR_KEY,
-  summary: "List conversations, newest activity first",
+  summary: "List conversations by activity, wait time or snooze end",
   request: {
     params: workspaceParams,
     query: z.object({
       status: z.enum(["open", "closed"]).default("open"),
+      queue: z.enum(["personal", "waiting", "snoozed"]).optional().openapi({
+        description:
+          "Open conversations only. personal matches the operator’s waiting count. waiting includes teammates. Both list oldest waits first. snoozed lists earliest returns first. For these views use queueAt and id as beforeUpdatedAt and beforeId.",
+      }),
       assignee: z.enum(["me", "none"]).optional().openapi({
         description:
           "`me`: assigned to the signed-in operator. `none`: assigned to no one. Leave it out for all. An API key has no assignments, so it may pass `none` only.",
@@ -1030,6 +1036,8 @@ export function conversationView(
 /** A conversation in a list, with whether the signed-in operator has read it. */
 const listedView = (row: ConversationSummary, pictureUrl: string | null) => ({
   ...conversationView(row, row.lastMessage, pictureUrl),
+  ...(row.waitingSince && { waitingSince: row.waitingSince }),
+  ...(row.queueAt && { queueAt: row.queueAt }),
   subject: row.subject,
   hasReadyDraft: row.hasReadyDraft,
   unread: row.unread,
@@ -1578,8 +1586,17 @@ export function registerInboxRoutes(app: App, options: InboxOptions & { imageUrl
   });
 
   app.openapi(listRoute, async (c) => {
-    const { status, assignee, label, startedBy, beforeUpdatedAt, beforeId, limit, changesAfter } =
-      c.req.valid("query");
+    const {
+      status,
+      assignee,
+      queue,
+      label,
+      startedBy,
+      beforeUpdatedAt,
+      beforeId,
+      limit,
+      changesAfter,
+    } = c.req.valid("query");
     const actor = c.get("actor");
     if (assignee === "me" && actor.kind === "key") return c.json(KEY_HAS_NO_ASSIGNMENTS, 400);
     const filter: AssigneeFilter =
@@ -1596,7 +1613,7 @@ export function registerInboxRoutes(app: App, options: InboxOptions & { imageUrl
       c.get("memberWorkspaceId"),
       readerId(actor),
       status,
-      { assignee: filter, labelId: label, startedByTeam: startedBy === "team" },
+      { assignee: filter, queue, labelId: label, startedByTeam: startedBy === "team" },
       before,
       limit,
       changesAfter,

@@ -100,7 +100,7 @@ function EditorActions({
   const editable = canEdit && status !== "ended";
   const canDuplicate = canEdit && campaign !== null;
   const items: MenuItem[] = [];
-  if (campaign !== null && status !== "ended") {
+  if (campaign !== null && status !== "ended" && !(editable && status === "draft")) {
     items.push({
       label: t("campaignTest"),
       lead: <Icon name="flask" size={18} />,
@@ -123,12 +123,27 @@ function EditorActions({
     <>
       {editable &&
         (campaign === null || status !== "draft") &&
-        submit("save", campaign === null ? "campaignSaveDraft" : "save", { isIdle: !unsaved })}
+        submit(
+          "save",
+          campaign === null ? "campaignSaveDraft" : status === "live" ? "campaignApply" : "save",
+          { isIdle: !unsaved },
+        )}
       {editable && status === "draft" && (
-        // Not a submit, so Enter in a field never starts it: it asks first.
-        <button type="button" className="pill dark" disabled={busy} onClick={onGoLive}>
-          {t("campaignGoLive")}
-        </button>
+        <>
+          <button
+            type="button"
+            className="pill"
+            disabled={busy || (campaign !== null && unsaved)}
+            title={campaign !== null && unsaved ? t("campaignTestSaveFirst") : undefined}
+            onClick={onTest}
+          >
+            <Icon name="flask" size={18} />
+            {t("campaignTest")}
+          </button>
+          <button type="button" className="pill dark" disabled={busy} onClick={onGoLive}>
+            {t("campaignGoLive")}
+          </button>
+        </>
       )}
       {editable && status === "paused" && submit("resume", "campaignResume", { isDark: true })}
       {editable && status === "live" && (
@@ -337,8 +352,9 @@ function useCampaignActions({
   };
   const test = () =>
     void busyWhile(async () => {
-      if (campaign === null) return;
-      const sent = await api.testCampaign(campaign.id);
+      const current = campaign ?? (await save());
+      if (campaign === null) setEdited(null);
+      const sent = await api.testCampaign(current.id);
       setDialog({
         kind: "test",
         blockedBy: sent.blockedBy,
@@ -465,6 +481,8 @@ function CampaignHead({
               required
               disabled={!editable}
               pattern={CAMPAIGN_KEY_PATTERN}
+              spellCheck={false}
+              autoCapitalize="none"
               value={definition.key}
               onChange={(event) => {
                 setKeyTyped(true);
@@ -537,7 +555,12 @@ function CampaignPage({
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
-    act(submitter instanceof HTMLButtonElement ? (submitter.value as Action) : "save");
+    const action = submitter instanceof HTMLButtonElement ? (submitter.value as Action) : "save";
+    if (action === "save" && campaign?.status === "live") {
+      if (unsaved) setDialog({ kind: "live" });
+      return;
+    }
+    act(action);
   };
   const title = definition.name.trim() === "" ? t("campaignNew") : definition.name;
   const ending = dialog?.kind === "end" || dialog?.kind === "delete" ? dialog.kind : null;
@@ -566,7 +589,9 @@ function CampaignPage({
               onGoLive={() => {
                 if (form.current?.reportValidity()) setDialog({ kind: "live" });
               }}
-              onTest={test}
+              onTest={() => {
+                if (campaign !== null || form.current?.reportValidity()) test();
+              }}
               onCode={() => setDialog({ kind: "code" })}
             />
           }
@@ -591,6 +616,7 @@ function CampaignPage({
                   definition={definition}
                   appearance={appearance}
                   me={me}
+                  savedByName={unsaved ? null : (campaign?.savedByName ?? null)}
                   members={members}
                   workspace={workspace}
                   language={language}
@@ -647,9 +673,16 @@ function CampaignPage({
       {dialog?.kind === "live" && (
         <GoLiveDialog
           definition={definition}
+          before={campaign?.status === "live" ? campaign.definition : null}
+          saver={
+            unsaved || campaign === null
+              ? me.name
+              : (campaign.savedByName ?? t("overviewSenderGone"))
+          }
+          members={members}
           onConfirm={() => {
             setDialog(null);
-            act("live");
+            act(campaign?.status === "live" ? "save" : "live");
           }}
           onClose={() => setDialog(null)}
         />

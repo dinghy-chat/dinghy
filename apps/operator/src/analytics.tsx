@@ -1,6 +1,7 @@
 /** @jsxImportSource react */
 import { type ReactNode, useEffect, useState } from "react";
-import type { Analytics, AnalyticsDays, VisitorStats, WorkspaceApi } from "./api.ts";
+import { ReportConversations } from "./analytics-conversations.tsx";
+import type { Analytics, AnalyticsDays, ReportGroup, VisitorStats, WorkspaceApi } from "./api.ts";
 import { browserTimeZone, dayAndTime, duration, weekdayNames } from "./format.ts";
 import { LabelDot } from "./labels.tsx";
 import { Lookout } from "./lookout.tsx";
@@ -65,12 +66,12 @@ function MedianChange({ numbers, compared }: { numbers: Analytics; compared: str
 }
 
 function Stats({ numbers, days }: { numbers: Analytics; days: Period }) {
-  const { started, answered, firstReply, previous } = numbers;
+  const { started, withVisitor, answered, firstReply, previous } = numbers;
   const compared = t("vsPrevious", { days });
-  const fast = shareOf(firstReply.fast, started);
-  const answeredShare = shareOf(answered, started);
+  const fast = shareOf(firstReply.fast, withVisitor);
+  const answeredShare = shareOf(answered, withVisitor);
   return (
-    <section className="stats" aria-label={t("statsTitle")}>
+    <section className="stats support-stats" aria-label={t("statsTitle")}>
       <Stat title="statStarted">
         <p className="stat-value">{started}</p>
         <CountChange count={started} before={previous.started} compared={compared} />
@@ -99,20 +100,23 @@ function Stats({ numbers, days }: { numbers: Analytics; days: Period }) {
       <Stat title="statFast" help="statFastHelp">
         <div className="stat-ring">
           <Ring share={fast} />
-          <p className="stat-value">{percent(fast)}</p>
+          <p className="stat-value">{withVisitor === 0 ? "—" : percent(fast)}</p>
         </div>
         <ShareChange
-          share={rateOf(firstReply.fast, started)}
-          before={rateOf(previous.firstReply.fast, previous.started)}
+          share={rateOf(firstReply.fast, withVisitor)}
+          before={rateOf(previous.firstReply.fast, previous.withVisitor)}
           compared={compared}
         />
+        <p className="stat-note">
+          {t("reportFastOf", { fast: firstReply.fast, total: withVisitor })}
+        </p>
       </Stat>
       <Stat title="statAnswered">
-        <p className="stat-value">{percent(answeredShare)}</p>
-        <p className="stat-note">{t("statAnsweredOf", { answered, started })}</p>
-        <span className="stat-meter" aria-hidden="true">
-          <span style={{ width: `${answeredShare * 100}%` }} />
-        </span>
+        <div className="stat-ring">
+          <Ring share={answeredShare} />
+          <p className="stat-value">{withVisitor === 0 ? "—" : percent(answeredShare)}</p>
+        </div>
+        <p className="stat-note">{t("statAnsweredOf", { answered, started: withVisitor })}</p>
       </Stat>
     </section>
   );
@@ -176,9 +180,7 @@ function PerDay({ days }: { days: Analytics["perDay"] }) {
               data-value={conversations(day.conversations)}
               data-label={dayName(day.date, FULL_DAY)}
             >
-              {day.conversations > 0 && (
-                <i style={{ height: `${(day.conversations / top) * 100}%` }} />
-              )}
+              <i data-tip-anchor="" style={{ height: `${(day.conversations / top) * 100}%` }} />
             </span>
           ))}
         </div>
@@ -187,45 +189,111 @@ function PerDay({ days }: { days: Analytics["perDay"] }) {
           <span>{last === undefined ? "" : dayName(last.date)}</span>
         </div>
       </figure>
+      <details className="report-table">
+        <summary>{t("reportDaily")}</summary>
+        <div className="table-scroll">
+          <table className="members" aria-label={t("perDayTitle")}>
+            <thead>
+              <tr>
+                <th scope="col">{t("resultDay")}</th>
+                <th scope="col">{t("statStarted")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {days.map((day) => (
+                <tr key={day.date}>
+                  <th scope="row">{dayName(day.date, FULL_DAY)}</th>
+                  <td>{day.conversations}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
     </Card>
   );
 }
 
-/** What became of the conversations that started: each step as a count and a share of them. */
-function Outcomes({ numbers }: { numbers: Analytics }) {
-  const { started, answered, closed } = numbers;
-  const { fast } = numbers.firstReply;
-  const steps: { label: TextId; count: number; note?: string }[] = [
-    { label: "outcomeStarted", count: started },
-    {
-      label: "outcomeAnswered",
-      count: answered,
-      ...(answered < started && { note: t("outcomeWaiting", { count: started - answered }) }),
-    },
-    { label: "outcomeFast", count: fast },
-    {
-      label: "outcomeClosed",
-      count: closed,
-      ...(closed < started && { note: t("outcomeOpen", { count: started - closed }) }),
-    },
+function Outcomes({ api, numbers }: { api: WorkspaceApi; numbers: Analytics }) {
+  const { started, answered, closed, withVisitor, noReplyClosed } = numbers;
+  const [selected, setSelected] = useState<{ group: ReportGroup; title: string } | null>(null);
+  const missing = withVisitor - answered;
+  const steps: { group: ReportGroup; label: TextId; count: number; total: number }[] = [
+    { group: "started", label: "outcomeStarted", count: started, total: started },
+    { group: "answered", label: "outcomeAnswered", count: answered, total: withVisitor },
+    { group: "noReply", label: "outcomeWaiting", count: missing, total: withVisitor },
+    { group: "fast", label: "outcomeFast", count: numbers.firstReply.fast, total: withVisitor },
+    { group: "closed", label: "outcomeClosed", count: closed, total: started },
+    { group: "outreach", label: "reportOutreach", count: started - withVisitor, total: started },
   ];
+  const link = (group: ReportGroup, title: string, count: number) =>
+    count === 0 ? (
+      <span>{title}</span>
+    ) : (
+      <button type="button" className="text-button" onClick={() => setSelected({ group, title })}>
+        {title}
+      </button>
+    );
   return (
     <Card title="outcomesTitle">
+      <p className="note">{t("reportService", { count: withVisitor })}</p>
       <ol className="outcomes">
-        {steps.map((step) => (
-          <li key={step.label}>
-            <span className="outcome-label">{t(step.label)}</span>
-            <span className="share-count">
-              {step.count}
-              <span>{percent(shareOf(step.count, started))}</span>
-            </span>
+        {steps.map(({ group, label, count, total }) => (
+          <li key={group}>
+            <button
+              type="button"
+              className="outcome-inspect"
+              aria-label={t("reportOutcome", { title: t(label), count, total })}
+              disabled={count === 0}
+              onClick={() => setSelected({ group, title: t(label) })}
+            >
+              <span>{t(label)}</span>
+              <span className="share-count">
+                {count}
+                <span>{total === 0 ? "—" : percent(shareOf(count, total))}</span>
+              </span>
+            </button>
             <span className="share-track" aria-hidden="true">
-              <span style={{ width: `${shareOf(step.count, started) * 100}%` }} />
+              <span style={{ width: `${shareOf(count, total) * 100}%` }} />
             </span>
-            {step.note !== undefined && <span className="outcome-note">{step.note}</span>}
+            {group === "answered" && answered > 0 && (
+              <span className="outcome-note">
+                {t("reportAuthors", {
+                  people: answered - numbers.automated,
+                  bots: numbers.automated,
+                })}
+              </span>
+            )}
+            {group === "noReply" && missing > 0 && (
+              <div className="outcome-note">
+                {link(
+                  "noReplyOpen",
+                  t("reportOpen", { count: missing - noReplyClosed }),
+                  missing - noReplyClosed,
+                )}{" "}
+                ·{" "}
+                {link("noReplyClosed", t("reportClosed", { count: noReplyClosed }), noReplyClosed)}
+              </div>
+            )}
+            {group === "closed" && closed < started && (
+              <span className="outcome-note">{t("outcomeOpen", { count: started - closed })}</span>
+            )}
           </li>
         ))}
       </ol>
+      {selected && (
+        <ReportConversations
+          api={api}
+          title={selected.title}
+          filter={{
+            group: selected.group,
+            days: numbers.days,
+            tz: numbers.timeZone,
+            asOf: numbers.asOf,
+          }}
+          onClose={() => setSelected(null)}
+        />
+      )}
     </Card>
   );
 }
@@ -288,6 +356,33 @@ function Hours({ hours }: { hours: number[][] }) {
           {t("hoursMore")}
         </div>
       </figure>
+      <details className="report-table">
+        <summary>{t("reportHourly")}</summary>
+        <div className="table-scroll">
+          <table className="members" aria-label={t("hoursTitle")}>
+            <thead>
+              <tr>
+                <th scope="col">{t("reportHour")}</th>
+                {DAY_NAMES_SHORT.map((name) => (
+                  <th key={name} scope="col">
+                    {name}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {HOURS.map((hour, index) => (
+                <tr key={hour}>
+                  <th scope="row">{hour}</th>
+                  {hours.map((row, day) => (
+                    <td key={DAY_NAMES[day]}>{row[index]}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
     </Card>
   );
 }
@@ -391,13 +486,13 @@ function Labels({ numbers }: { numbers: Analytics }) {
 }
 
 /** The conversations' key numbers, then the charts. */
-function Support({ numbers, days }: { numbers: Analytics; days: Period }) {
+function Support({ api, numbers, days }: { api: WorkspaceApi; numbers: Analytics; days: Period }) {
   return (
     <>
       <Stats numbers={numbers} days={days} />
       <div className="charts">
         <PerDay days={numbers.perDay} />
-        <Outcomes numbers={numbers} />
+        <Outcomes api={api} numbers={numbers} />
         <Hours hours={numbers.hours} />
         <Repliers numbers={numbers} />
         <Labels numbers={numbers} />
@@ -427,6 +522,7 @@ function SiteStats({
     <div className="stats">
       <Stat title="statsVisits">
         <p className="stat-value">{visits.toLocaleString()}</p>
+        <p className="stat-note">{t("reportVisits")}</p>
         <CountChange count={visits} before={previous?.visits ?? 0} compared={compared} />
         <Sparkline
           values={site.series}
@@ -438,6 +534,7 @@ function SiteStats({
       </Stat>
       <Stat title="statsPageViews">
         <p className="stat-value">{pageViews.toLocaleString()}</p>
+        <p className="stat-note">{t("reportViews")}</p>
         <CountChange count={pageViews} before={previous?.pageViews ?? 0} compared={compared} />
       </Stat>
       <Stat title="statsChatRate" help="statsChatRateHelp">
@@ -465,7 +562,9 @@ function SiteStats({
         ) : (
           <>
             <p className="stat-value">{peak.count}</p>
-            <p className="stat-note">{dayAndTime(peak.at)}</p>
+            <p className="stat-note">
+              {t("reportTabs")} · {dayAndTime(peak.at)}
+            </p>
           </>
         )}
       </Stat>
@@ -611,7 +710,7 @@ export function AnalyticsPage({ api }: { api: WorkspaceApi }) {
         />
       ) : (
         <Tipped className="analytics">
-          <Support numbers={numbers} days={days} />
+          <Support api={api} numbers={numbers} days={days} />
           <DocLink path="operator-guide#see-how-support-is-going" text="analyticsDocsLink" />
         </Tipped>
       )}

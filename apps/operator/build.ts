@@ -22,6 +22,8 @@ export async function buildOperator(outdir: string): Promise<void> {
   // Minified, as its comments and spaces were a third of its compressed size.
   await build({
     entryPoints: [here("./public/app.css")],
+    bundle: true,
+    external: ["/assets/*", "*.svg"],
     minify: true,
     logLevel: "silent",
     outdir,
@@ -32,6 +34,7 @@ export async function buildOperator(outdir: string): Promise<void> {
     "manifest.webmanifest",
     "icon.svg",
     "world.svg",
+    "import-tools.svg",
     "icon-180.png",
     "icon-192.png",
     "icon-512.png",
