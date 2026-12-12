@@ -35,6 +35,14 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "inbox-filter-height",
+    date: "2026-12-12",
+    kind: "fix",
+    title: "See all conversation filters at once",
+    text: "In the Inbox, the filter panel now scrolls only when the window is too short to show all the filters.",
+    opens: { view: "inbox" },
+  },
+  {
     id: "find-keyboard-shortcuts",
     date: "2026-12-12",
     kind: "improvement",

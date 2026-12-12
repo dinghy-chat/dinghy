@@ -1888,6 +1888,7 @@ button.workspace[aria-expanded="true"],
    off. */
 .popup.floating {
   position: fixed;
+  max-height: min(320px, var(--popup-space, 100dvh));
   /* The window is its box, so 100% would stretch it across the screen. */
   min-width: 200px;
   margin: 0;
@@ -2151,6 +2152,9 @@ img.ws-tile {
   gap: 6px;
   width: 300px;
   padding: 12px 12px 14px;
+}
+.filter-button + .popover {
+  max-height: var(--popup-space, 100dvh);
 }
 .popover-title {
   margin: 0 2px 4px;

@@ -47,8 +47,6 @@ const TYPE_AHEAD_MS = 600;
 /** A floating popup's distance from its button, and from the window's edges. */
 const POPUP_GAP_PX = 6;
 const WINDOW_MARGIN_PX = 12;
-/** The height a popup may take before it scrolls, as `.popup` sets in the CSS. */
-const POPUP_MAX_HEIGHT_PX = 320;
 
 /** Closes an open popup when a press lands outside `wrap`, its button and the popup. */
 function useOutsidePress(open: boolean, wrap: RefObject<HTMLElement | null>, close: () => void) {
@@ -214,8 +212,8 @@ export function useFloating(
         top: down ? `${at.bottom + POPUP_GAP_PX}px` : "auto",
         bottom: down ? "auto" : `${innerHeight - at.top + POPUP_GAP_PX}px`,
         left: `${Math.max(WINDOW_MARGIN_PX, Math.min(left, innerWidth - width - WINDOW_MARGIN_PX))}px`,
-        maxHeight: `${Math.min(down ? below : above, POPUP_MAX_HEIGHT_PX)}px`,
       });
+      element.style.setProperty("--popup-space", `${down ? below : above}px`);
       // The inline position wins over the class's, which only picks the animation that rises.
       element.classList.toggle("up", !down);
     };
