@@ -3,18 +3,24 @@ title: Live chat for developer tools and docs sites | Dinghy
 nav: Docs and dev tools
 description: Open-source live chat for dev tools, open-source projects and docs sites. Self-host it, a script under 4 KB, and it runs under a strict CSP.
 date: 2026-11-09
-updated: 2026-11-22
+updated: 2026-12-12
 order: 5
-card: Open source, light, and fine with a strict CSP
+card: Turn a reader’s question into a fix for the page they were reading.
 ---
 
 # Live chat for developer tools and docs sites
 
-Dinghy is an open-source live chat. The tag loads a script under 4 KB. It runs under a strict Content Security Policy with no `unsafe-inline`. And you can host all of it yourself. The server is AGPL, the widget is MIT, and the code is on [GitHub](https://github.com/dinghy-chat/dinghy).
+A reader on `/docs/install` asks, “Where do I put the script if every page uses the same layout?”
+
+The inbox shows the page title and path with the chat. [Page history](/docs/add-to-your-site#what-operators-see-about-a-visitor) leaves out query strings and fragments. If a reader has several examples on one page, ask which one they followed.
+
+> Put the tag just before `</body>` in your shared layout. Open two pages and check that each has one chat button.
+
+Add that reply next to the script in the installation guide. The next reader can check the result without asking.
 
 ## Why it fits a docs site
 
-**What loads.** The loader downloads asynchronously. The full chat loads when a reader opens it or comes back to a chat. The full chat also loads if your site identifies the reader or they have an outbound message waiting.
+**What loads.** The loader is under 4 KB and downloads asynchronously. The full chat loads when a reader opens it or comes back to a chat. The full chat also loads if your site identifies the reader or they have an outbound message waiting.
 
 **It doesn't fight your theme.** The widget renders in its own Shadow DOM. The widget keeps its styles separate from your docs theme. Pick your colors, the chat button and a light, dark or automatic theme in Settings > Appearance, or set `data-primary` and `data-accent` on the tag. `data-mascot="false"` hides the little boat.
 
@@ -28,7 +34,7 @@ img-src https://chat.example.com;
 
 No `unsafe-inline` needed. If you serve images and files from a separate origin, see [the CSP section](/docs/add-to-your-site#if-your-site-has-a-content-security-policy).
 
-**It's open source.** The widget is MIT, so you can use it on any site, commercial or not.
+**It's open source.** The server uses the AGPL and the widget uses the MIT license. [Read the code on GitHub](https://github.com/dinghy-chat/dinghy).
 
 ## Add it to your docs
 

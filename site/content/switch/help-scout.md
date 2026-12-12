@@ -3,14 +3,15 @@ title: How to switch from Help Scout to Dinghy | Dinghy
 nav: Help Scout
 description: Import Help Scout conversations and replace Beacon chat with Dinghy. Keep Beacon for Docs or your contact form.
 date: 2026-12-03
-updated: 2026-12-03
+updated: 2026-12-12
 order: 8
-card: Replace Beacon chat
+card: App ID and secret. Only accessible inboxes move. Beacon’s Docs stay in Help Scout.
 ---
 
 # Switch from Help Scout to Dinghy
 
-You can replace chat on your site and keep Beacon for Docs or your contact form.
+- **Keep Beacon for Docs or forms.** [Turn off Chat in Beacon](https://docs.helpscout.com/article/1233-manage-beacon-contact-settings). Keep its script and add Dinghy. Check that Beacon still opens Docs or your form and only Dinghy offers chat.
+- **Remove Beacon completely.** Replace its script with the Dinghy tag. Open a private window and check for one chat button and no Beacon launcher.
 
 ## What moves and what doesn't
 
@@ -28,7 +29,7 @@ You can replace chat on your site and keep Beacon for Docs or your contact form.
 
 ## Before you start
 
-Decide whether you still need Beacon for Docs or your contact form.
+If you keep both launchers, put them in opposite corners and check that neither covers the other on a phone.
 
 Set up your Dinghy workspace. Make sure you can edit and publish your website. If you have a test site, try Dinghy there first.
 
@@ -38,7 +39,7 @@ Set up your Dinghy workspace. Make sure you can edit and publish your website. I
 2. **Find the Help Scout widget code.** Find the Beacon installation code under **Tools > Beacons > your Beacon > Edit Beacon > Installation**. [Help Scout installation guide](https://docs.helpscout.com/article/1356-add-beacon-to-your-website-or-app)
 3. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
 4. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
-5. **Replace the widget.** Remove the Beacon snippet if you only used it for chat. If you still need Beacon, [turn off Chat in Beacon's contact settings](https://docs.helpscout.com/article/1233-manage-beacon-contact-settings) and add Dinghy to the same pages. Paste the Dinghy tag where the old snippet was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
+5. **Install Dinghy.** Follow the Beacon choice above on each page that offers chat. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
 6. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget.
 7. On switch day, use **Import again** to bring what is new.
 

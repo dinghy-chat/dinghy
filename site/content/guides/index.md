@@ -1,23 +1,39 @@
 ---
 title: Install guides: add live chat to your website | Dinghy
 nav: All guides
-description: How to add the Dinghy live chat to WordPress, Shopify, Webflow, Wix, Squarespace, Framer, Next.js, React and more. Most of them are one paste.
+description: Choose your site builder or framework, ask a coding agent to install the chat, or show your team which signed-in user is asking.
 date: 2026-11-08
-updated: 2026-11-14
+updated: 2026-12-12
 order: 0
 ---
 
 # Add live chat to your website
 
-Dinghy is one script tag. So every guide here is the same three steps: get your tag, paste it on every page, and tell Dinghy which site it's on.
+[Get your workspace tag](#before-you-start) and [allow your site](#add-your-site-to-allowed-sites). Choose [a site builder](#site-builders-and-stores), [a framework or HTML](#frameworks-and-html), [agent setup](#agent-setup) or [signed-in users](#signed-in-users).
 
 ## Pick your platform
 
-<!-- pages 1-19 -->
+### Site builders and stores
 
-If you can add a script to every page, Dinghy works. [Any website](/guides/html) is the plain version, and [Add the chat to your site](/docs/add-to-your-site) has every option, like colors, your own chat button and signed-in users.
+<!-- pages 1-8 -->
 
-[Claude Code](/guides/claude-code), Cursor or another MCP client can install the chat for you.
+### Frameworks and HTML
+
+<!-- pages 9-12 -->
+
+For a site without a framework, use [Any website](/guides/html). The [widget reference](/docs/add-to-your-site) covers colors, custom buttons and events.
+
+## Agent setup
+
+Give a coding agent access to the site repository to install the tag. Use a separate connection for answering chats.
+
+<!-- pages 13-19 -->
+
+## Signed-in users
+
+If your app has logins, your team can see who's chatting and the chat follows each user across devices. Each example uses the Next.js App Router and needs a server route to sign tokens.
+
+<!-- pages 20-99 -->
 
 ## Before you start
 
@@ -32,9 +48,3 @@ The `data-key` is public. It only names your workspace, so it's safe in your pag
 ## Add your site to Allowed sites
 
 In Settings > Install, add your site's address under Allowed sites, like `https://www.example.com`. The chat only works on sites on that list. Anywhere else the button still shows, but messages don't send. And `https://example.com` and `https://www.example.com` are two different sites, so add both if people use both.
-
-## Signed-in users
-
-If your app has logins, your team can see who's chatting and the chat follows each user across devices. These guides show the token route and the client code for a Next.js App Router app:
-
-<!-- pages 20-99 -->

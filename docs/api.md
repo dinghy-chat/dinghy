@@ -1,6 +1,53 @@
 # API
 
-Dinghy's widget and operator app use the same HTTP API that you can build on, for example a custom widget, a bot or an integration. Every install serves its full description as OpenAPI 3.1 at `/v1/openapi.json`, such as `https://chat.example.com/v1/openapi.json`. The same file is in the repository at [`apps/server/openapi.json`](../apps/server/openapi.json).
+Start with [authentication](#two-apis-and-the-ways-to-sign-in), [error codes](#errors) or the [method index](#method-index). Every install serves the full OpenAPI 3.1 document at `/v1/openapi.json`. The [repository copy](../apps/server/openapi.json) lists all paths, request bodies and responses.
+
+## Method index
+
+Common calls by task. Jump to [widget](#widget-methods), [inbox](#inbox-methods), [workspace](#workspace-methods) or [integrations](#integration-methods). Replace each value in braces with its actual ID or key.
+
+### Widget methods
+
+Start each path with `/v1/widget/{key}`. For example, the visitor's first request for a browser token goes to `POST /v1/widget/{key}/visitors`.
+
+- [`GET /appearance`](#the-widgets-look) and [`POST /visitors`](#two-apis-and-the-ways-to-sign-in)
+- [`GET /messages`](#read-message-history), [`POST /messages`](#sending-without-duplicates), [`POST /uploads`](#images-and-files) and [`GET /stream`](#live-updates)
+- [`POST /beat`, `POST /page`, `POST /context` and `POST /typing`](#visitors)
+- [`GET /outbound-messages`](#the-widgets-part) and [`POST /campaigns/{id}/show`](#campaigns)
+
+### Inbox methods
+
+Start each path with `/v1/operator/workspaces/{workspaceId}`. See [API keys](#api-keys) for a complete request and the actions each key can take.
+
+- [`GET /conversations` and `GET /conversations/search`](#visitors), [`GET /stream`](#live-updates)
+- [`POST /conversations/bulk`](#bulk-actions) and [`GET /saved-replies`](#saved-replies)
+- [`PATCH /conversations/{conversationId}`](#close-reopen-and-snooze) to close, reopen or snooze
+
+For a single conversation, append these paths to `/v1/operator/workspaces/{workspaceId}/conversations/{conversationId}`.
+
+- [`GET /messages`](#read-message-history) for history, [`POST /messages`](#sending-without-duplicates) for a reply or [private note](#notes), [`POST /uploads`](#images-and-files) for a file
+- [`PATCH /messages/{messageId}` and `DELETE /messages/{messageId}`](#quotes-edits-and-deletes)
+- [`PUT /labels/{labelId}` and `DELETE /labels/{labelId}`](#labels)
+- [`GET /drafts`](#reply-modes-and-drafts), [`POST /drafts/{draftId}/change-requests`](#ask-to-change) and [`POST /handoff`](#handoff)
+
+### Workspace methods
+
+Start each path with `/v1/operator/workspaces/{workspaceId}`.
+
+- [`GET /install/snippet`, `POST /sites` and `GET /install/check`](#install-and-test-visitors)
+- [`GET /widget` and `PUT /widget`](#the-widgets-look), [`PUT /business-hours`](#business-hours)
+- [`GET /contacts` and `GET /analytics`](#visitors), [`POST /imports/check` and `POST /imports`](#imports-from-another-chat-tool)
+- [`PUT /contacts/by-user/{userId}` and `POST /outbound-messages`](#outbound-messages-and-contacts)
+- [`POST /campaigns`, `PUT /campaigns/by-key/{key}` and `POST /track`](#campaigns)
+- [`POST /api-keys`](#api-keys), [`POST /webhooks`](#webhooks) and [`PUT /bots-paused`](#pause-all-bots)
+
+### Integration methods
+
+These are full paths.
+
+- [`POST /v1/oauth/register`](#clients), [`POST /v1/oauth/token` and `POST /v1/oauth/revoke`](#tokens)
+- [`GET /v1/events`](#events-for-api-keys) and [`POST /v1/mcp`](#mcp)
+- [`POST /v1/inbound-email`](#replies-by-email) and [`POST /v1/inbound-email/shipmail`](#through-shipmail)
 
 ## Versions
 
@@ -75,11 +122,24 @@ The worker sends the warnings, and the 72 hours count from the first one, so `co
 
 ## Sending without duplicates
 
-A message, an image or a file carries a `clientId` that the client makes, such as `m_4f9a2c`. A retry with the same `clientId` returns the first message and creates nothing, so a client can retry a send after any network error.
+Send text with `POST /v1/widget/{key}/messages` as a visitor or `POST /v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/messages` as the team. Both take a JSON body like this one.
+
+```json
+{ "clientId": "m_4f9a2c", "body": "Can you help me with my order?" }
+```
+
+Generate a fresh `clientId` for each message, image or file. If the network fails, retry with the same ID. Dinghy returns the original message. A bot using [draft mode](#reply-modes-and-drafts) gets a draft for review.
 
 A widget send also answers `conversationStarted`: true when that message started a new conversation. A retry of that message answers true too. A visitor who has no open conversation but a closed one writes into their newest closed one: the send reopens it, with its assignee, and answers false. Its status line and `conversation.reopened` event come before the message, with the visitor as the author. Only a visitor's first message starts a conversation.
 
 The widget's send also takes `outboundIds`, up to 5 IDs of [outbound messages](#outbound-messages-and-contacts) that the visitor read and this message answers, and `button`, `{ outboundMessageId, index }`, for a value button the visitor chose, by its place from 0. The outbound messages go in the conversation first, in the order the visitor read them, then the message, whose `body` becomes the button's label. An outbound message that is not this visitor's, was cancelled or expired, or was not read, is left out, and the message still goes in. `pageCampaign`, `{ id, button? }`, answers a [page campaign](campaigns.md#page)'s card: the campaign's message goes in the conversation first, then the visitor's.
+
+### Read message history
+
+- In the widget, use `GET /v1/widget/{key}/messages`. Pass the returned `cursor` as `after` to read later changes. An edit or deletion returns the same message ID again. Replace that message and keep sorting by `seq`.
+- In the inbox, use `GET /v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/messages?before=end` for the newest page. While `hasMore` is true, use the first message's `seq` as `before` to read the previous page.
+
+For new messages as they arrive, [open a stream](#live-updates).
 
 ### Close, reopen and snooze
 

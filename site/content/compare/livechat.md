@@ -3,7 +3,7 @@ title: LiveChat alternative with one flat price: Dinghy vs LiveChat
 nav: Dinghy vs LiveChat
 description: LiveChat costs $19 to $25 per seat a month and keeps 60 days of history on Essential. Dinghy Cloud is $9 a month for up to 5 people.
 date: 2026-11-09
-updated: 2026-11-22
+updated: 2026-12-12
 priceChecked: 2026-11-22
 order: 7
 card: Per seat with 60 days of history, or flat
@@ -12,7 +12,9 @@ stat: $19 to $25/seat
 
 # Dinghy vs LiveChat
 
-LiveChat.com now lists these plans under the Text brand. But it's per seat, so the bill goes up every time someone joins support. Dinghy is a smaller chat with one flat price.
+LiveChat sells its plans under the **Text** name. Essential keeps 60 days of chat history. If a customer returns in September about a chat from June, your team can’t look up that conversation on Essential.
+
+Dinghy Cloud keeps chat text while you subscribe. It keeps uploaded files and images for 12 months.
 
 ## Which one fits
 
@@ -20,7 +22,7 @@ Use LiveChat if you need its integrations, reports, routing and AI, and can pay 
 
 ## Price for a small team
 
-| | Dinghy Cloud | Text Essential (LiveChat) |
+| | Dinghy Cloud | Essential |
 |---|---|---|
 | 1 person | $9 a month | $19 to $25 a month |
 | 3 people | $9 a month | $57 to $75 a month |
@@ -31,7 +33,7 @@ Use LiveChat if you need its integrations, reports, routing and AI, and can pay 
 | Self-hosting | Free, open source | Not possible |
 | Free trial | None | 14 days, no card |
 
-LiveChat prices are from [the current Text pricing page on LiveChat.com](https://www.livechat.com/pricing/). The lower number is per seat billed yearly, the higher one billed monthly. [All the prices side by side](/compare/).
+LiveChat prices are from [LiveChat’s pricing page](https://www.livechat.com/pricing/). The lower number is per seat billed yearly, the higher one billed monthly. [All the prices side by side](/compare/).
 
 ## What LiveChat does that Dinghy doesn't
 
@@ -46,7 +48,7 @@ For ten or twenty people, check LiveChat's reports, routing and integrations.
 
 Dinghy Cloud is $9 a month for the workspace, up to 5 people. Your third or fifth person costs nothing. And your history doesn't stop at 60 days.
 
-Dinghy has no AI of its own. Every answer comes from someone on your team, unless you connect your own agent through MCP or the API. Even then, by default its replies wait as drafts for a person to send. You pay at signup and can cancel anytime.
+Dinghy has no AI of its own. Every answer comes from someone on your team, unless you connect your own agent through MCP or the API. Even then, by default its replies wait as drafts for a person to send. You pay when you create the workspace and can cancel anytime.
 
 ## Moving over
 

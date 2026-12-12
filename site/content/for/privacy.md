@@ -1,16 +1,21 @@
 ---
 title: Privacy-friendly live chat you can self-host | Dinghy
 nav: Privacy
-description: What Dinghy's chat widget loads and stores, what the server keeps, and what stays on your server when you self-host. Facts, not legal advice.
+description: Compare the data stored by the chat widget, Dinghy Cloud, the Dinghy website and a self-hosted server.
 date: 2026-11-09
-updated: 2026-11-22
+updated: 2026-12-12
 order: 6
-card: What the widget stores, and what the server keeps
+card: Check where chat data goes and how long each copy stays.
 ---
 
 # Privacy-friendly live chat
 
-When you self-host Dinghy, you choose where to store chats, files and contact records. There's no telemetry and no license check. The widget loads only from your Dinghy address, sets no cookies, and stores nothing in the browser until a visitor uses the chat.
+| Where | What gets stored | How long |
+|---|---|---|
+| [Embedded widget](#what-the-widget-stores-in-the-browser) | A browser token lets a visitor return to a conversation. The widget sets no cookies. | After a year without a visit, the browser starts a new chat. [Site totals](#what-site-analytics-counts) stay on the server for 182 days. |
+| [Dinghy Cloud](#dinghy-cloud) | We store conversations and attachments for the workspace. | Messages stay during the subscription. Files stay for 12 months. See [retention after cancellation](/privacy#retention). |
+| [Dinghy website and app](/privacy#site-analytics) | PostHog uses a cookie and browser ID for analytics and session replay. The embedded widget does not include PostHog. | Our policy gives no fixed replay period. [Ask about your data](/privacy#rights). |
+| [Self-hosted server](#self-hosting-keeps-the-data-with-you) | You choose where to store [messages, contacts and files](#what-the-server-keeps). | Local backups keep the newest 7 copies. Set a separate [retention rule for off-site backups](/docs/self-hosting#backups). |
 
 ## What the widget loads
 
@@ -56,7 +61,7 @@ Dinghy has no AI of its own and sends nothing to an AI service. If you connect y
 
 Two parts are optional, and both go to services you choose. Email needs a mail server, for sign-in links, reply emails and [transcripts](/blog/live-chat-transcripts). S3 storage is for images, files and backups. Leave both off and Dinghy still works, all on one server.
 
-Phone alerts for your team use web push, which goes through the push service of the operator's browser, like Apple's or Google's. The standard encrypts the payload, so the push service can't read it.
+Browser alerts for your team use web push, which goes through the push service of the operator's browser, like Apple's or Google's. The standard encrypts the payload, so the push service can't read it.
 
 The [self-hosting guide](/docs/self-hosting) has the install. The [architecture page](/docs/architecture) explains how workspaces are kept apart in the database.
 

@@ -1,0 +1,493 @@
+/* Visuals on the navy panel */
+.tool-visual {
+  display: grid;
+  gap: 16px;
+}
+
+.tool-visual:empty {
+  display: none;
+}
+
+.viz-caption {
+  color: var(--tool-quiet);
+  font-size: 14.5px;
+}
+
+.viz-caption.is-lead {
+  margin-bottom: -4px;
+  color: #fff;
+  font-size: 15.5px;
+  font-weight: 600;
+}
+
+.viz-split,
+.viz-stack {
+  display: flex;
+  gap: 3px;
+  height: 20px;
+}
+
+.viz-split i,
+.viz-stack i {
+  flex: 0 1 auto;
+  min-width: 0;
+  border-radius: 6px;
+  transition: width .4s var(--tool-ease);
+}
+
+.viz-split i {
+  width: var(--share);
+}
+
+.viz-split .is-poor {
+  background: var(--tool-poor);
+}
+
+.viz-split .is-fair {
+  background: var(--tool-fair);
+}
+
+.viz-split .is-good {
+  background: var(--tool-good);
+}
+
+.viz-scale {
+  position: relative;
+  padding-top: 30px;
+}
+
+.viz-ends {
+  position: absolute;
+  inset: 0 0 auto;
+  display: flex;
+  justify-content: space-between;
+  color: var(--tool-quiet);
+  font-size: 12.5px;
+}
+
+.viz-track {
+  position: relative;
+  display: block;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--tool-track);
+}
+
+.viz-fill {
+  position: absolute;
+  inset-block: 0;
+  left: var(--from, 0%);
+  width: var(--size, 0%);
+  border-radius: 4px;
+  background: var(--tone, var(--tool-info));
+  transition: left .4s var(--tool-ease), width .4s var(--tool-ease);
+}
+
+.viz-tick {
+  position: absolute;
+  inset-block: -5px;
+  left: var(--at);
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: #fff;
+}
+
+.viz-tick.is-soft {
+  background: rgb(255 255 255 / .45);
+}
+
+.viz-pin {
+  position: absolute;
+  bottom: 3px;
+  left: var(--at, 50%);
+  width: 42px;
+  height: 42px;
+  translate: -50% 0;
+  transition: left .5s cubic-bezier(.3, 1.35, .5, 1);
+}
+
+.viz-labels {
+  position: relative;
+  height: 16px;
+  margin-top: 9px;
+  color: var(--tool-quiet);
+  font-size: 12.5px;
+  line-height: 16px;
+}
+
+.viz-labels.is-above {
+  margin: 0 0 9px;
+}
+
+.viz-labels span {
+  position: absolute;
+  left: var(--at);
+  translate: -50% 0;
+  white-space: nowrap;
+}
+
+.viz-labels .is-before {
+  padding-right: 5px;
+  translate: -100% 0;
+}
+
+.viz-labels .is-after {
+  padding-left: 5px;
+  translate: 0;
+}
+
+.viz-labels .is-after:first-child {
+  padding-left: 0;
+}
+
+.viz-labels .is-before:last-child {
+  padding-right: 0;
+}
+
+/* Boats: on chat in yellow, the ones that cover shrinkage drawn in outline. */
+.viz-pin svg,
+.viz-fleet svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.viz-pin .sail,
+.viz-fleet .sail {
+  fill: var(--yellow);
+}
+
+.viz-pin .hull,
+.viz-fleet .hull {
+  fill: #fff;
+}
+
+.viz-fleet {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 4px;
+  min-height: 34px;
+}
+
+.viz-fleet span {
+  width: 34px;
+  height: 34px;
+  animation: viz-sail-in .35s var(--tool-ease) both;
+}
+
+.viz-fleet .is-cover path {
+  fill: none;
+  stroke: rgb(255 255 255 / .55);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+}
+
+@keyframes viz-sail-in {
+  from {
+    opacity: 0;
+    translate: -10px 0;
+  }
+}
+
+.viz-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  color: var(--tool-ink);
+  font-size: 14.5px;
+}
+
+.viz-legend span:empty {
+  display: none;
+}
+
+.viz-legend .is-on::before,
+.viz-legend .is-cover::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 7px;
+  border-radius: 3px;
+  background: var(--yellow);
+}
+
+.viz-legend .is-cover::before {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / .6);
+}
+
+.viz-meter {
+  margin-top: 4px;
+}
+
+/* CSAT: one face for every five percent. */
+.viz-faces {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 6px;
+  max-width: 400px;
+}
+
+.viz-face svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.viz-face .head {
+  fill: none;
+  stroke: rgb(255 255 255 / .4);
+  stroke-width: 1.5;
+  transition: fill .25s, stroke .25s;
+}
+
+.viz-face .eye {
+  fill: rgb(255 255 255 / .4);
+}
+
+.viz-face .smile,
+.viz-face .flat {
+  fill: none;
+  stroke: rgb(255 255 255 / .4);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+.viz-face .smile,
+.viz-face.is-happy .flat {
+  display: none;
+}
+
+.viz-face.is-happy .smile {
+  display: inline;
+  stroke: var(--navy);
+}
+
+.viz-face.is-happy .head {
+  fill: var(--yellow);
+  stroke: var(--yellow);
+}
+
+.viz-face.is-happy .eye {
+  fill: var(--navy);
+}
+
+/* AHT: chat and wrap-up on a time axis, under the range the benchmarks give for chat. */
+.viz-stack {
+  position: relative;
+}
+
+.viz-stack i {
+  width: var(--size);
+}
+
+.viz-stack .is-chat {
+  background: var(--tool-chat);
+}
+
+.viz-stack .is-wrap {
+  background: var(--tool-wrap);
+}
+
+.viz-band-row {
+  position: relative;
+  height: 34px;
+  margin-bottom: -10px;
+}
+
+.viz-band {
+  position: absolute;
+  bottom: 0;
+  left: var(--from);
+  width: var(--size);
+  height: 10px;
+  border: 1.5px solid rgb(255 255 255 / .55);
+  border-bottom: 0;
+  border-radius: 4px 4px 0 0;
+}
+
+.viz-band span {
+  position: absolute;
+  right: 0;
+  bottom: 14px;
+  color: var(--tool-quiet);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+/* Uptime: a bar for each period on a log scale. */
+.viz-ruler {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+}
+
+.viz-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 12px;
+  align-items: baseline;
+}
+
+.viz-row dt {
+  color: var(--tool-quiet);
+  font-size: 14.5px;
+}
+
+.viz-row dd {
+  display: contents;
+}
+
+.viz-row b {
+  color: #fff;
+  font: 650 17px/1.2 var(--display);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.viz-row .viz-track {
+  grid-column: 1 / -1;
+}
+
+.viz-row.is-hero .viz-fill {
+  --tone: var(--yellow);
+}
+
+.viz-grid {
+  position: absolute;
+  inset-block: 0;
+  left: var(--at);
+  width: 1.5px;
+  background: rgb(255 255 255 / .16);
+}
+
+/* Downtime: the SLAs an outage meets and misses. */
+.viz-ladder {
+  display: grid;
+  gap: 2px;
+}
+
+.viz-rung {
+  display: grid;
+  grid-template-columns: 26px 76px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 12px 0 8px;
+  border-radius: 10px;
+  color: var(--tool-quiet);
+  font-size: 15px;
+}
+
+.viz-rung b {
+  color: var(--tool-ink);
+  font: 650 16px/1.2 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+
+.viz-rung.is-met {
+  background: rgb(61 220 151 / .1);
+  color: var(--tool-ink);
+}
+
+.viz-rung.is-met b {
+  color: #fff;
+}
+
+.viz-rung-icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgb(255 107 95 / .2);
+  color: var(--tool-poor);
+}
+
+.viz-rung.is-met .viz-rung-icon {
+  background: var(--tool-good);
+  color: var(--navy);
+}
+
+.viz-rung-icon svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Link generators: text fields, and the link they make as code on the navy panel. */
+.tool-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.tool-pair.is-phone {
+  grid-template-columns: minmax(0, 5fr) minmax(0, 9fr);
+}
+
+.tool-input.is-text input,
+.tool-input textarea {
+  font: 500 17px/1.4 var(--body);
+  letter-spacing: 0;
+}
+
+.tool-input:has(textarea) {
+  align-items: stretch;
+}
+
+.tool-input textarea {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 132px;
+  padding: 10px;
+  border: 0;
+  background: transparent;
+  color: var(--navy);
+  resize: vertical;
+}
+
+.tool-input textarea:focus {
+  outline: none;
+}
+
+.tool-unit.is-before {
+  padding: 0 0 0 10px;
+  font: 650 20px/1 var(--body);
+}
+
+.tool-unit.is-before + input {
+  padding-left: 2px;
+}
+
+.tool-code {
+  max-height: 15.5em;
+  margin: 0;
+  overflow: auto;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: rgb(255 255 255 / .07);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .14);
+  color: #fff;
+  font: 500 14.5px/1.55 var(--mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tool-code.is-hero {
+  font-size: 16.5px;
+  font-weight: 600;
+}
+
+.tool-pane.is-invalid .tool-code {
+  opacity: .3;
+}
+/* End of free tools */

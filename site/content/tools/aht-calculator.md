@@ -3,19 +3,20 @@ title: AHT calculator: average handle time for chat and calls
 nav: AHT calculator
 description: Free average handle time calculator. Add chat or talk time and wrap-up time, divide by conversations, and get your AHT, with the formula and an example.
 date: 2026-11-27
-updated: 2026-11-27
+updated: 2026-12-12
 order: 5
-card: Chat time plus wrap-up time, divided by conversations
+card: How long does each chat or call take?
 image: aht-calculator
 ---
 
 # AHT calculator
 
-Average handle time, or AHT, is how long a conversation keeps someone on your team busy, from the moment they pick it up to the last note after it. Add up the chat time and the wrap-up time, then divide by the number of conversations.
+Enter the totals for the same period. Average handle time includes the time you spend on notes and follow-up.
 
 <div class="tool">
 <div class="tool-pane" data-tool="aht">
 <div class="tool-inputs">
+<p class="tool-quick" aria-hidden="true">Handle time <b data-out="ahtText">10 min</b></p>
 <p class="tool-kicker">Your totals for one period</p>
 <div class="tool-field"><label class="tool-label" for="aht-chat" data-swatch="chat"><b>Chat or call time</b><span>Total. For calls, include hold time</span></label><div class="tool-input"><input id="aht-chat" type="number" name="chat" value="1200" min="0" step="any" inputmode="decimal"><span class="tool-unit">min</span></div></div>
 <div class="tool-field"><label class="tool-label" for="aht-wrap" data-swatch="wrap"><b>Wrap-up time</b><span>Notes and follow-up, total</span></label><div class="tool-input"><input id="aht-wrap" type="number" name="wrapUp" value="300" min="0" step="any" inputmode="decimal"><span class="tool-unit">min</span></div></div>
@@ -26,7 +27,7 @@ Average handle time, or AHT, is how long a conversation keeps someone on your te
 <div class="tool-live" aria-live="polite">
 <p class="tool-kicker">Average handle time</p>
 <p class="tool-big" data-out="aht">10<small>min</small></p>
-<p class="tool-verdict" data-verdict data-tone="info">Your chats are shorter than the 8 min 25 s average in LiveChat's report.</p>
+<p class="tool-verdict" data-verdict data-tone="info">Your average chat time is shorter than LiveChat's 8 min 25 s average. Both exclude wrap-up.</p>
 <p class="tool-error" data-error hidden>Enter at least one conversation, with no negative times.</p>
 </div>
 <div class="tool-visual" data-visual></div>
@@ -35,7 +36,7 @@ Average handle time, or AHT, is how long a conversation keeps someone on your te
 <div><dt data-swatch="wrap">Wrap-up</dt><dd data-out="wrapEach">2 min</dd></div>
 <div><dt>Per hour, one by one</dt><dd data-out="perHour">6</dd></div>
 </dl>
-<div class="tool-actions"><button type="button" class="tool-button" data-share="result">Copy result</button><button type="button" class="tool-button is-quiet" data-share="link">Copy link</button><a class="tool-button is-quiet" data-link href="/tools/staffing-calculator">Plan staff with this AHT</a><span class="visually-hidden" role="status" data-status></span></div>
+<div class="tool-actions"><button type="button" class="tool-button" data-share="result">Copy result</button><button type="button" class="tool-button is-quiet" data-share="link">Copy link</button><a class="tool-button is-quiet" data-link="/tools/staffing-calculator" href="/tools/staffing-calculator">Plan staff with this AHT</a><span class="visually-hidden" role="status" data-status></span></div>
 </div>
 </div>
 </div>

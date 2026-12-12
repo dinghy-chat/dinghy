@@ -3,7 +3,9 @@ title: Customer service phrases for live chat, with before and after
 nav: Customer service phrases
 description: Customer service phrases that work in live chat, the ones to drop, and before and after rewrites for a small team that answers chats itself.
 date: 2026-11-27
-updated: 2026-11-27
+updated: 2026-12-12
+topic: Run support
+related: /templates/canned-responses, /templates/customer-service-response-templates, /templates/refund-email-template
 order: 50
 card: What to say in chat, what to drop, and rewrites
 image: customer-service-phrases
@@ -11,11 +13,15 @@ image: customer-service-phrases
 
 # Customer service phrases for live chat
 
-The best customer service phrases in live chat are short, specific and sound like one person talking. The worst ones come from call-center scripts: "We apologize for any inconvenience", "Your satisfaction is our priority", "Is there anything else I can help you with today?" A visitor reads those as a sign that nobody's really there.
+**Before**
+> We apologize for the inconvenience. Your request is being processed.
 
-![Two speech bubbles between a harbor house and a sailboat, joined by a line of signal flags](/img/illustrations/customer-service-phrases.webp)
+**After**
+> I’m sorry the export failed. I’ll check the error and reply here by 3 p.m. today.
 
-Small teams have an advantage here. The visitor knows they might be talking to the founder. Write like it.
+One reply gives the customer a reason to wait. It names the problem, who will check it and when they will hear back.
+
+[Opening](#opening-the-chat) · [Details](#asking-for-details) · [Apologies](#saying-sorry) · [Refusals](#saying-no) · [Handoffs](#handing-off-to-a-teammate) · [Angry visitors](#angry-visitors) · [Closing](#closing-the-chat)
 
 ## The rules behind the phrases
 

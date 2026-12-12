@@ -1,6 +1,14 @@
 # Campaigns
 
-A campaign is a saved rule that sends [outbound messages](outbound-messages.md): who gets one, when, what it says, how it shows and how often. Support writes it in the operator app, or your code keeps it in your repository and applies it with the API. Each message a campaign makes is an outbound message, with the same statuses, webhooks and widget behavior, and the campaign counts its results per day.
+A campaign sends [outbound messages](outbound-messages.md) by a rule. Choose what starts the rule.
+
+| Trigger | Working example | Reference |
+|---|---|---|
+| A page visit | [Offer help after 20 seconds on the pricing page](#help-on-the-pricing-page-with-no-code) | [Page matching and delay](#page) |
+| A server event | [Follow up after an export finishes](#follow-up-after-an-export) | [Event trigger](#event) and [tracking calls](#server-events) |
+| A scheduled audience | [Contact trial users on one date](#reach-trial-users-once) | [Dates, repeats and time zones](#schedule) |
+
+For a single customer, [send one message](outbound-messages.md#send-one) instead. For a campaign, [test the draft](#in-the-operator-app) before you select **Go live**.
 
 A campaign is one JSON object. The operator app's editor, the API, MCP and `@dinghy-chat/sdk` all take the same shape, and **Copy as code** in the editor gives it back.
 
@@ -217,12 +225,16 @@ A message outside the business hours or the send window waits, with `statusReaso
 
 ## Variants and the control group
 
+To compare two versions of the DNS message, add the `variants` field below to the [campaign definition](#a-campaign).
+
 ```json
-"variants": [
-  { "key": "short", "weight": 45, "message": { "body": "Domain not verified yet. Want help?" } },
-  { "key": "long", "weight": 45 },
-  { "key": "control", "weight": 10, "control": true }
-]
+{
+  "variants": [
+    { "key": "short", "weight": 45, "message": { "body": "Domain not verified yet. Want help?" } },
+    { "key": "long", "weight": 45 },
+    { "key": "control", "weight": 10, "control": true }
+  ]
+}
 ```
 
 `variants` holds 2 to 5 variants, each with its own `key` and a `weight` from 1 to 100. A variant with a `message` sends it, and one without sends the campaign's own. At most one variant has `control: true`: its contacts get nothing, so the goal's results can compare those who got a message with those who did not.
@@ -461,6 +473,39 @@ curl -X POST https://chat.example.com/v1/operator/workspaces/WORKSPACE_ID/campai
 ```
 
 A rule of your own, such as "the third visit to the pricing page", belongs in your app: count it there, and send an [outbound message](outbound-messages.md#send-one) or a campaign from your code.
+
+### Follow up after an export
+
+Save this definition as a draft. [Start it](#status) before your server reports the first export. The event name must match the name in your [tracking call](#server-events).
+
+```json
+{
+  "key": "export-help",
+  "name": "Help after export",
+  "trigger": { "type": "event", "name": "export.finished", "delay": "10m" },
+  "message": { "body": "Did the export open correctly? I can help with the file." },
+  "presentation": { "startConversation": "on_reply", "show": "preview", "ifConversationOpen": "skip" }
+}
+```
+
+For the [sample event](#server-events), Dinghy schedules the message for user `42` after 10 minutes. An open conversation at send time skips it. The default [frequency](#rules) limits the offer to once per contact.
+
+### Reach trial users once
+
+Set the `plan` [contact attribute](outbound-messages.md#contacts) to `trial` for the people you want to reach. Replace the sample date with a future date and choose your time zone.
+
+```json
+{
+  "key": "trial-check-in",
+  "name": "Trial check-in",
+  "audience": { "field": "attributes.plan", "op": "eq", "value": "trial" },
+  "trigger": { "type": "schedule", "repeat": "once", "time": "09:00", "startDate": "2027-01-12", "timeZone": "Europe/Paris" },
+  "message": { "body": "What would you like to try before your trial ends?" },
+  "presentation": { "startConversation": "on_reply", "show": "badge", "ifConversationOpen": "hold" }
+}
+```
+
+Check the audience count in the editor. Go live before 09:00 on the chosen date. The worker checks the audience at the scheduled time. An open conversation holds the message until it closes.
 
 ### Text in the operator app, trigger in your code
 

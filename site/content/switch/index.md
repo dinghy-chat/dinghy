@@ -3,13 +3,17 @@ title: Switch from your live chat tool to Dinghy | Dinghy
 nav: All switching guides
 description: Find out what you can import from your live chat tool. Then replace your widget and test Dinghy on your site.
 date: 2026-12-03
-updated: 2026-12-03
+updated: 2026-12-12
 order: 0
 ---
 
 # Switch to Dinghy
 
 Use **Settings > Import** to bring data from your old chat tool before you replace its widget. Your tool’s guide lists what you can bring and what you need to set up by hand.
+
+## Find your old chat tool
+
+<!-- pages -->
 
 ## How to switch
 
@@ -32,7 +36,3 @@ Dinghy matches teammates by email when your tool provides it. Use **Invite** for
 ## Where your history appears
 
 Imported history is for your team. Look for a heading such as **Earlier conversations from Crisp** beside the chat or on the contact page. Imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with a tag such as **From Crisp**.
-
-## Find your old chat tool
-
-<!-- pages -->

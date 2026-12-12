@@ -1,6 +1,11 @@
 # Capacity measurements
 
-The target is 1,000 concurrent streams with the full stack under 4 GB.
+**Full install on a 4 GB server**. One Hetzner CX23 held 5,000 open streams at 20 messages and one 3.9 MB image per second. Peak memory was **539 MB**. Median delivery took 30 ms and 99% arrived within 628 ms. No sends failed and no uploads were refused in that step.
+
+- **Limits**. One workspace, no TLS, a stand-in push service and local storage. The test excluded email and S3. At 1,000 streams and 100 requested messages per second, delivery fell behind.
+- **Separate connections test**. The [20,000-stream run](#2026-11-05-a-real-cx23) included messages but excluded the worker and uploads. Use the [full install](#2026-11-06-the-full-install-on-a-real-cx23) for sizing.
+
+The original target was 1,000 concurrent streams with the full stack under 4 GB. Read [how we ran the test](https://dinghy.chat/blog/one-small-server) for the story behind the numbers.
 
 ## 2026-11-06: the full install on a real CX23
 
@@ -42,6 +47,8 @@ DOCKER_HOST=ssh://root@<server> CAPACITY_HOST=<server> \
 The nightly job runs `scripts/capacity-check.sh <image> 1000 20 60 1` on a GitHub runner. The services' limits total 4 GB. It fails if a send or an upload fails, a message or an alert is lost, or a service reaches its limit and is killed.
 
 ## 2026-11-05: a real CX23
+
+**Connections and messages only.** This run measured open streams and message delivery without background jobs or image processing.
 
 Postgres, Valkey and the web role ran on one Hetzner CX23 (2 shared vCPUs, 4 GB) in Falkenstein. A second CX23 in the same location generated the load, over the network with no TLS. All streams were in one workspace, and each message went to one stream, the sender's own. Each step sent messages for 60 seconds. Memory is the highest sum of the three services across samples taken every 3 seconds.
 

@@ -3,15 +3,17 @@ title: 5,000 live chats on a 4 GB server: our load test | Dinghy
 nav: One small server, 5,000 chats
 description: We load-tested the full Dinghy install on one Hetzner CX23 with 2 vCPUs and 4 GB. It held 5,000 open chats with uploads in 539 MB. Here's what broke first.
 date: 2026-11-08
-updated: 2026-11-27
+updated: 2026-12-12
+topic: Build and self-host
+related: /docs/measurements, /blog/self-host-live-chat, /blog/sse-behind-cloudflare
 order: 1
 card: 5,000 open chats on one small server, in 539 MB
 image: one-small-server
 ---
 
-# What one small server handled in our load test
+# 5,000 open chats on a 4 GB server
 
-We ran Dinghy on a 4 GB server and used another server to open chats, send messages and upload photos. Here’s what the test measured.
+With 5,000 chats open, we sent 20 messages and uploaded one large photo every second. Memory peaked at **539 MB**. We lost no messages. When we pushed harder, replies started to lag.
 
 ## How we set it up
 
@@ -59,4 +61,4 @@ scripts/capacity-check.sh ghcr.io/dinghy-chat/dinghy:0.60.1 1000 20 60 1
 
 The last four arguments specify open connections, messages per second, test seconds and uploads per second. The command prints a JSON record with peak memory, delivery times, failures and the alert backlog. We ran this version locally on Nov 27, 2026. It opened 1,000 connections, delivered all 1,195 messages and accepted all 59 uploads.
 
-For the original 5,000-connection workload, use `5000 20 60 1`. Run the load generator on a second machine to keep its resource use out of the server measurement. The [measurements page](/docs/measurements#2026-11-06-the-full-install-on-a-real-cx23) has the remote command, the original results and the test limits. Getting different results? [Email us](mailto:hello@dinghy.chat), I'd like to know.
+For the original 5,000-connection workload, use `5000 20 60 1`. Run the load generator on a second machine to keep its resource use out of the server measurement. The [measurements page](/docs/measurements#2026-11-06-the-full-install-on-a-real-cx23) has the remote command, the original results and the test limits. If your results differ, [tell me what you measured](mailto:hello@dinghy.chat).

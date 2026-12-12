@@ -3,10 +3,10 @@ title: Help Scout pricing in 2026: every plan and what 5 users pay
 nav: Help Scout pricing
 description: Help Scout has a free plan, then costs $25 to $90 per user a month, plus $0.75 per AI resolution. Every plan and what 1, 3 and 5 people pay.
 date: 2026-11-27
-updated: 2026-11-27
+updated: 2026-12-12
 priceChecked: 2026-11-27
 order: 44
-card: Free, Standard, Plus and Pro, and the AI resolution price
+card: Live chat starts on Standard. See what extra inboxes, Docs sites and AI cost.
 stat: Free, then $25/user
 ---
 
@@ -38,6 +38,14 @@ The free months make the first bill look small. If the AI resolves 300 conversat
 **Extra inboxes.** Each inbox past your plan's allowance is $10 a month on annual billing or $12 on monthly billing.
 
 **Extra docs sites.** Each extra knowledge base site is $20 a month on annual billing or $24 on monthly billing.
+
+For three people on Standard, a third inbox adds one inbox fee to the team bill. An extra Docs site adds a separate fee.
+
+| Three Standard users | Per month, annual billing | Monthly billing |
+|---|---|---|
+| Two included inboxes | $75 | $90 |
+| Three inboxes | $85 | $102 |
+| Three inboxes and one extra Docs site | $105 | $126 |
 
 **Pro's minimum.** Pro needs at least 10 users. At $75 a user, that's $750 a month even for a team of 5.
 

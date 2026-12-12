@@ -1,6 +1,28 @@
 # Architecture
 
-How Dinghy's parts fit together, for contributors and for anyone who reviews its security. The code layout is in [`CONTRIBUTING.md`](../CONTRIBUTING.md), and the HTTP API is in [the API page](api.md).
+A message takes this path from the visitor to the team.
+
+```text
+Visitor widget
+  | POST with a client ID
+  v
+Web process
+  | Save message + event in Postgres
+  | Signal via Valkey
+  v
+Web process serving the inbox
+  | Read new events from Postgres
+  | Send events over SSE
+  v
+Operator inbox
+```
+
+1. The [web process](#processes) accepts the [widget request](api.md#sending-without-duplicates) in the visitor's [workspace](#tenant-isolation).
+2. Postgres commits the [message and event](#messages-events-and-cursors) together. The same client ID makes a retry safe.
+3. [Valkey signals](#live-signals) that new events exist. The process serving the inbox reads them from Postgres. If a signal is lost, the inbox catches up from its cursor.
+4. The [worker](#the-workers-jobs) handles alerts separately. [Capacity measurements](measurements.md#2026-11-06-the-full-install-on-a-real-cx23) show delivery times with the worker running.
+
+See [the code layout](../CONTRIBUTING.md) and [HTTP API](api.md).
 
 ## Processes
 

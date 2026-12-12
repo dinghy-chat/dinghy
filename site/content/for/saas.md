@@ -3,14 +3,20 @@ title: Live chat for SaaS products | Dinghy
 nav: SaaS products
 description: Live chat for a SaaS app. See which signed-in user is asking, open it from your own Help menu, and pay $9 a month for up to 5 people.
 date: 2026-11-09
-updated: 2026-11-22
+updated: 2026-12-12
 order: 1
-card: Know which signed-in user is asking
+card: Answer a plan question with the signed-in customer’s details in view.
 ---
 
 # Live chat for SaaS products
 
-Tell the chat who's signed in. Your server signs a short token, and your team sees the user's email, their ID in your app and anything else you send, like their plan. Send a web address and it shows as a link, so one click opens the user in your admin. And you can open the chat from your own Help menu instead of a floating button. Dinghy Cloud costs $9 a month for up to 5 people.
+A signed-in customer asks, “Can I invite another teammate on my plan?”
+
+Your inbox shows **Ana Silva**, `ana@example.com` and **Pro**. Your app supplies these details. If your Pro plan includes team invitations, you can answer right away.
+
+> Yes, Ana. On Pro, open Team and choose Invite. Your teammate will get an email.
+
+To show these details, use the Next.js App Router example for [Clerk](/guides/identify-clerk), [Supabase](/guides/identify-supabase) or [Better Auth](/guides/identify-better-auth). Include the plan in the token's `attributes`.
 
 ## Know who is asking
 
@@ -21,13 +27,14 @@ With no setup, a visitor is anonymous, and their chat lives in that browser. Ins
 3. On the page, call `Dinghy.identify()` with a function that fetches that token. The widget calls it again when the token expires.
 4. Call `Dinghy.reset()` when the user signs out.
 
-Now the chat follows the user to every device they sign in on. A `name` claim becomes the conversation's title in the inbox, so you see a name like "Ana at Acme" in the inbox. The [Next.js guide](/guides/nextjs#show-who-is-chatting) has a full route handler and client component, and [Show who is chatting](/docs/add-to-your-site#show-who-is-chatting) lists every field the token takes. Any JWT library works, in any language.
+Now the chat follows the user to every device they sign in on. The `name` claim sets the conversation title to “Ana Silva”. The [Next.js guide](/guides/nextjs#show-who-is-chatting) has a full route handler and client component, and [Show who is chatting](/docs/add-to-your-site#show-who-is-chatting) lists every field the token takes. Any JWT library works, in any language.
 
 ## Open it from your Help menu
 
 Hide it with `data-launcher="hidden"` on the tag, and open the chat from your own menu:
 
 ```html
+<button id="help-chat">Chat with us <span id="help-badge"></span></button>
 <script>
   // Show unread replies on your own menu item.
   window.Dinghy = { q: [["on", "unread", (count) => {

@@ -3,7 +3,7 @@ title: Show signed-in Better Auth users in your live chat | Dinghy
 nav: Signed-in users: Better Auth
 description: Tell Dinghy which Better Auth user is chatting in a Next.js app. A route signs a token from auth.api.getSession(), a client component passes it on.
 date: 2026-11-09
-updated: 2026-11-22
+updated: 2026-12-12
 order: 22
 card: Show who's chatting with Better Auth
 logo: betterauth
@@ -13,7 +13,9 @@ logo: betterauth
 
 In Dinghy, your team sees the Better Auth user's email and name. Their chat follows them to every device they sign in on.
 
-A route signs a short token for the current user, a client component hands that token to the chat, and sign-out clears the chat in that browser.
+- **Server**. Add the secret to `.env.local` and sign tokens in [`app/api/dinghy-token/route.ts`](#1-sign-a-token-for-the-current-user).
+- **Browser**. Add [`lib/dinghy.ts` and `app/dinghy-identify.tsx`](#2-hand-the-token-to-the-chat). Render the component once in `app/layout.tsx`.
+- **Sign-out**. [Check what happens on a shared browser](#check-server-side-sign-out), especially if your server handles sign-out.
 
 ## What you need
 
@@ -131,8 +133,15 @@ export async function signOut() {
 }
 ```
 
-If you sign out on the server, call `dinghy("reset")` in the browser before you send that request.
-
 ## Good to know
 
 If you replace the signing secret in Dinghy, tokens signed with the old one stop working right away. Update `DINGHY_SIGNING_SECRET` at the same time. [Show who is chatting](/docs/add-to-your-site#show-who-is-chatting) has the full token rules, and what happens to a chat the visitor started before signing in. Different auth library? See the guides for [Clerk](/guides/identify-clerk) and [Supabase](/guides/identify-supabase).
+
+## Check server-side sign-out
+
+If the server handles sign-out, call `dinghy("reset")` in the browser **before** sending the sign-out request. A redirect can unload the component before it sees the session end.
+
+1. Sign in with a test account and send a message.
+2. Sign out through your app's usual button.
+3. In the same browser, open the chat as a visitor or sign in with another test account.
+4. Check that the first account's message is gone from that browser's chat.

@@ -3,21 +3,22 @@ title: Uptime calculator: SLA downtime per day, month and year
 nav: Uptime and SLA calculator
 description: Free uptime and SLA calculator. Turn 99.9% into allowed downtime per day, week, month and year, or turn minutes of downtime back into an uptime percent.
 date: 2026-11-27
-updated: 2026-11-27
+updated: 2026-12-12
 order: 4
-card: 99.9% is about 43 minutes a month. Turn any SLA into downtime and back
+card: How much downtime does our SLA allow?
 image: uptime-calculator
 ---
 
 # Uptime and SLA calculator
 
-99.9% uptime allows about 1 minute 26 seconds of downtime a day, 43 minutes 50 seconds a month and 8 hours 46 minutes a year. Type any uptime percent below to see its downtime, or switch to downtime and enter an outage to see the percent it leaves you with.
+Choose an uptime target to see how long an outage can last. Choose Find uptime to check an outage against common SLAs.
 
 <div class="tool">
 <div class="tool-switch">
 <fieldset class="tool-modes"><legend class="visually-hidden">What to work out</legend><div class="tool-segments"><label><input type="radio" name="mode" value="uptime" checked>Find downtime</label><label><input type="radio" name="mode" value="downtime">Find uptime</label></div></fieldset>
 <div class="tool-pane" data-tool="uptime">
 <div class="tool-inputs">
+<p class="tool-quick" aria-hidden="true">Monthly downtime <b data-out="monthText">43 min 50 s</b></p>
 <div class="tool-field"><label class="tool-label" for="uptime-percent"><b>Uptime</b><span>Such as 99.9 or 99.95</span></label><div class="tool-input"><input id="uptime-percent" type="number" name="uptime" value="99.9" min="0" max="100" step="any" inputmode="decimal"><span class="tool-unit">%</span></div></div>
 <div class="tool-chips" role="group" aria-label="Common SLAs"><button type="button" class="tool-chip" data-preset="uptime" value="99">99%</button><button type="button" class="tool-chip" data-preset="uptime" value="99.5">99.5%</button><button type="button" class="tool-chip" data-preset="uptime" value="99.9">99.9%</button><button type="button" class="tool-chip" data-preset="uptime" value="99.95">99.95%</button><button type="button" class="tool-chip" data-preset="uptime" value="99.99">99.99%</button><button type="button" class="tool-chip" data-preset="uptime" value="99.999">99.999%</button></div>
 <p class="tool-formula"><span class="tool-kicker">The math</span><span class="tool-sum"><span data-out="downShare">0.1%</span> of a 30.44 day month = <b data-out="monthText">43 min 50 s</b></span></p>
@@ -26,7 +27,7 @@ image: uptime-calculator
 <div class="tool-live" aria-live="polite">
 <p class="tool-kicker">Allowed downtime a month</p>
 <p class="tool-big" data-out="month">43<small>min</small>50<small>s</small></p>
-<p class="tool-verdict" data-verdict data-tone="info">What Google promise for one Compute Engine instance.</p>
+<p class="tool-verdict" data-verdict data-tone="info">What Google promises for one Compute Engine instance.</p>
 <p class="tool-error" data-error hidden>Enter a percent from 0 to 100.</p>
 </div>
 <div class="tool-visual" data-visual></div>
@@ -35,6 +36,7 @@ image: uptime-calculator
 </div>
 <div class="tool-pane" data-tool="downtime" hidden>
 <div class="tool-inputs">
+<p class="tool-quick" aria-hidden="true">Uptime <b data-out="uptime">99.8973%</b></p>
 <div class="tool-field" role="group" aria-labelledby="down-label"><p class="tool-label" id="down-label"><b>Downtime</b><span>Hours, minutes and seconds add up</span></p><div class="tool-trio"><div class="tool-input"><input id="down-hours" type="number" name="hours" value="0" min="0" step="any" inputmode="decimal" aria-label="Hours down"><span class="tool-unit">h</span></div><div class="tool-input"><input id="down-minutes" type="number" name="minutes" value="45" min="0" step="any" inputmode="decimal" aria-label="Minutes down"><span class="tool-unit">min</span></div><div class="tool-input"><input id="down-seconds" type="number" name="seconds" value="0" min="0" step="any" inputmode="decimal" aria-label="Seconds down"><span class="tool-unit">s</span></div></div></div>
 <fieldset class="tool-field"><legend class="tool-label"><b>Period</b><span>Month and year are averages</span></legend><div class="tool-segments"><label><input type="radio" name="period" value="day">Day</label><label><input type="radio" name="period" value="week">Week</label><label><input type="radio" name="period" value="month" checked>Month</label><label><input type="radio" name="period" value="year">Year</label></div></fieldset>
 <p class="tool-formula"><span class="tool-kicker">The math</span><span class="tool-sum">(<span data-out="periodSeconds">2,629,800</span> − <span data-out="downSeconds">2,700</span> s) ÷ <span data-out="periodSeconds">2,629,800</span> s = <b data-out="uptime">99.8973%</b></span></p>

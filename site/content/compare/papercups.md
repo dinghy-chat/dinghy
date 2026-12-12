@@ -3,7 +3,7 @@ title: Papercups alternatives for self-hosted live chat | Dinghy
 nav: Papercups alternatives
 description: Papercups is in maintenance mode. Compare two maintained options for your site: Chatwoot and Dinghy.
 date: 2026-11-09
-updated: 2026-11-22
+updated: 2026-12-12
 priceChecked: 2026-11-22
 order: 11
 card: Two maintained options for your site
@@ -12,7 +12,9 @@ stat: Maintenance mode
 
 # Papercups is in maintenance mode. What to use now
 
-Papercups was an open-source live chat written in Elixir. You could use the hosted version or run it yourself. It went into maintenance mode in January 2022, and the last code change on GitHub is from May 10, 2022.
+If your Papercups installation still works, you can keep running the MIT-licensed code. Decide who will maintain it and keep a PostgreSQL backup before you move.
+
+If you switch, export the archived conversations you need separately. The [Dinghy import](/switch/papercups) can bring contacts, labels and conversations the API still exposes. Check a conversation with notes and files before you turn off the old server.
 
 ## Where Papercups stands today
 
@@ -20,7 +22,7 @@ The [Papercups README](https://github.com/papercups-io/papercups) says it is in 
 
 ## Which one fits
 
-If you used Papercups for its Slack and Mattermost replies, email or SMS, look at Chatwoot. Chatwoot is still maintained and has a free cloud plan. If you used Papercups only for website chat, Dinghy does that and needs less to run.
+Choose Chatwoot if you want email, WhatsApp and website chat in one inbox. For website chat alone, compare Dinghy’s shared inbox and the server setup below. Check any Slack or Mattermost workflow separately before you move.
 
 ## What it costs now
 
@@ -30,7 +32,6 @@ If you used Papercups for its Slack and Mattermost replies, email or SMS, look a
 | Hosted, 1 person | $9 a month | $0 on Hacker, or $19 on Startups | No current plan verified |
 | Hosted, 3 people | $9 a month | $57 a month on Startups | No current plan verified |
 | Hosted, 5 people | $9 a month | $95 a month on Startups | No current plan verified |
-| Last code change | November 2026 | November 2026 | May 2022 |
 
 Chatwoot prices are from [Chatwoot’s pricing page](https://www.chatwoot.com/pricing/). The free Hacker plan has 2 agents, 500 conversations a month, live chat only, and 30 days of history. [All the prices side by side](/compare/).
 

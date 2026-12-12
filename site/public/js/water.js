@@ -84,6 +84,11 @@ export class Water {
     context.closePath();
     context.fillStyle = fill;
     context.fill();
+    // Swap the still scene only once all layers have pixels, even with reduced motion.
+    if (!this.hasDrawn && index === this.layers.length - 1) {
+      this.hasDrawn = true;
+      this.host.classList.add("is-drawn");
+    }
     if (!crest) return;
     context.beginPath();
     this.traceSurface(context, index, t, 0.5);
@@ -138,4 +143,32 @@ export class Water {
     this.back.globalAlpha = 1;
     return { surface, bob };
   }
+}
+
+export function drawSunPath(water, sunX, t) {
+  const { back } = water;
+  back.fillStyle = CREAM;
+  for (let i = 0; i < 7; i++) {
+    const y = water.surfaceY(sunX, 0, t) + 7 + i * 5.5;
+    if (y >= water.height) continue;
+    const width = (46 - i * 3) * (0.65 + 0.35 * Math.sin(t * 1.8 + i * 1.7));
+    back.globalAlpha = 0.75 - i * 0.08;
+    back.beginPath();
+    back.roundRect(sunX - width / 2 + Math.sin(t + i) * 8, y, width, 2.5, 2);
+    back.fill();
+  }
+  back.globalAlpha = 1;
+}
+
+export function drawShoreline(water, t) {
+  const { front, width, height } = water;
+  front.fillStyle = "#fff";
+  front.beginPath();
+  front.moveTo(-8, height);
+  for (let x = -8; x <= width + 8; x += 8) {
+    front.lineTo(x, height - 9 + 2.4 * Math.sin(x * 0.018 + t * 0.45));
+  }
+  front.lineTo(width + 8, height);
+  front.closePath();
+  front.fill();
 }

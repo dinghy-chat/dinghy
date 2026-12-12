@@ -10,8 +10,9 @@ dist/
 test-results/
 playwright-report/
 CLAUDE.local.md
-# Built from docs/*.md, site/content/ and site/llms.md by `bun run docs:build`. The Site workflow
+# Built from docs/*.md, site/content/, site/styles/ and site/llms.md by `bun run docs:build`. The Site workflow
 # builds them before it tests and deploys.
+site/public/css/site.css
 site/public/docs/
 site/public/for/
 site/public/compare/

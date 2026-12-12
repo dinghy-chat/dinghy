@@ -3,9 +3,9 @@ title: How to add live chat to a Wix site | Dinghy
 nav: Wix
 description: Add the Dinghy live chat to Wix with Custom Code in your site settings, on all pages at the end of the body. You need a connected domain.
 date: 2026-11-09
-updated: 2026-11-22
+updated: 2026-12-12
 order: 7
-card: Paste it in Custom Code
+card: Custom Code requires a published site, a connected domain and a Wix Premium plan.
 logo: wix
 ---
 
@@ -16,6 +16,8 @@ Wix runs your own scripts through Custom Code in the site settings. Add the Ding
 ## Before you start
 
 Wix [requires a published site with a connected domain](https://support.wix.com/en/article/wix-editor-embedding-custom-code-on-your-site) to run custom code. Connecting a domain needs a Wix Premium plan. So a free `wixsite.com` site can't have the chat.
+
+**Changing the primary domain?** Wix deletes your custom code when you switch. [Install the tag again](#paste-the-tag) and add the new domain to Allowed sites. Test the live site on its new address.
 
 ## Get your tag
 
@@ -49,7 +51,6 @@ No button? Open your browser's developer console. A script error or a blocked re
 
 ## Things to know
 
-- If you assign a different primary domain to your site, Wix deletes your custom code. Add the tag again, and add the new domain to Allowed sites.
 - Wix [added new security measures for custom code](https://support.wix.com/en/article/embedding-custom-code-on-your-site) in December 2025, and they can block some snippets. If the chat doesn't load and the console shows Wix blocking it, email `hello@dinghy.chat` with what it says.
 - Wix doesn't support problems with third-party code. Ask us, not Wix.
 

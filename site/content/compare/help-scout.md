@@ -3,7 +3,7 @@ title: Help Scout alternative for live chat: Dinghy vs Help Scout
 nav: Dinghy vs Help Scout
 description: Help Scout is a help desk with chat from $25 to $30 a user. Dinghy is only website chat: $9 a month for up to 5 people, or free to self-host.
 date: 2026-11-09
-updated: 2026-11-27
+updated: 2026-12-12
 priceChecked: 2026-11-27
 order: 8
 card: Email support, help articles and website chat
@@ -12,11 +12,11 @@ stat: $25/user
 
 # Dinghy vs Help Scout
 
-Help Scout is an email help desk first. Shared inboxes, a knowledge base, and a widget called Beacon that can do live chat. Dinghy only does website chat.
+Do visitors use Beacon to read your Docs? Keep Beacon for articles and [turn off its chat](/switch/help-scout) if you move live replies to Dinghy. If you only use Beacon for chat, replace the whole widget.
 
 ## Which one fits
 
-Use Help Scout if most of your support comes by email and you also need chat and docs. Dinghy is $9 a month for five people or fewer. Use it if you need chat on your site.
+Keep Help Scout if customers start conversations by emailing a shared address. Dinghy can follow up on a chat by email. For example, a visitor asks “Can I change my delivery date?”, leaves an email address and closes the tab. You reply “Would Friday work?” They answer “Yes, after noon” from their mail app. Their reply appears in the original chat.
 
 ## Price for a small team
 
@@ -45,7 +45,7 @@ If your customers mostly email you, use Help Scout.
 
 ## What Dinghy does differently
 
-A visitor clicks the chat button and your team answers from a shared inbox, with push alerts on their phones. If the visitor left and gave an email, your reply goes to their inbox, and their answer comes back into the same conversation. You get saved replies, notes, labels, files and business hours. You can connect your own AI agent too, and its replies wait as drafts for your team to send. The [widget loader](/live-chat-widget) is under 4 KB.
+A visitor clicks the chat button and your team answers from a shared inbox, with push alerts on their phones. You get saved replies, notes, labels, files and business hours. You can connect your own AI agent too, and its replies wait as drafts for your team to send. The [widget loader](/live-chat-widget) is under 4 KB.
 
 Dinghy Cloud costs $9 a month per workspace for up to five people.
 

@@ -3,15 +3,19 @@ title: How to add live chat to a Squarespace site | Dinghy
 nav: Squarespace
 description: Add the Dinghy live chat to Squarespace by pasting one tag in the footer field of Code Injection. Works on the Core, Plus and Advanced plans.
 date: 2026-11-09
-updated: 2026-11-22
+updated: 2026-12-12
 order: 6
-card: Paste it in Code Injection
+card: Code Injection requires Core, Plus, Advanced or an eligible older plan.
 logo: squarespace
 ---
 
 # Add live chat to Squarespace
 
-Squarespace's Code Injection panel has a footer field that goes before `</body>` on every page. Paste the Dinghy tag there and save.
+**Can you see Code Injection?** Open **Pages > Website tools > Code injection**.
+
+Squarespace includes [Code Injection](https://support.squarespace.com/hc/en-us/articles/205815908-Customize-parts-of-your-site-with-code-injection) on Core, Plus and Advanced and some older billing plans. If you don't see the panel, your plan doesn't have it.
+
+If you already pasted the tag but see no chat in the editor, [test the published site](#check-that-it-works).
 
 ## Get your tag
 
@@ -30,8 +34,6 @@ In Dinghy, open Settings > Install and add your domain under Allowed sites, like
 1. In Squarespace, open the Pages panel, then Website tools, then Code injection.
 2. Paste the tag in the Footer field.
 3. Click Save.
-
-Squarespace includes [Code Injection](https://support.squarespace.com/hc/en-us/articles/205815908-Customize-parts-of-your-site-with-code-injection) on Core, Plus and Advanced and some older billing plans. If you don't see the panel, your plan doesn't have it.
 
 ## Check that it works
 

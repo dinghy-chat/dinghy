@@ -3,7 +3,7 @@ title: Front pricing in 2026: every plan and what 5 seats pay
 nav: Front pricing
 description: Front costs $25 to $105 per seat a month on annual billing, plus AI add-ons. Every plan, the limits, and what 1, 3 and 5 people pay.
 date: 2026-11-27
-updated: 2026-11-27
+updated: 2026-12-12
 priceChecked: 2026-11-27
 order: 43
 card: Starter, Professional and Enterprise, and the AI add-ons
@@ -18,11 +18,11 @@ Prices are from [Front's pricing page](https://front.com/pricing), checked on No
 
 ## Every plan
 
-| Plan | Per seat a month, billed annually | Seat limit | What it adds |
+| Plan | Per seat a month, billed annually | Seats and channels | What it adds |
 |---|---|---|---|
-| Starter | $25 | Up to 10 | A shared inbox and tickets for one channel type, up to 10 automation rules, basic analytics, a knowledge base |
-| Professional | $65 | Up to 50 | Every channel type, macros and up to 20 rules, advanced analytics, up to 5 workspaces, SSO and SCIM |
-| Enterprise | $105 | None listed | AI routing and tagging, unlimited rules, a multilingual knowledge base, custom roles, Copilot, QA and CSAT included |
+| Starter | $25 | 1 to 10, one channel type (email, chat or SMS) | A shared inbox and tickets, up to 10 automation rules, basic analytics, a knowledge base |
+| Professional | $65 | 1 to 50, all channel types | Macros and up to 20 rules, advanced analytics, up to 5 workspaces, SSO and SCIM |
+| Enterprise | $105 | Ask sales for the minimum, all channel types | AI routing and tagging, unlimited rules, a multilingual knowledge base, custom roles, Copilot, QA and CSAT included |
 
 The Starter limit is the one to read twice. Starter gives you a single channel type, which means email, chat or SMS. If you want website chat and email in the same inbox, you need Professional, and the price goes from $25 to $65 a seat.
 
@@ -44,11 +44,11 @@ The free trial is 14 days of Professional, no card needed.
 
 | Seats | Starter | Starter with Copilot | Professional | Enterprise |
 |---|---|---|---|---|
-| 1 | $25 | $45 | $65 | $105 |
-| 3 | $75 | $135 | $195 | $315 |
-| 5 | $125 | $225 | $325 | $525 |
+| 1 | $25 | $45 | $65 | Ask sales about the minimum |
+| 3 | $75 | $135 | $195 | $315 if eligible |
+| 5 | $125 | $225 | $325 | $525 if eligible |
 
-Per month on annual billing. Starter and Professional can start at one seat, but Front's [licensing FAQ](https://help.front.com/en/articles/2178) sends Enterprise buyers to sales for the seat minimum, so read that column as seat price times people. Autopilot conversations and WhatsApp fees come on top.
+Per month on annual billing. Front’s [licensing FAQ](https://help.front.com/en/articles/2178), updated December 11, 2026, confirms a one-seat minimum for Starter and Professional. Front does not publish an Enterprise minimum. Confirm eligibility before budgeting for three or five seats. Autopilot conversations and WhatsApp fees come on top.
 
 ## Cheaper options for a shared inbox or chat
 

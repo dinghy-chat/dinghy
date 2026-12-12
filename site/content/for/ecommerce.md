@@ -3,24 +3,20 @@ title: Live chat for small online stores | Dinghy
 nav: Online stores
 description: Live chat for small Shopify and WooCommerce stores. Answer pre-sale questions from your phone, send photos both ways, and pay $9 a month flat.
 date: 2026-11-09
-updated: 2026-11-22
+updated: 2026-12-12
 order: 2
-card: Answer pre-sale questions from your phone
+card: Answer a product question with a photo and follow up by email.
 ---
 
 # Live chat for small online stores
 
-On a small store, most chats are pre-sale questions. Does it fit? When does it ship? Dinghy adds a chat button to your store, you and your customers can send photos and files, and your phone buzzes when someone writes. Dinghy Cloud is $9 a month for up to 5 people.
+1. **On the product page**. “Will this bag fit my 15-inch laptop?” [Add the chat to a Shopify storefront](/guides/shopify) so shoppers can ask beside the product.
+2. **In the chat**. Ask for the laptop's width. Send a [photo](#photos-and-files-both-ways) of the open bag with a tape measure across the sleeve.
+3. **By email**. The shopper leaves an email and closes the tab. When you reply with the inside measurements, the answer reaches their inbox. If they already bought the wrong size, use a [refund email template](/templates/refund-email-template) that matches your decision.
 
 ## Answer before they leave
 
-Someone asking "will this fit a 15 inch laptop?" is about to buy. The longer they wait, the more likely they close the tab.
-
-The Dinghy operator app is a web app you add to your phone's home screen, and it sends a push notification when a customer writes.
-
-1. Open your Dinghy address on your phone. On an iPhone, use Safari, select Share, then Add to Home Screen, and open Dinghy from there.
-2. Go to Settings > Notifications, turn on Browser notifications, and select Send a test.
-3. Do the same on every other phone or computer you answer from. Each device has its own setting.
+[Set up phone alerts](/docs/operator-guide#phone-notifications) on Android or in the web app. Send a test message from a product page. Tap the alert and check that it opens the right conversation.
 
 Phones sometimes delay or drop notifications, so don't rely on them alone. If a customer leaves before you answer, they can leave an email, and your reply goes to their inbox. They answer from their mail app and it comes back into the same conversation. On Dinghy Cloud, it's already set up. Self-hosted, you need a mail server, plus an inbound address for [replies by email](/docs/self-hosting#replies-by-email). The [operator guide](/docs/operator-guide#get-alerts) has the details.
 
@@ -32,7 +28,7 @@ Dinghy Cloud gives you 1 GB of files per workspace, images included, kept for 12
 
 ## Quick answers to the same questions
 
-Save your shipping times and return policy as saved replies. Type **/** in the reply box to insert one. If you'd rather not write them from scratch, start from these [canned responses](/templates/canned-responses), and use the [refund email templates](/templates/refund-email-template) when a refund needs a longer answer. Labels like `returns` or `sizing` sort the inbox, and Analytics counts them, next to your reply times and busiest hours. Business hours tell customers when you're back, and ask for their email when you're closed.
+Save your shipping times and return policy as saved replies. Type **/** in the reply box to insert one. Start with these [canned responses](/templates/canned-responses). Labels like `returns` or `sizing` sort the inbox, and Analytics counts them, next to your reply times and busiest hours. Business hours tell customers when you're back, and ask for their email when you're closed.
 
 ## Add it to your store
 

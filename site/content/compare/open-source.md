@@ -3,7 +3,7 @@ title: Best open-source live chat to self-host in 2026: 7 options | Dinghy
 nav: Open-source options
 description: The open-source live chats you can self-host in 2026, with their licenses, the server each one needs per its docs, and who it's for.
 date: 2026-11-09
-updated: 2026-12-11
+updated: 2026-12-12
 order: 1
 card: Seven self-hosted chats, their licenses and server needs
 stat: 7 projects
@@ -11,15 +11,21 @@ stat: 7 projects
 
 # Open-source live chat options in 2026
 
-I make Dinghy. I used each project’s deployment docs to compare what you’d need to run it yourself.
+Which channels must reach your team in the same inbox?
 
 ## Which one fits
 
-If you only want website chat, look at Dinghy or Live Helper Chat. If you want one inbox for chat, email, WhatsApp and more, go with Chatwoot. If you already run Zammad or Rocket.Chat, their chat widget may be enough. Papercups is in maintenance mode.
+- **Website chat.** Start with [Dinghy](#dinghy) for a shared inbox, [Live Helper Chat](#live-helper-chat) for voice or video, or [Tiledesk](#tiledesk) for a bot that hands off to a person.
+- **Several channels.** [Chatwoot](#chatwoot) combines website chat, email and WhatsApp. If your team already runs [Rocket.Chat](#rocketchat), check its live chat module.
+- **Ticketing.** [Zammad](#zammad) adds website chat to an email help desk. Its widget needs an available agent.
+
+Already running [Papercups](#papercups)? Check who can maintain it before expanding the installation.
+
+I make Dinghy. The table uses our measured server load for Dinghy and the other projects’ published requirements. A measured peak and a recommended server size answer different questions.
 
 ## At a glance
 
-| Project | License | What it is | Server needs, from its docs |
+| Project | License | What it is | Server requirements or test setup |
 |---|---|---|---|
 | Dinghy | AGPL 3.0, widget MIT, cloud billing source-available | Website chat and a shared inbox, with your own AI agent through MCP | Measured on 2 vCPUs and 4 GB, peak 539 MB |
 | Live Helper Chat | Apache 2.0 | Website chat with bots, voice, video and other channels | PHP 8.2, MySQL 5.7 or MariaDB. No memory figure given |

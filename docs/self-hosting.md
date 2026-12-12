@@ -1,6 +1,17 @@
 # Self-hosting Dinghy
 
-Dinghy runs on one small server with Docker. It needs no third-party account and no API key, has no license check and sends no telemetry. Email and S3 storage are optional.
+- On a **new server**, check [what you need](#what-you-need) and use the [quick install](#the-quick-way).
+- If **Docker is already installed**, [install by hand](#install-it-by-hand) or [use your own reverse proxy](#behind-your-own-reverse-proxy).
+- On a **running server**, [check backups](#backups), [restore a backup](#restore) or [upgrade Dinghy](#upgrading).
+
+## What you need
+
+- A Linux server. We measured a Hetzner CX23, with 2 vCPUs and 4 GB of memory. The full install used about 185 MB when idle and under 600 MB with 5,000 open streams, as [the measurements](measurements.md) show. We have not tested a smaller server.
+- For a real site, a domain with an A record that points at the server, and ports 80 and 443 open. A cloud firewall counts here. On Hetzner, for example, allow both ports in the server's firewall.
+
+The installer has run on Ubuntu 26.04. On a system without `apt`, it uses Docker's own install script.
+
+Email and S3 storage are optional. Dinghy has no license check and sends no telemetry.
 
 ## The quick way
 
@@ -34,16 +45,9 @@ This one line does the same on a new server:
 curl -fsSL https://raw.githubusercontent.com/dinghy-chat/dinghy/v0.78.0/install.sh | sudo bash
 ```
 
-## What you need
-
-- A Linux server. We measured a Hetzner CX23, with 2 vCPUs and 4 GB of memory. The full install used about 185 MB when idle and under 600 MB with 5,000 open streams, as [the measurements](measurements.md) show. We have not tested a smaller server.
-- For a real site, a domain with an A record that points at the server, and ports 80 and 443 open. A cloud firewall counts here. On Hetzner, for example, allow both ports in the server's firewall.
-
-The installer has run on Ubuntu 26.04. On a system without `apt`, it uses Docker's own install script.
-
 ## Install it by hand
 
-Use this if you already run Docker and want to see each step.
+Use this if you already run Docker. Open the Dinghy release directory that contains `compose.yaml` and `settings.example`.
 
 To try it on this machine:
 

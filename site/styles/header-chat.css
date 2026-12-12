@@ -1,0 +1,27 @@
+.header-chat {
+  position: relative;
+  padding: 0 4px;
+  min-height: 44px;
+  background: transparent;
+  border: 0;
+  color: var(--navy);
+  font: inherit;
+  cursor: pointer;
+}
+.header-chat.has-unread::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  right: 0;
+  width: 8px;
+  height: 8px;
+  background: #d72f25;
+  border-radius: 50%;
+}
+@media (max-width: 430px) {
+  .header-bar:has(.header-chat) .logo span { display: none; }
+}
+@media (max-width: 350px) {
+  .header-bar:has(.header-chat) { gap: 5px; padding-inline: 8px; }
+  .header-bar:has(.header-chat) .header-end { gap: 6px; }
+}

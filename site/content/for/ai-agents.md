@@ -1,16 +1,24 @@
 ---
 title: Live chat for your AI agent, with a person in the loop
 nav: AI agents
-description: Let Claude Code, Cursor or your own bot answer website chats through MCP or the API. Replies wait as drafts for a person by default. No AI fee.
+description: Decide which replies your own agent can send, which need approval and when a person takes over. You choose and pay for the model.
 date: 2026-11-14
-updated: 2026-11-22
+updated: 2026-12-12
 order: 7
-card: Your agent drafts, a person sends
+card: Choose when an agent can answer and when a person takes over.
 ---
 
 # Live chat for your own AI agent
 
-Dinghy doesn't have or sell its own AI. Your agent does the answering: Claude Code, Cursor, any MCP client, or a bot you wrote. It connects to Dinghy's MCP server at `/v1/mcp` or to the HTTP API. A new connection starts in **Drafts only**, so every reply waits for a person to send, edit or discard it. Dinghy Cloud is $9 a month for up to 5 people. No fee per AI answer.
+Dinghy fits a team that already runs an agent or wants to build one. You run the agent and pay your model provider, or host the model yourself. Dinghy Cloud costs $9 a month for up to 5 people and adds no charge per answer.
+
+| Visitor asks | Use | Who answers |
+|---|---|---|
+| “Does my plan include this?” | [Drafts only](#drafts-only-by-default), the default | A teammate checks the plan and sends, edits or discards the suggestion. |
+| “Where is the setup guide?” | [Send directly](#drafts-only-by-default) | With direct replies enabled, the agent can send the link under its own name. |
+| “Can you refund my order?” | [Hand off](#hand-off-to-people) | The agent leaves a private summary and alerts a person. The person handles the request. |
+
+If you need a provider to train and run the bot for you, [compare the alternatives](#when-dinghy-isnt-the-right-fit).
 
 ## Connect your agent
 

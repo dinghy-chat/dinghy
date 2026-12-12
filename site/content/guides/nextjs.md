@@ -3,17 +3,20 @@ title: How to add a live chat widget to a Next.js app | Dinghy
 nav: Next.js
 description: Add the Dinghy live chat to a Next.js app with next/script in the root layout. And how to show which signed-in user is chatting.
 date: 2026-11-08
-updated: 2026-11-27
-order: 4
-card: next/script in the root layout
+updated: 2026-12-12
+order: 9
+card: Use next/script in app/layout.tsx or pages/_app.tsx.
 logo: nextdotjs
 ---
 
 # Add a live chat widget to Next.js
 
-In Next.js, the chat goes in your root layout with the built-in `Script` component. It loads once and stays across page changes. Follow the steps for the App Router or Pages Router.
+[Get your tag](#get-your-tag), then follow the path for your router. Add the script once in the file that wraps every page.
 
-If your app has accounts, you can also [identify signed-in visitors](#show-who-is-chatting). Your server signs their identity so the same conversation follows them across devices.
+- [App Router](#app-router) uses `app/layout.tsx`.
+- [Pages Router](#pages-router) uses `pages/_app.tsx`.
+
+After the test, you can [identify signed-in visitors](#show-who-is-chatting).
 
 ## Get your tag
 
@@ -24,6 +27,8 @@ It's in the Dinghy operator app, under Settings > Install. You need two values f
 ```
 
 Add your site under Allowed sites in Settings > Install, like `https://www.example.com`. For local work, add `http://localhost:3000` too.
+
+Replace the example `src` and `data-key` in your chosen file with the values from your tag.
 
 ## App Router
 
@@ -50,6 +55,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 
 `lazyOnload` loads the script when the browser is idle. That's what the Next.js docs suggest for chat widgets. The `data-key` attribute goes straight through to the script tag.
 
+**Test the layout.** Open a page under the root layout. Send a chat and reply from your Dinghy inbox. Follow a link within that layout and check that the chat stays open. Skip to [signed-in users](#show-who-is-chatting) if you need them.
+
 ## Pages Router
 
 Same component, in `pages/_app.tsx`:
@@ -72,11 +79,13 @@ export default function App({ Component, pageProps }: AppProps) {
 }
 ```
 
+**Test the app.** Send a message from a page under `pages/`. Follow a Next.js link to another page while the chat is open. Reply from the inbox and check that the answer appears on the second page.
+
 ## Show who is chatting
 
 If your app has accounts, your server can tell Dinghy who the user is. Then their chat follows them across devices, and your team sees their name and email. You can add `attributes` too, like their plan. The [add to your site](/docs/add-to-your-site#show-who-is-chatting) page shows how.
 
-Your server signs a short token with the workspace's signing secret. It's in Settings > Install, under Identify signed-in users. Keep that secret on the server. Add this route handler with the `jose` package:
+Your server signs a short token with the workspace's signing secret. It's in Settings > Install, under Identify signed-in users. Keep that secret on the server. This example uses an App Router route handler and the `jose` package. With the Pages Router, use an API route for the same POST request.
 
 ```tsx
 // app/api/dinghy-token/route.ts

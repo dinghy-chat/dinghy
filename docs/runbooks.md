@@ -1,6 +1,8 @@
 # Runbooks
 
-What to do when the server breaks. Each part has what you see, how to confirm it and the fix. Run the commands in the folder with `compose.yaml`, which is `/opt/dinghy` after the install script.
+[Disk full](#the-disk-is-full) · [Postgres down](#postgres-is-down) · [Valkey down](#valkey-is-down) · [Mail missing](#mail-is-not-sent) · [Broken release](#a-release-does-not-work) · [Backup failed](#backups-fail)
+
+Run the commands in the directory with `compose.yaml`. The installer uses `/opt/dinghy`. For database and live update problems, [check the response from `/readyz`](troubleshooting.md#first-checks).
 
 ## The disk is full
 
@@ -19,7 +21,11 @@ docker compose run --rm --entrypoint du migrate -sh /data/backups /data/images
 1. Remove old Docker images, which each upgrade leaves behind: `docker image prune -a`. It keeps the images of running containers.
 2. If backups take the space, keep a copy elsewhere first, then remove the oldest ones. List them with `docker compose run --rm --entrypoint ls migrate /data/backups`, and remove one with `docker compose run --rm --entrypoint rm migrate /data/backups/<file>`.
 3. Logs rotate by themselves, at 30 MB per container. A container created before your `compose.yaml` had the `logging` setting keeps its old log until it is recreated: `docker compose up -d --force-recreate`.
-4. When there is room again, check that Postgres and the app are healthy with `docker compose ps`, then take a backup: `docker compose run --rm -T migrate chat backup`.
+4. When there is room again, run `docker compose ps`. Then take a backup with `docker compose run --rm -T migrate chat backup`.
+
+**Recovery check**
+
+Postgres and the app report healthy. The backup prints the path of a new file.
 
 For good, move images to S3 (see [Settings](self-hosting.md#settings)), or give the server a bigger disk.
 
@@ -41,6 +47,10 @@ docker compose logs --tail 50 postgres
 - The log names an older or newer data format: a release moved the Postgres major version. Run `scripts/upgrade-postgres.sh`, as [Upgrading Postgres](self-hosting.md#upgrading-postgres) explains.
 - The data is damaged: restore the newest backup, as [Restore](self-hosting.md#restore) explains.
 
+**Recovery check**
+
+`/readyz` returns HTTP 200 with `"postgres":"ok"`. Send a test message and check that it reaches the inbox.
+
 ## Valkey is down
 
 **What you see.** `/readyz` still answers 200, with `"valkey":"failed"`. Messages still save, because Postgres holds them, but live updates wait until a client reconnects, and the sign-in limits are off.
@@ -53,6 +63,10 @@ docker compose logs --tail 50 valkey
 ```
 
 **Fix it.** `docker compose up -d --wait`. Valkey holds no data worth keeping, so a restart loses nothing, and clients catch up from their last cursor.
+
+**Recovery check**
+
+Look for `"valkey":"ok"` in `/readyz`. HTTP 200 alone does not confirm recovery. A new message should reach the open inbox without a reload.
 
 ## Mail is not sent
 
@@ -75,6 +89,10 @@ The first command prints no value, because `SMTP_URL` holds a password.
 
 An alert email that failed is sent again later, so a fixed mail server delivers the backlog. An alert can arrive twice.
 
+**Recovery check**
+
+Request a new sign-in email. Confirm delivery in the recipient’s inbox and check the app logs for new mail errors.
+
 ## A release does not work
 
 **What you see.** The app does not start after an upgrade, or something that worked before is broken.
@@ -88,6 +106,10 @@ docker compose logs --tail 100 migrate app
 
 **Fix it.** Go back to the release you had, as [Going back](self-hosting.md#going-back) explains. Without a migration, nothing is lost. With one, you restore the backup that `chat migrate` took, and lose what was written since. Then email `hello@dinghy.chat` with the logs, after checking they hold no password.
 
+**Recovery check**
+
+Check that `docker compose ps` shows a healthy app. Repeat the operation that failed and [test chat in both directions](add-to-your-site.md#test-a-message-both-ways).
+
 ## Backups fail
 
 **What you see.** `journalctl -t dinghy-backup` shows `FAILED`, or your heartbeat monitor says a night had no backup.
@@ -95,3 +117,7 @@ docker compose logs --tail 100 migrate app
 **Confirm it.** Run one by hand and read the error: `docker compose run --rm -T migrate chat backup`.
 
 **Fix it.** A full disk is the usual cause: see [The disk is full](#the-disk-is-full). For an upload error, check the `BACKUP_S3_*` settings and that the key may write to the bucket.
+
+**Recovery check**
+
+Run the backup again. Look for `Wrote` and a new file path. If you use off-site storage, also look for `Uploaded an encrypted copy`. Check the [next nightly run](self-hosting.md#backups) to confirm the schedule works.

@@ -3,7 +3,7 @@ title: tawk.to alternative without the add-ons: Dinghy vs tawk.to
 nav: Dinghy vs tawk.to
 description: tawk.to is free, then sells add-ons such as AI Assist from $29 a month. Dinghy has no add-ons. Self-host free or $9 a month.
 date: 2026-11-08
-updated: 2026-11-22
+updated: 2026-12-12
 priceChecked: 2026-11-22
 order: 5
 card: Free with paid add-ons, or $9 flat with none
@@ -23,11 +23,12 @@ If $0 matters most, use tawk.to. If you want a chat you can host yourself, Dingh
 | | Dinghy Cloud | tawk.to |
 |---|---|---|
 | Base price | $9 a month for up to 5 people | Free |
+| Widget branding | “Live chat by Dinghy” on Cloud and self-hosted | tawk.to footer on Free. Removal costs $348 a year ($29 per month) or $39 month to month, per property |
 | AI answers | None built in. Bring your own agent, no AI fee | AI Assist, from $29 a month |
 | Hired chat agents | None | $1 an hour |
 | Self-hosting | Free, open source | Not possible |
 
-tawk.to prices are from [tawk.to’s pricing page](https://www.tawk.to/why-free/). [All the prices side by side](/compare/).
+See [tawk.to’s free plan](https://www.tawk.to/why-free/) and the [Remove Branding prices](https://help.tawk.to/article/purchasing-the-remove-branding-and-white-label-add-on), checked December 12, 2026. [All the prices side by side](/compare/).
 
 ## What tawk.to does that Dinghy doesn't
 

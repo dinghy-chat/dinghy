@@ -3,9 +3,9 @@ title: How to add live chat to a Framer site | Dinghy
 nav: Framer
 description: Add the Dinghy live chat to a Framer site with one script in Custom Code, at the end of the body, set to run once. Then publish and test it live.
 date: 2026-11-09
-updated: 2026-11-22
+updated: 2026-12-12
 order: 5
-card: Paste it in Custom Code
+card: Use Custom Code on your published site. A custom domain requires a paid plan.
 logo: framer
 ---
 
@@ -31,18 +31,20 @@ Framer documents [where and when custom code runs](https://www.framer.com/help/a
 
 1. Open your project in Framer and go to its settings.
 2. Open the Custom Code tab and add a script.
-3. Name it something you'll recognize, like "Dinghy chat".
-4. Set the position to the end of the body.
-5. Leave the page list empty, so it runs on the whole site.
-6. Set it to run once.
-7. Paste the tag and save.
-8. Publish the site.
+3. Paste your tag and use these settings.
 
-Running the script once keeps the same chat as people move between pages.
+| Setting | Example | Why |
+|---|---|---|
+| Name | Dinghy chat | Find it again when you change the tag. |
+| Position | End of the body | Place the tag before `</body>`. |
+| Pages | Leave empty | Include the whole site. |
+| Run | Once | Keep the same chat as visitors change pages. |
+
+Save the script and publish. The canvas preview skips custom code. Open the published address to see the button.
 
 ## Check that it works
 
-Framer doesn't load custom code in the canvas preview, so test the published site. Open it in a private window, click the chat button and send a test message. It shows up in your Dinghy inbox.
+Open your published site in a private window. Send a test message and check the Dinghy inbox. Follow a link to another page and check that the chat stays open.
 
 No button? Check you published after saving, then open the browser's developer console. If `loader.js` failed, the address in the tag is wrong or a Content Security Policy blocks it. If the button shows but every message says "Not sent", add the exact address you're on to Allowed sites, `www` included. [Troubleshooting](/docs/troubleshooting#the-chat-widget) has the usual causes.
 

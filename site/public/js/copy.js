@@ -1,7 +1,7 @@
 const RESET_MS = 2000;
 
 /** The text of a code block. The prompts are drawn by CSS, so they are not part of it. */
-const commandsIn = (block) => block.textContent;
+const commandsIn = (block) => block.textContent.trim();
 
 /** Selects the code, so a visitor can copy it by hand when the clipboard is refused. */
 function select(block) {
@@ -25,6 +25,7 @@ export function startCopyButtons() {
       try {
         await navigator.clipboard.writeText(commandsIn(block));
       } catch {
+        block.hidden = false;
         select(block);
         message = "Selected";
       }

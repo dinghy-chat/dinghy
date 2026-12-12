@@ -3,15 +3,15 @@ title: How to add live chat to a Webflow site | Dinghy
 nav: Webflow
 description: Add the Dinghy live chat to Webflow by pasting one tag in your site's footer code, then publish.
 date: 2026-11-08
-updated: 2026-11-22
+updated: 2026-12-12
 order: 3
-card: Paste it in the footer code
+card: Requires an active Site plan or a Core, Growth, Agency or Freelancer Workspace plan.
 logo: webflow
 ---
 
 # Add live chat to Webflow
 
-Webflow has a box for code that goes before `</body>` on every page. Paste the Dinghy tag there and publish.
+Webflow requires an active Site plan or a Core, Growth, Agency or Freelancer Workspace plan for [custom code](https://help.webflow.com/hc/en-us/articles/33961357265299-Custom-code-in-head-and-body-tags).
 
 ## Get your tag
 
@@ -23,7 +23,10 @@ It's in the Dinghy operator app, under Settings > Install:
 
 ## Add your site to Allowed sites
 
-In Dinghy, open Settings > Install and add your domain under Allowed sites, like `https://www.example.com`. If you want the chat on your `webflow.io` staging address too, add `https://your-site.webflow.io` as well.
+In **Settings > Install**, add each address you plan to publish under **Allowed sites**. Put one address on each line.
+
+- **Staging**. Add `https://your-site.webflow.io` to test before launch.
+- **Live site**. Add the address visitors use, such as `https://www.example.com`.
 
 ## Paste the tag
 
@@ -33,11 +36,9 @@ In Dinghy, open Settings > Install and add your domain under Allowed sites, like
 4. Save.
 5. Publish the site.
 
-Webflow requires an active Site plan or a Core, Growth, Agency or Freelancer Workspace plan for [custom code](https://help.webflow.com/hc/en-us/articles/33961357265299-Custom-code-in-head-and-body-tags).
-
 ## Check that it works
 
-Custom code doesn't run in the Designer preview, so test the published site. Open it in a private window, click the chat button and send a test message. It shows up in your Dinghy inbox.
+Open the published staging page in a private window. The Designer preview skips custom code. Send “Staging test” and check your Dinghy inbox. After you publish to the live domain, repeat the test there with “Live test”.
 
 No button? Check you published after saving, then open the browser's developer console. If `loader.js` failed, the address in the tag is wrong or a Content Security Policy blocks it. If the button shows but every message says "Not sent", add the exact address you're on to Allowed sites, `www` included.
 

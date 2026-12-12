@@ -1,0 +1,498 @@
+/* Install */
+.install {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 32px 56px;
+  align-items: center;
+}
+
+.install p {
+  margin-top: 16px;
+  font-size: 18px;
+  line-height: 1.45;
+}
+
+.install-demo {
+  position: relative;
+  padding: clamp(16px, 2vw, 24px);
+  overflow: hidden;
+  border-radius: 24px;
+  background: var(--tile-blue);
+}
+
+.editor {
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--navy);
+  box-shadow: 0 14px 34px rgb(11 34 57 / .22);
+}
+
+.editor-bar {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  height: 36px;
+  padding: 0 13px;
+  background: #14304d;
+  color: #c9d6e6;
+  font-size: 12.5px;
+}
+
+.editor-bar span {
+  align-self: flex-end;
+  padding: 5px 11px;
+  border-radius: 7px 7px 0 0;
+  background: var(--navy);
+}
+
+.editor-status {
+  margin-left: auto;
+  color: #4fd8b8;
+  font-size: 12px;
+  font-style: normal;
+}
+
+.editor-status.is-editing {
+  color: var(--yellow);
+}
+
+.editor-code {
+  padding: 14px 0 18px;
+  color: #dfe8f5;
+  font: 400 clamp(12.5px, 1vw, 14px)/1.75 var(--mono);
+}
+
+.editor-line {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  padding-right: 12px;
+}
+
+.editor-line b {
+  padding-right: 12px;
+  color: #7f97b3;
+  font-weight: 400;
+  text-align: right;
+  user-select: none;
+}
+
+.editor-line span {
+  min-height: 21px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.editor-line i {
+  font-style: normal;
+}
+
+.editor-line.is-current {
+  min-height: 66px;
+  background: rgb(255 255 255 / .06);
+}
+
+.code-tag {
+  color: #ff9d84;
+}
+
+.code-attr {
+  color: #8fc5ff;
+}
+
+.code-string {
+  color: #ffd76a;
+}
+
+.code-plain {
+  color: #c9d6e6;
+}
+
+.editor-line .caret {
+  display: inline-block;
+  width: 7px;
+  height: 1.05em;
+  background: var(--yellow);
+  vertical-align: -2px;
+  animation: blink 1s steps(2) infinite;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+.install-launcher {
+  position: absolute;
+  right: clamp(30px, 3.4vw, 42px);
+  bottom: clamp(30px, 3.4vw, 42px);
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 8px 22px rgb(11 34 57 / .28);
+  transition: transform .45s cubic-bezier(.2, 1.7, .4, 1);
+}
+
+.install-launcher.is-off {
+  transform: scale(0);
+}
+
+/* Pricing */
+.pricing-title {
+  margin-bottom: 32px;
+}
+
+.price-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.price-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 30px;
+  border-radius: 24px;
+}
+
+.price {
+  margin-block: 8px;
+  color: var(--navy);
+  font: 700 80px/1 var(--display);
+  letter-spacing: -.04em;
+}
+
+.price small {
+  color: var(--text);
+  font: 500 20px var(--body);
+  letter-spacing: 0;
+}
+
+.price-card > .btn,
+.price-card-foot {
+  margin-top: auto;
+}
+
+.price-card > .btn {
+  align-self: flex-start;
+}
+
+.price-card > p:not(.price) {
+  margin-bottom: 18px;
+}
+
+.price-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.code-line {
+  flex: 1 1 200px;
+  min-height: 44px;
+  padding: 11px 16px;
+  border-radius: 12px;
+  background: var(--navy);
+  color: #dfe8f5;
+  font: 400 13.5px/22px var(--mono);
+}
+
+.compare {
+  position: relative;
+  isolation: isolate;
+  margin-top: 20px;
+  padding: clamp(20px, 2.4vw, 28px) clamp(20px, 3vw, 40px) 0;
+  overflow: hidden;
+  border-radius: 24px;
+  background: var(--fog);
+  color: var(--navy);
+}
+
+.compare h3 {
+  font-size: 22px;
+}
+
+.compare-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.compare-saving {
+  color: var(--text);
+  font-size: 16px;
+}
+
+.compare-saving b {
+  color: var(--blue-deep);
+  font: 700 21px/1 var(--display);
+  letter-spacing: -.01em;
+}
+
+.price-line {
+  position: relative;
+  height: 82px;
+  margin: 26px 40px 0;
+}
+
+.pin {
+  position: absolute;
+  left: var(--at);
+  top: 0;
+  width: 96px;
+  margin-left: -48px;
+  text-align: center;
+}
+
+.pin-dinghy {
+  --at: 5.45%;
+  --order: 0;
+}
+
+.pin-tidio {
+  --at: 14.55%;
+  --order: 1;
+}
+
+.pin-crisp {
+  --at: 27.27%;
+  --order: 2;
+}
+
+.pin-livechat {
+  --at: 34.55%;
+  --order: 3;
+}
+
+.pin-helpscout {
+  --at: 45.45%;
+  --order: 4;
+}
+
+.pin-intercom {
+  --at: 52.73%;
+  --order: 5;
+}
+
+.pin-zendesk {
+  --at: 100%;
+  --order: 6;
+}
+
+.pin em {
+  position: relative;
+  z-index: 3;
+  display: block;
+  font: 700 18px/24px var(--display);
+}
+
+.pin-logo {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin: 5px auto 0;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 3px 8px rgb(11 34 57 / .16), 0 0 0 1px rgb(11 34 57 / .06);
+  animation: pin-float 3.4s ease-in-out infinite;
+  animation-delay: calc(var(--order) * -.55s);
+}
+
+.pin-logo img {
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+
+@keyframes pin-float {
+  50% {
+    transform: translateY(-3px) rotate(2deg);
+  }
+}
+
+.pin b {
+  position: absolute;
+  inset: 90px -8px auto;
+  z-index: 3;
+  color: #fff;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.pin small {
+  display: block;
+  color: #cfe3ff;
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.pin-dinghy em {
+  top: -15px;
+  color: var(--blue-deep);
+  font-size: 30px;
+}
+
+.pin-dinghy .pin-logo {
+  width: 56px;
+  height: 56px;
+  margin-top: -8px;
+  background: none;
+  box-shadow: none;
+}
+
+.pin-dinghy .pin-logo img {
+  width: 56px;
+  height: 56px;
+}
+
+.pin-dinghy b {
+  color: #ffdc5c;
+  font-size: 16px;
+}
+
+.price-water {
+  position: relative;
+  z-index: 2;
+  margin: -10px calc(-1 * clamp(20px, 3vw, 40px)) 0;
+  padding: 66px clamp(20px, 3vw, 40px) 16px;
+  background: #0f47b4;
+  color: #d7e6ff;
+}
+
+.price-sea {
+  position: absolute;
+  inset: -20px 0 auto;
+  z-index: -1;
+  height: 46px;
+}
+
+.price-sea::after {
+  --shore: none;
+  background-position: 0 0, 0 34px, 0 20px, 0 6px;
+}
+
+.price-water :focus-visible {
+  outline-color: #fff;
+}
+
+.fine-print {
+  font-size: 13.5px;
+}
+
+.fine-print summary {
+  width: fit-content;
+  min-height: 24px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.fine-print summary:hover {
+  color: #fff;
+}
+
+.fine-print p {
+  max-width: 72em;
+  margin-top: 8px;
+  font-size: 14.5px;
+  line-height: 1.4;
+}
+
+/* Questions: six short answers, all visible. */
+.section-faq {
+  padding-top: 0;
+}
+
+.faq-head {
+  max-width: 640px;
+  margin: 0 auto clamp(32px, 4vw, 52px);
+  text-align: center;
+}
+
+.faq-head p {
+  margin-top: 14px;
+  font-size: 18px;
+  line-height: 1.45;
+  text-wrap: balance;
+}
+
+.faq-head a {
+  color: var(--blue-deep);
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+
+.faq-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  max-width: 1040px;
+  margin-inline: auto;
+}
+
+.faq-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 18px;
+  align-content: start;
+  padding: clamp(22px, 2.4vw, 30px);
+  border-radius: 24px;
+}
+
+.faq-icon {
+  display: grid;
+  grid-row: span 2;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 15px;
+  background: #fff;
+  color: var(--navy);
+  box-shadow: 0 1px 2px rgb(11 34 57 / .08);
+}
+
+.faq-card.tile-blue .faq-icon {
+  color: var(--blue-deep);
+  --duo: var(--blue);
+  --duo-opacity: .3;
+}
+
+.faq-card.tile-yellow .faq-icon {
+  color: #a86f00;
+}
+
+.faq-card.tile-mint .faq-icon {
+  color: var(--green);
+  --duo: var(--green);
+  --duo-opacity: .3;
+}
+
+.faq-card.tile-peach .faq-icon {
+  color: var(--red);
+  --duo: var(--red);
+  --duo-opacity: .3;
+}
+
+.faq-card h3 {
+  align-self: center;
+  font: 700 clamp(20px, 1.75vw, 23px)/1.2 var(--display);
+  letter-spacing: -.015em;
+}
+
+.faq-card p {
+  color: #2b3f57;
+  font-size: 16.5px;
+  line-height: 1.5;
+}

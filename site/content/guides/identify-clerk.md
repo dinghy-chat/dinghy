@@ -3,13 +3,13 @@ title: Show signed-in Clerk users in your live chat | Dinghy
 nav: Signed-in users: Clerk
 description: Tell Dinghy which Clerk user is chatting in a Next.js app. One route signs a token with currentUser(), a small client component hands it over.
 date: 2026-11-09
-updated: 2026-11-22
+updated: 2026-12-12
 order: 20
 card: Show who's chatting with Clerk
 logo: clerk
 ---
 
-# Show signed-in Clerk users in your live chat
+# Show Clerk users in live chat with the Next.js App Router
 
 In Dinghy, your team sees the Clerk user's email and name. Their chat follows them to every device they sign in on.
 
@@ -147,3 +147,7 @@ export function SignOutButton() {
 ## Good to know
 
 If you replace the signing secret in Dinghy, tokens signed with the old one stop working right away. Update `DINGHY_SIGNING_SECRET` at the same time. [Show who is chatting](/docs/add-to-your-site#show-who-is-chatting) has the full token rules, and what happens to a chat the visitor started before signing in. Different auth library? See the guides for [Supabase](/guides/identify-supabase) and [Better Auth](/guides/identify-better-auth).
+
+## Check the signed-in chat
+
+Sign in with a test account that has a full name and a primary email. Send “Can you see my account?” from the chat. For example, if the account belongs to **Ana Silva** at `ana@example.com`, the conversation title should show **Ana Silva**. Check the visitor details for `ana@example.com`. Sign out and check that the next visitor cannot read Ana's chat.

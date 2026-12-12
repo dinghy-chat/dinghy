@@ -3,6 +3,8 @@ title: Proactive live chat: offer help on your pricing page | Dinghy
 nav: Proactive live chat
 description: Show a chat message after someone spends 20 seconds on your pricing page. Test the campaign, read its results and learn when to use a server event.
 date: 2026-11-22
+updated: 2026-12-12
+topic: Run support
 order: 1
 card: A pricing-page prompt, from the first test to the reply
 image: proactive-live-chat
@@ -10,7 +12,13 @@ image: proactive-live-chat
 
 # Proactive live chat on your pricing page
 
-Want to offer help on your pricing page? Show a little card above the chat button after 20 seconds. The visitor can keep reading or reply if they have a question.
+After 20 seconds on `/pricing`, show a small card above the chat button. Give visitors a question they can answer.
+
+```template
+Switching from another chat tool? Ask us what you can bring over.
+```
+
+A visitor might reply, “Can I keep my old conversations?” Now your team knows where to start.
 
 ## Set up the message
 
@@ -21,7 +29,7 @@ Install the [live chat widget](/live-chat-widget) first and add your site to **A
 1. Create a draft. Name it **Help on the pricing page**.
 2. Choose the page trigger. Enter `/pricing` for that exact path, or `/pricing*` if you also have pages below it. Set the wait to 20 seconds.
 3. Leave the audience open to everyone and leave variants off. This allows the prompt to reach visitors who have never chatted.
-4. Write one question. For example, “Switching from another chat tool? Ask us what you can bring over.”
+4. Paste the message above or write your own question.
 5. Choose a preview card and set the conversation to start on reply. Leave email off.
 6. Select **Send me a test** to check the message. Then select **Go live** and confirm the trigger.
 

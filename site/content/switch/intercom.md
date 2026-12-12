@@ -3,9 +3,9 @@ title: How to switch from Intercom to Dinghy | Dinghy
 nav: Intercom
 description: Import your Intercom conversations and replace Messenger with Dinghy.
 date: 2026-12-03
-updated: 2026-12-03
+updated: 2026-12-12
 order: 2
-card: Import Intercom history and replace Messenger
+card: Access token. Group threads appear for every participant. Import macro text separately by CSV.
 ---
 
 # Switch from Intercom to Dinghy
@@ -19,7 +19,7 @@ Switch the chat on your website first. If you also use Intercom for other suppor
 | Chat on your site | Replace the widget. New chats go to your Dinghy inbox. |
 | Contacts | Import contacts and any user IDs that Intercom stored from your app. |
 | Old conversations | Import conversations, including group threads, notes, files and bot messages. |
-| Saved replies or canned responses | Add the replies you need by hand in **Settings > Saved replies**. |
+| Saved replies or canned responses | Import the reply text from macros by CSV or add it in **Settings > Saved replies**. |
 | Labels | Import Intercom tags as labels. |
 | Operators | Dinghy matches teammates by email. Invite teammates who have yet to join your workspace. |
 | Business hours | Set your hours and time zone in **Settings > Business hours**. |
@@ -31,6 +31,12 @@ Switch the chat on your website first. If you also use Intercom for other suppor
 List the pages that load Messenger. If you use Fin, make sure someone can answer chats when you switch.
 
 Set up your Dinghy workspace. Make sure you can edit and publish your website. If you have a test site, try Dinghy there first.
+
+## Check a group conversation
+
+Suppose Ana and Lee both took part in a chat. After the import, open Ana’s contact page, then Lee’s. Under **Earlier conversations from Intercom**, both should show that thread. Fin’s answers appear as bot messages.
+
+An example import summary might show 2 contacts, 1 conversation and 6 messages. Check the conversation itself to see who sent each message before you replace Messenger.
 
 ## Step by step
 

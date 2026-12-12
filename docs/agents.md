@@ -1,6 +1,12 @@
 # Use Dinghy with AI agents
 
-A coding agent, such as Claude Code, can install Dinghy on your site, and your own bot can answer chats. Both use Dinghy's MCP server at `/v1/mcp` or the [HTTP API](api.md). Dinghy has no AI of its own: it gives your agent the tools, and your team keeps control.
+Choose the job before you [connect an agent](#connect). Dinghy provides an MCP server at `/v1/mcp` and an [HTTP API](api.md). You supply the agent.
+
+| Job | Connection | Example result |
+|---|---|---|
+| [Install chat](#set-up-the-chat-on-a-site) | **Full access** for the coding agent | After you publish and visit the site, `verify_install` reports “Installed: the widget loaded from https://www.example.com at …” with a timestamp. |
+| [Draft a reply](#drafts-first-then-send-directly) | **Chats** with **Drafts only** | A visitor asks for the setup guide. The bot suggests a link. You see the draft in the inbox and the visitor sees it only after you send it. |
+| [Run a bot](#answer-chats) | A separate **Chats** connection for the bot | A visitor requests a refund. The bot [hands off to a person](#hand-off-to-a-person), leaving a private summary and alerting the team. |
 
 The examples use `https://chat.example.com`. Put your own Dinghy address there, the one in `PUBLIC_URL`. On Dinghy Cloud it is `https://app.dinghy.chat`.
 

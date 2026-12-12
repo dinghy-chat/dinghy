@@ -8,7 +8,11 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { chromium } from "@playwright/test";
-import { CONTENT_PAGES, escape, headingOf, OG_SIZE, ogImageFor, PUBLIC } from "./build-docs.ts";
+import { headingOf } from "./build-docs.ts";
+import { escape } from "./markdown.ts";
+import { OG_SIZE, ogImageFor } from "./metadata.ts";
+import { CONTENT_PAGES, PUBLIC } from "./pages.ts";
+import { stylesheet } from "./styles.ts";
 
 /** A made-up origin, so the card loads the site's files by their root-relative paths. */
 const ORIGIN = "http://og.dinghy.test";
@@ -45,10 +49,10 @@ while (title.offsetHeight > size * 1.06 * 3 + 1 && size > 40) title.style.fontSi
 document.body.dataset.ready = "";
 `;
 
-function card(page: (typeof CONTENT_PAGES)[number]): string {
-  const art = page.image
+function card(page?: (typeof CONTENT_PAGES)[number]): string {
+  const art = page?.image
     ? `<img class="og-art" src="/img/illustrations/cards/${page.image}.webp" alt="">`
-    : page.logo
+    : page?.logo
       ? `<span class="og-logo"><img src="/img/logos/${page.logo}.svg" alt=""></span>`
       : "";
   return `<!doctype html>
@@ -56,7 +60,7 @@ function card(page: (typeof CONTENT_PAGES)[number]): string {
 <head><meta charset="utf-8"><link rel="stylesheet" href="/css/site.css"><style>${STYLE}</style></head>
 <body>
   <div class="og-top"><span class="logo"><img src="/favicon.svg" width="40" height="40" alt="">dinghy</span><span class="og-site">dinghy.chat</span></div>
-  <div class="og-main"><div class="og-text"><p class="og-kicker">${escape(page.group)}</p><h1>${escape(headingOf(page))}</h1></div>${art}</div>
+  <div class="og-main"><div class="og-text"><p class="og-kicker">${page ? escape(page.group) : "Open-source live chat for your website"}</p><h1>${page ? escape(headingOf(page)) : "$9 a month for up to 5 people, or free on your own server."}</h1></div>${art}</div>
   <div class="water og-water"><canvas data-water-back></canvas><div class="water-boats" data-boats></div><canvas data-water-front></canvas></div>
   <script type="module">${SCRIPT}</script>
 </body>
@@ -65,18 +69,22 @@ function card(page: (typeof CONTENT_PAGES)[number]): string {
 
 const browser = await chromium.launch();
 const tab = await browser.newPage({ viewport: { width: OG_SIZE[0], height: OG_SIZE[1] }, reducedMotion: "reduce" });
+const css = stylesheet();
 let html = "";
 await tab.route(`${ORIGIN}/**`, (route) => {
   const { pathname } = new URL(route.request().url());
+  if (pathname === "/css/site.css") return route.fulfill({ contentType: "text/css", body: css });
   return pathname === "/"
     ? route.fulfill({ body: html, contentType: "text/html" })
     : route.fulfill({ path: join(PUBLIC, pathname) });
 });
-for (const page of CONTENT_PAGES) {
+const files: string[] = [];
+for (const page of [undefined, ...CONTENT_PAGES]) {
   html = card(page);
   await tab.goto(`${ORIGIN}/`);
   await tab.waitForSelector("body[data-ready]");
-  const file = join(PUBLIC, ogImageFor(page));
+  const file = join(PUBLIC, page ? ogImageFor(page) : "img/og/site.png");
+  files.push(file);
   mkdirSync(dirname(file), { recursive: true });
   await tab.screenshot({ path: file, type: "png" });
 }
@@ -88,7 +96,6 @@ from PIL import Image
 for file in sys.argv[1:]:
     Image.open(file).convert("RGB").quantize(256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE).save(file, optimize=True)
 `;
-const files = CONTENT_PAGES.map((page) => join(PUBLIC, ogImageFor(page)));
 const quantized = spawnSync("uvx", ["--with", "pillow", "python", "-I", "-c", QUANTIZE, ...files], { stdio: "inherit" });
 if (quantized.status !== 0) throw new Error("uvx could not cut the share images to 256 colors.");
-console.log(`Wrote ${CONTENT_PAGES.length} share images.`);
+console.log(`Wrote ${files.length} share images.`);

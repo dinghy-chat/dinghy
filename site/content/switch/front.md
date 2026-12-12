@@ -3,9 +3,9 @@ title: How to switch from Front to Dinghy | Dinghy
 nav: Front
 description: Import your Front conversations and replace Front Chat or Resolve with Dinghy.
 date: 2026-12-03
-updated: 2026-12-03
+updated: 2026-12-12
 order: 10
-card: Replace the Front Chat widget
+card: API token. Only conversations from inboxes the token can read come over.
 ---
 
 # Switch from Front to Dinghy
@@ -32,13 +32,18 @@ Find the Front inbox that receives your website chats. Decide which other inboxe
 
 Set up your Dinghy workspace. Make sure you can edit and publish your website. If you have a test site, try Dinghy there first.
 
+## Which Front widget do you use?
+
+- **Front Chat.** Find **Widget code snippet** on your channel’s **Installation** tab. When you switch, remove that script and the call to `FrontChat('init', ...)`. [Front installation guide](https://help.front.com/en/articles/2049)
+- **Resolve.** Look under **Deploy** in the Resolve channel settings. Remove `companion.frontapp.com/assets/boot.bundle.js` and all `FrontCompanion` calls, including `init()` and `show()`, even with the built-in launcher. [Resolve SDK reference](https://dev.frontapp.com/docs/autopilot-resolve-sdk-reference)
+
 ## Step by step
 
 1. [Import your history](#import-your-history) about a week before you switch.
-2. **Find the Front widget code.** Open your Front Chat channel. Find **Widget code snippet** on its **Installation** tab. If you use Resolve, look in **Deploy** in the Resolve channel settings. [Front installation guide](https://help.front.com/en/articles/2049)
+2. **Check inbox coverage.** Compare the preview with your Front account. The preview shows counts and teammates, so also search for one imported conversation from each expected inbox. If any are missing, check token access and repeat the import before switching.
 3. **Get your Dinghy tag.** Open **Settings > Install** and copy the tag.
 4. **Add your site to Allowed sites.** Add your site's address with no path, like `https://www.example.com`, and your test site if you have one. Add both `https://example.com` and `https://www.example.com` if visitors use both.
-5. **Replace the widget.** If you use Front Chat, remove its script and the call to `FrontChat('init', ...)`. If you use Resolve, remove its boot script (`companion.frontapp.com/assets/boot.bundle.js`). Remove any `FrontCompanion` calls from your app, including `FrontCompanion.init()` and `FrontCompanion.show()`. Do this even if you use the built-in launcher. [Resolve SDK reference](https://dev.frontapp.com/docs/autopilot-resolve-sdk-reference) Paste the Dinghy tag where the old script was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
+5. **Replace the widget.** Remove the code for your widget as described above. Paste the Dinghy tag where the old script was. If you turned off an app or plugin, follow the [install guide for your platform](/guides/). Publish your changes.
 6. **Test both directions.** Open your site in a private window and send a message. Reply from the Dinghy inbox and check that the reply reaches the widget.
 7. On switch day, use **Import again** to bring what is new.
 

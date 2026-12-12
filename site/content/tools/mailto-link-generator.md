@@ -3,33 +3,33 @@ title: Mailto link generator: email links with subject and body
 nav: Mailto link generator
 description: Free mailto link generator. Add to, cc, bcc, a subject and a body, and get a correctly encoded mailto link plus the HTML to paste into your site.
 date: 2026-11-27
-updated: 2026-11-27
+updated: 2026-12-12
 order: 6
-card: An email link with the subject and body filled in, encoded right
+card: How do I open an email with the subject filled in?
 image: mailto-link-generator
 ---
 
 # Mailto link generator
 
-A mailto link opens a new email in the visitor's mail app, with the address, subject and body already filled in. Type yours below. The link and the HTML update as you type, with spaces, line breaks and symbols encoded the way mail apps expect.
+Create an email link with a subject and message. These fields stay out of the page address. Anyone who gets the generated link can read every field, including Bcc.
 
 <div class="tool">
-<div class="tool-pane" data-tool="mailto">
+<div class="tool-pane ph-no-capture ph-mask" data-tool="mailto">
 <div class="tool-inputs">
-<p class="tool-kicker">Your email</p>
+<p class="tool-kicker">Your email <a class="tool-jump" href="#generated-link">View link</a></p>
 <div class="tool-field"><label class="tool-label" for="mailto-to"><b>To</b><span>Separate addresses with commas</span></label><div class="tool-input is-text"><input id="mailto-to" type="text" name="to" value="hello@example.com" maxlength="500" inputmode="email" autocomplete="off" spellcheck="false"></div></div>
 <div class="tool-pair"><div class="tool-field"><label class="tool-label" for="mailto-cc"><b>Cc</b></label><div class="tool-input is-text"><input id="mailto-cc" type="text" name="cc" value="" maxlength="500" inputmode="email" autocomplete="off" spellcheck="false"></div></div><div class="tool-field"><label class="tool-label" for="mailto-bcc"><b>Bcc</b></label><div class="tool-input is-text"><input id="mailto-bcc" type="text" name="bcc" value="" maxlength="500" inputmode="email" autocomplete="off" spellcheck="false"></div></div></div>
 <div class="tool-field"><label class="tool-label" for="mailto-subject"><b>Subject</b></label><div class="tool-input is-text"><input id="mailto-subject" type="text" name="subject" value="Question about my order" maxlength="300" autocomplete="off"></div></div>
 <div class="tool-field"><label class="tool-label" for="mailto-body"><b>Body</b><span>Line breaks are kept</span></label><div class="tool-input"><textarea id="mailto-body" name="body" rows="5" maxlength="1500">Hi there,&#10;&#10;My order number is #1042 &amp; I have a question.</textarea></div></div>
-<p class="tool-formula"><span class="tool-kicker">The rules</span><span class="tool-sum">A space becomes %20, a line break becomes %0D%0A, and commas separate addresses.</span></p>
 </div>
-<div class="tool-result">
+<div class="tool-result" id="generated-link">
 <div class="tool-live" aria-live="polite">
 <p class="tool-kicker">Your mailto link</p>
 <p class="tool-code is-hero" data-out="link">mailto:hello@example.com?subject=Question%20about%20my%20order&amp;body=Hi%20there%2C%0D%0A%0D%0AMy%20order%20number%20is%20%231042%20%26%20I%20have%20a%20question.</p>
 <p class="tool-verdict" data-verdict data-tone="good">Ready. A click opens a new email in the visitor's mail app.</p>
 <p class="tool-error" data-error hidden>One address doesn't look right. Each needs an @ and a domain, like hello@example.com.</p>
 </div>
+<div class="tool-actions"><button type="button" class="tool-button" data-copies="link">Copy link</button><button type="button" class="tool-button is-quiet" data-copies="html">Copy HTML</button><a class="tool-button is-quiet" data-href="link" href="mailto:hello@example.com?subject=Question%20about%20my%20order&amp;body=Hi%20there%2C%0D%0A%0D%0AMy%20order%20number%20is%20%231042%20%26%20I%20have%20a%20question.">Test it</a><span class="visually-hidden" role="status" data-status></span></div>
 <div class="tool-live">
 <p class="tool-kicker">HTML to paste</p>
 <p class="tool-code" data-out="html">&lt;a href="mailto:hello@example.com?subject=Question%20about%20my%20order&amp;amp;body=Hi%20there%2C%0D%0A%0D%0AMy%20order%20number%20is%20%231042%20%26%20I%20have%20a%20question."&gt;Email us&lt;/a&gt;</p>
@@ -38,7 +38,6 @@ A mailto link opens a new email in the visitor's mail app, with the address, sub
 <div><dt>Characters</dt><dd data-out="length">160</dd></div>
 <div><dt>Recipients</dt><dd data-out="recipients">1</dd></div>
 </dl>
-<div class="tool-actions"><button type="button" class="tool-button" data-copies="link">Copy link</button><button type="button" class="tool-button is-quiet" data-copies="html">Copy HTML</button><a class="tool-button is-quiet" data-href="link" href="mailto:hello@example.com?subject=Question%20about%20my%20order&amp;body=Hi%20there%2C%0D%0A%0D%0AMy%20order%20number%20is%20%231042%20%26%20I%20have%20a%20question.">Test it</a><span class="visually-hidden" role="status" data-status></span></div>
 </div>
 </div>
 </div>

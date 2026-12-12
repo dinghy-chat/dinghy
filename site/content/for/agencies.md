@@ -3,35 +3,38 @@ title: Live chat for agencies and freelancers | Dinghy
 nav: Agencies
 description: Live chat for client sites: one Dinghy workspace per client, one login for all of them. $9 a month per client on Dinghy Cloud.
 date: 2026-11-09
-updated: 2026-11-22
+updated: 2026-12-12
 order: 4
-card: One workspace per client, $9 each or self-hosted
+card: Manage client sites with separate inboxes and plan the handoff.
 ---
 
 # Live chat for agencies and freelancers
 
-Give each client their own chat and inbox. Use one login to switch between them. Each client is a workspace. On Dinghy Cloud a workspace is $9 a month, flat, for up to 5 people.
+Three clients with one Dinghy Cloud workspace each cost **3 × $9 = $27 a month**. Each workspace has its own subscription and room for up to 5 people. You can switch between all three with one login.
+
+## Who owns what
+
+| Arrangement | Who pays | When the contract ends |
+|---|---|---|
+| Your agency creates and owns the workspace | The agency pays $9 a month and can include chat in its care plan. | Make the client an owner before you leave, or [export to their server](#handing-a-client-off). |
+| The client creates the workspace and invites you as an admin | The client pays $9 a month directly. | The client keeps the workspace and can remove your access. |
+
+**Branding**. Each client can have their own logo, colors, button and greeting. The widget keeps the [Live chat by Dinghy link](/docs/add-to-your-site#change-how-it-looks) under the message box.
+
+Members answer, assign, close and block. Admins can also change settings and invite members. Owners can also invite admins, change roles and download exports. The full table is in the [operator guide](/docs/operator-guide#set-up-your-team).
 
 ## One workspace per client
 
 A workspace has its own inbox, team, widget tag, allowed sites and signing secret. Each team can open the workspaces it belongs to.
 
-1. Sign up on Dinghy Cloud and create the first client's workspace.
-2. For the next client, open the workspace menu at the top of the sidebar and select Create a workspace. Each one has its own $9 subscription.
+1. Have the chosen owner sign up on Dinghy Cloud and create the client's workspace.
+2. If the agency owns the next workspace too, open the workspace menu at the top of the sidebar and select Create a workspace. Each one has its own $9 subscription.
 3. Paste each workspace's tag on that client's site, from Settings > Install, and add the client's domain under Allowed sites on the same page.
 4. Set the client's colors, chat button and words in Settings > Appearance, with no code, and their logo in Settings > Workspace.
 
-A coding agent like Claude Code or Cursor can do steps 3 and 4 for you. Connect it to the client's workspace with Full access. It adds the tag, the allowed site and the colors, then checks the install. [Use Dinghy with AI agents](/docs/agents#set-up-the-chat-on-a-site) has the steps.
+To use [Claude Code or Cursor](/docs/agents#set-up-the-chat-on-a-site), connect the agent to the client's workspace with Full access. It can add the tag, allow the site, set colors and check the install. Upload the logo yourself in Settings > Workspace.
 
-You switch between clients with the workspace menu at the top of the sidebar. Same login everywhere.
-
-## Who owns what
-
-**You own it.** You create the workspace, pay for it, and invite the client's staff as members or admins. That's good for a client who gets chat as part of a care plan you bill for.
-
-**The client owns it.** The client signs up, pays, and invites you as an admin. You set up the tag, the colors and the allowed sites. If you part ways, they keep the account. A workspace owner can download an export.
-
-Members answer, assign, close and block. Admins can also change settings and invite members. Owners can also invite admins, change roles and download exports. The full table is in the [operator guide](/docs/operator-guide#set-up-your-team).
+Send a test message from each site. Use the workspace menu to check that each message reaches only that client's inbox.
 
 ## Self-hosting for clients
 

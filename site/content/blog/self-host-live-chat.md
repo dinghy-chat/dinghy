@@ -3,7 +3,8 @@ title: Self-host a live chat on one small server
 nav: Self-host on a small server
 description: How to run Dinghy, an open-source live chat, on one small Linux server with one install script. No third-party account, no license key.
 date: 2026-11-09
-updated: 2026-11-22
+updated: 2026-12-12
+topic: Build and self-host
 order: 6
 card: One install script, a domain and a small server
 image: self-host-live-chat
@@ -11,7 +12,14 @@ image: self-host-live-chat
 
 # Self-host a live chat on one small server
 
-You can run Dinghy yourself for free, and you don't need an account anywhere. No API key, no license check, and the server never phones home to us. One install script sets up the chat widget, the team inbox, the phone alerts and the nightly backups.
+Before you start, check that you have:
+
+- A Linux server. We tested 2 vCPUs and 4 GB of memory.
+- A domain you can point at the server.
+- A place to keep a backup away from that server.
+- A mail server if you want email alerts or transcripts.
+
+Use the [current installation commands](/docs/self-hosting#the-quick-way) when you are ready. Here is how to choose the parts.
 
 ## The server
 

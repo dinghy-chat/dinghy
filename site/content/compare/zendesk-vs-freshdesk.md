@@ -3,7 +3,7 @@ title: Zendesk vs Freshdesk for a small team in 2026
 nav: Zendesk vs Freshdesk
 description: Zendesk vs Freshdesk for 1, 3 or 5 agents. What chat, email and AI cost on each, how much setup to expect, and who each one suits.
 date: 2026-11-27
-updated: 2026-11-27
+updated: 2026-12-12
 priceChecked: 2026-11-27
 order: 20
 card: Two per-agent help desks, priced for 1, 3 and 5 agents
@@ -11,7 +11,11 @@ card: Two per-agent help desks, priced for 1, 3 and 5 agents
 
 # Zendesk vs Freshdesk for a small team
 
-Both are full help desks priced per agent. For a small team that wants email and website chat, Freshdesk costs less. Zendesk Suite Team is $55 an agent a month billed yearly. Freshdesk Omni Growth is $29 an agent a month billed annually. Zendesk has more tools for larger teams. For one to five agents, most of them don't matter yet.
+- **Email tickets.** Both entry plans cost $19 per agent per month billed annually. Freshdesk Growth includes a knowledge base.
+- **Chat and email in one inbox.** Three agents cost $87 a month on Freshdesk Omni Growth or $165 on Zendesk Suite Team, billed annually.
+- **Routing and integrations.** Check Zendesk first if you need its app marketplace or plan to route tickets by skill on Suite Professional.
+
+Jump to [chat](#chat), [email](#email), [AI costs](#ai-and-what-it-costs) or [setup](#setup).
 
 ## Price for 1, 3 and 5 agents
 
@@ -32,7 +36,7 @@ If you only need email tickets, both start at $19 an agent a month billed yearly
 
 Zendesk lists messaging and live chat from Suite Team. Support Team, the $19 plan, doesn't list it.
 
-Freshworks splits chat across products. Plain Freshdesk is email. Freshdesk Omni adds chat and other channels in the same inbox. [Freshchat](https://www.freshworks.com/live-chat-software/pricing/) is chat on its own, with a free plan for up to 10 agents and paid plans from $19 an agent a month billed annually. A small team that wants email in Freshdesk and chat in Freshchat can pay $19 an agent for email and nothing for chat, but then the two live in separate products.
+Freshworks splits chat across products. Plain Freshdesk is email. Freshdesk Omni adds chat and other channels in the same inbox. [Freshchat](https://www.freshworks.com/live-chat-software/pricing/) is a separate product. Growth costs $19 per agent per month billed annually. Check whether your account offers the [Free downgrade](/compare/best-free-live-chat#freshchat) before assuming a separate chat inbox will cost nothing.
 
 ## Email
 

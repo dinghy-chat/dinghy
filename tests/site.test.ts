@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, test } from "vitest";
 import { writeSite } from "../site/build-docs.ts";
+import { CONTENT_PAGES } from "../site/pages.ts";
 
 const PUBLIC = "site/public";
 // The generated pages are built, not committed, so the tests check the pages the Markdown makes now.
@@ -66,7 +67,7 @@ describe.each(pages)("%s", (page) => {
     expect(html.split(`${WIDGET_TAG}</script>`)).toHaveLength(2);
   });
 
-  test("it loads the cookieless analytics once", () => {
+  test("it loads the site analytics once", () => {
     expect(html.split('<script src="/js/analytics.js" async></script>')).toHaveLength(2);
   });
 
@@ -98,11 +99,11 @@ describe.each(pages)("%s", (page) => {
   });
 });
 
-const articles = pages.filter((page) =>
-  readPage(page).includes('<meta property="og:type" content="article">'),
+const contentPages = CONTENT_PAGES.map(
+  ({ path }) => `${path.slice(1)}${path.endsWith("/") ? "index" : ""}.html`,
 );
 
-test.each(articles)("%s has a share image of its own, at 1200x630", (page) => {
+test.each(contentPages)("%s has a share image of its own, at 1200x630", (page) => {
   const image =
     readPage(page).match(
       /<meta property="og:image" content="https:\/\/dinghy\.chat(\/[^"]+)">/,
@@ -162,18 +163,25 @@ test("each doc in the sidebar has its page, and its code blocks name a language"
   }
 });
 
-// The repository link is in the docs header only, not on the marketing pages.
-test.each(pages)(
-  "%s links to the docs, and only docs pages to the repository, from its header",
-  (page) => {
-    const header =
-      readPage(page).match(/<header class="site-header">[\s\S]*?<\/header>/)?.[0] ?? "";
-    expect(header).toContain('href="/docs/"');
-    const github = 'href="https://github.com/dinghy-chat/dinghy"';
-    if (page.startsWith("docs/")) expect(header).toContain(github);
-    else expect(header).not.toContain(github);
-  },
-);
+const headerOf = (page: string) =>
+  readPage(page).match(/<header class="site-header">[\s\S]*?<\/header>/)?.[0] ?? "";
+
+test.each(pages)("%s has the same short navigation as the homepage", (page) => {
+  const header = headerOf(page).replace(/ aria-current="(page|location)"/g, "");
+  expect(header).toBe(headerOf("index.html"));
+  expect(header).toContain('aria-controls="main-nav"');
+  expect([...new Set(attributeValues(header, "href"))]).toEqual([
+    "/",
+    "/pricing",
+    "/docs/",
+    "/blog/",
+    "https://app.dinghy.chat",
+    "https://app.dinghy.chat/signup",
+  ]);
+  if (page !== "support.html") expect(readPage(page)).toContain('href="/support"');
+  if (page.startsWith("docs/"))
+    expect(readPage(page)).toContain('href="https://github.com/dinghy-chat/dinghy"');
+});
 
 test("the old self-host address moves to the docs", () => {
   expect(readFileSync(join(PUBLIC, "_redirects"), "utf8")).toMatch(
@@ -261,4 +269,98 @@ test("each generated page has breadcrumbs, and a page with an FAQ marks up every
     [...(markdown.split("\n## FAQ\n")[1] ?? "").matchAll(/^### (.+)$/gm)].map((match) => match[1]),
   );
   expect(questions[0]?.acceptedAnswer.text).toMatch(/^Essential is \$29 a seat a month/);
+});
+
+test("every post appears in its topic and links back to the blog", () => {
+  const blog = readPage("blog/index.html");
+  expect(blog).toContain('"@type":"CollectionPage"');
+  for (const post of CONTENT_PAGES.filter(
+    (page) => page.group === "Blog" && page.path !== "/blog/",
+  )) {
+    expect(post.topic).toBeTruthy();
+    expect(blog).toContain(`href="${post.path}" data-topic="${post.topic}"`);
+    expect(blog).toContain(`>${post.topic}</button>`);
+    const html = readPage(`${post.path.slice(1)}.html`);
+    expect(html).toContain('class="back-link" href="/blog/"');
+    expect(html).toContain('"author":{"@type":"Person"');
+    expect(html).toContain('class="story-cta"');
+  }
+  expect(readPage("tools/uptime-calculator.html")).toContain('"@type":"WebApplication"');
+});
+
+test("the homepage and pricing page use the same plan details", () => {
+  const plans = readPage("index.html").match(/<div class="price-cards">[\s\S]*?\n {8}<\/div>/)?.[0];
+  expect(plans).toContain("$9");
+  expect(plans).toContain("Free");
+  expect(readPage("pricing.html")).toContain(plans);
+});
+
+test("the pricing page explains both Cloud limits and the tools index goes straight to calculators", () => {
+  const pricing = readPage("pricing.html");
+  expect(pricing).toContain("pending invitations count");
+  expect(pricing).toContain("Text chat keeps working");
+  expect(pricing).toContain("no overage charges");
+  expect(readPage("tools/index.html")).toMatch(
+    /<article class="doc story-doc">\s*<h2 id="calculators">/,
+  );
+});
+
+test("every indexed page has a unique title, description and matching canonical URL", () => {
+  const titles = new Set<string>();
+  const descriptions = new Set<string>();
+  for (const page of pages) {
+    const html = readPage(page);
+    if (page === "404.html") {
+      expect(html).toContain('<meta name="robots" content="noindex">');
+      continue;
+    }
+    const path = page.replace(/(^|\/)index\.html$/, "$1").replace(/\.html$/, "");
+    const url = `https://dinghy.chat/${path}`;
+    const title = html.match(/<title>([^<]+)<\/title>/)?.[1] ?? "";
+    const description = html.match(/<meta name="description" content="([^"]+)"/)?.[1] ?? "";
+    expect(titles.has(title), page).toBe(false);
+    expect(descriptions.has(description), page).toBe(false);
+    titles.add(title);
+    descriptions.add(description);
+    expect(html).toContain(`<link rel="canonical" href="${url}">`);
+    expect(html).toContain(`<meta property="og:url" content="${url}">`);
+    expect(html).toContain(`<meta property="og:title" content="${title}">`);
+    expect(html).toContain(`<meta property="og:description" content="${description}">`);
+    for (const image of html.match(/<img\b[^>]*>/g) ?? []) {
+      expect(image, page).toMatch(/ width="\d+"/);
+      expect(image, page).toMatch(/ height="\d+"/);
+    }
+  }
+});
+
+test("page metadata distinguishes blog posts, docs and free tools", () => {
+  expect(readPage("blog/proactive-live-chat.html")).toContain('"@type":"BlogPosting"');
+  expect(readPage("docs/add-to-your-site.html")).toContain('"@type":"TechArticle"');
+  expect(readPage("tools/index.html")).toContain('"@type":"CollectionPage"');
+  expect(readPage("tools/nps-calculator.html")).toContain('"@type":"Offer","price":"0"');
+});
+
+test("comparison buttons go to the right import guide without repeating it under Keep reading", () => {
+  for (const file of contentPages.filter(
+    (name) => name.startsWith("switch/") && !name.endsWith("/index.html"),
+  )) {
+    const name = file.slice("switch/".length, -".html".length);
+    const html = readPage(`compare/${name}.html`);
+    const [main, related] = html.split('<section class="story-next"');
+    expect(main, name).toContain(`class="btn btn-navy" href="/switch/${name}"`);
+    expect(related, name).not.toContain(`href="/switch/${name}"`);
+  }
+});
+
+test.each([
+  ["templates/canned-responses", "/docs/operator-guide#saved-replies"],
+  ["tools/nps-calculator", "/tools/csat-calculator"],
+  ["tools/aht-calculator", "/tools/staffing-calculator"],
+  ["compare/intercom-pricing", "/switch/intercom"],
+  ["blog/proactive-live-chat", "/docs/operator-guide#send-campaigns"],
+  ["blog/bring-your-own-ai-agent", "/docs/agents#drafts-first-then-send-directly"],
+  ["guides/wordpress", "/docs/add-to-your-site#test-a-message-both-ways"],
+])("%s points readers to the next task", (file, href) => {
+  const card = readPage(`${file}.html`).match(/<aside class="story-cta"[\s\S]*?<\/aside>/)?.[0];
+  expect(card).toContain(`href="${href}"`);
 });

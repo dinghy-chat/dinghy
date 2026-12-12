@@ -1,5 +1,3 @@
-// The free tools: a content page, plus the calculator on it.
-import "./page.js";
 import {
   aht,
   ahtVerdict,
@@ -33,6 +31,7 @@ const COPIED_LABEL_MS = 1800;
 const FACE_COUNT = 20;
 const MAX_FLEET = 48;
 const FIELDS = "input[name], textarea[name]";
+const SHARE_FIELDS = 'input[type="number"][name], input[type="radio"][name]';
 const PERIODS = ["day", "week", "month", "year"];
 const PERIOD_NAMES = { day: "Per day", week: "Per week", month: "Per month", year: "Per year" };
 const LOG_TICKS = [
@@ -83,7 +82,7 @@ function drawNps(visual, result) {
     <div class="viz-scale" aria-hidden="true">
       <div class="viz-ends"><span>-100</span><span>+100</span></div>
       <div class="viz-track"><i class="viz-fill"></i><i class="viz-tick" data-at="0"></i><i class="viz-tick is-soft" data-at="${BENCHMARKS.npsSaas}"></i><i class="viz-tick is-soft" data-at="${BENCHMARKS.npsEcommerce}"></i><span class="viz-pin">${ICONS.boat}</span></div>
-      <div class="viz-labels">${scaleLabel(0, "0", "")}${scaleLabel(BENCHMARKS.npsSaas, "41", "is-before")}${scaleLabel(BENCHMARKS.npsEcommerce, "61", "is-after")}</div>
+      <div class="viz-labels">${scaleLabel(0, "0", "")}${scaleLabel(BENCHMARKS.npsSaas, "41<small>B2B SaaS</small>", "is-before")}${scaleLabel(BENCHMARKS.npsEcommerce, "61<small>Ecommerce</small>", "is-after")}</div>
     </div>`,
   );
   const toShare = (score) => (score + 100) / 2;
@@ -269,7 +268,7 @@ const TOOLS = {
       verdict: ahtVerdict(chatEach),
       summary: `Average handle time ${formatDuration(minutes * 60)}, over ${plural(input.conversations, "conversation", "conversations")}.`,
       draw: (visual) => drawAht(visual, chatEach, wrapEach),
-      links: { handleMinutes: numberText(minutes, 2) },
+      links: { handleMinutes: Number(minutes.toFixed(2)) },
     };
   },
   uptime: (input) => {
@@ -311,6 +310,7 @@ const TOOLS = {
     return {
       out: {
         agents: numberText(result.agents, 0),
+        scheduled: numberText(result.scheduled, 0),
         wait: formatDuration(result.averageWaitSeconds),
         occupancy: percentText(result.occupancy, 0),
         traffic: numberText(result.traffic, 2),
@@ -346,7 +346,7 @@ const TOOLS = {
   },
 };
 
-const copies = new WeakMap();
+const results = new WeakMap();
 
 /** The inputs by name, or null when a field is empty or breaks its min, max or step. */
 function readInputs(pane) {
@@ -366,6 +366,10 @@ function readInputs(pane) {
     else field.setAttribute("aria-invalid", "true");
     isValid &&= isFieldValid;
     input[field.name] = field.valueAsNumber;
+  }
+  if (input.satisfied > input.total) {
+    pane.querySelector('[name="satisfied"]').setAttribute("aria-invalid", "true");
+    return null;
   }
   return isValid ? input : null;
 }
@@ -392,21 +396,42 @@ function update(pane) {
   pane.querySelector("[data-error]").hidden = Boolean(result);
   pane.classList.toggle("is-invalid", !result);
   syncControls(pane);
-  if (!result) return;
+  const verdict = pane.querySelector("[data-verdict]");
+  const visual = pane.querySelector("[data-visual]");
+  pane.querySelector("[data-status]").textContent = "";
+  for (const button of pane.querySelectorAll("[data-share], [data-copies]")) {
+    button.disabled = !result;
+    if (button.dataset.label) button.querySelector("span").textContent = button.dataset.label;
+  }
+  for (const link of pane.querySelectorAll("a[data-link], a[data-href]")) {
+    if (!result) {
+      link.removeAttribute("href");
+      link.setAttribute("aria-disabled", "true");
+      continue;
+    }
+    link.removeAttribute("aria-disabled");
+    link.href = link.dataset.link
+      ? `${link.dataset.link}?${new URLSearchParams(result.links)}`
+      : result.copies[link.dataset.href];
+  }
+  if (!result) {
+    results.delete(pane);
+    for (const target of pane.querySelectorAll("[data-out]")) target.textContent = "";
+    verdict.textContent = "";
+    if (visual) {
+      visual.replaceChildren();
+      delete visual.dataset.end;
+    }
+    return;
+  }
+  results.set(pane, result);
   for (const target of pane.querySelectorAll("[data-out]")) {
     const chars = showValue(target, result.out[target.dataset.out] ?? "");
     if (target.classList.contains("tool-big")) setVar(target, "--chars", String(Math.max(3, chars)));
   }
-  const verdict = pane.querySelector("[data-verdict]");
   verdict.textContent = result.verdict.text;
   verdict.dataset.tone = result.verdict.tone;
-  result.draw?.(pane.querySelector("[data-visual]"));
-  for (const link of pane.querySelectorAll("a[data-link]")) {
-    link.search = new URLSearchParams(result.links).toString();
-  }
-  for (const link of pane.querySelectorAll("a[data-href]")) link.href = result.copies[link.dataset.href];
-  if (result.summary) pane.dataset.summary = result.summary;
-  copies.set(pane, result.copies);
+  result.draw?.(visual);
 }
 
 /** Keeps each slider and preset chip in step with its number field. */
@@ -451,16 +476,16 @@ function addSteppers(card) {
 
 function fieldSpec(card) {
   const spec = {};
-  for (const field of card.querySelectorAll(FIELDS)) {
+  for (const field of card.querySelectorAll(SHARE_FIELDS)) {
     if (field.type === "radio") spec[field.name] = [...(spec[field.name] ?? []), field.value];
-    else spec[field.name] = field.type === "number" ? "number" : "text";
+    else spec[field.name] = "number";
   }
   return spec;
 }
 
 function applyQuery(card) {
   const values = parseQuery(location.search, fieldSpec(card));
-  for (const field of card.querySelectorAll(FIELDS)) {
+  for (const field of card.querySelectorAll(SHARE_FIELDS)) {
     const value = values[field.name];
     if (value === undefined) continue;
     if (field.type === "radio") field.checked = field.value === value;
@@ -468,9 +493,16 @@ function applyQuery(card) {
   }
 }
 
+// Old generator links can still contain addresses and messages. Never load these into the form.
+function removeGeneratorQuery(card) {
+  const url = new URL(location.href);
+  for (const field of card.querySelectorAll(FIELDS)) url.searchParams.delete(field.name);
+  if (url.href !== location.href) history.replaceState(history.state, "", url);
+}
+
 function writeQuery(card) {
   const params = new URLSearchParams();
-  for (const field of card.querySelectorAll(FIELDS)) {
+  for (const field of card.querySelectorAll(SHARE_FIELDS)) {
     if (field.closest("[hidden]") || (field.type === "radio" && !field.checked)) continue;
     params.set(field.name, field.value);
   }
@@ -488,21 +520,26 @@ function track(event, pane) {
   window.posthog?.capture?.(event, { tool: pane.dataset.tool, page_path: location.pathname });
 }
 
-function copyText(button, pane) {
-  if (button.dataset.copies) return copies.get(pane)?.[button.dataset.copies] ?? "";
-  return button.dataset.share === "link" ? location.href : `${pane.dataset.summary}\n${location.href}`;
-}
-
 async function copy(card, button) {
-  writeQuery(card);
   const pane = button.closest("[data-tool]");
+  const result = results.get(pane);
+  if (!result) return;
+  let text;
+  if (button.dataset.share) {
+    writeQuery(card);
+    text = button.dataset.share === "link" ? location.href : `${result.summary}\n${location.href}`;
+  } else {
+    text = result.copies[button.dataset.copies];
+  }
   const label = button.querySelector("span");
   button.dataset.label ??= label.textContent;
   try {
-    await navigator.clipboard.writeText(copyText(button, pane));
+    await navigator.clipboard.writeText(text);
+    if (results.get(pane) !== result) return;
     label.textContent = "Copied";
     track(button.dataset.share === "link" ? "tool link copied" : "tool result copied", pane);
   } catch {
+    if (results.get(pane) !== result) return;
     label.textContent = "Copy failed";
   }
   pane.querySelector("[data-status]").textContent = label.textContent;
@@ -523,7 +560,9 @@ function decorateButtons(card) {
 let isUsed = false;
 
 function setUp(card) {
-  applyQuery(card);
+  const canShare = Boolean(card.querySelector("[data-share]"));
+  if (canShare) applyQuery(card);
+  else removeGeneratorQuery(card);
   showMode(card);
   addSteppers(card);
   decorateButtons(card);
@@ -538,8 +577,12 @@ function setUp(card) {
       isUsed = true;
       track("tool used", pane ?? card.querySelector("[data-tool]:not([hidden])"));
     }
-    clearTimeout(writeTimer);
-    writeTimer = setTimeout(() => writeQuery(card), URL_WRITE_DELAY_MS);
+    if (canShare) {
+      clearTimeout(writeTimer);
+      const active = card.querySelector("[data-tool]:not([hidden])");
+      if (results.has(active)) writeTimer = setTimeout(() => writeQuery(card), URL_WRITE_DELAY_MS);
+      else history.replaceState(history.state, "", location.pathname + location.hash);
+    }
   });
   card.addEventListener("click", (event) => {
     const button = event.target.closest("button[data-share], button[data-copies], button[data-preset]");

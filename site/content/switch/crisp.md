@@ -3,9 +3,9 @@ title: How to switch from Crisp to Dinghy | Dinghy
 nav: Crisp
 description: Import your Crisp contacts and conversations, then replace the Crisp chatbox with Dinghy.
 date: 2026-12-03
-updated: 2026-12-03
+updated: 2026-12-12
 order: 1
-card: Replace the Crisp chatbox
+card: API token. Free hides messages after 30 days. Import shortcuts separately by CSV.
 ---
 
 # Switch from Crisp to Dinghy
@@ -18,8 +18,8 @@ Switch the chatbox on your site and keep Crisp open while your team finishes its
 | --- | --- |
 | Chat on your site | Replace the widget. New chats go to your Dinghy inbox. |
 | Contacts | Import contacts from your Crisp workspace. |
-| Old conversations | Import conversations, messages, notes and files. |
-| Saved replies or canned responses | Import your shortcut export through **A CSV file**, or copy shortcuts by hand. |
+| Old conversations | Import conversations, messages, notes and files. **Crisp Free hides messages older than 30 days.** Dinghy skips them. |
+| Saved replies or canned responses | Run a separate import with **A CSV file** for shortcuts, or copy them by hand. |
 | Labels | Import Crisp segments as labels. |
 | Operators | Dinghy matches teammates by email. Invite teammates who have yet to join your workspace. |
 | Business hours | Set your hours and time zone in **Settings > Business hours**. |
@@ -63,9 +63,7 @@ On the Free plan, Crisp hides messages older than 30 days. Its API sends each on
 
 Dinghy matches teammates by email. Use **Invite** for the others before you start.
 
-For shortcuts, choose **A CSV file**. Set your business hours in Dinghy.
-
-Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the summary for what came in and what Dinghy skipped.
+Click **Start import**. You can follow the progress or click **Cancel import**. Dinghy sends nothing to customers during the import. Check the number of skipped messages under **Left out**. Open an older conversation in both inboxes before you remove Crisp.
 
 Imported history is for your team. Open **Earlier conversations from Crisp** beside a chat or on the contact page when the contact matches. The imported conversations are read only. You can also find them in inbox search. Find imported contacts in **Contacts** with the **From Crisp** tag.
 

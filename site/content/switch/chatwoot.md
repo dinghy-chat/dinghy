@@ -3,14 +3,16 @@ title: How to switch from Chatwoot to Dinghy | Dinghy
 nav: Chatwoot
 description: Import Chatwoot history and replace the widget for a Chatwoot website inbox.
 date: 2026-12-03
-updated: 2026-12-03
+updated: 2026-12-12
 order: 5
-card: Replace a Chatwoot website inbox
+card: Admin access token. The import copies history. Other channels still need their own inbox.
 ---
 
 # Switch from Chatwoot to Dinghy
 
-Switch website chat one inbox at a time. Your team can keep using Chatwoot for its other channels.
+Suppose your team answers website chat and WhatsApp in Chatwoot. Replace only the widget for the website inbox. Test a new chat in Dinghy and a WhatsApp message in Chatwoot.
+
+The import copies past conversations your account can read. It does not route future messages. The widget change determines where new website chats arrive.
 
 ## What moves and what doesn't
 

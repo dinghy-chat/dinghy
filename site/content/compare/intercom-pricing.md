@@ -1,28 +1,30 @@
 ---
 title: Intercom pricing in 2026: every plan, Fin, and what 5 seats pay
 nav: Intercom pricing
-description: Intercom costs $19 to $132 per seat a month, plus Fin charges from $0.99 per outcome. Every plan, the add-ons, and what 1, 3 and 5 people pay.
+description: Intercom costs $19 to $139 per seat a month, plus Fin charges from $0.99 per outcome. Every plan, the add-ons, and what 1, 3 and 5 people pay.
 date: 2026-11-27
-updated: 2026-11-27
+updated: 2026-12-12
 priceChecked: 2026-11-27
 order: 41
 card: Seats, Fin outcomes and add-ons, added up
-stat: $19 to $132/seat
+stat: $19 to $139/seat
 ---
 
 # Intercom pricing in 2026
 
 Intercom charges per seat, and then per Fin outcome if you use its AI agent. Essential lists at $29 a seat a month, and eligible new customers can get it for $19 during a [limited offer](https://www.intercom.com/legal/terms-and-policies/promotional-offer). Advanced is $85 and Expert is $132. On every plan, Fin charges $0.99 for a support answer over chat or email. Sales qualifications and voice cost more. Five people on Essential pay $95 to $145 a month on annual billing before Fin, or $195 month to month.
 
-The prices below are from [Intercom's pricing page](https://www.intercom.com/pricing), checked on November 27, 2026. They are the annual billing prices. Month to month, Essential is $39, Advanced $99 and Expert $139 a seat, per [Intercom's plans article](https://www.intercom.com/help/en/articles/9061614-fin-and-intercom-plans-explained).
+The prices below are from [Intercom's pricing page](https://www.intercom.com/pricing), checked on November 27, 2026. The monthly rates come from [Intercom's plans article](https://www.intercom.com/help/en/articles/9061614-fin-and-intercom-plans-explained).
 
 ## Every plan
 
-| Plan | Per seat a month, billed annually | What it adds |
-|---|---|---|
-| Essential | $29, or $19 during the new-customer offer | Messenger live chat, a shared inbox and tickets, a public help center, prebuilt reports, basic automation |
-| Advanced | $85 | A workflow builder, several team inboxes, round robin assignment, a private and multilingual help center, 20 free Lite seats |
-| Expert | $132 | SSO, HIPAA support, SLAs, several brands on one Messenger and help center, 50 free Lite seats |
+Each figure is the cost of one seat for one month. The offer applies to eligible new Essential customers.
+
+| Plan | Annual offer | Annual list | Monthly | What it adds |
+|---|---|---|---|---|
+| Essential | $19 | $29 | $39 | Messenger live chat, a shared inbox and tickets, a public help center, prebuilt reports, basic automation |
+| Advanced | No offer listed | $85 | $99 | A workflow builder, several team inboxes, round robin assignment, a private and multilingual help center, 20 free Lite seats |
+| Expert | No offer listed | $132 | $139 | SSO, HIPAA support, SLAs, several brands on one Messenger and help center, 50 free Lite seats |
 
 Lite seats are free on Advanced and Expert. They're for teammates who need to see and comment, not answer full time.
 
@@ -44,19 +46,27 @@ Fin's bill follows your volume, not your team. If Fin settles 400 chats in a mon
 
 ## What 1, 3 and 5 people pay
 
-| Seats | Essential | Advanced | Expert |
-|---|---|---|---|
-| 1 | $19 to $29 | $85 | $132 |
-| 3 | $57 to $87 | $255 | $396 |
-| 5 | $95 to $145 | $425 | $660 |
+Monthly team totals before Fin, Copilot and other add-ons.
 
-Per month on annual billing. The $19 Essential price lasts for the offer period shown at checkout. After that, Intercom charges its list price. Fin outcomes, Copilot and other add-ons come on top.
+| Seats | Essential, annual offer | Essential, annual list | Essential, monthly |
+|---|---|---|---|
+| 1 | $19 | $29 | $39 |
+| 3 | $57 | $87 | $117 |
+| 5 | $95 | $145 | $195 |
+
+The $19 rate lasts for the offer period shown at checkout. After that, Intercom charges its list price.
+
+| Seats | Advanced, annual | Advanced, monthly | Expert, annual | Expert, monthly |
+|---|---|---|---|---|
+| 1 | $85 | $99 | $132 | $139 |
+| 3 | $255 | $297 | $396 | $417 |
+| 5 | $425 | $495 | $660 | $695 |
 
 Startups can apply for [Intercom's Early Stage program](https://www.intercom.com/early-stage), for companies with up to $10M in funding, fewer than 15 employees and no current Intercom account. The discount drops each year for three years.
 
 ## Cheaper ways to get chat or an AI agent
 
-If you want Intercom for the Messenger, you're paying for a lot of software around it. tawk.to is free, Crisp and Chatwoot have free plans, and Tidio starts at $24 a month for up to 10 seats. See [all the live chat prices side by side](/compare/).
+If you want Intercom for the Messenger, you're paying for a lot of software around it. tawk.to is free, Crisp and Chatwoot have free plans, and Tidio has a free plan for 50 human conversations a month. See [all the live chat prices side by side](/compare/).
 
 If you want an AI agent, Fin's per-outcome price is the same on every plan, so you can keep the seat count low. You can also run your own agent against a cheaper chat through its API.
 

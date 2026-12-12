@@ -1,0 +1,132 @@
+import { escape, plain, type Rendered } from "./markdown.ts";
+import { isIndex, type Page, SITE } from "./pages.ts";
+
+/** Dinghy's own chat, on every page of the site, from Dinghy Cloud. The CSP in _headers allows it. */
+const WIDGET =
+  '<script src="https://app.dinghy.chat/widget/loader.js" data-key="wk_f2dce993672e6c0e4e08e116323ffe7e" async></script>';
+/** Analytics and session replay for Dinghy's PostHog project, on every page. The CSP in _headers allows it. */
+const ANALYTICS = '<script src="/js/analytics.js" async></script>';
+
+/** The size of every share image. */
+export const OG_SIZE = [1200, 630] as const;
+
+/** A content page's share image, which `bun run og:build` renders from its title, illustration and logo. */
+export const ogImageFor = (page: Page) => `/img/og/${page.path.slice(1).replace(/\/$/, "").replaceAll("/", "-")}.png`;
+
+const listItem = (position: number, name: string, path: string) => ({
+  "@type": "ListItem",
+  position,
+  name,
+  item: SITE + path,
+});
+
+/** Home, then the page's section when it has one, then the page. */
+function breadcrumbs(page: Page): { "@type": string; itemListElement: ReturnType<typeof listItem>[] } {
+  const trail: [string, string][] = [["Dinghy", "/"]];
+  const docs = page.kind === "docs";
+  const section = docs ? "/docs/" : page.path.replace(/[^/]*$/, "");
+  const name = docs ? "Docs" : page.group;
+  if (section === page.path) trail.push([name, section]);
+  else {
+    if (section !== "/") trail.push([name, section]);
+    trail.push([page.nav, page.path]);
+  }
+  return { "@type": "BreadcrumbList", itemListElement: trail.map(([name, path], index) => listItem(index + 1, name, path)) };
+}
+
+function pageType(page: Page) {
+  if (page.kind === "docs") return page.path === "/docs/" ? "CollectionPage" : "TechArticle";
+  if (isIndex(page)) return "CollectionPage";
+  if (page.group === "Free tools") return "WebApplication";
+  if (page.group === "Blog") return "BlogPosting";
+  return page.group === "Why Dinghy" ? "WebPage" : "Article";
+}
+
+function structuredData(page: Page, doc: Rendered, description: string, image: string): string {
+  const type = pageType(page);
+  const headline = plain(doc.title);
+  const { faqs } = doc;
+  const graph: object[] = [
+    breadcrumbs(page),
+    {
+      "@type": type,
+      url: SITE + page.path,
+      ...(type === "WebApplication" && {
+        applicationCategory: "BusinessApplication",
+        operatingSystem: "Any",
+        offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+      }),
+      name: headline,
+      headline,
+      description,
+      datePublished: page.date,
+      dateModified: page.updated,
+      mainEntityOfPage: SITE + page.path,
+      image,
+      author: page.topic
+        ? { "@type": "Person", name: "Julien Coulaud", url: "https://x.com/JulienCoulaud" }
+        : { "@type": "Organization", name: "Dinghy", url: `${SITE}/` },
+      publisher: { "@type": "Organization", name: "Dinghy", url: `${SITE}/` },
+    },
+  ];
+  if (faqs.length)
+    graph.push({
+      "@type": "FAQPage",
+      mainEntity: faqs.map(({ question, answer }) => ({
+        "@type": "Question",
+        name: question,
+        acceptedAnswer: { "@type": "Answer", text: answer },
+      })),
+    });
+  const json = JSON.stringify({ "@context": "https://schema.org", "@graph": graph }).replace(/</g, "\\u003c");
+  return `\n  <script type="application/ld+json">${json}</script>`;
+}
+
+export function head(page: Page, doc: Rendered, description: string): string {
+  const heading = plain(doc.title);
+  const url = SITE + page.path;
+  const docs = page.kind === "docs";
+  const fullTitle = docs ? (page.path === "/docs/" ? "Dinghy docs" : `${page.nav}: Dinghy docs`) : (page.title ?? heading);
+  const image = SITE + (docs ? "/img/og/site.png" : ogImageFor(page));
+  const data = structuredData(page, doc, description, image);
+  const alt = docs
+    ? "Dinghy. Live chat for your website, $9 a month for up to 5 people or free on your server."
+    : `${heading}, on a yellow band above the water with Dinghy's boat.`;
+  const type = pageType(page);
+  const article = ["BlogPosting", "Article", "TechArticle"].includes(type);
+  const scripts = [docs ? "docs" : "page"];
+  if (type === "WebApplication") scripts.push("tools");
+  if (page.path === "/compare/") scripts.push("compare");
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>${escape(fullTitle)}</title>
+  <meta name="description" content="${escape(description)}">
+  <link rel="canonical" href="${url}">
+  <meta name="theme-color" content="#ffc917">
+  <meta property="og:type" content="${article ? "article" : "website"}">
+  <meta property="og:site_name" content="Dinghy">
+  <meta property="og:url" content="${url}">
+  <meta property="og:title" content="${escape(fullTitle)}">
+  <meta property="og:description" content="${escape(description)}">
+  <meta property="og:image" content="${image}">
+  <meta property="og:image:width" content="${OG_SIZE[0]}">
+  <meta property="og:image:height" content="${OG_SIZE[1]}">
+  <meta property="og:image:alt" content="${escape(alt)}">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="${escape(fullTitle)}">
+  <meta name="twitter:description" content="${escape(description)}">
+  <meta name="twitter:image" content="${image}">
+  <meta name="twitter:image:alt" content="${escape(alt)}">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="/fonts/gabarito-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/css/site.css">
+  <link rel="modulepreload" href="/js/scene.js">${docs ? "" : '\n  <link rel="modulepreload" href="/js/docs.js">'}
+  ${scripts.map((script) => `<script type="module" src="/js/${script}.js"></script>`).join("\n  ")}${data}
+  ${ANALYTICS}
+  ${WIDGET}
+</head>`;
+}

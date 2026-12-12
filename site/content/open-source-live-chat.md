@@ -3,16 +3,18 @@ title: Open-source live chat you can host yourself | Dinghy
 nav: Open-source live chat
 description: Dinghy is an open-source live chat for your website. Run it free on one small server with one script, or we host it for $9 a month.
 date: 2026-11-08
-updated: 2026-11-27
+updated: 2026-12-12
 order: 1
 card: Free on your server, or $9 on ours
 ---
 
 # Open-source live chat you can host yourself
 
-Dinghy is open-source live chat for your website. Run it on your own server for free, or pay us $9 a month to run it for you on Dinghy Cloud. Same code either way.
+I wanted people to reach me from my website without setting up a separate help desk. A visitor should be able to send a screenshot, close the tab and still get my answer. I built Dinghy around that conversation.
 
-Try the chat widget on the [Dinghy homepage](/#features). When you are ready, [install Dinghy on your server](/docs/self-hosting) or [create a Dinghy Cloud workspace](https://app.dinghy.chat/signup).
+[See a sample conversation](/live-chat-widget#demo) · [Read the code on GitHub](https://github.com/dinghy-chat/dinghy) · [Install Dinghy](/docs/self-hosting)
+
+One 4 GB server handled 5,000 open chats in [our test](#what-one-small-server-can-handle). You can run it for free or pay $9 a month for [Dinghy Cloud](/pricing).
 
 ## The short version
 
@@ -23,12 +25,6 @@ Try the chat widget on the [Dinghy homepage](/#features). When you are ready, [i
 - No license check, no telemetry. You don't need a third-party account or an API key.
 - An HTTP API, webhooks and an MCP server, so your own scripts and AI agents can work with it.
 - We measured it on a 2 vCPU, 4 GB server. Numbers below.
-
-The code is on [GitHub](https://github.com/dinghy-chat/dinghy).
-
-## Why I made another one
-
-I wanted people to reach me from my website without setting up a separate help desk.
 
 You get the chat, a shared inbox with saved replies, notes and labels, [site and support analytics](/blog/live-chat-analytics-without-cookies), and [campaigns](/blog/proactive-live-chat) that can send a message before a visitor writes.
 

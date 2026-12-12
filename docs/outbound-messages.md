@@ -1,8 +1,12 @@
 # Outbound messages
 
-An outbound message is a message from your team to one visitor, which can exist before any conversation. Your server, your AI agent or a member of the team sends it, and the visitor sees it in the chat on your site. When the visitor answers, it becomes the first message of a conversation. When they never answer, it stays on their contact, and the inbox, alerts and analytics never see it.
+An order ships. Your server can tell the customer before they open a conversation.
 
-Dinghy does not track what visitors do on your site. Your own code knows when something happened, such as a signup or a finished import, and it calls the API to send the message. It can also store facts about a person on their contact, such as `plan` or `onboarded`, and a message can check them before it goes.
+1. **Your server** reports that order 1042 shipped. [Send one message](#send-one) to the customer's user ID with `clientId` set to `order-1042-shipped`. Reuse that ID if the request times out.
+2. **The visitor** signs in. Your site [identifies them](add-to-your-site.md#show-who-is-chatting) with the same user ID. With no open conversation, the chat button shows a badge. They open it and read “Your order shipped. Want the tracking link?”
+3. **The visitor replies** “Yes, please.” The inbox now shows both messages in order. If they never reply, the message stays on their contact.
+
+This example uses the default `on_reply`. To [start a conversation immediately](#when-it-becomes-a-conversation), use `startConversation: "now"`. If the visitor already has an open chat, [choose whether to wait, join or skip](#when-a-conversation-is-already-open).
 
 To send the same message to many people by a rule, with no code or with the text kept out of your code, use a [campaign](campaigns.md). Each message a campaign makes is an outbound message, as this page describes.
 
@@ -54,6 +58,7 @@ The library makes a `clientId` when you give none, and keeps it across its own r
 ```ts
 // server
 await dinghy.outboundMessages.send({
+  clientId: "order-1042-shipped",
   visitor: { userId: "42", name: "Ada Lovelace", email: "ada@example.com" },
   body: "Your order shipped. Want the tracking link?",
 });

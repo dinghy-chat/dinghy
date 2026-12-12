@@ -1,15 +1,13 @@
 ---
 title: Who Dinghy is for: live chat use cases | Dinghy
 nav: All use cases
-description: How SaaS teams, stores, solo founders, agencies, docs sites, privacy-minded teams and teams with their own AI agent use Dinghy, and when to pick another tool.
+description: What do you need to do when a visitor asks for help? Pick a task to see a sample conversation, the setup and where Dinghy falls short.
 date: 2026-11-09
-updated: 2026-11-22
+updated: 2026-12-12
 order: 0
 ---
 
 # Who uses Dinghy, and how
-
-You get a chat button on your site and a shared inbox for up to 5 people. On Dinghy Cloud that's $9 a month. Or you run it yourself on one small server, for free.
 
 ## Find your setup
 
@@ -17,7 +15,11 @@ You get a chat button on your site and a shared inbox for up to 5 people. On Din
 
 ## What every team gets
 
-The chat starts with a loader under 4 KB. Visitors and your team can both send images and files. Your team answers from an operator app that installs on a phone, with push alerts, saved replies, notes, labels and analytics. Dinghy has no AI of its own. But your own agent can answer through MCP or the API, and by default its replies wait as drafts until a person sends them. You can also send [proactive chat messages](/blog/proactive-live-chat) and see [site analytics without cookies](/blog/live-chat-analytics-without-cookies). For a built-in help center or more support channels, see the [comparisons](/compare/).
+- Answer visitors in a shared inbox with [saved replies, private notes and labels](/docs/operator-guide#answer-a-chat).
+- [Offer help on a page](/blog/proactive-live-chat) or [connect your own agent](/for/ai-agents) to draft replies.
+- [Count visits and chats without cookies](/blog/live-chat-analytics-without-cookies) in the embedded widget.
+
+If you also need a help center or other support channels, [compare the alternatives](/compare/).
 
 ## Get started
 

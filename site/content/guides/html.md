@@ -3,7 +3,7 @@ title: How to add live chat to any website | Dinghy
 nav: Any website
 description: Add the Dinghy live chat to a plain HTML site, or any site where you can edit the page. It's one script tag before the closing body tag.
 date: 2026-11-09
-updated: 2026-11-22
+updated: 2026-12-12
 order: 12
 card: One line before the closing body tag
 logo: html
@@ -15,7 +15,10 @@ If you can edit your site's HTML, you can add Dinghy. Paste one script tag befor
 
 ## Get your tag
 
-It's in the Dinghy operator app, under Settings > Install:
+Copy the whole tag from **Settings > Install**. If you copy the example below, replace these two values with the ones from your tag.
+
+- `src` is the full loader address, including `/widget/loader.js`.
+- `data-key` is your workspace's public key, starting with `wk_`.
 
 ```html
 <script src="https://chat.example.com/widget/loader.js" data-key="wk_your_public_key" async></script>
@@ -29,7 +32,7 @@ In Dinghy, open Settings > Install and add your site's address under Allowed sit
 
 ## Paste the tag
 
-Put it just above `</body>`:
+Paste your workspace tag just above `</body>`. This complete page shows where it goes.
 
 ```html
 <!doctype html>
@@ -52,7 +55,10 @@ The script is under 4 KB. The full chat loads when a visitor opens it, returns t
 
 ## Check that it works
 
-Open your site in a private window. The chat button should be in the bottom right corner. Send a test message and it shows up in your Dinghy inbox.
+1. Publish the page and open it in a private window.
+2. Open the chat and send “Can you see this?”
+3. In your Dinghy inbox, open that conversation and reply “Yes”.
+4. Check that “Yes” appears in the private window without a reload.
 
 No button? Open the browser's developer console. If `loader.js` failed, the address in the tag is wrong or a Content Security Policy blocks it. If the button shows but every message says "Not sent", add the exact address you're on to Allowed sites, `www` included. [Troubleshooting](/docs/troubleshooting#the-chat-widget) has more.
 

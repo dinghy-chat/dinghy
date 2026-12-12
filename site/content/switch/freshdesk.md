@@ -3,14 +3,17 @@ title: How to switch from Freshdesk to Dinghy | Dinghy
 nav: Freshdesk
 description: Import Freshdesk tickets or Freshchat contacts, then switch your website chat to Dinghy.
 date: 2026-12-03
-updated: 2026-12-03
+updated: 2026-12-12
 order: 9
-card: Switch Freshchat or Freshdesk Omni chat
+card: Freshdesk API key for tickets or Freshchat token for contacts. Freshchat conversations stay behind.
 ---
 
 # Switch from Freshdesk to Dinghy
 
-If you use Freshchat or Freshdesk Omni, you can switch your website chat and keep answering existing tickets in Freshdesk.
+**Freshchat conversations stay in Freshchat.** If you use both products, run two imports before switching the widget.
+
+- [Freshdesk tickets](#freshdesk-tickets). Bring contacts, tickets, tags and canned replies. Open a ticket with a private note and a file to check the result.
+- [Freshchat contacts](#freshchat-contacts). Bring contacts and their text properties. Check a known contact and save any chat transcripts you need separately.
 
 ## What moves and what doesn't
 
