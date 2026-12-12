@@ -23,8 +23,9 @@ import {
   workspaceMember,
 } from "../../apps/server/src/db/schema.ts";
 import { type Database, withWorkspace } from "../../apps/server/src/db/tenant.ts";
+import { listConversations } from "../../apps/server/src/inbox-queries.ts";
 import { StorageFullError } from "../../apps/server/src/limits.ts";
-import { appendMessage, listConversations } from "../../apps/server/src/messages.ts";
+import { appendMessage } from "../../apps/server/src/messages.ts";
 import { localStore } from "../../apps/server/src/storage.ts";
 import { createUploads, processImage } from "../../apps/server/src/uploads.ts";
 import { startWorker } from "../../apps/server/src/worker.ts";

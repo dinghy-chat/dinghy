@@ -25,12 +25,12 @@ import {
 } from "./errors.ts";
 import { emailAddressHash } from "./identity.ts";
 import { IMPORT_BODY_MAX_BYTES } from "./imports/index.ts";
+import { countWaiting } from "./inbox-queries.ts";
 import { signInMail, signupMail } from "./letter.ts";
 import { SENT_PREVIEW_MAX_BYTES } from "./link-preview.ts";
 import { createLinkLimit, createNativeEmailCodeLimit, tooManyAttempts } from "./login-limit.ts";
 import { logSendFailure, type Mailer } from "./mailer.ts";
 import { WORKSPACE_PREFIX } from "./member.ts";
-import { countWaiting } from "./messages.ts";
 import { type AppReview, registerNativeAuthRoutes } from "./native-auth.ts";
 import type { ImageUrls } from "./public-images.ts";
 import { type RateLimit, SIGNUP_LINKS, tooManyRequests } from "./rate-limit.ts";

@@ -15,7 +15,7 @@ import {
   listConversations,
   searchConversations,
   waitingSince,
-} from "../src/messages.ts";
+} from "../src/inbox-queries.ts";
 import { createWorkspace } from "../src/workspaces.ts";
 
 // Through the app, as the server loads it: on its own it starts an import cycle.

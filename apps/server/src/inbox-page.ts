@@ -2,13 +2,11 @@ import type { Transaction } from "./db/tenant.ts";
 import {
   countOpenByAssignee,
   countWaiting,
-  formatCursor,
   type ListFilter,
   listConversations,
-  listWorkspaceEvents,
   nextSnoozeEndMs,
-  parseCursor,
-} from "./messages.ts";
+} from "./inbox-queries.ts";
+import { formatCursor, listWorkspaceEvents, parseCursor } from "./messages.ts";
 
 const MAX_CHANGES = 100;
 

@@ -7,7 +7,6 @@ import {
   desc,
   eq,
   gt,
-  ilike,
   inArray,
   isNotNull,
   isNull,
@@ -15,20 +14,18 @@ import {
   lte,
   ne,
   notExists,
-  or,
   type SQL,
   type SQLWrapper,
   sql,
 } from "drizzle-orm";
 import { plainText } from "../../../packages/widget/src/markdown.ts";
-import { firstName, type Locale } from "../../../packages/widget/src/shared.ts";
+import { firstName } from "../../../packages/widget/src/shared.ts";
 import {
   apiKey,
   attachment,
   CHAT_KINDS,
   type ChosenButton,
   conversation,
-  conversationLabel,
   conversationRead,
   draftChangeRequest,
   draftReply,
@@ -1197,136 +1194,6 @@ export async function listVisitorMessages(
   };
 }
 
-export interface ConversationRow {
-  id: string;
-  status: "open" | "closed";
-  updatedAt: Date;
-  assigneeOperatorId: string | null;
-  startedPage: string | null;
-  /** `team` when an outbound message started it. */
-  startedBy: "visitor" | "team";
-  welcome: boolean;
-  visitorId: string;
-  visitorBlockedAt: Date | null;
-  visitorEmail: string | null;
-  visitorUserId: string | null;
-  visitorName: string | null;
-  visitorAttributes: unknown;
-  visitorPageContext: unknown;
-  visitorDevice: string | null;
-  visitorLastPage: string | null;
-  visitorLastSeenAt: Date | null;
-  visitorCountry: string | null;
-  visitorTimeZone: string | null;
-  visitorLocale: Locale | null;
-  /** A test visitor, made by a bot's simulated message. */
-  visitorIsTest: boolean;
-  /** Since when a person handles it, so bots stay quiet. */
-  humanSince: Date | null;
-  /** The assignee's name, for the handler. */
-  assigneeName: string | null;
-  /** The key that took part last, whoever handles it now, or null when none did. */
-  botKey: KeyName | null;
-  /** Null unless it is snoozed now. */
-  snooze: Snooze | null;
-  /** Its labels' IDs. */
-  labelIds: string[];
-}
-
-/** How long a snooze lasts: until a time, or with null until the visitor writes. */
-export interface Snooze {
-  until: Date | null;
-}
-
-/** A key's ID and name. */
-interface KeyName {
-  id: string;
-  name: string;
-}
-
-/** The assignee's name, read in the same statement as each listed row. */
-const assigneeName = sql<string | null>`(
-  select o.name from operator as o where o.id = "conversation"."assignee_operator_id")`;
-
-/**
- * The key that wrote the conversation's newest message, draft or note, or handed it off. A note is a
- * message, so one probe reads both. Read in the same statement as each listed row, with one backward
- * index probe per table and no sort.
- */
-const botKey = sql<KeyName | null>`(
-  select json_build_object('id', k.id, 'name', k.name) from api_key as k
-  where k.workspace_id = "conversation"."workspace_id" and k.id = coalesce((
-    select case greatest(by_message.at, by_draft.at)
-      when by_message.at then by_message.key_id
-      when by_draft.at then by_draft.key_id end
-    from (select 1) as one
-    left join lateral (
-      select m.author_api_key_id as key_id, m.created_at as at from message as m
-      where m.workspace_id = "conversation"."workspace_id" and m.conversation_id = "conversation"."id"
-        and m.author_api_key_id is not null
-      order by m.seq desc limit 1) as by_message on true
-    left join lateral (
-      select d.api_key_id as key_id, d.created_at as at from draft_reply as d
-      where d.workspace_id = "conversation"."workspace_id" and d.conversation_id = "conversation"."id"
-      order by d.created_at desc limit 1) as by_draft on true
-  ), "conversation"."handoff_by_api_key_id"))`;
-
-/**
- * Whether a conversation is snoozed now: an operator snoozed it and its time, if any, has not come.
- * A visitor message, a close and a reopen clear the snooze, so only the time is read here. `row` names
- * the conversation in a statement written by hand, such as sql`c`.
- */
-const snoozedNow = (row: SQLWrapper = conversation) =>
-  sql<boolean>`(${row}.snoozed_at is not null and (${row}.snoozed_until is null or ${row}.snoozed_until > now()))`;
-
-/**
- * The conversation's labels, read in the same statement as each listed row. The primary key's order,
- * so the probe needs no sort.
- */
-const labelIds = sql<string[]>`array(
-  select l.label_id from conversation_label as l
-  where l.workspace_id = "conversation"."workspace_id" and l.conversation_id = "conversation"."id"
-  order by l.label_id)`;
-
-const conversationColumns = {
-  id: conversation.id,
-  status: conversation.status,
-  updatedAt: conversation.updatedAt,
-  assigneeOperatorId: conversation.assigneeOperatorId,
-  startedPage: conversation.startedPage,
-  startedBy: conversation.startedBy,
-  welcome: conversation.welcome,
-  visitorId: conversation.visitorId,
-  visitorBlockedAt: visitor.blockedAt,
-  visitorEmail: visitor.email,
-  visitorUserId: visitor.userId,
-  visitorName: visitor.name,
-  visitorAttributes: visitor.attributes,
-  visitorPageContext: visitor.pageContext,
-  visitorDevice: visitor.device,
-  visitorLastPage: visitor.lastPage,
-  visitorLastSeenAt: visitor.lastSeenAt,
-  visitorCountry: visitor.country,
-  visitorTimeZone: visitor.timeZone,
-  visitorLocale: visitor.locale,
-  visitorIsTest: visitor.isTest,
-  humanSince: conversation.humanSince,
-  assigneeName,
-  botKey,
-  snoozed: snoozedNow(),
-  snoozedUntil: conversation.snoozedUntil,
-  labelIds,
-};
-
-/** A row with its snooze as one value, so an ended snooze's time never reads as a snooze. */
-function withSnooze<Row extends { snoozed: boolean; snoozedUntil: Date | null }>({
-  snoozed,
-  snoozedUntil,
-  ...row
-}: Row) {
-  return { ...row, snooze: snoozed ? { until: snoozedUntil } : null };
-}
-
 /** The visitor-wide cursor and any earlier read this conversation kept through a merge. */
 export const visitorReadSeq =
   sql<bigint>`greatest(${visitor.lastReadSeq}, ${conversation.visitorReadSeq})`.mapWith(
@@ -1361,44 +1228,6 @@ export async function conversationVisitor(
   return row;
 }
 
-type ChatKind = (typeof CHAT_KINDS)[number];
-
-/** A chat message's kind, for a subquery that `isChat` already filtered. */
-const chatKind = () => sql<ChatKind>`${message.kind}`.as("kind");
-
-/** The newest chat message of a conversation, as a list shows it. */
-export interface LastMessage {
-  body: string | null;
-  /** A file that was removed has no body, and only its kind tells it from an image. */
-  kind: ChatKind;
-  fromVisitor: boolean;
-  createdAt: Date;
-}
-
-const conversationSubject = sql<string | null>`(
-  select nullif(left(btrim(split_part(m.body, chr(10), 1)), 120), '')
-  from ${message} as m
-  where m.workspace_id = ${conversation}.workspace_id and m.conversation_id = ${conversation}.id
-    and m.kind = 'text' and m.deleted_at is null
-  order by m.seq limit 1
-)`;
-
-const hasReadyDraft = (operatorId: string | null) =>
-  operatorId === null
-    ? sql<boolean>`false`
-    : sql<boolean>`exists (
-  select 1 from ${draftReply} as d
-  where d.workspace_id = ${conversation}.workspace_id and d.conversation_id = ${conversation}.id
-    and d.resolved is null and d.stale_at is null
-)`;
-
-export interface ConversationSummary extends ConversationRow {
-  hasReadyDraft: boolean;
-  subject: string | null;
-  lastMessage: LastMessage | null;
-  unread: boolean;
-}
-
 /**
  * Whether a conversation, named by its alias in the query, is a bot's test visitor's. Nobody is
  * told about one: it alerts nobody, is never unread and stays out of the numbers.
@@ -1414,42 +1243,6 @@ export const conversationHasTestVisitor = (alias: SQL) => sql<boolean>`exists (
  */
 export const countedConversation = (alias: SQL) =>
   sql<boolean>`not ${alias}.welcome and not ${conversationHasTestVisitor(alias)}`;
-
-/**
- * Whether the conversation in the query has a visitor message, or a note that mentions this
- * operator, past their read position. An API key, null here, has no position, so nothing is unread
- * for it. A bot's test visitor is never unread, as it alerts nobody. Any other note is not a
- * message, so it is never unread. The probe walks message_conversation_idx from the position up.
- */
-function unreadBy(operatorId: string | null) {
-  if (operatorId === null) return sql<boolean>`false`;
-  // Aliased, because Drizzle leaves the table off a column when a query has no join.
-  return sql<boolean>`not ${conversationHasTestVisitor(sql`${conversation}`)} and exists (
-    select 1 from ${message} as m
-    where m.workspace_id = ${conversation}.workspace_id and m.conversation_id = ${conversation}.id
-      and (m.author_visitor_id is not null or m.kind = 'note' and m.metadata->'mentions' ? ${operatorId})
-      and m.deleted_at is null
-      and m.seq > coalesce((
-        select r.read_seq from ${conversationRead} as r
-        where r.workspace_id = ${conversation}.workspace_id and r.conversation_id = ${conversation}.id
-          and r.operator_id = ${operatorId}
-      ), 0)
-  )`;
-}
-
-/** Whether one conversation is unread for this operator. False for an API key, as null. */
-export async function isUnread(
-  tx: Transaction,
-  workspaceId: string,
-  conversationId: string,
-  operatorId: string | null,
-): Promise<boolean> {
-  const [row] = await tx
-    .select({ unread: unreadBy(operatorId) })
-    .from(conversation)
-    .where(and(eq(conversation.workspaceId, workspaceId), eq(conversation.id, conversationId)));
-  return row?.unread === true;
-}
 
 /**
  * Moves an operator's read position in a conversation forward to `seq`. It never moves back, as
@@ -1525,232 +1318,6 @@ export async function markHistoryRead(
       ${operatorId === undefined ? sql`` : sql`and member.operator_id = ${operatorId}`}
     on conflict (workspace_id, conversation_id, operator_id) do update
       set read_seq = greatest(${conversationRead}.read_seq, excluded.read_seq)`);
-}
-
-/** Whose conversations a list holds: everyone's, one operator's, or no one's. */
-export type AssigneeFilter =
-  | { kind: "all" }
-  | { kind: "operator"; operatorId: string }
-  | { kind: "none" };
-
-/**
- * What a list holds: whose conversations, with a label ID only those with that label, and with
- * `startedByTeam` only those an outbound message started and the visitor has not answered yet.
- */
-export interface ListFilter {
-  assignee: AssigneeFilter;
-  labelId?: string | undefined;
-  startedByTeam?: boolean | undefined;
-}
-
-/** Started by the team, and the visitor has written nothing in it. */
-const startedByTeam = () =>
-  sql`(${conversation.startedBy} = 'team' and not exists (
-    select 1 from ${message} as m
-    where m.workspace_id = ${conversation}.workspace_id and m.conversation_id = ${conversation}.id
-      and m.author_visitor_id is not null))`;
-
-/** Only when the filter names a label, so a list without one never reads the labels. */
-function labelCondition(workspaceId: string, labelId: string | undefined) {
-  if (labelId === undefined) return undefined;
-  return inArray(
-    conversation.id,
-    sql`(select l.conversation_id from ${conversationLabel} as l
-         where l.workspace_id = ${workspaceId} and l.label_id = ${labelId})`,
-  );
-}
-
-function assigneeCondition(assignee: AssigneeFilter) {
-  if (assignee.kind === "all") return undefined;
-  if (assignee.kind === "none") return isNull(conversation.assigneeOperatorId);
-  return eq(conversation.assigneeOperatorId, assignee.operatorId);
-}
-
-/** A page of conversations, newest activity first. */
-export async function listConversations(
-  tx: Transaction,
-  workspaceId: string,
-  operatorId: string | null,
-  status: "open" | "closed",
-  filter: ListFilter,
-  before: { updatedAt: Date; id: string } | undefined,
-  limit: number,
-): Promise<{ conversations: ConversationSummary[]; hasMore: boolean }> {
-  // One index probe per listed conversation, through message_conversation_idx backwards.
-  const newest = tx
-    .select({
-      body: message.body,
-      kind: chatKind(),
-      metadata: message.metadata,
-      authorVisitorId: message.authorVisitorId,
-      createdAt: message.createdAt,
-    })
-    .from(message)
-    .where(
-      and(
-        eq(message.workspaceId, workspaceId),
-        eq(message.conversationId, conversation.id),
-        isChat(),
-        isNull(message.deletedAt),
-      ),
-    )
-    .orderBy(desc(message.seq))
-    .limit(1)
-    .as("newest");
-  // The page first, through conversation_list_idx, so the joins below read its rows only. Joined
-  // in one query, Postgres read the newest message of every conversation with the status, then
-  // sorted them: 190 ms for 35,000 closed ones.
-  const page = tx
-    .select({ id: conversation.id, updatedAt: conversation.updatedAt })
-    .from(conversation)
-    .where(
-      and(
-        eq(conversation.workspaceId, workspaceId),
-        eq(conversation.status, status),
-        assigneeCondition(filter.assignee),
-        labelCondition(workspaceId, filter.labelId),
-        filter.startedByTeam === true ? startedByTeam() : undefined,
-        // A row comparison bounds the scan of conversation_list_idx, where an OR would not.
-        before === undefined
-          ? undefined
-          : sql`(${conversation.updatedAt}, ${conversation.id}) < (${before.updatedAt.toISOString()}::timestamptz, ${before.id}::uuid)`,
-      ),
-    )
-    .orderBy(desc(conversation.updatedAt), desc(conversation.id))
-    .limit(limit + 1)
-    .as("page");
-  const rows = await tx
-    .select({
-      ...conversationColumns,
-      subject: conversationSubject,
-      hasReadyDraft: hasReadyDraft(operatorId),
-      unread: unreadBy(operatorId),
-      lastBody: previewBody(newest.body, newest.metadata),
-      lastKind: newest.kind,
-      lastAuthorVisitorId: newest.authorVisitorId,
-      lastCreatedAt: newest.createdAt,
-    })
-    .from(page)
-    .innerJoin(
-      conversation,
-      and(eq(conversation.workspaceId, workspaceId), eq(conversation.id, page.id)),
-    )
-    .innerJoin(visitor, joinVisitor())
-    .leftJoinLateral(newest, sql`true`)
-    // The page's own columns, so the rows keep its index order with no second sort.
-    .orderBy(desc(page.updatedAt), desc(page.id));
-  return {
-    conversations: rows
-      .slice(0, limit)
-      .map(({ lastBody, lastKind, lastAuthorVisitorId, lastCreatedAt, ...row }) => ({
-        ...withSnooze(row),
-        lastMessage:
-          lastCreatedAt === null || lastKind === null
-            ? null
-            : {
-                body: lastBody,
-                kind: lastKind,
-                fromVisitor: lastAuthorVisitorId !== null,
-                createdAt: lastCreatedAt,
-              },
-      })),
-    hasMore: rows.length > limit,
-  };
-}
-
-/** Open conversations for each assignee filter, across all pages: one scan of the workspace's. */
-export interface OpenCounts {
-  all: number;
-  /** The operator's own. Always 0 for an API key, which has no assignments. */
-  mine: number;
-  unassigned: number;
-}
-
-export async function countOpenByAssignee(
-  tx: Transaction,
-  workspaceId: string,
-  operatorId: string | null,
-): Promise<OpenCounts> {
-  const result = await tx.execute<{ every: number; mine: number; unassigned: number }>(sql`
-    select count(*)::int as every,
-           count(*) filter (where assignee_operator_id = ${operatorId}::uuid)::int as mine,
-           count(*) filter (where assignee_operator_id is null)::int as unassigned
-    from ${conversation}
-    where workspace_id = ${workspaceId} and status = 'open'`);
-  const row = result.rows[0];
-  return { all: row?.every ?? 0, mine: row?.mine ?? 0, unassigned: row?.unassigned ?? 0 };
-}
-
-/** A chat message, as `alias`, of the conversation `c` in a statement written by hand. */
-function chatMessageOf(alias: string): SQL {
-  const m = sql.identifier(alias);
-  return sql`${m}.workspace_id = c.workspace_id and ${m}.conversation_id = c.id
-    and ${isChat(sql`${m}.kind`)} and ${m}.deleted_at is null`;
-}
-
-/**
- * Whether the conversation `c` waits for a reply: it is open, not snoozed, and its newest chat
- * message is from the visitor.
- */
-const waitsForReply = sql`c.status = 'open' and not ${snoozedNow(sql`c`)} and (
-  select m.author_visitor_id is not null from ${message} as m
-  where ${chatMessageOf("m")} order by m.seq desc limit 1)`;
-
-/**
- * How many open conversations wait for a reply. For an operator, only the ones assigned to them or
- * to no one, as a teammate's are not theirs to answer. An API key, with no assignments, counts them
- * all. It is not a per-operator read state.
- */
-export async function countWaiting(
-  tx: Transaction,
-  workspaceId: string,
-  operatorId: string | null,
-): Promise<number> {
-  const result = await tx.execute<{ count: number }>(sql`
-    select count(*)::int as count
-    from ${conversation} as c
-    where c.workspace_id = ${workspaceId} and ${waitsForReply}
-      ${operatorId === null ? sql`` : sql`and (c.assignee_operator_id is null or c.assignee_operator_id = ${operatorId})`}`);
-  return result.rows[0]?.count ?? 0;
-}
-
-/**
- * When each of these conversations that waits for a reply started to wait: the visitor's first
- * message since the team's latest one. The ones that do not wait are left out.
- */
-export async function waitingSince(
-  tx: Transaction,
-  workspaceId: string,
-  ids: string[],
-): Promise<Map<string, string>> {
-  if (ids.length === 0) return new Map();
-  const result = await tx.execute<{ id: string; since: string }>(sql`
-    select c.id, (
-      select min(v.created_at) from ${message} as v
-      where ${chatMessageOf("v")} and v.author_visitor_id is not null
-        and v.seq > coalesce((
-          select max(r.seq) from ${message} as r
-          where ${chatMessageOf("r")} and r.author_visitor_id is null), -1)
-    ) as since
-    from ${conversation} as c
-    where c.workspace_id = ${workspaceId} and ${inArray(sql`c.id`, ids)} and ${waitsForReply}`);
-  return new Map(result.rows.map(({ id, since }) => [id, new Date(since).toISOString()]));
-}
-
-/**
- * How long until the workspace's next timed snooze ends, by the database's clock, or null with none.
- * A snooze ends with no event, so a client loads the list again then. Only an open conversation has
- * a snooze, which the conversation_snooze check holds, so conversation_snooze_end_idx serves this.
- */
-export async function nextSnoozeEndMs(
-  tx: Transaction,
-  workspaceId: string,
-): Promise<number | null> {
-  const result = await tx.execute<{ ms: number | null }>(sql`
-    select ceil(extract(epoch from min(snoozed_until) - now()) * 1000)::float8 as ms
-    from ${conversation}
-    where workspace_id = ${workspaceId} and snoozed_until > now()`);
-  return result.rows[0]?.ms ?? null;
 }
 
 /** A reply's author: its operator's or API key's name, and an operator picture's time. */
@@ -1862,31 +1429,6 @@ export async function findMessages(
   return new Map(rows.map((row) => [row.id, stored(row)]));
 }
 
-export async function findConversation(
-  tx: Transaction,
-  workspaceId: string,
-  conversationId: string,
-): Promise<ConversationRow | null> {
-  return (await findConversations(tx, workspaceId, [conversationId])).get(conversationId) ?? null;
-}
-
-/** The conversations of these IDs that exist, by ID, in one query. */
-export async function findConversations(
-  tx: Transaction,
-  workspaceId: string,
-  conversationIds: string[],
-): Promise<Map<string, ConversationRow>> {
-  if (conversationIds.length === 0) return new Map();
-  const rows = await tx
-    .select(conversationColumns)
-    .from(conversation)
-    .innerJoin(visitor, joinVisitor())
-    .where(
-      and(eq(conversation.workspaceId, workspaceId), inArray(conversation.id, conversationIds)),
-    );
-  return new Map(rows.map((row) => [row.id, withSnooze(row)]));
-}
-
 /**
  * Closes or reopens a conversation. Its event tells other operators, and a status line with the
  * event's sequence tells the visitor, in the same transaction, so both see it in order. The line has
@@ -1941,6 +1483,11 @@ export async function setConversationStatus(
     needsWebhook: wantsWebhook(workspaceId),
   });
   return true;
+}
+
+/** How long a snooze lasts: until a time, or with null until the visitor writes. */
+export interface Snooze {
+  until: Date | null;
 }
 
 /**
@@ -2145,117 +1692,3 @@ export async function listWorkspaceEvents(
 
 /** `%` and `_` match anything in a LIKE pattern, so a search for them must escape them. */
 export const containing = (text: string) => `%${text.replace(/[\\%_]/g, "\\$&")}%`;
-
-/**
- * Conversations, open and closed, whose visitor's name, email or user ID, or one of whose messages,
- * holds the text, newest activity first. A match in a message becomes the preview, and
- * `matchCount` counts the messages and notes that hold it.
- */
-export async function searchConversations(
-  tx: Transaction,
-  workspaceId: string,
-  operatorId: string | null,
-  text: string,
-  limit: number,
-): Promise<(ConversationSummary & { matchCount: number })[]> {
-  const pattern = containing(text);
-  // The matches first, so the previews below are read for one page of them only. The functions
-  // read the trigram indexes, which a query under row-level security cannot use for ILIKE.
-  const ofVisitors = sql`(select visitor_search_ids(${pattern}))`;
-  const inMessages = sql`(select message_search_conversations(${pattern}))`;
-  const matched = tx
-    .select({ id: conversation.id })
-    .from(conversation)
-    .where(
-      and(
-        eq(conversation.workspaceId, workspaceId),
-        or(inArray(conversation.visitorId, ofVisitors), inArray(conversation.id, inMessages)),
-      ),
-    )
-    .orderBy(desc(conversation.updatedAt), desc(conversation.id))
-    .limit(limit);
-  // The newest matching message of each conversation. A note matches the search, but the preview
-  // shows chat only.
-  const hit = tx
-    .select({ body: message.body })
-    .from(message)
-    .where(
-      and(
-        eq(message.workspaceId, workspaceId),
-        eq(message.conversationId, conversation.id),
-        isChat(),
-        ilike(message.body, pattern),
-      ),
-    )
-    .orderBy(desc(message.seq))
-    .limit(1)
-    .as("hit");
-  const hits = tx
-    .select({ count: sql<number>`count(*)::int`.as("count") })
-    .from(message)
-    .where(
-      and(
-        eq(message.workspaceId, workspaceId),
-        eq(message.conversationId, conversation.id),
-        isNull(message.deletedAt),
-        ilike(message.body, pattern),
-      ),
-    )
-    .as("hits");
-  const newest = tx
-    .select({
-      body: message.body,
-      kind: chatKind(),
-      metadata: message.metadata,
-      authorVisitorId: message.authorVisitorId,
-      createdAt: message.createdAt,
-    })
-    .from(message)
-    .where(
-      and(
-        eq(message.workspaceId, workspaceId),
-        eq(message.conversationId, conversation.id),
-        isChat(),
-        isNull(message.deletedAt),
-      ),
-    )
-    .orderBy(desc(message.seq))
-    .limit(1)
-    .as("newest");
-  const rows = await tx
-    .select({
-      ...conversationColumns,
-      subject: conversationSubject,
-      hasReadyDraft: hasReadyDraft(operatorId),
-      unread: unreadBy(operatorId),
-      hitBody: hit.body,
-      matchCount: hits.count,
-      lastBody: previewBody(newest.body, newest.metadata),
-      lastKind: newest.kind,
-      lastAuthorVisitorId: newest.authorVisitorId,
-      lastCreatedAt: newest.createdAt,
-    })
-    .from(conversation)
-    .innerJoin(visitor, joinVisitor())
-    .leftJoinLateral(hit, sql`true`)
-    .innerJoinLateral(hits, sql`true`)
-    .leftJoinLateral(newest, sql`true`)
-    .where(and(eq(conversation.workspaceId, workspaceId), inArray(conversation.id, matched)))
-    .orderBy(desc(conversation.updatedAt), desc(conversation.id));
-  // The matching message's text is the preview. Who wrote last and when still come from the
-  // newest message, so a conversation shows as waiting only when the visitor wrote last.
-  return rows.map(
-    ({ hitBody, lastBody, lastKind, lastAuthorVisitorId, lastCreatedAt, ...row }) => ({
-      ...withSnooze(row),
-      lastMessage:
-        lastCreatedAt === null || lastKind === null
-          ? null
-          : {
-              body: hitBody ?? lastBody,
-              kind: hitBody === null ? lastKind : "text",
-              fromVisitor: lastAuthorVisitorId !== null,
-              createdAt: lastCreatedAt,
-            },
-    }),
-  );
-}

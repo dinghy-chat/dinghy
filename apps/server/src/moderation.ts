@@ -3,6 +3,7 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { and, desc, eq, gt, inArray, isNotNull, sql } from "drizzle-orm";
 import { SESSION } from "./api-security.ts";
 import type { App } from "./app.ts";
+import { findConversation } from "./conversation-rows.ts";
 import {
   attachment,
   conversation,
@@ -26,7 +27,6 @@ import { forgetPagesWithoutChat, forgetVisitor, lockVisitors } from "./journey.t
 import { type Live, OPERATORS } from "./live.ts";
 import { conversationParams, workspaceParams } from "./member.ts";
 import {
-  findConversation,
   recordConversationChange,
   recordConversationChanges,
   recordTeamChange,
