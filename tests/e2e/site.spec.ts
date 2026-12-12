@@ -69,13 +69,14 @@ for (const [tool, field, invalid, valid] of [
   });
 }
 
-test("calculator links restore exponents and small decimals", async ({ page }) => {
+test("calculator links preserve numeric values", async ({ page }) => {
   await page.goto(`${site}/tools/aht-calculator`);
   const chat = page.locator("#aht-chat");
   for (const [input, saved] of [
     ["1e3", "1000"],
     ["1e-8", "0.00000001"],
     [".5", "0.5"],
+    ["-0", "0"],
     ["0.0000001", "0.0000001"],
   ] as const) {
     await chat.fill(input);

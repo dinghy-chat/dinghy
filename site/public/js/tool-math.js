@@ -243,7 +243,9 @@ const decimal = new Intl.NumberFormat("en-US", { useGrouping: false, maximumSign
 
 // Keep plain decimals intact. Number inputs also accept entries like .5 and 1e3.
 export function queryNumber(value) {
-  return QUERY_NUMBER.test(value) ? value : decimal.format(Number(value));
+  if (QUERY_NUMBER.test(value)) return value;
+  const number = Number(value);
+  return number === 0 ? "0" : decimal.format(number);
 }
 
 const queryAccepts = (accepts, value) => {
