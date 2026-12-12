@@ -6,27 +6,33 @@ import {
   attachment,
   importedFile,
   invite,
+  subscription,
   workspaceMember,
 } from "../../apps/server/src/db/schema.ts";
 import type { Transaction } from "../../apps/server/src/db/tenant.ts";
 import type { Limits, StreamKind } from "../../apps/server/src/limits.ts";
 import { createSlots } from "../../apps/server/src/rate-limit.ts";
+import { PLANS } from "../plans.ts";
 
-/** The plan's limits, confirmed by the owner on 2026-11-07. */
-export const MAX_OPERATORS = 5;
-/**
- * Images and files, counted from the stored bytes after an image's re-encode, in decimal units like
- * the price page.
- */
-const MAX_STORED_BYTES = 1_000_000_000;
+const BYTES_PER_GB = 1_000_000_000;
+
+export async function workspacePlan(tx: Transaction, workspaceId: string) {
+  const [row] = await tx
+    .select({ plan: subscription.plan })
+    .from(subscription)
+    .where(eq(subscription.workspaceId, workspaceId));
+  return PLANS[row?.plan ?? "cloud"];
+}
+
 /**
  * A CX23 held 20,000 open streams in about 1 GB (docs/measurements.md). A widget stream is open
  * only while a visitor's tab is visible with the chat open or a conversation going, so 2,000 at
  * once is far past a small team's traffic, and one workspace can take a tenth of a server at most.
  */
 const MAX_WIDGET_STREAMS = 2000;
-/** Five operators, each with up to ten visible tabs or devices. */
-const MAX_OPERATOR_STREAMS = 50;
+// A shared ceiling avoids a database read per stream.
+const STREAMS_PER_OPERATOR = 10;
+const MAX_OPERATOR_STREAMS = PLANS.business.operators * STREAMS_PER_OPERATOR;
 
 export interface LimitOptions {
   maxOperators?: number;
@@ -84,8 +90,8 @@ export function createLimits(
   valkey: Redis | null,
   logger: Logger,
   {
-    maxOperators = MAX_OPERATORS,
-    maxStoredBytes = MAX_STORED_BYTES,
+    maxOperators,
+    maxStoredBytes,
     maxStreams = { widget: MAX_WIDGET_STREAMS, operator: MAX_OPERATOR_STREAMS },
   }: LimitOptions = {},
 ): Limits {
@@ -94,26 +100,37 @@ export function createLimits(
     // Members and the invites that could still become members, so a link the app hands out works.
     async mayInvite(tx, workspaceId) {
       await lockWorkspace(tx, workspaceId);
-      return (await seatsTaken(tx, workspaceId)) < maxOperators;
+      const limit = maxOperators ?? (await workspacePlan(tx, workspaceId)).operators;
+      return (await seatsTaken(tx, workspaceId)) < limit;
     },
     // Members alone, with the new one: the invite it used was one of the pending ones. A join that
     // waited for the lock sees the members that the one before it committed.
     async operatorsFit(tx, workspaceId) {
       await lockWorkspace(tx, workspaceId);
-      return (await memberCount(tx, workspaceId)) <= maxOperators;
+      const limit = maxOperators ?? (await workspacePlan(tx, workspaceId)).operators;
+      return (await memberCount(tx, workspaceId)) <= limit;
     },
     async mayStore(tx, workspaceId, bytes) {
       await lockWorkspace(tx, workspaceId);
-      return (await storedBytes(tx, workspaceId)) + bytes <= maxStoredBytes;
+      const limit =
+        maxStoredBytes ?? (await workspacePlan(tx, workspaceId)).storageGB * BYTES_PER_GB;
+      return (await storedBytes(tx, workspaceId)) + bytes <= limit;
     },
     // In Valkey, because a stream has no stored row, and it must not take the lock that message
     // writes need. During a Valkey outage it admits everything, as the rate limits do.
     openStream: (workspaceId, kind, leaseMs) =>
       slots.take(`dinghy:streams:${kind}:${workspaceId}`, maxStreams[kind], leaseMs),
     async usage(tx, workspaceId) {
+      const plan = await workspacePlan(tx, workspaceId);
       return {
-        operators: { used: await memberCount(tx, workspaceId), limit: maxOperators },
-        uploadBytes: { used: await storedBytes(tx, workspaceId), limit: maxStoredBytes },
+        operators: {
+          used: await memberCount(tx, workspaceId),
+          limit: maxOperators ?? plan.operators,
+        },
+        uploadBytes: {
+          used: await storedBytes(tx, workspaceId),
+          limit: maxStoredBytes ?? plan.storageGB * BYTES_PER_GB,
+        },
       };
     },
   };

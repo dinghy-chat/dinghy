@@ -167,6 +167,9 @@
           "billing": {
             "type": "boolean"
           },
+          "largerPlans": {
+            "type": "boolean"
+          },
           "signup": {
             "type": ["string", "null"],
             "enum": ["payment", "early", null]

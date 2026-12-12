@@ -4,14 +4,14 @@ import type { Logger } from "pino";
 import type { CloudNotice, NoticeCloud } from "../../apps/server/src/cloud-notice.ts";
 import { operator, workspace, workspaceMember } from "../../apps/server/src/db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "../../apps/server/src/db/tenant.ts";
-import { memberCount } from "./limits.ts";
+import { memberCount, workspacePlan } from "./limits.ts";
 import { elapsed, type Notice, type Notify } from "./telegram.ts";
 
 interface NoticeOptions {
   db: Database;
   logger: Logger;
   notify: Notify;
-  maxOperators: number;
+  maxOperators: number | undefined;
 }
 
 async function workspaceOf(tx: Transaction, workspaceId: string) {
@@ -26,7 +26,7 @@ async function workspaceOf(tx: Transaction, workspaceId: string) {
 async function noticeFor(
   tx: Transaction,
   event: CloudNotice,
-  maxOperators: number,
+  maxOperators: number | undefined,
 ): Promise<Notice | undefined> {
   const { workspaceId } = event;
   const found = await workspaceOf(tx, workspaceId);
@@ -57,13 +57,14 @@ async function noticeFor(
     );
   if (joined === undefined) return undefined;
   const operators = await memberCount(tx, workspaceId);
+  const limit = maxOperators ?? (await workspacePlan(tx, workspaceId)).operators;
   return {
     title: "Operator joined",
     fields: [
       named,
       ["Operator", joined.email],
       ["Role", joined.role],
-      ["Operators", `${operators} of ${maxOperators}`],
+      ["Operators", `${operators} of ${limit}`],
     ],
   };
 }

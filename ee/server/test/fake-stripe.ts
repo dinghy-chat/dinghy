@@ -5,11 +5,20 @@ import http from "node:http";
 export const STRIPE_SECRET_KEY = "sk_test_fake_key_for_tests";
 export const STRIPE_WEBHOOK_SECRET = "whsec_fake_secret_for_tests";
 export const STRIPE_PRICE_ID = "price_fake_monthly";
+export const LARGER_PRICES = { plus: "price_fake_plus", business: "price_fake_business" };
 const PRICE = {
   unit_amount: 900,
   currency: "usd",
   recurring: { interval: "month", interval_count: 1 },
 };
+
+export function priceFor(id: string) {
+  return {
+    ...PRICE,
+    id,
+    unit_amount: id === LARGER_PRICES.plus ? 1900 : id === LARGER_PRICES.business ? 3900 : 900,
+  };
+}
 
 interface FakeSession {
   id: string;
@@ -32,6 +41,7 @@ interface FakeSubscription {
   customer: string;
   status: string;
   current_period_end: number;
+  items: { data: [{ price: ReturnType<typeof priceFor> }] };
   cancel_at_period_end?: boolean;
   cancel_at?: number | null;
   metadata: Record<string, string>;
@@ -56,7 +66,7 @@ export async function startFakeStripe() {
   const customers: string[] = [];
   const sessions = new Map<string, FakeSession>();
   const subscriptions = new Map<string, FakeSubscription>();
-  const replies = new Map<string, unknown>();
+  const replies = new Map<string, { params: string; reply: [number, unknown] }>();
   const counts = { subscriptionFetches: 0, cancels: 0 };
   /** The subscriptions' own payment method, which tests set. Null leaves the customer's default. */
   const paymentMethods: { subscription: unknown } = { subscription: null };
@@ -75,7 +85,14 @@ export async function startFakeStripe() {
   const portals = new Map<string, URLSearchParams>();
   /** How many coming Checkout creates fail, with which status, as Stripe does at times. */
   /** `checkoutMade` creates fail after Stripe made the session, as when its answer is lost. */
-  const failures = { checkout: 0, checkoutStatus: 500, checkoutMade: 0, cancel: 0, expire: 0 };
+  const failures = {
+    checkout: 0,
+    checkoutStatus: 500,
+    checkoutMade: 0,
+    cancel: 0,
+    expire: 0,
+    planUpdate: 0,
+  };
   /** Runs once, right after the next list of Checkout sessions, to land a payment between reads. */
   const hooks: {
     afterSessionList: (() => void) | null;
@@ -179,6 +196,10 @@ export async function startFakeStripe() {
       if (!customers.includes(params.get("customer") ?? "")) {
         return [400, { error: { type: "invalid_request_error" } }];
       }
+      if (params.get("flow_data[type]") === "subscription_update" && failures.planUpdate > 0) {
+        failures.planUpdate--;
+        return [400, { error: { type: "invalid_request_error" } }];
+      }
       const id = `bps_${++next}`;
       portals.set(id, params);
       return [200, { id, url: `${origin}/portal/${id}` }];
@@ -223,7 +244,7 @@ export async function startFakeStripe() {
             200,
             {
               ...subscription,
-              items: { data: [{ price: PRICE }] },
+
               default_payment_method: paymentMethods.subscription,
               customer: {
                 id: subscription.customer,
@@ -271,18 +292,26 @@ export async function startFakeStripe() {
     }
     const key = req.headers["idempotency-key"];
     const cacheKey = typeof key === "string" ? `${req.method} ${url.pathname} ${key}` : null;
-    let reply = cacheKey === null ? undefined : replies.get(cacheKey);
+    const savedReply = cacheKey === null ? undefined : replies.get(cacheKey);
+    if (savedReply && savedReply.params !== params.toString()) {
+      res
+        .writeHead(400, { "content-type": "application/json" })
+        .end(JSON.stringify({ error: { type: "idempotency_error" } }));
+      return;
+    }
+    let reply = savedReply?.reply;
     if (reply === undefined) {
       reply = handle(req.method ?? "GET", url.pathname, params);
       // Stripe saves a 5xx under its key, but not a 4xx it rejected before running the request.
-      const saved = (reply as [number, unknown])[0];
-      if (cacheKey !== null && (saved < 400 || saved >= 500)) replies.set(cacheKey, reply);
-      const [status, body] = reply as [number, unknown];
+      const saved = reply[0];
+      if (cacheKey !== null && (saved < 400 || saved >= 500))
+        replies.set(cacheKey, { params: params.toString(), reply });
+      const [status, body] = reply;
       if (req.method === "DELETE" && status === 200) {
         await hooks.afterCancel?.(body as FakeSubscription);
       }
     }
-    const [status, body] = reply as [number, unknown];
+    const [status, body] = reply;
     res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -306,8 +335,13 @@ export async function startFakeStripe() {
       if (session === undefined) throw new Error(`No session ${sessionId}`);
       session.paid = true;
       const id = `sub_${++next}`;
-      const subscription = {
+      const subscription: FakeSubscription = {
         id,
+        items: {
+          data: [
+            { price: priceFor(session.params.get("line_items[0][price]") ?? STRIPE_PRICE_ID) },
+          ],
+        },
         customer: session.params.get("customer") ?? "",
         status,
         current_period_end: Math.floor(Date.now() / 1000) + 30 * 86_400,
@@ -318,7 +352,7 @@ export async function startFakeStripe() {
       const paid = discounts.next;
       discounts.next = [];
       // A coupon in a test takes the whole price.
-      const amount = paid.length > 0 ? 0 : 900;
+      const amount = paid.length > 0 ? 0 : subscription.items.data[0].price.unit_amount;
       invoices.push(
         { ...invoice, id: `in_${++next}`, created: 0, status: "draft", amount_paid: 0 },
         {

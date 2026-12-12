@@ -15,6 +15,7 @@ import { Confirm, Menu, Select } from "./popup.tsx";
 import { plural, type TextId, t } from "./text.ts";
 import { toast } from "./toast.tsx";
 import {
+  AppLink,
   Avatar,
   Choices,
   CopyField,
@@ -486,6 +487,7 @@ function InviteButton({ onClick }: { onClick(): void }) {
 }
 
 export function TeamPage({
+  upgrade,
   api,
   me,
   role,
@@ -499,6 +501,7 @@ export function TeamPage({
   me: Me;
   role: Role;
   team: Team;
+  upgrade: { hint: string; contact?: string } | null;
   /** On Dinghy Cloud, with pending invites counted. Null with no limits. */
   usage: Usage | null;
   /** The server sends email, so invites go by email. */
@@ -538,8 +541,24 @@ export function TeamPage({
           </>
         )
       }
-      actions={manages ? <InviteButton onClick={() => setInviting(true)} /> : undefined}
+      actions={
+        upgrade?.contact ? (
+          <a className="pill dark" href={`mailto:${upgrade.contact}`}>
+            {t("contactUs")}
+          </a>
+        ) : upgrade !== null ? (
+          <AppLink
+            className="pill dark"
+            href={`/settings/billing?workspace=${api.workspaceId}&compare`}
+          >
+            {t("comparePlans")}
+          </AppLink>
+        ) : manages ? (
+          <InviteButton onClick={() => setInviting(true)} />
+        ) : undefined
+      }
     >
+      {upgrade !== null && <p className="hint">{upgrade.hint}</p>}
       {role !== "owner" && (
         <p className="hint">{t(role === "admin" ? "teamAdminLimits" : "teamMemberLimits")}</p>
       )}

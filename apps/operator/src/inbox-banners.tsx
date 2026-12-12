@@ -93,6 +93,7 @@ function PlanBanner({
         email={me.email}
         owner={isOwner}
         billing={me.billing}
+        state={billing}
       />
     );
   }

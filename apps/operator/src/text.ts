@@ -715,7 +715,7 @@ const en = {
   imageSaveFailed: "Dinghy could not save this image. Try again.",
   imageRemoved: "Image removed after 12 months",
   storageFull:
-    "File storage is full. Ask an owner or admin to delete conversations with images or files.",
+    "File storage is full. Ask an owner to check the plan in Billing or an admin to free up space.",
   fileSending: "Sending a file...",
   fileTooLarge: "This file is larger than 10 MB. Choose a smaller file.",
   fileWrongType:
@@ -956,14 +956,14 @@ const en = {
   inviteRevokeText: "This invite link will stop working. You can invite this person again later.",
   inviteRevokeYes: "Cancel invite",
   operatorLimit:
-    "This workspace has reached its limit of 5 team members, including pending invites. Ask an owner or admin to free a place.",
+    "This workspace has reached its team limit. Pending invites count too. Ask an owner or admin to free a place.",
   usageTitle: "Plan and usage",
   usageOperators: "Team members",
   usageFiles: "File storage",
   usageOf: "{used} of {limit}",
   usageNear: "Almost at the limit.",
   usageFullTeam:
-    "All team places are in use. Remove someone or cancel a pending invite before inviting another person.",
+    "All team places are in use. Check for a larger plan in Billing, remove someone or cancel a pending invite.",
   inviteLink: "Send this link only to {email}. It works once and expires after 7 days.",
   inviteLinkLabel: "Invite link",
   inviteLinkCopy: "Copy the invite link",
@@ -1194,7 +1194,7 @@ const en = {
   haveAccount: "I already have an account",
   payTitle: "Activate your workspace",
   payHelp:
-    'Activate this workspace for $9 per month. Select "Pay on Stripe" to enter your payment details.',
+    'Activate this workspace from $9 per month. Select "Pay on Stripe" to enter your payment details.',
   payButton: "Pay on Stripe",
   payNotOwner:
     "This workspace needs payment before you can use it. Ask a workspace owner to activate it.",
@@ -1220,7 +1220,21 @@ const en = {
   billingManage: "Manage billing",
   billingContext: "Your plan, its card and its invoices. Stripe handles the payments.",
   billingPlanLabel: "Your plan",
-  billingPlanName: "Dinghy Cloud",
+  billingPlanName: "Cloud",
+  changePlan: "Change plan",
+  billingPlus: "Cloud Plus",
+  billingBusiness: "Cloud Business",
+  choosePlan: "Choose a monthly plan",
+  planCapacity: "{operators} teammates · {storageGB} GB of files",
+  planPrice: "{price}/month",
+  comparePlans: "Compare Cloud plans",
+  contactUs: "Contact us",
+  beyondBusiness: "Need more than {operators} teammates or {storageGB} GB of storage?",
+  teamAtCapacity: "To free a place, remove a teammate or cancel a pending invite.",
+  planChangeHelp:
+    "Stripe shows the upgrade cost before you pay. A smaller plan starts at your next renewal. Existing members and files stay. You can add people or files only when they fit.",
+  upgradeTeam:
+    "Get room for {operators} teammates for {price} a month. You can also remove a teammate or cancel an invite to free a place.",
   billingPerDay: "per day",
   billingPerWeek: "per week",
   billingPerMonth: "per month",
@@ -1261,7 +1275,7 @@ const en = {
   waitingBanner:
     "Visitor chat is not available yet. We'll email {email} when you can activate this workspace.",
   waitingBannerShort: "Visitor chat is not available yet. We'll email you when it is ready.",
-  turnOnBanner: "Activate this workspace for $9 per month",
+  turnOnBanner: "Activate this workspace from $9 per month",
   turnOnButton: "Continue to payment",
   turnOnMember:
     "This workspace is ready to activate. Ask a workspace owner to start its subscription.",
@@ -1529,7 +1543,7 @@ const en = {
     "Someone asked to remove two-step sign-in from your Dinghy account. If it wasn't you, cancel the request, then secure your email account.",
   linkCancelRemovalInvalid: "This request already ended, or someone cancelled it.",
   usageFullFiles:
-    "File storage is full. An owner or admin can delete conversations with images or files to make space.",
+    "File storage is full. Owners can check for a larger plan in Billing. Owners and admins can also delete conversations with files to free up space.",
   settingsGroupYou: "You",
   settingsGroupWorkspace: "Workspace",
   settingsGroupWidget: "Chat widget",

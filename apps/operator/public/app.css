@@ -9913,3 +9913,52 @@ input[list]::-webkit-calendar-picker-indicator {
     padding-inline: 3px;
   }
 }
+
+/* The same plan names, capacity and monthly prices at signup and in Billing. */
+.cloud-choices {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  font-size: 14px;
+}
+.cloud-choices legend,
+.cloud-choices summary {
+  padding: 0;
+  font-weight: 650;
+}
+.cloud-choices summary {
+  cursor: pointer;
+}
+.cloud-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+label.cloud-choice {
+  cursor: pointer;
+}
+.cloud-choice:has(:checked) {
+  border-color: var(--blue);
+  background: var(--tile-blue);
+}
+.cloud-choice input[type="radio"] {
+  width: 16px;
+  min-height: 16px;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--blue);
+}
+.cloud-choice span {
+  flex: 1;
+}
+.cloud-choice small {
+  display: block;
+  color: var(--text-strong);
+}
+.cloud-choice b {
+  font-variant-numeric: tabular-nums;
+}

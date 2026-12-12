@@ -1,4 +1,5 @@
 import type { BillingStateName } from "../../../ee/operator/billing.tsx";
+import type { Plan } from "../../../ee/operator/plans.tsx";
 import type { Quote } from "../../../packages/widget/src/quote.ts";
 import type {
   BusinessHours,
@@ -827,6 +828,7 @@ export interface TelegramPairing {
 }
 
 export interface BillingState {
+  plan?: Plan;
   state: BillingStateName;
   /** Renews, ends, becomes read-only or is deleted on this date, by state. */
   date: string | null;
@@ -1023,6 +1025,7 @@ export const requestAccountDelete = (email?: string) =>
 export const confirmAccountDelete = (token: string) =>
   post<{ ok: true }>("/v1/account/delete", { token });
 export interface Meta {
+  largerPlans?: boolean;
   billing: boolean;
   /** How cloud signup works here, or null where nobody can sign up. */
   signup: "payment" | "early" | null;
@@ -1033,12 +1036,16 @@ export interface Meta {
 }
 export const getMeta = () => call<Meta>("/v1/meta");
 /** The link in the email signs in, to a new account or the one the email has. */
-export const signUp = (email: string) => post<{ ok: true }>("/v1/signup", { email });
+export const signUp = (email: string, plan?: Plan) =>
+  post<{ ok: true }>("/v1/signup", { email, plan });
 /** Cloud signup's second step. It also sets the operator's name. */
 export const createWorkspace = (name: string, workspaceName: string) =>
   post<{ workspaceId: string }>("/v1/operator/workspaces", { name, workspaceName });
-export const startCheckout = (workspaceId: string) =>
-  post<{ url: string }>(`/v1/operator/workspaces/${workspaceId}/checkout`, {});
+export const startCheckout = (workspaceId: string, plan?: Plan) =>
+  post<{ url: string }>(
+    `/v1/operator/workspaces/${workspaceId}/checkout${plan ? `?plan=${plan}` : ""}`,
+    {},
+  );
 export const saveDevice = (device: PushSubscriptionJSON) =>
   call<{ ok: true }>("/v1/operator/push-subscription", {
     method: "PUT",
@@ -1299,7 +1306,8 @@ export function workspaceApi(workspaceId: string) {
     },
     analytics: (days: AnalyticsDays, timeZone: string) =>
       call<Analytics>(`${base}/analytics?days=${days}&tz=${encodeURIComponent(timeZone)}`),
-    billingPortal: () => post<{ url: string }>(`${base}/billing-portal`, {}),
+    billingPortal: (changePlan = false) =>
+      post<{ url: string }>(`${base}/billing-portal${changePlan ? "?change=plan" : ""}`, {}),
     /** The typed name must match the workspace's. */
     deleteWorkspace: (name: string) =>
       call<{ ok: true }>(base, { method: "DELETE", body: JSON.stringify({ name }) }),

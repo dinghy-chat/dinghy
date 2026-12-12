@@ -15,7 +15,7 @@ import pg from "pg";
 import { pino } from "pino";
 import { generateVAPIDKeys } from "web-push";
 import { z } from "zod";
-import { freeWorkspace, MAX_OPERATORS, seatsTaken, signupsCsv } from "../../../ee/server/index.ts";
+import { freeWorkspace, seatsTaken, signupsCsv, workspacePlan } from "../../../ee/server/index.ts";
 import { BadArchiveError } from "./archive.ts";
 import { audit } from "./audit.ts";
 import { type Auth, createAuth, LINK_MINUTES, signInLink } from "./auth.ts";
@@ -311,7 +311,8 @@ async function demoCliCommand(
   try {
     return await demoCommand(drizzle(pool, { schema }), workspaceId, {
       write: args.includes("--yes"),
-      freeSeats: async (tx, id) => MAX_OPERATORS - (await seatsTaken(tx, id)),
+      freeSeats: async (tx, id) =>
+        Math.max(0, (await workspacePlan(tx, id)).operators - (await seatsTaken(tx, id))),
     });
   } finally {
     await pool.end();

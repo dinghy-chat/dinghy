@@ -57,6 +57,8 @@ test("an open inbox shows the read-only banner without a reload, and paying agai
   await expect(banner).toBeVisible();
 
   await banner.getByRole("button", { name: "Restart subscription" }).click();
+  await page.getByRole("radio", { name: /Cloud Plus/ }).check();
+  await page.getByRole("button", { name: "Pay on Stripe" }).click();
   const { sessionId } = await onCheckout(page);
   // Stripe sends the browser back, and the webhook follows.
   await page.goto(`${server.apiOrigin}/billing/return?workspace=${workspaceId}`);
@@ -88,7 +90,7 @@ test("the owner's Billing page shows the plan, the card and the invoices, and op
   await expect(page.getByRole("heading", { name: "Busy Shop" })).toBeVisible();
   await expect(page).toHaveURL(`${server.apiOrigin}/`);
   await openSettings(page, "Billing");
-  const plan = page.getByRole("region", { name: "Dinghy Cloud" });
+  const plan = page.getByRole("region", { name: "Cloud", exact: true });
   await expect(plan).toContainText("Active");
   await expect(plan).toContainText("$9");
   await expect(plan.getByText(/^Active\. Renews on /)).toBeVisible();

@@ -7829,6 +7829,7 @@ export interface components {
       name: string;
       version: string;
       billing: boolean;
+      largerPlans?: boolean;
       /** @enum {string|null} */
       signup: "payment" | "early" | null;
       analytics: {

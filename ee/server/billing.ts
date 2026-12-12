@@ -20,6 +20,7 @@ import {
 import { recordBillingChange } from "../../apps/server/src/messages.ts";
 import { type RateLimit, tooManyRequests } from "../../apps/server/src/rate-limit.ts";
 import { forgetWidgetWorkspaces } from "../../apps/server/src/workspaces.ts";
+import { PLAN_IDS, type Plan } from "../plans.ts";
 import { BILLING_STATES } from "./billing-states.ts";
 import { billingEmails, billingState, ENDED, FAILING, PAID, queueEmails } from "./lifecycle.ts";
 
@@ -27,7 +28,12 @@ interface BillingKeys {
   secretKey: string;
   webhookSecret: string;
   priceId: string;
+  planChanges?: { prices: Record<Exclude<Plan, "cloud">, string>; portalId: string };
   apiBase: string;
+}
+
+function priceForPlan(billing: BillingKeys, plan: Plan) {
+  return plan === "cloud" ? billing.priceId : billing.planChanges?.prices[plan];
 }
 
 export interface BillingOptions extends BillingKeys {
@@ -43,14 +49,36 @@ export function billingFromConfig(config: Config): BillingKeys | undefined {
     STRIPE_SECRET_KEY: secretKey,
     STRIPE_WEBHOOK_SECRET: webhookSecret,
     STRIPE_PRICE_ID: priceId,
+    STRIPE_PLUS_PRICE_ID: plus,
+    STRIPE_BUSINESS_PRICE_ID: business,
+    STRIPE_PLAN_PORTAL_ID: portalId,
   } = config;
-  if (secretKey === undefined && webhookSecret === undefined && priceId === undefined) {
+  if (
+    secretKey === undefined &&
+    webhookSecret === undefined &&
+    priceId === undefined &&
+    plus === undefined &&
+    business === undefined &&
+    portalId === undefined
+  ) {
     return undefined;
   }
   if (secretKey === undefined || webhookSecret === undefined || priceId === undefined) {
     throw new Error("Set STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and STRIPE_PRICE_ID together.");
   }
-  return { secretKey, webhookSecret, priceId, apiBase: config.STRIPE_API_BASE };
+  const keys = { secretKey, webhookSecret, priceId, apiBase: config.STRIPE_API_BASE };
+  if (plus === undefined && business === undefined && portalId === undefined) return keys;
+  if (
+    plus === undefined ||
+    business === undefined ||
+    portalId === undefined ||
+    new Set([priceId, plus, business]).size !== 3
+  ) {
+    throw new Error(
+      "Set STRIPE_PLUS_PRICE_ID, STRIPE_BUSINESS_PRICE_ID and STRIPE_PLAN_PORTAL_ID together. Each plan needs a different Stripe price.",
+    );
+  }
+  return { ...keys, planChanges: { prices: { plus, business }, portalId } };
 }
 
 /** How old a signed webhook may be, so a captured one cannot be replayed later. */
@@ -78,12 +106,13 @@ const checkoutRoute = createRoute({
   ...OPEN_WHILE_UNPAID,
   path: "/v1/operator/workspaces/{workspaceId}/checkout",
   summary: "Start Stripe Checkout for a workspace that waits for payment",
-  request: { params: workspaceParams },
+  request: { params: workspaceParams, query: z.object({ plan: z.enum(PLAN_IDS).optional() }) },
   responses: {
     200: {
       description: "The Checkout page",
       content: { "application/json": { schema: z.object({ url: z.string() }) } },
     },
+    400: errorAnswer("Unknown or unavailable plan"),
     403: errorAnswer("Not the owner"),
     409: errorAnswer("Already paid for, or a payment is in progress"),
     410: errorAnswer("The workspace was deleted"),
@@ -97,7 +126,7 @@ const portalRoute = createRoute({
   ...OPEN_WHILE_CLOSED,
   path: "/v1/operator/workspaces/{workspaceId}/billing-portal",
   summary: "Open Stripe's billing portal for a workspace",
-  request: { params: workspaceParams },
+  request: { params: workspaceParams, query: z.object({ change: z.literal("plan").optional() }) },
   responses: {
     200: {
       description: "The portal page",
@@ -122,6 +151,7 @@ const billingStateRoute = createRoute({
           schema: z
             .object({
               state: z.enum(BILLING_STATES),
+              plan: z.enum(PLAN_IDS).optional(),
               // Renews, ends, becomes read-only or is deleted on this date, by state.
               date: z.string().nullable(),
               // How the owner pays again: a new Checkout, or Stripe's portal for a live subscription.
@@ -217,7 +247,14 @@ const stripeSubscription = z.object({
   // With flexible billing, which Managed Payments uses, the portal cancels by setting this date.
   cancel_at: z.number().nullish(),
   items: z
-    .object({ data: z.array(z.object({ current_period_end: z.number().optional() })) })
+    .object({
+      data: z.array(
+        z.object({
+          current_period_end: z.number().optional(),
+          price: z.object({ id: z.string() }),
+        }),
+      ),
+    })
     .optional(),
   metadata: z.record(z.string(), z.string()).optional(),
 });
@@ -327,9 +364,11 @@ export function verifyStripeSignature(
 /** Stripe answered with an error status. A timeout or a lost connection is a plain Error. */
 class StripeError extends Error {
   readonly status: number;
-  constructor(status: number, method: string, path: string) {
+  readonly keyConflict: boolean;
+  constructor(status: number, method: string, path: string, keyConflict: boolean) {
     super(`Stripe answered ${status} to ${method} ${path.split("?")[0]}`);
     this.status = status;
+    this.keyConflict = keyConflict;
   }
 }
 
@@ -351,7 +390,16 @@ function stripeApi({ secretKey, apiBase }: BillingKeys) {
       },
       ...(params === undefined ? {} : { body: new URLSearchParams(params).toString() }),
     });
-    if (!response.ok) throw new StripeError(response.status, method, path);
+    if (!response.ok) {
+      const keyConflict =
+        response.status === 400 &&
+        z
+          .object({
+            error: z.object({ type: z.literal("idempotency_error") }),
+          })
+          .safeParse(await response.json().catch(() => null)).success;
+      throw new StripeError(response.status, method, path, keyConflict);
+    }
     return response.json();
   };
 }
@@ -427,6 +475,9 @@ export function createBilling(
     return found.deleted === true;
   }
 
+  const expireCheckout = (id: string) =>
+    stripe("POST", `/v1/checkout/sessions/${encodeURIComponent(id)}/expire`, {});
+
   /** Expires every open Checkout of the customer. */
   async function expireOpen(customerId: string): Promise<void> {
     const open = stripeList.parse(
@@ -436,7 +487,7 @@ export function createBilling(
       ),
     ).data;
     for (const session of open) {
-      await stripe("POST", `/v1/checkout/sessions/${encodeURIComponent(session.id)}/expire`, {});
+      await expireCheckout(session.id);
     }
   }
 
@@ -500,6 +551,11 @@ export function createBilling(
       await billing.beforeCommit?.();
       const periodEnd = current.current_period_end ?? current.items?.data[0]?.current_period_end;
       const at = now();
+      // A retired price or missing configuration must not demote an existing subscriber.
+      const price = current.items?.data[0]?.price.id;
+      const plan = price && PLAN_IDS.find((id) => priceForPlan(billing, id) === price);
+      if (!plan && PAID.has(current.status))
+        logger.warn({ workspaceId }, "unrecognized Stripe subscription price");
       const state = {
         stripeCustomerId: current.customer,
         stripeSubscriptionId: current.id,
@@ -509,6 +565,7 @@ export function createBilling(
         // A payment ends a failure and a read-only time. A repeated failure keeps the first time.
         ...(PAID.has(current.status)
           ? {
+              ...(plan && { plan }),
               paidAt: sql`coalesce(${subscription.paidAt}, ${at.toISOString()}::timestamptz)`,
               paymentFailedAt: null,
               readOnlyAt: null,
@@ -615,7 +672,17 @@ export function createBilling(
     };
   }
 
-  return { stripe, now, listSubscriptions, cancelAll, customerGone, apply, changed, latestCharge };
+  return {
+    stripe,
+    now,
+    expireCheckout,
+    listSubscriptions,
+    cancelAll,
+    customerGone,
+    apply,
+    changed,
+    latestCharge,
+  };
 }
 
 export type Billing = ReturnType<typeof createBilling>;
@@ -634,7 +701,7 @@ export function registerBillingRoutes(
   { auth, billing, client, db, rateLimit }: BillingRouteOptions,
 ) {
   const publicUrl = String(auth.options.baseURL);
-  const { stripe, apply } = client;
+  const { stripe, apply, expireCheckout } = client;
 
   app.openapi(checkoutRoute, async (c) => {
     if (c.get("memberRole") !== "owner") return c.json(FORBIDDEN, 403);
@@ -651,6 +718,7 @@ export function registerBillingRoutes(
             customerId: subscription.stripeCustomerId,
             readOnlyAt: subscription.readOnlyAt,
             status: subscription.status,
+            plan: subscription.plan,
           })
           .from(workspace)
           .leftJoin(subscription, eq(subscription.workspaceId, workspace.id))
@@ -665,6 +733,11 @@ export function registerBillingRoutes(
     const ended =
       current.readOnlyAt !== null || (current.status !== null && ENDED.has(current.status));
     if (current.active && !ended) return c.json(ALREADY_ACTIVE, 409);
+
+    const plan = c.req.valid("query").plan ?? current.plan ?? "cloud";
+    const price = priceForPlan(billing, plan);
+    if (price === undefined)
+      return c.json(failure("invalid_request", "This plan is unavailable."), 400);
 
     // One customer per workspace, so every Checkout for it reuses the same one.
     if (current.customerId === null) {
@@ -750,7 +823,12 @@ export function registerBillingRoutes(
         );
         attempt += 1;
       }
-      if (newest?.status === "open" && newest.url) return c.json({ url: newest.url }, 200);
+      if (newest?.status === "open" && newest.url) {
+        if ((newest.metadata?.dinghy_plan ?? "cloud") === plan)
+          return c.json({ url: newest.url }, 200);
+        // Only a successful expiry rules out a payment in the other tab.
+        await expireCheckout(newest.id);
+      }
       lastSession = newest?.id ?? "first";
     }
 
@@ -767,7 +845,7 @@ export function registerBillingRoutes(
         mode: "subscription",
         customer: stored.customerId,
         client_reference_id: id,
-        "line_items[0][price]": billing.priceId,
+        "line_items[0][price]": price,
         "line_items[0][quantity]": "1",
         // Stripe sells as the merchant of record, and so collects and files the sales tax and VAT.
         "managed_payments[enabled]": "true",
@@ -775,13 +853,16 @@ export function registerBillingRoutes(
         allow_promotion_codes: "true",
         "metadata[workspace_id]": id,
         "metadata[dinghy_attempt]": String(attempt),
+        "metadata[dinghy_plan]": plan,
         "subscription_data[metadata][workspace_id]": id,
         success_url: `${back}/billing/return?workspace=${id}`,
-        cancel_url: `${back}/?workspace=${id}`,
+        cancel_url: `${back}/?workspace=${id}${plan === "cloud" ? "" : `&plan=${plan}`}`,
       },
       `dinghy-checkout-${id}-${lastSession}-${attempt}`,
     ).catch(async (error: unknown) => {
-      if (error instanceof StripeError && error.status >= 500) {
+      // Two plans must share one key, or two tabs could both pay. A conflict can also mean
+      // Stripe saved a failure we never received, so use the same recovery as a saved 5xx.
+      if (error instanceof StripeError && (error.status >= 500 || error.keyConflict)) {
         await withWorkspace(db, id, (tx) =>
           tx
             .update(subscription)
@@ -790,14 +871,16 @@ export function registerBillingRoutes(
               and(eq(subscription.workspaceId, id), eq(subscription.checkoutAttempt, attempt)),
             ),
         );
+        if (error.keyConflict) return null;
       }
       throw error;
     });
+    if (created === null) return c.json(RETRY_LATER, 503);
     const session = z.object({ id: z.string().regex(STRIPE_ID), url: z.url() }).parse(created);
     // The owner may have deleted the workspace while the create ran, after its billing was
     // cleared. Nobody may pay for it then.
     if ((await readWorkspace()) === undefined) {
-      await stripe("POST", `/v1/checkout/sessions/${encodeURIComponent(session.id)}/expire`, {});
+      await expireCheckout(session.id);
       return c.json(WORKSPACE_DELETED, 410);
     }
     return c.json({ url: session.url }, 200);
@@ -817,7 +900,13 @@ export function registerBillingRoutes(
     if (c.get("memberRole") !== "owner") return c.json(FORBIDDEN, 403);
     const row = await billingRow(c.get("memberWorkspaceId"));
     if (row === undefined) throw new Error("A member's workspace is missing");
-    return c.json(billingState(row.active, row.subscription, client.now()), 200);
+    return c.json(
+      {
+        ...billingState(row.active, row.subscription, client.now()),
+        ...(billing.planChanges && { plan: row.subscription?.plan ?? "cloud" }),
+      },
+      200,
+    );
   });
 
   /** The price, the card and the newest invoices, read from Stripe on each view. */
@@ -893,14 +982,38 @@ export function registerBillingRoutes(
     const wait = await rateLimit.hit("billing-portal", c.get("operatorId"), 10, 60);
     if (wait !== null) return tooManyRequests(c, wait);
     const id = c.get("memberWorkspaceId");
-    const customerId = (await billingRow(id))?.subscription?.stripeCustomerId;
-    if (customerId === undefined) return c.json(NO_CUSTOMER, 409);
-    const session = z.object({ url: z.url() }).parse(
-      await stripe("POST", "/v1/billing_portal/sessions", {
-        customer: customerId,
-        return_url: `${publicUrl.replace(/\/$/, "")}/settings/billing?workspace=${id}`,
-      }),
-    );
+    const stored = (await billingRow(id))?.subscription;
+    if (!stored) return c.json(NO_CUSTOMER, 409);
+    const changePlan = c.req.valid("query").change === "plan";
+    const options = {
+      customer: stored.stripeCustomerId,
+      return_url: `${publicUrl.replace(/\/$/, "")}/settings/billing?workspace=${id}`,
+    };
+    const open = (params: Record<string, string>) =>
+      stripe("POST", "/v1/billing_portal/sessions", { ...options, ...params });
+    let result: unknown;
+    if (changePlan) {
+      if (
+        !billing.planChanges ||
+        !stored.stripeSubscriptionId ||
+        stored.cancelAtPeriodEnd ||
+        !PAID.has(stored.status ?? "")
+      )
+        return c.json(NO_CUSTOMER, 409);
+      const configuration = billing.planChanges.portalId;
+      result = await open({
+        configuration,
+        "flow_data[type]": "subscription_update",
+        "flow_data[subscription_update][subscription]": stored.stripeSubscriptionId,
+      }).catch((error: unknown) => {
+        // A scheduled downgrade can block a direct update. The portal lets the owner undo it.
+        if (error instanceof StripeError && error.status === 400) return open({ configuration });
+        throw error;
+      });
+    } else {
+      result = await open({});
+    }
+    const session = z.object({ url: z.url() }).parse(result);
     return c.json({ url: session.url }, 200);
   });
 

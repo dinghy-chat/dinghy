@@ -37,6 +37,7 @@ import {
   type NewWorkspace,
   workspaceKeys,
 } from "../../apps/server/src/workspaces.ts";
+import { CLOUD_CONTACT, PLAN_IDS, type Plan } from "../plans.ts";
 import type { Notify } from "./telegram.ts";
 import { startWelcomeChat, type WelcomeSettings } from "./welcome.ts";
 
@@ -52,9 +53,6 @@ const SIGNUP_TITLES: Record<SignupMode, string> = {
   payment: "Signup started, waiting for payment",
   early: "Signup started, waiting for the cloud to open",
 };
-
-/** Where operators of a suspended cloud workspace write to, and where the welcome sends questions. */
-export const CLOUD_CONTACT = "hello@dinghy.chat";
 
 // Plain text. Every string has a key here, so a locale can be added later.
 const text = {
@@ -78,7 +76,9 @@ const signupRoute = createRoute({
     body: {
       required: true,
       content: {
-        "application/json": { schema: z.object({ email: z.email().max(254) }) },
+        "application/json": {
+          schema: z.object({ email: z.email().max(254), plan: z.enum(PLAN_IDS).optional() }),
+        },
       },
     },
   },
@@ -213,7 +213,7 @@ export function registerSignup(
    * A new email gets the signup link. One with an account gets the sign-in page's own link, which
    * opens its inbox, so signing up again is the same as signing in.
    */
-  const sendLink = async (email: string) => {
+  const sendLink = async (email: string, plan?: Plan) => {
     if (mailer === undefined) return;
     const [known] = await db
       .select({ proven: operator.emailProven })
@@ -222,7 +222,9 @@ export function registerSignup(
     // An account that never opened its link, from before links, counts as new: it proves itself.
     const taken = known?.proven === true;
     const url = await signInLink(auth, email, taken ? "sign-in" : "signup", "email");
-    const mail = taken ? signInMail(url) : signupMail(url);
+    const link = new URL(url);
+    if (!taken && plan !== undefined) link.searchParams.set("plan", plan);
+    const mail = taken ? signInMail(url) : signupMail(link.href);
     await mailer.send(email, mail.subject, mail.body, { html: mail.html });
   };
 
@@ -238,7 +240,7 @@ export function registerSignup(
     const email = c.req.valid("json").email.toLowerCase();
     if (!(await links.attempt(email, c.get("clientIp")))) return tooManyAttempts(c, links);
     // After the answer, so its timing never tells whether the email has an account.
-    sendLink(email).catch((err: unknown) => {
+    sendLink(email, c.req.valid("json").plan).catch((err: unknown) => {
       logSendFailure(logger, err, "could not send a signup link");
     });
     return c.json({ ok: true as const }, 200);

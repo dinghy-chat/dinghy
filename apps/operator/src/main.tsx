@@ -175,6 +175,7 @@ function App() {
     if (me.workspaces.length > 0 && !query.has("add")) return <OpenApp />;
     return (
       <Onboarding
+        largerPlans={meta.largerPlans === true}
         early={meta.signup === "early"}
         me={me}
         onSignedOut={() => navigate("/")}
@@ -214,6 +215,7 @@ function App() {
   if (first === undefined && meta.signup !== null) {
     return (
       <Onboarding
+        largerPlans={meta.largerPlans === true}
         early={meta.signup === "early"}
         me={me}
         onSignedOut={signedOut}
@@ -241,6 +243,7 @@ function App() {
   if (!opens(first)) {
     return (
       <FinishPayment
+        largerPlans={meta.largerPlans === true}
         key={first.workspaceId}
         me={me}
         workspace={first}

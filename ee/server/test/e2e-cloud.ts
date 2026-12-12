@@ -8,6 +8,7 @@ import { AUTH_SECRET } from "../../../apps/server/test/env.ts";
 import { createBilling } from "../billing.ts";
 import { runLifecycle } from "../lifecycle.ts";
 import {
+  LARGER_PRICES,
   STRIPE_PRICE_ID,
   STRIPE_SECRET_KEY,
   STRIPE_WEBHOOK_SECRET,
@@ -35,6 +36,7 @@ export async function startCloudE2EServer({
           secretKey: STRIPE_SECRET_KEY,
           webhookSecret: STRIPE_WEBHOOK_SECRET,
           priceId: STRIPE_PRICE_ID,
+          planChanges: { prices: LARGER_PRICES, portalId: "bpc_plans" },
           apiBase: stripe.apiBase,
         };
   const server = await startE2EServer(
