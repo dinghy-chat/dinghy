@@ -15,7 +15,8 @@ import { inboundEmailFromConfig, loadConfig } from "./config.ts";
 import { conversation, event, message, replyAddress, visitor, workspace } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
 import { createReplyAddress, pruneReplyAddresses, replyText, textParts } from "./inbound-email.ts";
-import { appendMessage, listConversationMessages, setConversationStatus } from "./messages.ts";
+import { listConversationMessages } from "./message-history.ts";
+import { appendMessage, setConversationStatus } from "./messages.ts";
 import { localStore } from "./storage.ts";
 import { DAY_MS } from "./time.ts";
 import { createUploads } from "./uploads.ts";
@@ -399,7 +400,7 @@ describe("a reply", () => {
       { via: "email", fromAddress: "ada.work@example.org" },
     ]);
     const { messages } = await withWorkspace(db, a.id, (tx) =>
-      listConversationMessages(tx, a.id, chat.conversationId, 0n, 10),
+      listConversationMessages(tx, a.id, chat.conversationId, { after: 0n }, 10),
     );
     expect(messages.map(({ via, fromAddress }) => ({ via, fromAddress }))).toEqual([
       { via: "email", fromAddress: null },

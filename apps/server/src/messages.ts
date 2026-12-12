@@ -1887,59 +1887,6 @@ export async function findConversations(
   return new Map(rows.map((row) => [row.id, withSnooze(row)]));
 }
 
-/** One conversation's messages after a position, in commit order. */
-export async function listConversationMessages(
-  tx: Transaction,
-  workspaceId: string,
-  conversationId: string,
-  after: bigint,
-  limit: number,
-  byChange = false,
-): Promise<{ messages: StoredMessage[]; hasMore: boolean }> {
-  const position = byChange
-    ? sql<bigint>`coalesce(${message.changedSeq}, ${message.seq})`
-    : sql<bigint>`${message.seq}`;
-  const rows = await tx
-    .select(messageColumns)
-    .from(message)
-    .where(
-      and(
-        eq(message.workspaceId, workspaceId),
-        eq(message.conversationId, conversationId),
-        gt(position, after),
-      ),
-    )
-    .orderBy(asc(position))
-    .limit(limit + 1);
-  return { messages: rows.slice(0, limit).map(stored), hasMore: rows.length > limit };
-}
-
-/**
- * The `limit` messages just before `before`, or the newest with null, in commit order. `hasMore`
- * says older ones exist. An operator's thread shows its newest page first.
- */
-export async function listMessagesBefore(
-  tx: Transaction,
-  workspaceId: string,
-  conversationId: string,
-  before: bigint | null,
-  limit: number,
-): Promise<{ messages: StoredMessage[]; hasMore: boolean }> {
-  const rows = await tx
-    .select(messageColumns)
-    .from(message)
-    .where(
-      and(
-        eq(message.workspaceId, workspaceId),
-        eq(message.conversationId, conversationId),
-        before === null ? undefined : lt(message.seq, before),
-      ),
-    )
-    .orderBy(desc(message.seq))
-    .limit(limit + 1);
-  return { messages: rows.slice(0, limit).reverse().map(stored), hasMore: rows.length > limit };
-}
-
 /**
  * Closes or reopens a conversation. Its event tells other operators, and a status line with the
  * event's sequence tells the visitor, in the same transaction, so both see it in order. The line has

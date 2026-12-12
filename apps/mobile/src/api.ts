@@ -2,6 +2,7 @@ import { fetch } from "expo/fetch";
 import type { components } from "../../../packages/sdk/src/openapi.ts";
 import { type InboxPage, type ListPosition, listQuery } from "../../operator/src/inbox-pages.ts";
 import { type LinkPreview, sentPreview } from "../../operator/src/link-preview.ts";
+import { mergeMessages, readMessageChanges } from "../../operator/src/message-history.ts";
 import { t } from "../../operator/src/text.ts";
 import type {
   AlertSettings,
@@ -229,39 +230,36 @@ export class DinghyApi {
 
   async thread(conversationId: string, previous?: Thread): Promise<Thread> {
     const now = Date.now();
-    const reuse =
-      previous?.sync !== undefined && now - (previous.refreshedAt ?? 0) < THREAD_RELOAD_MS;
-    const messagesById = new Map(
-      (reuse ? previous.messages : []).map((message) => [message.id, message]),
+    let base =
+      previous?.sync &&
+      previous.refreshedAt !== undefined &&
+      now - previous.refreshedAt < THREAD_RELOAD_MS
+        ? previous
+        : undefined;
+    const incoming: Message[] = [];
+    const page = await readMessageChanges(
+      base?.sync?.cursor ?? "0",
+      (position) =>
+        this.call<Thread>(
+          this.workspace(
+            `/conversations/${conversationId}/messages?${new URLSearchParams(position)}`,
+          ),
+        ),
+      (part, reset) => {
+        if (reset) {
+          base = undefined;
+          incoming.length = 0;
+        }
+        incoming.push(...part.messages);
+      },
     );
-    let refreshedAt = reuse ? previous.refreshedAt : now;
-    let after = "0";
-    let changesAfter = reuse ? previous.sync?.cursor : "0";
-    let page: Thread;
-    do {
-      const query = new URLSearchParams({ after });
-      if (changesAfter !== undefined) query.set("changesAfter", changesAfter);
-      page = await this.call(this.workspace(`/conversations/${conversationId}/messages?${query}`));
-      // Older servers ignore changesAfter and return ordinary pages from the start.
-      if (page.sync?.resync || (changesAfter !== undefined && page.sync === undefined)) {
-        messagesById.clear();
-        refreshedAt = now;
-      }
-      for (const message of page.messages) messagesById.set(message.id, message);
-      changesAfter = page.sync?.cursor;
-      const last = page.messages.at(-1);
-      if (!last) break;
-      after = last.seq;
-    } while (page.hasMore);
-    const messages = [...messagesById.values()].sort((a, b) =>
-      BigInt(a.seq) < BigInt(b.seq) ? -1 : 1,
-    );
+    const messages = mergeMessages(base?.messages ?? [], incoming);
     const firstText = messages.find((message) => !message.deleted && message.kind === "text");
     const subject =
       page.conversation.subject ?? firstText?.body?.split("\n", 1)[0]?.trim().slice(0, 120) ?? null;
     return {
       ...page,
-      ...(refreshedAt === undefined ? {} : { refreshedAt }),
+      refreshedAt: base?.refreshedAt ?? now,
       conversation: this.withVisitorPicture({ ...page.conversation, subject }),
       messages,
       hasMore: false,

@@ -24,6 +24,7 @@ import type { CountKind, ImportKind, SkipReason } from "../../server/src/imports
 import type { OperatorNotice } from "../../server/src/live.ts";
 import { type InboxPage, type ListPosition, listQuery } from "./inbox-pages.ts";
 import { type LinkCard, type LinkPreview, sentPreview } from "./link-preview.ts";
+import type { ForwardPosition } from "./message-history.ts";
 
 export type { CampaignDefinition, CampaignResults, CampaignSettingsView, Condition, Quote };
 export type Campaign = CampaignView;
@@ -1353,7 +1354,7 @@ export function workspaceApi(workspaceId: string) {
       return call<InboxPage<Conversation>>(`${base}/conversations?status=${status}&${query}`);
     },
     /** History in display order, or updates since a change cursor. */
-    messages: (id: string, page: { changesAfter: string } | { before: string }) =>
+    messages: (id: string, page: ForwardPosition | { before: string }) =>
       call<{
         conversation: Conversation;
         messages: Message[];

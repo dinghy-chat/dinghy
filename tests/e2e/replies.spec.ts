@@ -124,6 +124,27 @@ test("an operator edits a reply before the visitor sees it, and deletes a messag
   await alice.context().close();
 });
 
+test("a server that ignores backward paging still shows the whole conversation", async ({
+  browser,
+}) => {
+  const customer = await visitor(browser, server, "/", "First message");
+  await server.reply("Second message");
+  const alice = await signedIn(browser, server, "alice@example.com");
+  let requests = 0;
+  await alice.route("**/conversations/*/messages?*", (route) => {
+    // Older servers only understand after. Bound requests so a regression cannot loop.
+    if (++requests > 5) return route.abort();
+    const url = new URL(route.request().url());
+    const after = url.searchParams.get("after") ?? "0";
+    url.search = new URLSearchParams({ after, limit: "1" }).toString();
+    return route.continue({ url: url.toString() });
+  });
+  await alice.locator(".row", { hasText: "Second message" }).click();
+  await expect(alice.locator(".log .msg")).toHaveText(["First message", "Second message"]);
+  expect(requests).toBeLessThanOrEqual(5);
+  for (const page of [customer, alice]) await page.context().close();
+});
+
 test("an open inbox catches a deletion across a generation change", async ({ browser }) => {
   const customer = await visitor(browser, server, "/", "Wrong order number");
   const alice = await signedIn(browser, server, "alice@example.com");
