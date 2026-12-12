@@ -381,7 +381,17 @@ If your tool's user IDs are the ones your app signs in for [signed-in users](add
 
 This applies to Dinghy Cloud only. A self-hosted server has no plan limits.
 
-Each workspace on Dinghy Cloud includes up to 5 team members and 1 GB of files. **Settings > Workspace** shows how much of each is in use, or **Settings > Billing** for an owner once the cloud takes payments, and the **Team** page says how many of the 5 places are taken.
+Each Dinghy Cloud workspace has one monthly price. Every plan includes all features and unlimited conversations.
+
+| Plan | Price per month (USD) | Team members | File storage |
+| --- | ---: | ---: | ---: |
+| Cloud | $9 | 5 | 5 GB |
+| Cloud Plus | $19 | 15 | 25 GB |
+| Cloud Business | $39 | 50 | 100 GB |
+
+If you need more than 50 teammates or 100 GB of storage on Cloud, [contact us](mailto:hello@dinghy.chat).
+
+Owners can check usage in **Settings > Billing**. Admins can check it in **Settings > Workspace**. The **Team** page counts pending invites. If you need more space or team members, an owner can select **Change plan** in Billing. Dinghy never upgrades a workspace automatically or charges for extra usage.
 
 - **Team members**: pending invites count toward the limit, because each one can still become a member. An invite stops counting once it is used, canceled or expired, after 7 days. To free a place, remove someone in **Settings > Team**, or cancel a pending invite.
 - **File storage**: the images and files sent in chats count, by their stored size. Dinghy Cloud deletes each one automatically 12 months after it was sent, and the conversation shows "Image removed after 12 months" or "File removed after 12 months" in its place. The text stays. To free space now, an owner or admin deletes conversations that hold images or files. When an image or a file does not fit in the space left, Dinghy refuses it, for your team and for visitors, and text still sends.
@@ -390,9 +400,9 @@ Each workspace on Dinghy Cloud includes up to 5 team members and 1 GB of files. 
 
 This applies to Dinghy Cloud only. A self-hosted server has no billing.
 
-Dinghy Cloud costs $9 a month per workspace, and Stripe takes the payment. You pay when you create the workspace: after you name it, Dinghy opens Stripe's checkout, and the workspace opens once Stripe confirms the payment. Only an owner pays. A member who opens an unpaid workspace sees that it waits for an owner. The subscription renews each month.
+Choose a plan when you name your workspace. Dinghy opens Stripe Checkout. The workspace opens once Stripe confirms payment. Only an owner pays. A member who opens an unpaid workspace sees that it waits for an owner. The subscription renews each month.
 
-An owner has a **Billing** page in **Settings**. It shows the plan, its price and its state, such as the date it renews, then the usage, the card that pays, and the recent invoices. **View** opens an invoice on Stripe, with its PDF. **Manage billing** and **Change the card** open Stripe, where you change the card or cancel. When you leave Stripe, you come back to the Billing page. A canceled subscription keeps the workspace working until the end of the month you paid for, and the owners get an email 3 days before that end.
+An owner has a **Billing** page in **Settings**. It shows the plan, its price and its state, such as the date it renews, then the usage, the card that pays, and the recent invoices. **View** opens an invoice on Stripe, with its PDF. Select **Compare Cloud plans** to see all three prices and limits. Select **Change plan** to choose a new plan in Stripe. Upgrades take effect after payment. Stripe shows the charge for the rest of the billing period before you confirm. Downgrades take effect at the next renewal. Select **Manage billing** to change the card or cancel. If you switch to a smaller plan, existing members and files stay. You can invite people or upload files only when they fit the new limits. When you leave Stripe, you come back to the Billing page. A canceled subscription keeps the workspace working until the end of the month you paid for, and the owners get an email 3 days before that end.
 
 If a payment fails, the workspace keeps working for 7 days, and the owners get emails about it. A banner asks the owner to update the card. If no payment succeeds in those 7 days, Dinghy ends the subscription.
 

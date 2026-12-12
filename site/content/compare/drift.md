@@ -20,7 +20,7 @@ If you used Drift for support, Dinghy can take over website chat. If you used it
 
 If you used Drift as a sales tool, with buyer intent, lead routing to reps and Salesloft cadences, Dinghy won't replace that. Ask Salesloft how its recommended replacement, 1mind, handles your playbooks.
 
-If you used Drift as plain website chat, so visitors can reach a person on your team, you're paying for a sales platform to do a small job. That's when Dinghy fits. It's a chat widget and a shared inbox for one to five people, at $9 a month, or free on your own server.
+If you used Drift as plain website chat, so visitors can reach a person on your team, you're paying for a sales platform to do a small job. That's when Dinghy fits. It's a chat widget and a shared inbox from $9 a month, or free on your own server.
 
 ## Price
 
@@ -43,7 +43,7 @@ Neither Salesloft nor 1mind publishes a price for Drift or its successor. Check 
 
 Dinghy is a support chat, not a sales platform. A visitor writes, your team gets a push or email alert, and whoever is free answers. You can send [proactive messages and campaigns](/blog/proactive-live-chat) to visitors on certain pages, which covers part of what Drift's playbooks did.
 
-The price is on the page and doesn't depend on a contract. Dinghy Cloud is $9 a month for the workspace, and you can cancel anytime. Dinghy is open source, so if Dinghy Cloud ever stopped, you could keep running the same code on your own server.
+The price is on the page and doesn't depend on a contract. Dinghy Cloud starts at $9 a month per workspace, and you can cancel anytime. Dinghy is open source, so if Dinghy Cloud ever stopped, you could keep running the same code on your own server.
 
 If you want AI answers, connect your own agent through MCP or the API. Its replies start as drafts for a person to send, until you let it send on its own. See [Bring your own AI agent](/blog/bring-your-own-ai-agent).
 

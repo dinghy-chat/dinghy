@@ -61,17 +61,18 @@ Offer setup help when a customer is still missing a verified domain an hour afte
 
 The tag loads a script under 4 KB. Signed-in users get the full chat as soon as your page calls `identify`, even if they never open it. That's under 27 KB gzipped. It renders in its own Shadow DOM, so your CSS can't break it and its CSS can't touch your app. If you run a Content Security Policy, allow your Dinghy address in `script-src`, `connect-src` and `img-src`. No `unsafe-inline` needed.
 
-## The price doesn't grow with the team
+## A flat price per workspace
 
-Dinghy Cloud is $9 a month per workspace, flat, for up to 5 people and 1 GB of files. Add a second founder, then a support hire, then an engineer on rotation. Still $9. There are no billing quotas for chats, contacts or visitors. [What other chat tools cost at 1, 3 and 5 people](/compare/).
+[Dinghy Cloud](/pricing) starts at $9 a month per workspace for up to 5 people and 5 GB of files. Add a second founder, then a support hire, then an engineer on rotation. Still $9. There are no billing quotas for chats, contacts or visitors. [What other chat tools cost at 1, 3 and 5 people](/compare/).
+
+If you need more than 50 teammates or 100 GB of storage on Cloud, [contact us](mailto:hello@dinghy.chat). The [staffing calculator](/tools/staffing-calculator) tells you how many people your chat volume needs.
 
 ## When Dinghy isn't the right fit
 
-- More than 5 people answer chats. Dinghy Cloud stops at 5. Self-hosting has no limit, but then you run the server. The [staffing calculator](/tools/staffing-calculator) tells you how many people your chat volume needs.
 - You want a product tour builder, a standalone email marketing tool or a built-in help center. Intercom has a wider set of tools. See [Dinghy vs Intercom](/compare/intercom), and [Intercom pricing](/compare/intercom-pricing) for what the seats and Fin cost.
 - You want a hosted AI agent that answers first with no setup, trained on your help center. Dinghy has no AI of its own. Your own agent can answer through MCP or the API, and by default a person approves its drafts. See [Live chat for AI agents](/for/ai-agents) and [why we work this way](/blog/bring-your-own-ai-agent).
 - You need a native mobile SDK. There isn't one. The widget is for websites and web apps.
 
 ## Get started
 
-[Start on Dinghy Cloud](https://app.dinghy.chat/signup) for $9 a month, or [host it yourself](/docs/self-hosting) for free. Then follow the [Next.js guide](/guides/nextjs) or [Add the chat to your site](/docs/add-to-your-site).
+[Start on Dinghy Cloud](https://app.dinghy.chat/signup?plan=cloud) for $9 a month, or [host it yourself](/docs/self-hosting) for free. Then follow the [Next.js guide](/guides/nextjs) or [Add the chat to your site](/docs/add-to-your-site).

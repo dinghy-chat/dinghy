@@ -1,7 +1,7 @@
 ---
 title: Gorgias alternative for store chat: Dinghy vs Gorgias
 nav: Dinghy vs Gorgias
-description: Gorgias is an ecommerce help desk priced by ticket, from $10 a month. If you only need chat on your store, Dinghy is $9 a month with no ticket count.
+description: Gorgias is an ecommerce help desk priced by ticket, from $10 a month. If you only need chat on your store, Dinghy starts at $9 a month with no ticket count.
 date: 2026-11-27
 updated: 2026-12-12
 priceChecked: 2026-11-27
@@ -45,7 +45,7 @@ For a small store with up to three people and under 50 tickets a month, counting
 
 ## What Dinghy does differently
 
-A busy month doesn't change the Dinghy bill. Dinghy Cloud is $9 a month for up to 5 people, however many chats come in. The [widget loader](/live-chat-widget) is under 4 KB gzipped. The full chat loads when a visitor opens it, comes back to a chat, gets identified by your store, or has a message waiting. Add it to a Shopify store with the [Shopify guide](/guides/shopify).
+A busy month doesn't change the Dinghy bill. Dinghy Cloud is $9 a month for up to 5 people, however many chats come in. [Compare Cloud plans](/pricing) for up to 15 people at $19 or 50 at $39. The [widget loader](/live-chat-widget) is under 4 KB gzipped. The full chat loads when a visitor opens it, comes back to a chat, gets identified by your store, or has a message waiting. Add it to a Shopify store with the [Shopify guide](/guides/shopify).
 
 Dinghy has no AI of its own. If you want a bot, connect your own agent through MCP or the API. Its replies start as drafts for a person to send, until you let it send on its own. See [Bring your own AI agent](/blog/bring-your-own-ai-agent) and [Dinghy for online stores](/for/ecommerce).
 

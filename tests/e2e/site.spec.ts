@@ -390,11 +390,11 @@ test("pricing keeps both plans and actions in view on a laptop", async ({ page }
   await expect(page).toHaveURL(`${site}/pricing`);
   await expect(page.locator(".price-cards")).toHaveCSS("width", `${width}px`);
   await expect(page.locator(".docs-band-text")).toHaveCSS("width", `${width}px`);
-  for (const action of ["Get Dinghy Cloud", "Host it yourself"]) {
-    await expect(page.getByRole("main").getByRole("link", { name: action })).toBeInViewport({
-      ratio: 1,
-    });
-  }
+  const plans = page.getByRole("region", { name: "Hosting plans" });
+  await expect(plans.getByText("Choose a Cloud plan", { exact: true })).toBeInViewport({
+    ratio: 1,
+  });
+  await expect(plans.getByRole("link", { name: "Host it yourself" })).toBeInViewport({ ratio: 1 });
 });
 
 test("the public site only fetches the interactive modules used by each page", async ({ page }) => {
@@ -461,9 +461,28 @@ test.describe("pricing without JavaScript", () => {
       "Dinghy Cloud",
       "Self-hosted",
     ]);
-    for (const price of ["$9 a month for the team", "Free on your own server"]) {
+    for (const price of ["From $9 per workspace per month", "Free on your own server"]) {
       await expect(plans.getByText(price)).toBeInViewport({ ratio: 1 });
     }
+    await expect(plans.getByRole("link", { name: "Contact us" })).toHaveAttribute(
+      "href",
+      "mailto:hello@dinghy.chat",
+    );
+    const compare = plans.getByText("Choose a Cloud plan");
+    const links = plans.getByRole("link", { name: /^Cloud/ });
+    await expect(links).toHaveCount(0);
+    await compare.press("Enter");
+    await expect(links).toHaveCount(3);
+    await page.setViewportSize({ width: 320, height: 640 });
+    expect(await page.locator("main").evaluate((el) => el.scrollWidth)).toBe(320);
+    for (const plan of ["cloud", "plus", "business"]) {
+      await page.keyboard.press("Tab");
+      await expect(
+        plans.locator(`a[href="https://app.dinghy.chat/signup?plan=${plan}"]`),
+      ).toBeFocused();
+    }
+    await compare.press("Space");
+    await expect(links).toHaveCount(0);
     const limits = page.getByText("What happens if I reach a Cloud limit?");
     const answer = page.getByText(/Text chat keeps working/);
     await expect(answer).toBeHidden();

@@ -6,7 +6,7 @@ date: 2026-11-27
 updated: 2026-12-12
 priceChecked: 2026-11-27
 order: 12
-card: A per-agent help desk, or one flat price for website chat
+card: A per-agent help desk, or flat pricing for website chat
 stat: $29/agent for chat
 ---
 

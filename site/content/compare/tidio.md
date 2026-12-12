@@ -1,7 +1,7 @@
 ---
 title: Tidio alternative with no conversation cap: Dinghy vs Tidio
 nav: Dinghy vs Tidio
-description: Tidio plans have a conversation quota. Compare its human-only and Lyro plans with Dinghy Cloud at $9 a month, or free self-hosting.
+description: Tidio plans have a conversation quota. Compare its human-only and Lyro plans with Dinghy Cloud from $9 a month, or free self-hosting.
 date: 2026-11-08
 updated: 2026-12-12
 priceChecked: 2026-11-27
@@ -37,7 +37,7 @@ Sources: [Tidio’s pricing page](https://www.tidio.com/pricing/), [its plan and
 
 Tidio's plans include a set number of "billable conversations" a month. The Human only Starter price above includes 100 a month. Tidio charges more for higher quotas. On With Lyro AI, bot and human conversations draw from the same quota.
 
-Dinghy has no conversation quota for billing. On Dinghy Cloud a busy month costs the same $9 as a quiet one.
+Dinghy has no conversation quota for billing. On Dinghy Cloud a busy month costs the same as a quiet one.
 
 ## What Tidio does that Dinghy doesn't
 

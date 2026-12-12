@@ -43,7 +43,7 @@ Front prices are from [Front's pricing page](https://front.com/pricing), per sea
 
 ## What Dinghy does differently
 
-Dinghy only does website chat, and it does it at one price for the team. The fifth person costs the same as the first. Visitors can send screenshots and files. If they gave their email and left before reading your answer, Dinghy can send it to their inbox, and they can reply from their mail app.
+Dinghy only does website chat, and it does it at a flat price per workspace. The fifth person costs the same as the first. Visitors can send screenshots and files. If they gave their email and left before reading your answer, Dinghy can send it to their inbox, and they can reply from their mail app.
 
 Dinghy has no AI of its own. If you want a bot, connect your own agent through MCP or the API. Its replies start as drafts for a person to send, until you let it send on its own. See [Bring your own AI agent](/blog/bring-your-own-ai-agent).
 

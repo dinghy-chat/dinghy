@@ -6,7 +6,7 @@ date: 2026-11-08
 updated: 2026-12-12
 priceChecked: 2026-11-27
 order: 2
-card: Per seat plus AI outcomes, or one flat price
+card: Per seat plus AI outcomes, or flat monthly plans
 stat: $19 to $39/seat
 ---
 
@@ -16,7 +16,7 @@ Intercom puts an AI agent at the center of its customer service software. Dinghy
 
 ## Which one fits
 
-Use Dinghy for website chat, a shared inbox and alerts, at one price for the team. Use Intercom for its AI agent, product tours, help center, email and phone support. If you're weighing Intercom against another help desk, [Intercom vs Zendesk](/compare/intercom-vs-zendesk) compares the two.
+Use Dinghy for website chat, a shared inbox and alerts, at a flat price per workspace. Use Intercom for its AI agent, product tours, help center, email and phone support. If you're weighing Intercom against another help desk, [Intercom vs Zendesk](/compare/intercom-vs-zendesk) compares the two.
 
 ## Price for a small team
 

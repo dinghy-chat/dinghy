@@ -31,7 +31,7 @@ Salesloft is shutting Drift down. Its [Drift sunset FAQ](https://help.salesloft.
 | Tidio | A bot and flows for a store or small site | $24 to $29 for 100 human chats. With Lyro, $63 to $75 for 100 combined | No |
 | Crisp | Chat and email | $45 on Mini, $95 with a knowledge base | No |
 | Chatwoot | One inbox for chat, email, WhatsApp and more | $57 hosted | Yes, free |
-| Dinghy | Website chat and a shared inbox, at one price | $9 | Yes, free |
+| Dinghy | Website chat and a shared inbox, at a flat rate | $9 | Yes, free |
 
 Prices are from my [comparison of 1, 3 and 5 person prices](/compare/), checked November 22, 2026, with [Intercom](/compare/intercom-pricing) and [Tidio](/compare/tidio-pricing) figures from November 27. Ranges run from annual billing per month to month-to-month prices. Neither Salesloft nor 1mind publishes a price.
 
@@ -61,7 +61,7 @@ Chatwoot is an open-source inbox for website chat, email, WhatsApp, Facebook and
 
 ## Dinghy
 
-Dinghy is a live chat widget and a shared inbox for one to five people. It's $9 a month on Dinghy Cloud, or free on your own server, and the price doesn't depend on a contract. It has campaigns for messages on certain pages, which covers part of what Drift's playbooks did. It has no built-in bot and no sales routing. You can connect your own AI agent, and its replies start as drafts for a person to send.
+Dinghy is a live chat widget and a shared inbox. It starts at $9 a month on Dinghy Cloud, or free on your own server, and the price doesn't depend on a contract. It has campaigns for messages on certain pages, which covers part of what Drift's playbooks did. It has no built-in bot and no sales routing. You can connect your own AI agent, and its replies start as drafts for a person to send.
 
 Import your Drift history in **Settings > Import** before your access ends. See [Dinghy vs Drift](/compare/drift) and [Switch from Drift to Dinghy](/switch/drift).
 

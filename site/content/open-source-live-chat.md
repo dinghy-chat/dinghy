@@ -1,11 +1,11 @@
 ---
 title: Open-source live chat you can host yourself | Dinghy
 nav: Open-source live chat
-description: Dinghy is an open-source live chat for your website. Run it free on one small server with one script, or we host it for $9 a month.
+description: Dinghy is an open-source live chat for your website. Run it free on one small server with one script, or we host it from $9 a month.
 date: 2026-11-08
 updated: 2026-12-12
 order: 1
-card: Free on your server, or $9 on ours
+card: Free on your server, or from $9 on ours
 ---
 
 # Open-source live chat you can host yourself
@@ -14,7 +14,7 @@ card: Free on your server, or $9 on ours
 
 [See a sample conversation](/live-chat-widget#demo) · [Read the code on GitHub](https://github.com/dinghy-chat/dinghy) · [Install Dinghy](/docs/self-hosting)
 
-One 4 GB server handled 5,000 open chats in [our test](#what-one-small-server-can-handle). You can run it for free or pay $9 a month for [Dinghy Cloud](/pricing).
+One 4 GB server handled 5,000 open chats in [our test](#what-one-small-server-can-handle). You can run it for free or pay from $9 a month for [Dinghy Cloud](/pricing).
 
 ## The short version
 
@@ -46,11 +46,11 @@ Above about 50 messages a second inside one workspace, delivery starts to lag. W
 
 | | Self-hosted | Dinghy Cloud |
 |---|---|---|
-| Price | Free | $9 a month per workspace |
+| Price | Free | $9, $19 or $39 a month per workspace |
 | Who runs it | You | Us |
 | Updates and backups | You do | We do |
-| Operators | As many as you want | Up to 5 |
-| Images and files | As much as your disk holds | 1 GB, kept 12 months |
+| Operators | As many as you want | Up to 5, 15 or 50 |
+| Images and files | As much as your disk holds | 5, 25 or 100 GB, kept 12 months |
 | Your data | On your server | Exports to a file that imports into a self-hosted install |
 
 ## What it doesn't do

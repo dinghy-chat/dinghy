@@ -1,5 +1,5 @@
 ---
-title: Olark alternative with one flat price: Dinghy vs Olark | Dinghy
+title: Olark alternative with flat pricing: Dinghy vs Olark | Dinghy
 nav: Dinghy vs Olark
 description: Olark's human live chat is $29 per agent a month, and its AI plan starts at $400. Dinghy Cloud is $9 a month for up to 5 people, with no AI fee.
 date: 2026-11-09
@@ -16,7 +16,7 @@ Both tools can start a conversation. For example, Dinghy can [offer help after 2
 
 ## Which one fits
 
-Olark's AI plan answers visitors and qualifies leads. It starts at $400 a month billed annually, with account management and white glove support. Dinghy charges one price for the team. You can connect your own AI agent.
+Olark's AI plan answers visitors and qualifies leads. It starts at $400 a month billed annually, with account management and white glove support. Dinghy charges per workspace. You can connect your own AI agent.
 
 ## Price for a small team
 
