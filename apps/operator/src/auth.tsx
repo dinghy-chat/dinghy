@@ -9,6 +9,7 @@ import {
 } from "./api.ts";
 import { navigate } from "./nav.ts";
 import { AuthPage } from "./scene.tsx";
+import { currentOperator } from "./session.ts";
 import { readStored, store } from "./stored.ts";
 import { type TextId, t } from "./text.ts";
 import { AppLink, DocLink, ErrorNote, Field, failureText } from "./ui.tsx";
@@ -199,6 +200,8 @@ export function LinkPage({ purpose, token }: { purpose: string; token: string })
     try {
       if (kind === "delete-account") {
         await confirmAccountDelete(token);
+        // The emailed link can belong to someone else. Clear sends only if this session ended.
+        void currentOperator();
         setFinished("deleted");
         return;
       }

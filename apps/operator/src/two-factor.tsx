@@ -15,13 +15,13 @@ import {
   enableTwoFactor,
   type Me,
   newRecoveryCodes,
-  signOut,
   skipTwoFactorPrompt,
   startTwoFactor,
 } from "./api.ts";
 import { dayTime } from "./format.ts";
 import { useAction } from "./load.ts";
 import { AuthPage } from "./scene.tsx";
+import { signOut } from "./session.ts";
 import { plural, type TextId, t } from "./text.ts";
 import { CopyButton, CopyField, ErrorNote, Field, failureText } from "./ui.tsx";
 
@@ -427,11 +427,7 @@ export function TwoFactorCheck({
       <button type="submit" className="btn primary large" disabled={busy}>
         {t("twoFactorCheckButton")}
       </button>
-      <button
-        type="button"
-        className="btn link"
-        onClick={() => void signOut().finally(onSignedOut)}
-      >
+      <button type="button" className="btn link" onClick={() => void signOut(onSignedOut)}>
         {t("signOut")}
       </button>
       <RemovalRequest me={me} onChanged={onChanged} />

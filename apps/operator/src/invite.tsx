@@ -6,13 +6,13 @@ import {
   joinWithInvite,
   type Me,
   previewInvite,
-  signOut,
   updateName,
 } from "./api.ts";
 import { CheckEmail } from "./auth.tsx";
 import { useLoad } from "./load.ts";
 import { navigate } from "./nav.ts";
 import { AuthPage, SceneLoading } from "./scene.tsx";
+import { signOut } from "./session.ts";
 import { type TextId, t } from "./text.ts";
 import { ErrorNote, Field, failureText } from "./ui.tsx";
 
@@ -105,7 +105,7 @@ export function InvitePage({ token, me }: { token: string; me: Me | null }) {
           type="button"
           className="btn primary large"
           // The page loads again at the same invite, signed out.
-          onClick={() => void signOut().finally(() => location.reload())}
+          onClick={() => void signOut(() => location.reload())}
         >
           {t("signOut")}
         </button>

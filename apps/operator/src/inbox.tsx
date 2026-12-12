@@ -24,13 +24,13 @@ import { InboxList } from "./inbox-list.tsx";
 import { useLoad } from "./load.ts";
 import { leave, NAVIGATE_EVENT, navigate, pushAddress, replaceAddress } from "./nav.ts";
 import { useDeviceSync } from "./notifications.tsx";
+import { useOutbox } from "./outbox.ts";
 import { Settings, type SettingsPage, settingsAddress, settingsInAddress } from "./settings.tsx";
 import { NEXT_ROW_KEY, ShortcutsDialog, useShortcuts } from "./shortcuts.tsx";
 import { Sidebar, type View } from "./sidebar.tsx";
 import type { StagedFile } from "./staged-files.tsx";
 import { t } from "./text.ts";
 import { Thread } from "./thread.tsx";
-import { useOutbox } from "./thread-lines.ts";
 import { VisitorsPage } from "./visitors.tsx";
 
 /** The views with an address of their own besides the Inbox and Settings, as `/contacts`. */
@@ -154,7 +154,7 @@ export function Inbox({
   useDeviceSync();
   const [filter, setFilter] = useState(filterInAddress);
   const [drafts, setDraft] = useDrafts(me.id, workspaceId);
-  const outbox = useOutbox();
+  const outbox = useOutbox(me.id, workspaceId);
   // Files cannot go in stored drafts, so they stay in memory, by conversation.
   const [staged, setStaged] = useState<Record<string, StagedFile[]>>({});
   // A notification opens the app on its conversation.
@@ -453,7 +453,7 @@ export function Inbox({
                 selected={selected}
                 typing={data.typing}
                 drafts={drafts}
-                hasFailed={outbox.hasFailed}
+                sendIssue={outbox.issue}
                 reads={data.reads}
                 replying={data.replying}
                 steps={steps.data}

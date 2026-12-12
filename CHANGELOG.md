@@ -6,6 +6,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Changed
 
+- The web inbox now saves unconfirmed replies, notes and files in this browser for recovery within 24 hours. Open the conversation to check delivery, retry or discard. Signing out clears saved sends.
 - The newest page of a conversation (`before=end`) includes a `sync.cursor`. Pass it as `changesAfter` to get new messages, edits, deletions and updated quotes.
 - Public guides, comparisons and tools link to the next task. Articles share heading styles and section spacing. The site loads the calculator and price selector scripts only where needed.
 - Public page titles line up with their content. Lists, comparisons, templates and tools use the same width as the pricing plans. Articles keep a narrower text column.

@@ -146,6 +146,24 @@ test("a failed upload holds back the words sent with it, and Retry sends them in
   await close();
 });
 
+test("a failed file and its caption survive a reload in send order", async ({ browser }) => {
+  const { widget, operator, reply, close } = await fileWaiting(browser, "Can I get a copy?");
+  await operator.route("**/uploads**", (route) => route.abort());
+  await reply.fill("Your copy");
+  await reply.press("Enter");
+  await expect(operator.getByRole("button", { name: "Discard", exact: true })).toHaveCount(2);
+  await operator.unroute("**/uploads**");
+  await operator.reload();
+  const retry = operator.getByRole("button", { name: "Retry send", exact: true });
+  await expect(retry).toHaveCount(2);
+  await expect(operator.locator(".msg:not(.visitor)")).toHaveText(["Order 1042.pdf", "Your copy"]);
+  await retry.first().click();
+  await expect(retry).toHaveCount(1);
+  await retry.click();
+  await expectFileThenText(widget, "Your copy");
+  await close();
+});
+
 test("a refused upload still explains the failure after a switch", async ({ browser }) => {
   const { operator, close } = await fileWaiting(browser, "Send the receipt");
   const other = await browser.newPage();

@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   inCommitOrder,
   isImage,
@@ -22,6 +22,7 @@ import {
 import { type LinkCard, type LinkPreview, previewCard } from "./link-preview.ts";
 import { useTabVisible } from "./live.ts";
 import { useLatestLoad } from "./load.ts";
+import type { Outbox } from "./outbox.ts";
 import type { TextId } from "./text.ts";
 import { failureText } from "./ui.tsx";
 
@@ -58,6 +59,8 @@ interface LineFields {
   authorName: string | null;
   status: "sent" | "sending" | "failed";
   problem?: TextId | undefined;
+  recovered?: boolean;
+  memoryOnly?: boolean;
   /** The message this one quotes. */
   replyTo: Quote | null;
   editedAt: string | null;
@@ -73,39 +76,6 @@ interface LineFields {
 }
 
 export type Line = LineFields & MessageVia;
-
-type OpenThread = { id: string; confirm(message: Message): void };
-
-export interface Outbox {
-  open: RefObject<OpenThread | null>;
-  lines: Line[];
-  update(change: (lines: Line[]) => Line[]): void;
-}
-
-const EMPTY: Line[] = [];
-
-/** The outbox lives across thread switches and ends when the operator or workspace changes. */
-export function useOutbox() {
-  const [byConversation, setByConversation] = useState<Record<string, Line[]>>({});
-  const open = useRef<OpenThread | null>(null);
-  const forConversation = (id: string): Outbox => ({
-    open,
-    lines: byConversation[id] ?? EMPTY,
-    update(change) {
-      setByConversation((current) => {
-        const previous = current[id] ?? EMPTY;
-        const next = change(previous);
-        if (previous.length === 0 && next.length === 0) return current;
-        if (next.length > 0) return { ...current, [id]: next };
-        const { [id]: _done, ...rest } = current;
-        return rest;
-      });
-    },
-  });
-  const hasFailed = (id: string) =>
-    byConversation[id]?.some((line) => line.status === "failed") ?? false;
-  return { forConversation, hasFailed };
-}
 
 /** Adds or replaces a confirmed message in commit order. */
 function merge(lines: Line[], message: Message): Line[] {
@@ -208,8 +178,8 @@ export function useThreadLines({
   const pageCameIn = useRef(false);
 
   const load = useLatestLoad(async () => {
-    const read = (page: { changesAfter: string } | { before: string }) =>
-      api.messages(conversationId, page).catch((failure) => {
+    const read = async (page: { changesAfter: string } | { before: string }) => {
+      const answer = await api.messages(conversationId, page).catch((failure) => {
         // Another operator deleted this conversation.
         if (failure instanceof ApiError && failure.status === 404) onBack();
         setLoadFailure(failureText(failure, {}, "actionFailed"));
@@ -217,6 +187,10 @@ export function useThreadLines({
         if (pageCameIn.current) setShown(true);
         throw failure;
       });
+      // Fetch history in parallel, then reconcile the first page with recovered sends.
+      await outbox.ready.current;
+      return answer;
+    };
     const take = (page: Awaited<ReturnType<typeof read>>) => {
       setLoadFailure(null);
       pageCameIn.current = true;
@@ -232,7 +206,7 @@ export function useThreadLines({
         const sent = new Set(
           page.messages.filter((one) => one.authorOperatorId === meId).map((one) => one.clientId),
         );
-        outbox.update((waiting) => waiting.filter((line) => !sent.has(line.id)));
+        outbox.remove(sent);
       }
     };
     // Only the running load changes the cursors. A refresh during a read waits for the next load.
@@ -288,17 +262,13 @@ export function useThreadLines({
     load();
   };
 
-  const mark = (ids: string[], status: "sending" | "failed", problem?: TextId) =>
-    outbox.update((current) =>
-      current.map((line) => (ids.includes(line.id) ? { ...line, status, problem } : line)),
-    );
-
-  const remove = (id: string) =>
-    outbox.update((current) => current.filter((line) => line.id !== id));
+  const { mark } = outbox;
+  const remove = (id: string) => outbox.remove(new Set([id]));
 
   /** Sends a line and says whether the server took it. */
   const deliver = async ({ id, body, file, preview, replyTo, kind, mentions }: Line) => {
-    mark([id], "sending");
+    // A discard or sign-out in another tab can cancel the rest of a batch.
+    if (!mark([id], "sending")) return false;
     const replyToId = replyTo?.id ?? undefined;
     try {
       const sent =
@@ -368,7 +338,7 @@ export function useThreadLines({
         ...(preview !== null && { preview, link: previewCard(preview) }),
       });
     }
-    outbox.update((current) => [...current, ...lines]);
+    await outbox.enqueue(lines);
     for (const [index, line] of lines.entries()) {
       if (await deliver(line)) continue;
       mark(

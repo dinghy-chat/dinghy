@@ -28,7 +28,16 @@ To send an image or a file, paste it, drag it onto the chat, or select the attac
 
 Visitors can send the same files while **Visitors can send files** is on in **Settings > Appearance**. It is on for a new workspace, and off for one from before the release that added files, until an owner or admin turns it on. Your team can always send files.
 
-If a message shows "Not sent", select it to try again. A retry cannot create a second copy.
+### Recover an interrupted send
+
+If a message shows **Not sent**, select it to try again. You can switch conversations without losing it.
+
+If a tab closes during a send, reopen the inbox in the same browser within 24 hours. Use the same account and workspace. Look for **Check send** and open that conversation. Dinghy checks the history for a matching message. It never resends a recovered message automatically.
+
+- Select **Retry send** to try again with the original message ID. The visitor gets at most one copy. An internal note stays private.
+- Select **Discard** to remove the saved copy. This does not recall a message that already reached the server.
+
+This browser stores unconfirmed replies, notes and files locally. The inbox removes copies older than 24 hours when it opens. It also clears saved copies when you sign out or Dinghy confirms that your session ended. On a shared computer, make sure sign-out succeeds before you leave. If the browser cannot store a send, the warning tells you to keep the tab open.
 
 ### Notes and saved replies
 

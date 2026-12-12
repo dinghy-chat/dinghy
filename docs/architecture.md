@@ -66,7 +66,11 @@ A message and its row in the `event` table commit in one Postgres transaction. T
 
 An edit or a delete keeps the message's row and its `seq`, and writes its own event in the same transaction. The message keeps that event's sequence as its change position, and the widget's stream reads messages by change position, so a visitor's cursor also catches every later edit or delete. The operator app and phone also read by change position. A reply that quotes an edited or deleted message gets its own change position, so its quote updates too.
 
-The web inbox loads the newest page first. The server reads the workspace sequence before it reads that page, so a concurrent write can appear twice but cannot fall between the page and its cursor. Older pages use the first message's `seq`. Refreshes use the [change cursor](api.md#read-message-history). The inbox replaces confirmed messages by ID. It keeps pending sends in memory by operator, workspace and conversation until a response or a page confirms them. Switching conversations keeps them. Reloading the tab clears them.
+The web inbox loads the newest page first. The server reads the workspace sequence before it reads that page, so a concurrent write can appear twice but cannot fall between the page and its cursor. Older pages use the first message's `seq`. Refreshes use the [change cursor](api.md#read-message-history). The inbox replaces confirmed messages by ID.
+
+Before the web inbox posts a send, it saves the batch, including files and client IDs, in one IndexedDB transaction. A history page or a successful response confirms the send. Confirmation and discard remove the saved copy and notify other open tabs by ID. The inbox restores only the current operator’s sends in this workspace. The operator decides whether to retry each one.
+
+When the inbox opens, it skips and deletes entries at least 24 hours old. A successful sign-out or a 401 from the session check clears all saved sends in this browser. A network error leaves them in place. If storage is unavailable, the inbox keeps the send in memory and warns the operator on failure.
 
 A cursor is `generation.seq`. A restore or an import gives the workspace a new random generation. A client sends its cursor when it reconnects, and the server replays the events after it. When the cursor's generation is old, or its events were pruned, the server answers `resync`, and the client reloads the affected data. The stream sends `ready` at the end of each replay, including one that starts while the stream is open.
 

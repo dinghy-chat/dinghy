@@ -3,9 +3,7 @@
 import { type FormEvent, useEffect, useState } from "react";
 import {
   createWorkspace,
-  getMe,
   type Me,
-  signOut,
   signUp,
   startCheckout,
   workspaceApi,
@@ -14,6 +12,7 @@ import { CheckEmail } from "../../apps/operator/src/auth.tsx";
 import { navigate } from "../../apps/operator/src/nav.ts";
 import { DeleteAccount } from "../../apps/operator/src/profile.tsx";
 import { AuthPage } from "../../apps/operator/src/scene.tsx";
+import { currentOperator, signOut } from "../../apps/operator/src/session.ts";
 import { type TextId, t } from "../../apps/operator/src/text.ts";
 import { ErrorNote, Field, failureText } from "../../apps/operator/src/ui.tsx";
 import { DeleteWorkspaceDialog } from "../../apps/operator/src/workspace.tsx";
@@ -163,11 +162,7 @@ export function Onboarding({
             {t("cancel")}
           </button>
         ) : (
-          <button
-            type="button"
-            className="btn link"
-            onClick={() => void signOut().finally(onSignedOut)}
-          >
+          <button type="button" className="btn link" onClick={() => void signOut(onSignedOut)}>
             {t("signOut")}
           </button>
         )}
@@ -244,11 +239,7 @@ export function FinishPayment({
           {t("payOpenOther", { name: other.name })}
         </button>
       ))}
-      <button
-        type="button"
-        className="btn outline"
-        onClick={() => void signOut().finally(onSignedOut)}
-      >
+      <button type="button" className="btn outline" onClick={() => void signOut(onSignedOut)}>
         {t("signOut")}
       </button>
       {isOwner && (
@@ -283,7 +274,7 @@ export function BillingReturn({ workspaceId }: { workspaceId: string }) {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
     const check = async () => {
-      const me = await getMe().catch(() => null);
+      const me = await currentOperator();
       if (stopped) return;
       // Paying again for a read-only workspace also lands here.
       const ready = me?.workspaces.some(

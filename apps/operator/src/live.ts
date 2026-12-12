@@ -50,12 +50,12 @@ export function usePresence(api: WorkspaceApi, selected: string | null, visible:
     return () => removeEventListener("pagehide", onHide);
   }, [api]);
 
-  const leave = useCallback(() => {
+  const leave = useCallback(async () => {
     signedOut.current = true;
-    return api
-      .leave(open.current, true)
-      .then(() => {})
-      .catch(() => {});
+    await api.leave(open.current, true).catch(() => {});
+    return () => {
+      signedOut.current = false;
+    };
   }, [api]);
 
   return { viewers, leave };
