@@ -981,6 +981,20 @@
       "when": 1796902414698,
       "tag": "0139_search_functions",
       "breakpoints": true
+    },
+    {
+      "idx": 140,
+      "version": "7",
+      "when": 1797081473635,
+      "tag": "0140_alert_first_claim",
+      "breakpoints": true
+    },
+    {
+      "idx": 141,
+      "version": "7",
+      "when": 1797081474355,
+      "tag": "0141_alert_metrics",
+      "breakpoints": true
     }
   ]
 }

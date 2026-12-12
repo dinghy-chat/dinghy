@@ -1,0 +1,1 @@
+ALTER TABLE "alert_delivery" ADD COLUMN "first_claimed_at" timestamp with time zone;

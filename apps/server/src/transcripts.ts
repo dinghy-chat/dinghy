@@ -3,14 +3,8 @@
 
 import { and, desc, eq, gt, isNull, or, type SQL, sql } from "drizzle-orm";
 import { escapeHtml, markdownHtml } from "../../../packages/widget/src/markdown.ts";
-import type {
-  AlertPlan,
-  ClaimedDelivery,
-  DeliveryBase,
-  DeliveryRow,
-  Place,
-  PlanOptions,
-} from "./alerts.ts";
+import type { ClaimedDelivery } from "./alert-queue.ts";
+import type { AlertPlan, DeliveryBase, DeliveryRow, Place, PlanOptions } from "./alerts.ts";
 import { chatLinkUrl, createChatLink } from "./chat-link.ts";
 import {
   alertDelivery,

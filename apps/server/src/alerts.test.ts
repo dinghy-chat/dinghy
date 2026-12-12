@@ -11,10 +11,9 @@ import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, DATABASE_URL, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { lockWaiters, untilWaiting } from "../test/locks.ts";
 import { deletedDuring, signedInOperator } from "../test/operators.ts";
+import { claimDeliveries, finishDelivery } from "./alert-queue.ts";
 import {
-  claimDeliveries,
   fanOutOne,
-  finishDelivery,
   MAX_ATTEMPTS,
   planDelivery,
   pruneOnce,
@@ -975,8 +974,8 @@ describe("email", () => {
     }
     runWorker({ push: undefined, mailer: slow, retryMs: 60_000, mailTimeoutMs: 500 });
     await visitorWrites(await addVisitor("v@example.com"), "Hello");
-    // 20 in flight: 3 send, 3 more at 400 ms, and the other 14 give up at 500 ms. The last 5 are
-    // claimed then, and 3 of them must get the connections that free up at 800 ms.
+    // Three send, three more start at 400 ms and the other waiters give up at 500 ms.
+    // Newly claimed emails must get the connections that free up at 800 ms.
     await until(async () => {
       const rows = (await deliveries()).filter(
         (row) => row.operatorId !== null && emailers.includes(row.operatorId),

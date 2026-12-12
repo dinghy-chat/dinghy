@@ -6,6 +6,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Changed
 
+- One workspace can use up to 19 of a worker's 20 alert slots. Another workspace can still send an alert when those 19 sends stall. The optional Prometheus endpoint now reports alert delays, retries and failures.
 - The phone inbox opens after the first 100 conversations. Use Load more for older ones. Web and phone inboxes can reuse earlier results when the first page covers all changes. The conversation list accepts an optional `changesAfter` cursor.
 - The web inbox now saves unconfirmed replies, notes and files in this browser for recovery within 24 hours. Open the conversation to check delivery, retry or discard. Signing out clears saved sends.
 - The newest page of a conversation (`before=end`) includes a `sync.cursor`. Pass it as `changesAfter` to get new messages, edits, deletions and updated quotes.

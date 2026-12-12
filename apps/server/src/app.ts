@@ -5,7 +5,6 @@ import { HTTPException } from "hono/http-exception";
 import { requestId } from "hono/request-id";
 import type { Redis } from "iovalkey";
 import type { Logger } from "pino";
-import { Counter, collectDefaultMetrics, Gauge, Histogram, Registry } from "prom-client";
 import { type CloudSettings, createCloud } from "../../../ee/server/index.ts";
 import serverPackage from "../package.json" with { type: "json" };
 import { registerAccountDelete } from "./account-delete.ts";
@@ -46,6 +45,7 @@ import { createLiveVisitors, registerLiveVisitorRoutes } from "./live-visitors.t
 import type { Mailer } from "./mailer.ts";
 import { registerMcp } from "./mcp.ts";
 import { registerMemberCheck } from "./member.ts";
+import { createMetrics, workerState } from "./metrics.ts";
 import { registerModerationRoutes } from "./moderation.ts";
 import type { AppReview } from "./native-auth.ts";
 import type { NativePush } from "./native-push.ts";
@@ -72,7 +72,6 @@ import { type Role, registerTeamRoutes } from "./team.ts";
 import type { TelegramBot } from "./telegram-bot.ts";
 import { registerTelegramRoutes } from "./telegram-routes.ts";
 import { createTestVisitors, registerTestVisitorRoutes } from "./test-visitors.ts";
-import { MINUTE_MS } from "./time.ts";
 import { createTracking, registerTrackRoute } from "./track.ts";
 import { registerExportRoute } from "./transfer.ts";
 import {
@@ -95,7 +94,6 @@ import {
   registerWidgetAppearance,
   registerWidgetSettingsRoutes,
 } from "./widget-settings.ts";
-import { lastWorkerPass } from "./worker.ts";
 import { registerWorkspaceDelete } from "./workspace-delete.ts";
 import type { WidgetWorkspace } from "./workspaces.ts";
 
@@ -222,20 +220,6 @@ async function settled(check: () => Promise<void>): Promise<"ok" | "failed"> {
   }
 }
 
-/** A worker records a pass every 30 seconds at most, and one pass rarely takes a minute. */
-const WORKER_STALE_MS = 5 * MINUTE_MS;
-
-/** Whether the worker's passes still finish: `none` until a worker first runs. */
-async function workerState(db: Database): Promise<"ok" | "stale" | "none" | "unknown"> {
-  try {
-    const at = await lastWorkerPass(db);
-    if (at === null) return "none";
-    return Date.now() - at.getTime() <= WORKER_STALE_MS ? "ok" : "stale";
-  } catch {
-    return "unknown";
-  }
-}
-
 /**
  * A lock timeout (Postgres's 55P03), a full pool, or a workspace's turn that waited as long (see
  * inTurn). Drizzle wraps the first two in `cause`. Each is a moment's load, and a retry is safe.
@@ -294,30 +278,7 @@ export function createApp({
     },
   });
 
-  const registry = new Registry();
-  collectDefaultMetrics({ register: registry });
-  const requests = new Counter({
-    name: "dinghy_http_requests_total",
-    help: "HTTP requests by method, route and status.",
-    labelNames: ["method", "route", "status"],
-    registers: [registry],
-  });
-  const duration = new Histogram({
-    name: "dinghy_http_request_duration_seconds",
-    help: "HTTP request duration by method and route.",
-    labelNames: ["method", "route"],
-    registers: [registry],
-  });
-
-  new Gauge({
-    name: "dinghy_worker_last_pass_timestamp_seconds",
-    help: "When a worker last finished a pass, over every worker instance.",
-    registers: [registry],
-    async collect() {
-      const at = await lastWorkerPass(db).catch(() => null);
-      if (at !== null) this.set(at.getTime() / 1000);
-    },
-  });
+  const { requests, duration, registry, collectAlerts } = createMetrics(db, logger);
 
   app.use(requestId());
   // HSTS keeps a browser on HTTPS after its first visit, so a hostile network cannot hold it on
@@ -380,9 +341,10 @@ export function createApp({
   });
 
   if (metricsToken !== undefined) {
-    app.get("/metrics", bearerAuth({ token: metricsToken }), async (c) =>
-      c.text(await registry.metrics(), 200, { "content-type": registry.contentType }),
-    );
+    app.get("/metrics", bearerAuth({ token: metricsToken }), async (c) => {
+      await collectAlerts();
+      return c.text(await registry.metrics(), 200, { "content-type": registry.contentType });
+    });
   }
 
   const rateLimit = createRateLimit(valkey, logger, limitScale);

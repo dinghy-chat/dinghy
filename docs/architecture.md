@@ -111,7 +111,7 @@ Background work lives in Postgres tables, and the worker claims rows with `FOR U
 1. Fan out alerts: turn new visitor messages into one push delivery per operator, for their devices and Telegram chat, and one email delivery.
 2. Fan out webhooks: turn each event that a workspace's webhooks asked for into one delivery per webhook. An event is flagged for this only when its workspace had an enabled webhook when it committed.
 
-A separate loop sends the claimed deliveries by web push, native push, Telegram, email and webhooks. Webhooks have their own slots, so a slow receiver never holds an alert back.
+A separate loop sends the claimed deliveries by web push, native push, Telegram, email and webhooks. Each worker sends up to 20 alerts at once. If one workspace occupies 19 slots, the worker keeps the last slot for a different workspace. This also limits a single-workspace install to 19 concurrent alerts per worker. Webhooks have their own slots.
 
 Maintenance runs independently, so a slow file store or billing request can delay other maintenance work while alerts continue.
 
