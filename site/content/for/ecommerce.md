@@ -1,7 +1,7 @@
 ---
 title: Live chat for small online stores | Dinghy
 nav: Online stores
-description: Live chat for small Shopify and WooCommerce stores. Answer pre-sale questions from your phone, send photos both ways, and pay $9 a month flat.
+description: Live chat for small Shopify and WooCommerce stores. Answer pre-sale questions from your phone, send photos both ways, and pay from $9 a month.
 date: 2026-11-09
 updated: 2026-12-12
 order: 2
@@ -24,7 +24,7 @@ Phones sometimes delay or drop notifications, so don't rely on them alone. If a 
 
 Customers can paste, drag or pick a photo. The scratch on the item that arrived, the size label they're not sure about. And you can send one back from the inbox, like a close-up of the stitching. Images must be PNG, JPEG or WebP, under 5 MB. Other files, like a PDF invoice, a spreadsheet or a short video, go up to 10 MB. Customers can send files as long as Visitors can send files is on in Settings > Appearance.
 
-Dinghy Cloud gives you 1 GB of files per workspace, images included, kept for 12 months. Settings > Workspace shows how much you've used.
+[Dinghy Cloud](/pricing) includes 5, 25 or 100 GB of file storage per workspace. Chat attachments, including images, expire after 12 months. Settings > Workspace shows how much you've used.
 
 ## Quick answers to the same questions
 
@@ -41,7 +41,7 @@ Add your store's address under Allowed sites in Settings > Install. Add your `my
 
 ## Busy season costs the same
 
-Dinghy Cloud doesn't count conversations or contacts. December with three times the chats costs the same $9 as a quiet February. For the days you close, there are [holiday messages](/templates/holiday-messages) for the chat and your email. The limits are 5 people and 1 GB of files. [What other tools cost](/compare/).
+Dinghy Cloud doesn't count conversations or contacts. December with three times the chats costs the same as a quiet February. For the days you close, there are [holiday messages](/templates/holiday-messages) for the chat and your email. [What other tools cost](/compare/).
 
 ## When Dinghy isn't the right fit
 
@@ -53,4 +53,4 @@ Dinghy Cloud doesn't count conversations or contacts. December with three times 
 
 ## Get started
 
-[Start on Dinghy Cloud](https://app.dinghy.chat/signup) for $9 a month, or [host it yourself](/docs/self-hosting) for free. Then follow the [Shopify guide](/guides/shopify) or the [WordPress guide](/guides/wordpress).
+[Start on Dinghy Cloud](https://app.dinghy.chat/signup?plan=cloud) for $9 a month, or [host it yourself](/docs/self-hosting) for free. Then follow the [Shopify guide](/guides/shopify) or the [WordPress guide](/guides/wordpress).

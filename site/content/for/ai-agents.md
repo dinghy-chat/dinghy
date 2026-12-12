@@ -78,13 +78,14 @@ Intercom's Fin charges $0.99 per outcome, on top of seats. At 500 outcomes a mon
 
 Self-hosted Dinghy has every feature for free, including the MCP server, the API, drafts and handoff. Dinghy never calls a model itself, so your agent can use any model you want, including a local model. With a local bot and model, you can keep that processing on your own machines. OAuth in the browser needs your Dinghy address on `https`, and the install script sets that up. The install is in the [self-hosting guide](/docs/self-hosting).
 
+If you need more than 50 teammates or 100 GB of storage on Cloud, [contact us](mailto:hello@dinghy.chat).
+
 ## When Dinghy isn't the right fit
 
 - You want a hosted AI agent that learns from your help center and answers with no setup. You bring the agent and run it. Intercom's Fin or Tidio's Lyro do the whole job, for a fee on top of the plan.
 - You want a visual chatbot flow builder with buttons and branches. Dinghy doesn't have one.
 - You want the bot on WhatsApp, email or social messages too. Dinghy is website chat only.
-- More than 5 people answer chats on the cloud. Self-host and there's no limit.
 
 ## Get started
 
-[Start on Dinghy Cloud](https://app.dinghy.chat/signup) for $9 a month, or [host it yourself](/docs/self-hosting) for free. Then follow the [Claude Code guide](/guides/claude-code) or [Use Dinghy with AI agents](/docs/agents). I wrote about that choice in [Bring your own AI agent](/blog/bring-your-own-ai-agent).
+[Start on Dinghy Cloud](https://app.dinghy.chat/signup?plan=cloud) for $9 a month, or [host it yourself](/docs/self-hosting) for free. Then follow the [Claude Code guide](/guides/claude-code) or [Use Dinghy with AI agents](/docs/agents). I wrote about that choice in [Bring your own AI agent](/blog/bring-your-own-ai-agent).

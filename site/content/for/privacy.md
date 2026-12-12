@@ -77,4 +77,4 @@ On Dinghy Cloud, we run the server, so your chats are stored with us. The widget
 
 ## Get started
 
-[Run Dinghy on your own server](/docs/self-hosting) or [start on Dinghy Cloud](https://app.dinghy.chat/signup) for $9 a month.
+[Run Dinghy on your own server](/docs/self-hosting) or [start on Dinghy Cloud](https://app.dinghy.chat/signup?plan=cloud) for $9 a month.

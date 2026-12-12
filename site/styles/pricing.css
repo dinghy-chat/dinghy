@@ -61,6 +61,11 @@
   letter-spacing: -.04em;
 }
 
+.plan-price small {
+  font: 500 18px var(--body);
+  letter-spacing: 0;
+}
+
 .plan-price > span {
   display: block;
   margin-top: 4px;
@@ -99,6 +104,65 @@
   min-height: 50px;
   margin-top: auto;
   font-size: 18px;
+}
+
+.cloud-contact {
+  margin-top: 20px;
+  text-align: center;
+  text-wrap: balance;
+}
+
+.cloud-plans {
+  margin-top: auto;
+}
+
+.cloud-plans summary {
+  width: 100%;
+  cursor: pointer;
+}
+
+.cloud-plans summary::-webkit-details-marker { display: none; }
+
+.cloud-plans summary::after {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.cloud-plans[open] summary::after {
+  transform: translateY(2px) rotate(225deg);
+}
+
+.cloud-plans p {
+  margin-block: 16px 12px;
+  font-size: 16px;
+}
+
+.cloud-plans a {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  padding: 12px;
+  margin-top: 6px;
+  border-radius: 10px;
+  background: white;
+  color: var(--navy);
+  text-decoration: none;
+}
+
+.cloud-plans strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.cloud-plans a:hover { color: var(--blue-deep); }
+
+.cloud-plans a span {
+  grid-column: 1 / -1;
+  font-size: 16px;
 }
 
 .plan-questions {
@@ -205,4 +269,5 @@
 
 @media (max-width: 374px) {
   .hosting-plan li { gap: 8px; }
+  .tile-yellow .plan-icon { display: none; }
 }

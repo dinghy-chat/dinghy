@@ -30,7 +30,7 @@ Prices are in US dollars for the whole team. Ranges run from the annual rate per
 
 | Product | 1 person | 3 people | 5 people | Plan limits |
 |---|---|---|---|---|
-| Dinghy Cloud | $9 | $9 | $9 | Up to 5 people, 1 GB of files kept 12 months, “Live chat by Dinghy” badge |
+| Dinghy Cloud | $9 | $9 | $9 | Up to 5 people, 5 GB of files kept 12 months, “Live chat by Dinghy” badge |
 | Dinghy, self-hosted | $0 | $0 | $0 | You pay for and run the server. Same Dinghy badge |
 | tawk.to | $0 | $0 | $0 | Shows tawk.to branding. Removal costs $29 a month billed annually or $39 monthly |
 | Crisp Free, Mini or Essentials | $0 | $45 | $95 | Free covers 2 people and 100 contacts. Mini covers 4. A fifth person needs Essentials. |
@@ -48,7 +48,7 @@ The table uses November 22, 2026 prices and the November 27 figures for [Interco
 
 If you're alone and don't mind a "powered by" badge, tawk.to is free. Crisp's free plan covers two people.
 
-Per-seat plans charge for each person you add. Hit the conversation cap and you'll need a bigger plan. Dinghy Cloud stays $9 a month for up to 5 people, however many chats come in.
+Per-seat plans charge for each person you add. Hit the conversation cap and you'll need a bigger plan. Dinghy Cloud stays $9 a month for up to 5 people, however many chats come in. [Compare Cloud plans](/pricing) for up to 15 people at $19 or 50 at $39.
 
 ## Side by side
 

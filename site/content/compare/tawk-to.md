@@ -1,22 +1,22 @@
 ---
 title: tawk.to alternative without the add-ons: Dinghy vs tawk.to
 nav: Dinghy vs tawk.to
-description: tawk.to is free, then sells add-ons such as AI Assist from $29 a month. Dinghy has no add-ons. Self-host free or $9 a month.
+description: tawk.to is free, then sells add-ons such as AI Assist from $29 a month. Dinghy has no add-ons. Self-host free or pay from $9 a month.
 date: 2026-11-08
 updated: 2026-12-12
 priceChecked: 2026-11-22
 order: 5
-card: Free with paid add-ons, or $9 flat with none
+card: Free with paid add-ons, or flat plans from $9
 stat: Free with badge
 ---
 
 # Dinghy vs tawk.to
 
-tawk.to is free. It makes its money on add-ons: removing its branding, AI answers, and chat agents you hire by the hour. Dinghy charges one flat price and has no add-ons.
+tawk.to is free. It makes its money on add-ons: removing its branding, AI answers, and chat agents you hire by the hour. Dinghy charges per workspace and has no add-ons.
 
 ## Which one fits
 
-If $0 matters most, use tawk.to. If you want a chat you can host yourself, Dinghy is free on your own server, or $9 a month on Dinghy Cloud.
+If $0 matters most, use tawk.to. If you want a chat you can host yourself, Dinghy is free on your own server, or from $9 a month on Dinghy Cloud.
 
 ## Price
 
@@ -39,7 +39,7 @@ See [tawk.to’s free plan](https://www.tawk.to/why-free/) and the [Remove Brand
 
 ## What Dinghy does differently
 
-Dinghy has no add-on menu. On Dinghy Cloud, $9 a month is the subscription price, plus tax where it applies. If you want AI answers, connect your own agent through MCP or the API. You pay your model provider, and its replies wait as drafts for your team to send.
+Dinghy has no add-on menu. Dinghy Cloud starts at $9 a month per workspace, plus tax where it applies. If you want AI answers, connect your own agent through MCP or the API. You pay your model provider, and its replies wait as drafts for your team to send.
 
 ## Moving over
 

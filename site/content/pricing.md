@@ -1,17 +1,17 @@
 ---
-title: Dinghy pricing: $9 a month flat, or free on your own server | Dinghy
+title: Dinghy pricing: Cloud from $9 a month, or free on your own server | Dinghy
 nav: Pricing
-description: Dinghy Cloud is $9 a month per workspace for up to 5 teammates, with no per-seat or per-conversation fees. Self-hosted Dinghy is free, with every feature.
+description: Compare three flat Cloud plans from $9 to $39 per workspace per month, or self-host for free. Every plan includes all features and unlimited conversations.
 date: 2026-12-11
 updated: 2026-12-12
 order: 0
-card: $9 a month for the team, or free on your server
-stat: $9 flat
+card: From $9 a month, or free on your server
+stat: From $9
 ---
 
 # Dinghy pricing
 
-Both plans include every feature and unlimited conversations.
+All plans include every feature and unlimited conversations.
 
 <section id="the-two-ways-to-run-it" aria-labelledby="plans">
   <h2 class="visually-hidden" id="plans">Hosting plans</h2>
@@ -25,13 +25,28 @@ Both plans include every feature and unlimited conversations.
         <path d="M24 38q6-1 10 2m36-4 2 6m20 9q-4-1-7 1"/>
         <path stroke="var(--blue)" d="M26 79h18m8 0h32"/>
       </svg>
-      <p class="plan-price">$9 <span>a month for the team</span></p>
+      <p class="plan-price"><small>From</small> $9 <span>per workspace per month</span></p>
       <ul id="do-you-charge-per-seat-or-per-conversation">
-        <li>Up to 5 teammates</li>
-        <li>1 GB of file storage</li>
+        <li>Plans for 5, 15 or 50 teammates</li>
+        <li>5, 25 or 100 GB of file storage</li>
         <li>We run updates and backups</li>
       </ul>
-      <a class="btn btn-navy" href="https://app.dinghy.chat/signup">Get Dinghy Cloud <span aria-hidden="true">→</span></a>
+      <details class="cloud-plans">
+        <summary class="btn btn-navy">Choose a Cloud plan</summary>
+        <p>Choose a plan to sign up. Prices are in USD per workspace per month.</p>
+        <a href="https://app.dinghy.chat/signup?plan=cloud">
+          <strong>Cloud</strong><b>$9</b>
+          <span>5 teammates · 5 GB</span>
+        </a>
+        <a href="https://app.dinghy.chat/signup?plan=plus">
+          <strong>Cloud Plus</strong><b>$19</b>
+          <span>15 teammates · 25 GB</span>
+        </a>
+        <a href="https://app.dinghy.chat/signup?plan=business">
+          <strong>Cloud Business</strong><b>$39</b>
+          <span>50 teammates · 100 GB</span>
+        </a>
+      </details>
     </div>
     <div class="hosting-plan tile-blue" id="is-there-a-free-plan">
       <h3>Self-hosted</h3>
@@ -53,6 +68,7 @@ Both plans include every feature and unlimited conversations.
       <a class="btn btn-white" href="/docs/self-hosting">Host it yourself <span aria-hidden="true">→</span></a>
     </div>
   </div>
+  <p class="cloud-contact">Need more than 50 teammates or 100 GB of storage? <a href="mailto:hello@dinghy.chat">Contact us</a>.</p>
 </section>
 
 <section class="plan-questions" aria-labelledby="questions">
@@ -66,23 +82,23 @@ Both plans include every feature and unlimited conversations.
 <details id="how-does-cloud-billing-work">
 <summary>How does Cloud billing work?</summary>
 
-Each workspace costs $9 a month, plus VAT or sales tax where applicable. There are no fees per seat or conversation. You pay through Stripe when you create the workspace. There’s no free trial. Cancel anytime.
+The workspace owner chooses a plan at signup and pays through Stripe. Each workspace has a flat monthly price, plus VAT or sales tax where applicable. To change plans, the owner opens **Billing** and selects a new plan in Stripe. When you upgrade, Stripe charges the difference for the rest of the billing period. A smaller plan starts at the next renewal. There’s no free trial. Cancel anytime.
 
 </details>
 <details id="what-happens-at-the-cloud-limits">
 <summary><span id="what-if-my-team-has-more-than-5-people">What happens if I reach a Cloud limit?</span></summary>
 
-There are no overage charges. Text chat keeps working.
+Dinghy never upgrades your plan automatically. There are no overage charges. Text chat keeps working. If you need more room, an owner can select **Change plan** in **Settings > Billing**. If you already use Cloud Business, [contact us](mailto:hello@dinghy.chat).
 
-**Team.** The owner and pending invitations count toward the five spots. To invite someone else, remove a teammate or cancel an invitation in **Settings > Team**.
+**Team.** The owner and pending invitations count toward your plan’s teammate limit. To invite someone else, remove a teammate or cancel an invitation in **Settings > Team**.
 
-**Files.** Dinghy blocks uploads that would exceed 1 GB, including images and imports. Chat attachments expire after 12 months. An owner or admin can [free up space sooner](/docs/operator-guide#plan-and-usage).
+**Files.** Dinghy blocks uploads that would exceed your plan’s storage limit, including images and imports. Chat attachments expire after 12 months. An owner or admin can [free up space sooner](/docs/operator-guide#plan-and-usage).
 
 </details>
 <details id="whats-included">
-<summary>What’s included in both plans?</summary>
+<summary>What’s included in every plan?</summary>
 
-Both include the widget, shared inbox, saved replies, notes, labels, files, business hours, campaigns, outbound messages, analytics, API, webhooks and MCP server. There are no paid add-ons. The widget shows “Live chat by Dinghy” on both plans.
+Every plan includes the widget, shared inbox, saved replies, notes, labels, files, business hours, campaigns, outbound messages, analytics, API, webhooks and MCP server. There are no paid add-ons. The widget shows “Live chat by Dinghy” on every plan.
 
 [Phone alerts](/docs/operator-guide#phone-notifications) work through the web app. The [Android app](https://play.google.com/store/apps/details?id=chat.dinghy.operator) gets alerts automatically on Cloud. Self-hosting requires Firebase for native Android alerts.
 

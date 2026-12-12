@@ -239,13 +239,36 @@ test("llms.txt links to each content page at its canonical address", () => {
   }
 });
 
-test("the Cloud price in the comparison and structured data matches the home page", () => {
-  const home = readPage("index.html");
-  const price = home.match(/class="price">\$(\d+) <small>a month/)?.[1];
-  expect(price).toBeDefined();
-  expect(home).toContain(`"name":"Dinghy Cloud","price":"${price}","priceCurrency":"USD"`);
-  expect(readPage("compare/index.html")).toContain(`$${price} a month for up to 5 people`);
-});
+const cloudPlans = [
+  ["cloud", "Cloud", 9, 5, 5],
+  ["plus", "Cloud Plus", 19, 15, 25],
+  ["business", "Cloud Business", 39, 50, 100],
+] as const;
+
+test.each(cloudPlans)(
+  "%s signup and structured offer match the plan limits",
+  (key, name, price, team, storage) => {
+    const url = `https://app.dinghy.chat/signup?plan=${key}`;
+    const pricing = readPage("pricing.html");
+    const link = pricing.split(`<a href="${url}">`)[1]?.split("</a>")[0];
+    expect(link).toContain(`<strong>${name}</strong><b>$${price}</b>`);
+    expect(link).toContain(`${team} teammates · ${storage} GB`);
+    const application = readPage("index.html").match(
+      /<script type="application\/ld\+json">([^\n]*"SoftwareApplication".*?)<\/script>/,
+    )?.[1];
+    const { offers } = JSON.parse(application ?? "{}");
+    expect(offers).toHaveLength(4);
+    expect(offers).toContainEqual(
+      expect.objectContaining({
+        name: `Dinghy ${name}`,
+        price: String(price),
+        priceCurrency: "USD",
+        url,
+        description: expect.stringContaining(`${team} teammates and ${storage} GB`),
+      }),
+    );
+  },
+);
 
 test("each generated page has breadcrumbs, and a page with an FAQ marks up every question", () => {
   const graphOf = (page: string): { "@type": string; [key: string]: unknown }[] =>
@@ -273,9 +296,11 @@ test("each generated page has breadcrumbs, and a page with an FAQ marks up every
   const pricing = graphOf("pricing.html").find((node) => node["@type"] === "FAQPage");
   const answers = pricing?.mainEntity as typeof questions;
   expect(answers.map((answer) => answer.name)).toEqual(
-    [...readPage("pricing.html").matchAll(/<summary>(.*?)<\/summary>/g)].map((match) =>
-      match[1]?.replace(/<[^>]+>/g, ""),
-    ),
+    [
+      ...(readPage("pricing.html").split('class="plan-questions"').at(-1) ?? "").matchAll(
+        /<summary>(.*?)<\/summary>/g,
+      ),
+    ].map((match) => match[1]?.replace(/<[^>]+>/g, "")),
   );
   expect(answers[1]?.acceptedAnswer.text).toContain("no overage charges");
 });
@@ -307,15 +332,24 @@ test.each([
 });
 
 test("the homepage and pricing page agree on prices, limits and destinations", () => {
+  expect(readPage("compare/index.html")).toContain("$9 a month for up to 5 people");
+  expect(readPage("compare/index.html")).toContain("5 GB of files kept 12 months");
+  expect(readPage("index.html")).toContain('href="/pricing">Compare Cloud plans');
   for (const page of ["index.html", "pricing.html"]) {
     const plans = readPage(page).split('<div class="price-cards">')[1]?.split("</section>")[0];
     for (const detail of [
       "$9",
       "Free",
       "5 teammates",
-      "1 GB",
+      "5 GB",
+      "15 teammates",
+      "25 GB",
+      "50 teammates",
+      'href="mailto:hello@dinghy.chat">Contact us</a>',
+      "100 GB",
+      "$19",
+      "$39",
       'href="/docs/self-hosting"',
-      'href="https://app.dinghy.chat/signup"',
     ]) {
       expect(plans, page).toContain(detail);
     }
@@ -324,6 +358,11 @@ test("the homepage and pricing page agree on prices, limits and destinations", (
 
 test("the pricing page explains both Cloud limits and the tools index goes straight to calculators", () => {
   const pricing = readPage("pricing.html");
+  expect(pricing).toContain("Need more than 50 teammates or 100 GB of storage?");
+  expect(pricing).toContain("workspace owner chooses a plan");
+  expect(pricing).toContain("Billing</strong> and selects a new plan in Stripe");
+  expect(pricing).toContain("never upgrades your plan automatically");
+  expect(pricing).toContain("Chat attachments expire after 12 months");
   expect(pricing).toContain("pending invitations count");
   expect(pricing).toContain("Text chat keeps working");
   expect(pricing).toContain("no overage charges");

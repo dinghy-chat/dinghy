@@ -63,4 +63,4 @@ Or skip the server and use Dinghy Cloud, $9 a month for up to 5 people. A worksp
 
 ## Get started
 
-[Start on Dinghy Cloud](https://app.dinghy.chat/signup) for $9 a month, or [host it yourself](/docs/self-hosting) for free. More on the stack and the license in [Open-source live chat](/open-source-live-chat).
+[Start on Dinghy Cloud](https://app.dinghy.chat/signup?plan=cloud) for $9 a month, or [host it yourself](/docs/self-hosting) for free. More on the stack and the license in [Open-source live chat](/open-source-live-chat).

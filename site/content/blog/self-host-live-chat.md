@@ -95,4 +95,4 @@ docker compose up -d --wait
 
 If an upgrade changes how data is stored, it takes a backup first and prints where it put it. The [self-hosting guide](/docs/self-hosting#upgrading) explains how to go back.
 
-[Move a Dinghy Cloud workspace to your server](/blog/move-to-your-own-server). If you’d rather have us run it, [Dinghy Cloud](https://app.dinghy.chat/signup) costs $9 a month for up to five people.
+[Move a Dinghy Cloud workspace to your server](/blog/move-to-your-own-server). If you’d rather have us run it, [Dinghy Cloud](https://app.dinghy.chat/signup?plan=cloud) costs $9 a month for up to five people.
