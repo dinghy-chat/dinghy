@@ -109,7 +109,13 @@ function Bubble({
     );
   }
   if (line.file !== undefined) {
-    return <div className="msg">{t(isImage(line.file) ? "imageSending" : "fileSending")}</div>;
+    return (
+      <div className="msg">
+        {line.status === "failed"
+          ? line.file.name
+          : t(isImage(line.file) ? "imageSending" : "fileSending")}
+      </div>
+    );
   }
   return createElement(
     "div",
@@ -137,6 +143,7 @@ export function ThreadLine({
   onView,
   onUploadError,
   onRetry,
+  onDiscard,
 }: {
   line: Line;
   quote: ReactNode;
@@ -154,6 +161,7 @@ export function ThreadLine({
   onView(): void;
   onUploadError(): void;
   onRetry(): void;
+  onDiscard(): void;
 }) {
   const row = ["bubble-row", line.fromVisitor && "visitor", flash && "flash"]
     .filter(Boolean)
@@ -186,9 +194,15 @@ export function ThreadLine({
       {receipt !== null && <ReceiptLine receipt={receipt} />}
       {line.status === "sending" && <div className="state">{t("sending")}</div>}
       {line.status === "failed" && (
-        <button type="button" className="retry" onClick={onRetry}>
-          {t("failed")}
-        </button>
+        <div className="retry">
+          {line.problem && <div role="alert">{t(line.problem)}</div>}
+          <button type="button" onClick={onRetry}>
+            {t("failed")}
+          </button>{" "}
+          <button type="button" className="text-button" onClick={onDiscard}>
+            {t("discardUnsent")}
+          </button>
+        </div>
       )}
     </>
   );

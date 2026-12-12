@@ -68,7 +68,7 @@ export async function lastWorkerPass(db: Database): Promise<Date | null> {
 
 export interface Worker {
   stop(): Promise<void>;
-  /** New work may be waiting: an idle worker looks now instead of after its poll. */
+  /** Check for new alerts and webhooks now instead of waiting for the next poll. */
   wake(): void;
 }
 
@@ -255,9 +255,8 @@ export function startWorker({
     telegram: telegram !== undefined,
     email: mailer !== undefined,
   };
-  // The pass makes delivery rows, and the sends go out in a loop of their own, so a burst of new
-  // events never holds back the alerts already made.
-  const passIdle = idleWait(stopping.signal);
+  // Maintenance, event processing and delivery run independently.
+  const fanOutIdle = idleWait(stopping.signal);
   const sendsIdle = idleWait(stopping.signal);
 
   const send = async (
@@ -339,7 +338,7 @@ export function startWorker({
 
   const removeFile = async (from: ObjectStore, row: ClaimedDeletion) => {
     try {
-      // Bounded, because fan-out runs in this same pass, and a stalled store must not hold it.
+      // A stalled store must release the batch before its claims expire.
       const timeout = AbortSignal.timeout(deleteTimeoutMs);
       await Promise.race([from.delete(row.storageKey, timeout), aborted(timeout)]);
       await finishDeletion(db, row);
@@ -453,9 +452,22 @@ export function startWorker({
     return (await runDueOutbound(db, appDb, signals, BATCH)) || expired;
   };
 
+  // A slow file store or billing provider must not delay the next visitor's alert.
+  let fanOutPassed = false;
+  const makingDeliveries = (async () => {
+    while (!stopping.signal.aborted) {
+      const alerts = await stage("fan-out", fanOut);
+      const hooks = await stage("webhook fan-out", fanOutWebhooks);
+      fanOutPassed = true;
+      if (!alerts && !hooks) await fanOutIdle.wait(pollMs);
+    }
+  })();
+
   let beatAt = 0;
   const heartbeat = async () => {
-    if (Date.now() < beatAt) return;
+    // Record progress only after both maintenance and fan-out have finished a pass.
+    if (!fanOutPassed || Date.now() < beatAt) return;
+    fanOutPassed = false;
     await recordHeartbeat(db);
     beatAt = Date.now() + HEARTBEAT_EVERY_MS;
   };
@@ -465,10 +477,8 @@ export function startWorker({
     let lifecycleAt = 0;
     let rollUpAt = 0;
     while (!stopping.signal.aborted) {
-      let busy = await stage("fan-out", fanOut);
-      busy = (await stage("webhook fan-out", fanOutWebhooks)) || busy;
+      let busy = await stage("file deletions", deleteFiles);
       if (!stopping.signal.aborted) {
-        busy = (await stage("file deletions", deleteFiles)) || busy;
         // Each pass, so a removal request's first warning goes out within seconds.
         busy = (await stage("two-factor removal", removalStep)) || busy;
         busy = (await stage("outbound messages", outboundStep)) || busy;
@@ -502,7 +512,8 @@ export function startWorker({
         startSweep();
       }
       await stage("heartbeat", heartbeat);
-      if (!busy) await passIdle.wait(pollMs);
+      if (busy) fanOutIdle.wake();
+      else await delay(pollMs, undefined, { signal: stopping.signal }).catch(() => {});
     }
   })();
 
@@ -537,10 +548,10 @@ export function startWorker({
   return {
     async stop() {
       stopping.abort(new Error("The worker is stopping"));
-      passIdle.wake();
+      fanOutIdle.wake();
       sendsIdle.wake();
       await Promise.race([
-        Promise.allSettled([running, sending]).then(() =>
+        Promise.allSettled([makingDeliveries, running, sending]).then(() =>
           Promise.allSettled([...inFlight, ...hooksInFlight, sweepRun, importing]),
         ),
         delay(STOP_WAIT_MS, undefined, { ref: false }),
@@ -548,7 +559,7 @@ export function startWorker({
       logger.info("worker stopped");
     },
     wake() {
-      passIdle.wake();
+      fanOutIdle.wake();
     },
   };
 }

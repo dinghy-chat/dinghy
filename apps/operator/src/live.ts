@@ -112,8 +112,6 @@ export function useChanges(
   // Draft changes by conversation: a draft came, went stale, or was sent or discarded.
   const [draftChanges, setDraftChanges] = useState<Record<string, number>>({});
   const [receipts, setReceipts] = useState<Record<string, number>>({});
-  // Edits and deletes by conversation: they keep a message's position, so a thread loads it all.
-  const [rewrites, setRewrites] = useState<Record<string, number>>({});
 
   useEffect(() => {
     if (!visible) return;
@@ -127,6 +125,7 @@ export function useChanges(
         try {
           const reason = await api.stream(cursor.current, controller.signal, {
             notice(value) {
+              if (controller.signal.aborted) return;
               if (value.kind === "receipts") {
                 setReceipts((current) => ({
                   ...current,
@@ -136,6 +135,7 @@ export function useChanges(
               else botNotice(value);
             },
             change(next, kind, conversationId, fromVisitor) {
+              if (controller.signal.aborted) return;
               cursor.current = next;
               // The draft became this message.
               if (kind === "message.created" && fromVisitor && conversationId !== null) {
@@ -169,15 +169,6 @@ export function useChanges(
                       },
                     },
               );
-              if (
-                (kind === "message.updated" || kind === "message.deleted") &&
-                conversationId !== null
-              ) {
-                setRewrites((current) => ({
-                  ...current,
-                  [conversationId]: (current[conversationId] ?? 0) + 1,
-                }));
-              }
               if (kind === "team.changed") setTeamVersion((current) => current + 1);
               if (isCampaignChange(kind)) setCampaignVersion((current) => current + 1);
               // Each changes `me`: the billing state, a suspension, the workspace's name or logo,
@@ -191,6 +182,7 @@ export function useChanges(
               }
             },
             ready(next) {
+              if (controller.signal.aborted) return;
               live = true;
               // A first stream starts at the present, so a billing change since `me` loaded is
               // not on it.
@@ -205,6 +197,8 @@ export function useChanges(
               setCampaignVersion((current) => current + 1);
             },
             resync(next) {
+              if (controller.signal.aborted) return;
+              live = false;
               cursor.current = next;
               // The events after the old cursor are gone, and a billing change may be among them.
               setAccountVersion((current) => current + 1);
@@ -243,8 +237,6 @@ export function useChanges(
   const threadVersion = (id: string) => threads.all + (threads.by[id] ?? 0);
   /** Goes up when a visitor read replies or got a reply email. */
   const receiptsVersion = (visitorId: string) => receipts[visitorId] ?? 0;
-  /** Goes up when a message in this conversation was edited or deleted. */
-  const rewriteVersion = (conversationId: string) => rewrites[conversationId] ?? 0;
   /** Goes up when a draft in this conversation changed, and on each catch-up. */
   const draftsVersion = (conversationId: string) =>
     threads.all + (draftChanges[conversationId] ?? 0);
@@ -255,7 +247,6 @@ export function useChanges(
     version,
     threadVersion,
     receiptsVersion,
-    rewriteVersion,
     typing,
     teamVersion,
     accountVersion,

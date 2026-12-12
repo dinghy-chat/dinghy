@@ -411,7 +411,7 @@ function Chat({
     reveal,
     beat,
   });
-  const { serverSaid, unread, lastRead } = useUnread(
+  const { serverSaid, unread, lastRead, resetRead } = useUnread(
     context,
     client,
     token,
@@ -583,6 +583,10 @@ function Chat({
               // It reads from the start now, so the history is whole.
               partial.current = false;
               highest.current = 0n;
+              replayed.current = false;
+              lastSent.current = null;
+              setDelivered(0n);
+              resetRead();
               setLoaded(false);
               setLines((current) => current.filter((line) => line.seq === null));
             },

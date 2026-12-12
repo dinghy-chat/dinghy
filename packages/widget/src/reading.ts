@@ -19,6 +19,8 @@ export function useReading(shown: boolean, delivered: bigint) {
       lastTop.current = null;
       away.current = 0;
       setFollowing(true);
+      // The next open measures the restored history, which may end at a lower position.
+      setSeen(0n);
       return;
     }
     const element = log.current;

@@ -77,6 +77,7 @@ const ConversationRow = memo(function ConversationRow({
   replying,
   typing,
   draft,
+  failed,
   matchWords,
   matchCount,
   onSelect,
@@ -100,6 +101,7 @@ const ConversationRow = memo(function ConversationRow({
   typing: boolean;
   /** The operator's unsent reply here. */
   draft: string | undefined;
+  failed: boolean;
   /**
    * Set in search results, which mark the words and mix open and closed conversations, so a closed
    * one says so.
@@ -190,7 +192,8 @@ const ConversationRow = memo(function ConversationRow({
               )}
             </span>
           )}
-          {(waits ||
+          {(failed ||
+            waits ||
             matchCount > 0 ||
             snooze !== null ||
             closed ||
@@ -199,6 +202,7 @@ const ConversationRow = memo(function ConversationRow({
             handler !== null ||
             labelIds.length > 0) && (
             <span className="row-meta">
+              {failed && <span className="chip warn">{t("notSent")}</span>}
               {waits && <span className="chip warn">{t("waiting")}</span>}
               {snooze !== null && (
                 <span className="chip">
@@ -495,6 +499,7 @@ export function InboxList({
   waiting,
   conversations,
   listed,
+  listFailed,
   hasMore,
   members,
   labels,
@@ -503,6 +508,7 @@ export function InboxList({
   selected,
   typing,
   drafts,
+  hasFailed,
   reads,
   replying,
   steps,
@@ -521,6 +527,7 @@ export function InboxList({
   conversations: Conversation[];
   /** The first page has arrived, so an empty list means an empty inbox. */
   listed: boolean;
+  listFailed: boolean;
   hasMore: boolean;
   members: Member[];
   labels: Label[];
@@ -533,6 +540,7 @@ export function InboxList({
   typing: Record<string, string>;
   /** The operator's unsent replies and notes, by conversation. */
   drafts: Record<string, Draft>;
+  hasFailed(conversationId: string): boolean;
   /** Grows with each conversation the operator reads. */
   reads: number;
   replying(conversationId: string): string | null;
@@ -587,7 +595,7 @@ export function InboxList({
   const look = chooseLook({
     shows: listShows(
       found === null ? null : found.length + imported.length,
-      listed,
+      listed && (!listFailed || conversations.length > 0),
       conversations.length,
     ),
     isFiltered: isFiltered(filter),
@@ -605,7 +613,7 @@ export function InboxList({
             foundContext(found.length)
           ) : listed ? (
             listContext(status, waiting)
-          ) : (
+          ) : listFailed ? null : (
             <Bone width={170} height={14} />
           )
         }
@@ -641,7 +649,15 @@ export function InboxList({
           {t(searchFailed ? "searchFailed" : "searchTooShort")}
         </p>
       )}
-      {found === null && !listed && <RowsSkeleton />}
+      {found === null && listFailed && (
+        <div className="bad search-note">
+          <span role="status">{t(listed ? "inboxStale" : "inboxLoadFailed")}</span>{" "}
+          <button type="button" className="text-button" onClick={onChanged}>
+            {t("retryInbox")}
+          </button>
+        </div>
+      )}
+      {found === null && !listed && !listFailed && <RowsSkeleton />}
       <ul className={selection.chosen.length > 0 ? "rows selecting" : "rows"} aria-busy={searching}>
         {rows.map((conversation) => {
           return (
@@ -658,6 +674,7 @@ export function InboxList({
               replying={replying(conversation.id)}
               typing={conversation.id in typing}
               draft={drafts[conversation.id]?.text}
+              failed={hasFailed(conversation.id)}
               matchWords={matchCounts === null ? null : words}
               matchCount={matchCounts?.get(conversation.id) ?? 0}
               onSelect={selectRow}
@@ -682,7 +699,7 @@ export function InboxList({
           onFilter={onFilter}
         />
       )}
-      {hasMore && found === null && (
+      {listed && hasMore && !listFailed && found === null && (
         <button type="button" className="text-button" onClick={onMore}>
           {t("loadMore")}
         </button>

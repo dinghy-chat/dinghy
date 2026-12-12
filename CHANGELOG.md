@@ -6,6 +6,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Changed
 
+- The newest page of a conversation (`before=end`) includes a `sync.cursor`. Pass it as `changesAfter` to get new messages, edits, deletions and updated quotes.
 - Public guides, comparisons and tools link to the next task. Articles share heading styles and section spacing. The site loads the calculator and price selector scripts only where needed.
 - Public page titles line up with their content. Lists, comparisons, templates and tools use the same width as the pricing plans. Articles keep a narrower text column.
 - The first section of each documentation page lines up with both sidebars.
@@ -13,6 +14,14 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - The tools clear old results after invalid input and keep email and WhatsApp drafts out of the page address. The WhatsApp generator accepts typographic dashes. Calculator links save numbers such as `1e3` as `1000`.
 
 - Each entry in What's new that lives on one page has a button that opens it, such as "Open Settings > Business hours". The button shows only when the operator can open that page. Older entries now say what the operator can do, such as "Get new messages in Telegram" in place of "Alerts in Telegram".
+
+### Fixed
+
+- If the web inbox cannot load conversations, it keeps the last list and offers Retry inbox.
+- In Contacts, retrying the same text in the open Message window keeps the original message ID. Editing the text sends a separate message instead of confirming the earlier one.
+- When a send fails in the web inbox, you can switch conversations and return to retry or discard the message or file. The inbox marks the conversation as Not sent.
+- The web inbox catches edits and deletions after a gap in live updates. After a restore, the widget and inbox update read receipts again. The widget no longer announces old replies as new. An open stream sends `ready` after each `resync` replay.
+- A slow file deletion or billing request no longer holds up the next batch of alerts and webhooks.
 
 ## [0.78.0] - 2026-12-10
 

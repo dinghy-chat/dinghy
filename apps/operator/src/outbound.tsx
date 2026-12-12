@@ -1,7 +1,7 @@
 /** @jsxImportSource react */
 // Outbound messages in the operator app: a contact's list with what became of each, and the
 // Message button, which sends one by hand to someone who may have no conversation yet.
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { newClientId } from "../../../packages/widget/src/compose.ts";
 import { MESSAGE_MAX } from "../../../packages/widget/src/shared.ts";
 import type { OutboundMessage, OutboundStatusReason, WorkspaceApi } from "./api.ts";
@@ -130,6 +130,7 @@ export function MessageButton({
       </button>
       {writing && (
         <MessageDialog
+          key={visitorId}
           api={api}
           visitorId={visitorId}
           name={name}
@@ -155,18 +156,25 @@ function MessageDialog({
   onClose(): void;
 }) {
   const [body, setBody] = useState("");
-  // One ID for this message, so a retry after a lost answer sends it once.
-  const [clientId] = useState(newClientId);
+  // A retry can return the original message even when the operator changed the text.
+  const attempts = useRef(new Map<string, string>());
+  const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<TextId | null>(null);
   const send = async (close: () => void) => {
+    const text = body.trim();
+    if (sending || !text) return;
+    const clientId = attempts.current.get(text) ?? newClientId();
+    attempts.current.set(text, clientId);
+    setSending(true);
     setFailure(null);
     try {
-      await api.sendOutbound(visitorId, clientId, body.trim());
+      await api.sendOutbound(visitorId, clientId, text);
       toast("outboundSent");
       onSent();
       close();
     } catch (error) {
-      setFailure(failureText(error, {}, "actionFailed"));
+      setSending(false);
+      setFailure(failureText(error, {}, "outboundUnconfirmed"));
     }
   };
   return (
@@ -175,7 +183,7 @@ function MessageDialog({
       help={t("outboundMessageHelp")}
       failure={failure}
       submitLabel={t("outboundSend")}
-      submitDisabled={body.trim() === ""}
+      submitDisabled={sending || body.trim() === ""}
       onSubmit={(close) => void send(close)}
       onClose={onClose}
     >
@@ -183,6 +191,7 @@ function MessageDialog({
         {t("outboundMessageLabel")}
         <textarea
           rows={4}
+          readOnly={sending}
           value={body}
           maxLength={MESSAGE_MAX}
           onChange={(event) => setBody(event.target.value)}

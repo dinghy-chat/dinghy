@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { expect, type Page, test } from "@playwright/test";
 import { WEBHOOK_EVENTS } from "../../apps/operator/src/api.ts";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
-import { visitor } from "./chat.ts";
+import { say, visitor } from "./chat.ts";
 import { inboxFilter, showStatus } from "./filters.ts";
 import { openLink, signedIn, signOut } from "./links.ts";
 import { openSettings } from "./settings.ts";
@@ -76,6 +76,41 @@ test("a full conversation between the widget and the operator app @smoke", async
   await expect(reply(operator)).toBeVisible();
 
   expect(errors).toEqual([]);
+});
+
+test("the inbox can retry a failed list and keeps its rows during a failed refresh", async ({
+  browser,
+}) => {
+  const page = await signedIn(browser, server, "anna@example.com");
+  const customer = await visitor(browser, server, "/plain", "Which delivery date?");
+  await expect(row(page, "Which delivery date?")).toBeVisible();
+  let offline = true;
+  await page.route("**/conversations?status=*", (route) =>
+    offline ? route.fulfill({ status: 503 }) : route.continue(),
+  );
+  // Keep the stream's initial refresh from racing the first manual retry.
+  await page.addInitScript(() => {
+    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+  });
+  await page.reload();
+  const retry = page.getByRole("button", { name: "Retry inbox" });
+  await expect(page.getByText("Could not load conversations.")).toBeVisible();
+  offline = false;
+  await retry.click();
+  await expect(row(page, "Which delivery date?")).toBeVisible();
+  await expect(retry).toHaveCount(0);
+
+  offline = true;
+  await say(customer, "Friday works for me.");
+  await setVisibility(page, "visible");
+  await expect(page.getByText("Conversations may be out of date.")).toBeVisible();
+  await expect(row(page, "Which delivery date?")).toBeVisible();
+  offline = false;
+  await retry.click();
+  await expect(row(page, "Friday works for me.")).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  await customer.context().close();
+  await page.context().close();
 });
 
 test("a message in another conversation does not reload the open thread", async ({ browser }) => {
@@ -168,6 +203,35 @@ test("a draft survives closing and reopening the conversation", async ({ browser
   await page.context().close();
 });
 
+test("a failed reply stays with its conversation and retries with the same ID", async ({
+  browser,
+}) => {
+  const page = await signedIn(browser, server, "anna@example.com");
+  const first = await visitor(browser, server, "/plain", "Which parcel?");
+  const other = await visitor(browser, server, "/plain", "Another parcel");
+  await row(page, "Which parcel?").click();
+  const ids: string[] = [];
+  await page.route("**/conversations/*/messages", (route) => {
+    ids.push(route.request().postDataJSON().clientId);
+    return ids.length === 1 ? route.abort() : route.continue();
+  });
+  await reply(page).fill("It is parcel 575.");
+  await reply(page).press("Enter");
+  const retry = page.getByRole("button", { name: "Not sent. Select to try again." });
+  await expect(retry).toBeVisible();
+  await row(page, "Another parcel").click();
+  await expect(page.locator(".log")).toContainText("Another parcel");
+  await expect(page.locator(".log")).not.toContainText("parcel 575");
+  await expect(row(page, "Which parcel?")).toContainText("Not sent");
+  await row(page, "Which parcel?").click();
+  await expect(retry).toBeVisible();
+  await retry.click();
+  await expect(first.locator(".msg:not(.mine)")).toHaveText(["It is parcel 575."]);
+  await expect(retry).toHaveCount(0);
+  expect(ids).toEqual([expect.any(String), ids[0]]);
+  for (const tab of [first, other, page]) await tab.context().close();
+});
+
 test("messages that arrive together all reach the open thread", async ({ browser }) => {
   const operator = await signedIn(browser, server, "anna@example.com");
   await visitor(browser, server, "/plain", "Start of a burst");
@@ -209,7 +273,7 @@ test("a steady stream of events does not keep a thread from loading", async ({ b
   // The list must show this conversation first, or the click below could pick an older one.
   await expect(operator.locator(".row").first()).toContainText("Busy workspace");
   // Every load takes longer than the gap between events.
-  await operator.route("**/messages?after=*", async (route) => {
+  await operator.route("**/messages?changesAfter=*", async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 300));
     await route.continue().catch(() => {});
   });

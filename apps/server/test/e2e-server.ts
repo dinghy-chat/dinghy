@@ -229,6 +229,29 @@ export async function startE2EServer(
       });
       if (!response.ok) throw new Error(`The webhook answered ${response.status}`);
     },
+    /** A restore changes the generation. The next wake must start a fresh replay. */
+    async changeGeneration() {
+      await withWorkspace(owner, workspace.id, (tx) =>
+        tx
+          .update(workspaceTable)
+          .set({ feedGeneration: sql`${workspaceTable.feedGeneration} + 1` })
+          .where(eq(workspaceTable.id, workspace.id)),
+      );
+    },
+    /** Simulate a backup that predates the last reply and the visitor's read receipts. */
+    async restoreBeforeReply(seq: bigint) {
+      const latest = await latestConversation();
+      await withWorkspace(owner, workspace.id, async (tx) => {
+        await tx.execute(sql`delete from message where workspace_id = ${workspace.id}
+          and conversation_id = ${latest.id} and seq = ${seq}`);
+        await tx.execute(sql`update message set read_at = null where workspace_id = ${workspace.id}
+          and conversation_id = ${latest.id}`);
+        await tx.execute(sql`update visitor set last_read_seq = 0 where workspace_id = ${workspace.id}
+          and id = ${latest.visitorId}`);
+      });
+      await this.changeGeneration();
+      live.wake(workspace.id, latest.visitorId);
+    },
     /** Expires every image URL handed out so far, as a tab left open for an hour finds. */
     expireUploadUrls() {
       imageClockMs += 60 * 60_000;

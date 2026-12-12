@@ -245,10 +245,10 @@ export interface paths {
       parameters: {
         query?: {
           after?: string;
-          /** @description The page just before this position instead, still in commit order, with `hasMore` true when older messages exist. Use `end` for the newest page, then the first message's `seq` for the page before it. */
+          /** @description Use `end` for the newest page and save its `sync.cursor` for later changes. While `hasMore` is true, use the first message's `seq` as `before` to load older messages in commit order. */
           before?: "end" | string;
           limit?: number;
-          /** @description Use 0 for the initial history, then the returned sync cursor for new and edited messages. */
+          /** @description Use 0 for all history or the sync cursor from `before=end` or a previous change page. Replace messages by ID in change order, display by `seq`, and discard cached history if `sync.resync` is true. */
           changesAfter?: "0" | string;
         };
         header?: never;

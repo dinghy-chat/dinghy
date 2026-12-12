@@ -124,6 +124,29 @@ test("an operator edits a reply before the visitor sees it, and deletes a messag
   await alice.context().close();
 });
 
+test("an open inbox catches a deletion across a generation change", async ({ browser }) => {
+  const customer = await visitor(browser, server, "/", "Wrong order number");
+  const alice = await signedIn(browser, server, "alice@example.com");
+  const second = await signedIn(browser, server, "alice@example.com");
+  const reads: string[] = [];
+  second.on("request", (request) => {
+    if (request.url().endsWith("/read")) reads.push(request.postDataJSON().seq);
+  });
+  for (const page of [alice, second]) {
+    await page.locator(".row", { hasText: "Wrong order number" }).click();
+    await expect(page.locator(".log")).toContainText("Wrong order number");
+  }
+  await expect.poll(() => reads.length).toBe(1);
+  await server.changeGeneration();
+  await messageAction(alice, "Wrong order number", "Delete");
+  await alice.getByRole("button", { name: "Delete message" }).click();
+  await expect(second.locator(".log")).toContainText("Message deleted");
+  await expect(second.locator(".log")).not.toContainText("Wrong order number");
+  // The new generation can reuse a position that was already read.
+  await expect.poll(() => reads).toEqual([expect.any(String), reads[0]]);
+  for (const page of [customer, alice, second]) await page.context().close();
+});
+
 test("a deleted message leaves its quotes at once, in the widget's live chat", async ({
   browser,
 }) => {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   inCommitOrder,
   isImage,
@@ -57,6 +57,7 @@ interface LineFields {
   authorApiKeyId: string | null;
   authorName: string | null;
   status: "sent" | "sending" | "failed";
+  problem?: TextId | undefined;
   /** The message this one quotes. */
   replyTo: Quote | null;
   editedAt: string | null;
@@ -73,7 +74,40 @@ interface LineFields {
 
 export type Line = LineFields & MessageVia;
 
-/** Adds a confirmed message in commit order, and replaces its pending line if it has one. */
+type OpenThread = { id: string; confirm(message: Message): void };
+
+export interface Outbox {
+  open: RefObject<OpenThread | null>;
+  lines: Line[];
+  update(change: (lines: Line[]) => Line[]): void;
+}
+
+const EMPTY: Line[] = [];
+
+/** The outbox lives across thread switches and ends when the operator or workspace changes. */
+export function useOutbox() {
+  const [byConversation, setByConversation] = useState<Record<string, Line[]>>({});
+  const open = useRef<OpenThread | null>(null);
+  const forConversation = (id: string): Outbox => ({
+    open,
+    lines: byConversation[id] ?? EMPTY,
+    update(change) {
+      setByConversation((current) => {
+        const previous = current[id] ?? EMPTY;
+        const next = change(previous);
+        if (previous.length === 0 && next.length === 0) return current;
+        if (next.length > 0) return { ...current, [id]: next };
+        const { [id]: _done, ...rest } = current;
+        return rest;
+      });
+    },
+  });
+  const hasFailed = (id: string) =>
+    byConversation[id]?.some((line) => line.status === "failed") ?? false;
+  return { forConversation, hasFailed };
+}
+
+/** Adds or replaces a confirmed message in commit order. */
 function merge(lines: Line[], message: Message): Line[] {
   const line: Line = {
     id: message.id,
@@ -98,10 +132,10 @@ function merge(lines: Line[], message: Message): Line[] {
     sender: message.sender,
     button: message.button,
   };
-  const others = lines.filter(
-    (other) => other.id !== message.id && !(other.seq === null && other.id === message.clientId),
+  return inCommitOrder(
+    lines.filter((other) => other.id !== message.id),
+    line,
   );
-  return inCommitOrder(others, line);
 }
 
 /** A visitor's online state changes with no event, so views that show it read it this often. */
@@ -115,10 +149,9 @@ export function useThreadLines({
   api,
   conversationId,
   meId,
+  outbox,
   version,
   receiptsVersion,
-  rewriteVersion,
-  setProblem,
   onBack,
   onChanged,
   onLoaded,
@@ -126,10 +159,9 @@ export function useThreadLines({
   api: WorkspaceApi;
   conversationId: string;
   meId: string;
+  outbox: Outbox;
   version: number;
   receiptsVersion(visitorId: string): number;
-  rewriteVersion: number;
-  setProblem(problem: TextId | null): void;
   onBack(): void;
   onChanged(): void;
   onLoaded(conversation: Conversation): void;
@@ -139,7 +171,28 @@ export function useThreadLines({
   const [pages, setPages] = useState<PageView[]>([]);
   const [welcome, setWelcome] = useState<WelcomeChat | null>(null);
   const [receipts, setReceipts] = useState<ReplyReceipts | null>(null);
-  const [lines, setLines] = useState<Line[]>([]);
+  const [confirmed, setConfirmed] = useState<Line[]>([]);
+  const [historyVersion, setHistoryVersion] = useState(0);
+  // A send may finish after the operator left this thread and opened a new copy of it.
+  const { open } = outbox;
+  useLayoutEffect(() => {
+    open.current = {
+      id: conversationId,
+      confirm(message) {
+        // A later edit may have reached the thread before the send response.
+        setConfirmed((current) =>
+          current.some((line) => line.id === message.id) ? current : merge(current, message),
+        );
+      },
+    };
+    return () => {
+      open.current = null;
+    };
+  }, [open, conversationId]);
+  const lines = useMemo(
+    () => (outbox.lines.length === 0 ? confirmed : [...confirmed, ...outbox.lines]),
+    [confirmed, outbox.lines],
+  );
   // Why the last load failed, shown only while nothing has loaded yet.
   const [loadFailure, setLoadFailure] = useState<TextId | null>(null);
   // Every page has loaded once. A long thread shows its newest page, then loads the older ones.
@@ -147,14 +200,15 @@ export function useThreadLines({
   // The log shows: the newest page has loaded, or a load failed and it shows what it has.
   const [shown, setShown] = useState(false);
   const lastRefresh = useRef(0);
-  // The newest message loaded, which the next load reads after. Null before the first page.
-  const position = useRef<string | null>(null);
+  // Changes have their own order. An edit keeps the original message's display position.
+  const changesAfter = useRef<string | null>(null);
+  const refreshAll = useRef(false);
   // The oldest message loaded while older ones are left to load, so a failed page loads again.
   const olderBefore = useRef<string | null>(null);
   const pageCameIn = useRef(false);
 
   const load = useLatestLoad(async () => {
-    const read = (page: { after: string } | { before: string }) =>
+    const read = (page: { changesAfter: string } | { before: string }) =>
       api.messages(conversationId, page).catch((failure) => {
         // Another operator deleted this conversation.
         if (failure instanceof ApiError && failure.status === 404) onBack();
@@ -172,20 +226,38 @@ export function useThreadLines({
       setPages(page.visitorPages);
       setWelcome(page.welcome);
       setReceipts(page.receipts);
-      setLines((current) => page.messages.reduce(merge, current));
+      setConfirmed((current) => page.messages.reduce(merge, page.sync?.resync ? [] : current));
+      // A stream can confirm a send whose HTTP response never arrived.
+      if (page.messages.length > 0) {
+        const sent = new Set(
+          page.messages.filter((one) => one.authorOperatorId === meId).map((one) => one.clientId),
+        );
+        outbox.update((waiting) => waiting.filter((line) => !sent.has(line.id)));
+      }
     };
-    if (position.current === null) {
+    // Only the running load changes the cursors. A refresh during a read waits for the next load.
+    if (refreshAll.current) {
+      refreshAll.current = false;
+      changesAfter.current = "0";
+      olderBefore.current = null;
+    }
+    if (changesAfter.current === null) {
       const newest = await read({ before: "end" });
       take(newest);
-      position.current = newest.messages.at(-1)?.seq ?? "0";
+      // During a rolling upgrade the newest page may not supply a cursor yet.
+      changesAfter.current = newest.sync?.cursor ?? "0";
       olderBefore.current = newest.hasMore ? (newest.messages[0]?.seq ?? null) : null;
       setShown(true);
     } else {
       for (let more = true; more; ) {
-        const page = await read({ after: position.current });
+        const page = await read({ changesAfter: changesAfter.current });
+        if (!page.sync) throw new Error("Missing message change cursor");
+        if (page.sync.resync) {
+          olderBefore.current = null;
+          setHistoryVersion((current) => current + 1);
+        }
         take(page);
-        const last = page.messages.at(-1);
-        if (last !== undefined) position.current = last.seq;
+        changesAfter.current = page.sync.cursor;
         more = page.hasMore;
       }
     }
@@ -197,18 +269,9 @@ export function useThreadLines({
     setLoaded(true);
     setShown(true);
   });
-  /** Loads every message again: an edit or a delete keeps the message's position. */
-  const reloadAll = () => {
-    position.current = "0";
-    load();
-  };
   const receiptsSeen = conversation === null ? 0 : receiptsVersion(conversation.visitor.id);
   // biome-ignore lint/correctness/useExhaustiveDependencies: each version asks for a load.
   useEffect(load, [load, version, receiptsSeen]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: rewriteVersion asks for a full load.
-  useEffect(() => {
-    if (rewriteVersion !== 0) reloadAll();
-  }, [load, rewriteVersion]);
   // A hidden tab holds no stream either, and catches up when it shows again.
   const visible = useTabVisible();
   useEffect(() => {
@@ -221,13 +284,17 @@ export function useThreadLines({
   const refreshUploads = () => {
     if (Date.now() - lastRefresh.current < REFRESH_LIMIT_MS) return;
     lastRefresh.current = Date.now();
-    reloadAll();
+    refreshAll.current = true;
+    load();
   };
 
-  const mark = (ids: string[], status: Line["status"]) =>
-    setLines((current) =>
-      current.map((line) => (ids.includes(line.id) ? { ...line, status } : line)),
+  const mark = (ids: string[], status: "sending" | "failed", problem?: TextId) =>
+    outbox.update((current) =>
+      current.map((line) => (ids.includes(line.id) ? { ...line, status, problem } : line)),
     );
+
+  const remove = (id: string) =>
+    outbox.update((current) => current.filter((line) => line.id !== id));
 
   /** Sends a line and says whether the server took it. */
   const deliver = async ({ id, body, file, preview, replyTo, kind, mentions }: Line) => {
@@ -238,20 +305,18 @@ export function useThreadLines({
         file === undefined
           ? await api.reply(conversationId, id, body, replyToId, kind === "note", mentions, preview)
           : await api.replyUpload(conversationId, id, file, replyToId);
-      setLines((current) => merge(current, sent));
+      remove(id);
+      if (open.current?.id === conversationId) open.current.confirm(sent);
       onChanged();
       return true;
     } catch (error) {
+      let problem: TextId | undefined;
       if (file !== undefined && error instanceof ApiError && REFUSED.includes(error.status)) {
-        setProblem(
-          error.code === "storage_full" ? "storageFull" : refusalProblem(error.code, file),
-        );
-        setLines((current) => current.filter((line) => line.id !== id));
-        return false;
+        problem = error.code === "storage_full" ? "storageFull" : refusalProblem(error.code, file);
+      } else if (error instanceof ApiError && error.code === "invalid_reply_to") {
+        problem = "quoteInvalid";
       }
-      if (error instanceof ApiError && error.code === "invalid_reply_to")
-        setProblem("quoteInvalid");
-      mark([id], "failed");
+      mark([id], "failed", problem);
       return false;
     }
   };
@@ -303,7 +368,7 @@ export function useThreadLines({
         ...(preview !== null && { preview, link: previewCard(preview) }),
       });
     }
-    setLines((current) => [...current, ...lines]);
+    outbox.update((current) => [...current, ...lines]);
     for (const [index, line] of lines.entries()) {
       if (await deliver(line)) continue;
       mark(
@@ -315,7 +380,7 @@ export function useThreadLines({
   };
 
   /** Puts a line the server sent back in its place. */
-  const keep = (message: Message) => setLines((current) => merge(current, message));
+  const keep = (message: Message) => setConfirmed((current) => merge(current, message));
 
   return {
     conversation,
@@ -329,6 +394,8 @@ export function useThreadLines({
     shown,
     loadFailure,
     refreshUploads,
+    historyVersion,
+    discard: remove,
     retry: (line: Line) => void deliver(line),
     send,
     keep,

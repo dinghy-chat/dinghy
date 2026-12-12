@@ -146,6 +146,32 @@ test("a failed upload holds back the words sent with it, and Retry sends them in
   await close();
 });
 
+test("a refused upload still explains the failure after a switch", async ({ browser }) => {
+  const { operator, close } = await fileWaiting(browser, "Send the receipt");
+  const other = await browser.newPage();
+  await openWidget(other, server);
+  await say(other, "A second order");
+  const release = Promise.withResolvers<void>();
+  await operator.route("**/uploads**", async (route) => {
+    await release.promise;
+    await route.fulfill({ status: 413, json: { error: { code: "too_large" } } });
+  });
+  const uploading = operator.waitForRequest("**/uploads**");
+  await operator.getByRole("button", { name: "Send", exact: true }).click();
+  await uploading;
+  await operator.locator(".row", { hasText: "A second order" }).click();
+  await expect(operator.locator(".log")).toContainText("A second order");
+  release.resolve();
+  const original = operator.locator(".row", { hasText: "Send the receipt" });
+  await expect(original).toContainText("Not sent");
+  await original.click();
+  await expect(operator.locator(".log")).toContainText("This file is larger than 10 MB.");
+  await operator.getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(original).not.toContainText("Not sent");
+  await other.close();
+  await close();
+});
+
 test("a file sent alone leaves the quote for the words after it", async ({ browser }) => {
   const { widget, operator, reply, close } = await fileWaiting(browser, "Which invoice is it?");
   const question = operator.locator(".bubble-row", { hasText: "Which invoice is it?" });

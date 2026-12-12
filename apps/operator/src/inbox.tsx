@@ -30,6 +30,7 @@ import { Sidebar, type View } from "./sidebar.tsx";
 import type { StagedFile } from "./staged-files.tsx";
 import { t } from "./text.ts";
 import { Thread } from "./thread.tsx";
+import { useOutbox } from "./thread-lines.ts";
 import { VisitorsPage } from "./visitors.tsx";
 
 /** The views with an address of their own besides the Inbox and Settings, as `/contacts`. */
@@ -153,6 +154,7 @@ export function Inbox({
   useDeviceSync();
   const [filter, setFilter] = useState(filterInAddress);
   const [drafts, setDraft] = useDrafts(me.id, workspaceId);
+  const outbox = useOutbox();
   // Files cannot go in stored drafts, so they stay in memory, by conversation.
   const [staged, setStaged] = useState<Record<string, StagedFile[]>>({});
   // A notification opens the app on its conversation.
@@ -442,6 +444,7 @@ export function Inbox({
                 waiting={waiting}
                 conversations={data.conversations}
                 listed={data.listed}
+                listFailed={data.listFailed}
                 hasMore={data.hasMore}
                 members={members}
                 labels={labels}
@@ -450,6 +453,7 @@ export function Inbox({
                 selected={selected}
                 typing={data.typing}
                 drafts={drafts}
+                hasFailed={outbox.hasFailed}
                 reads={data.reads}
                 replying={data.replying}
                 steps={steps.data}
@@ -477,6 +481,7 @@ export function Inbox({
                   api={api}
                   meId={me.id}
                   draft={drafts[selected] ?? NO_DRAFT}
+                  outbox={outbox.forConversation(selected)}
                   setDraft={(draft) => setDraft(selected, draft)}
                   staged={staged[selected] ?? NO_FILES}
                   setStaged={(update) =>
@@ -500,7 +505,6 @@ export function Inbox({
                   }
                   version={data.threadVersion(selected)}
                   receiptsVersion={data.receiptsVersion}
-                  rewriteVersion={data.rewriteVersion(selected)}
                   savedReplies={data.savedReplies}
                   onOpenContact={openContact}
                   onOpenConversation={openConversation}

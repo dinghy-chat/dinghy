@@ -84,5 +84,10 @@ export function useUnread(
     setLastRead((current) => larger(current, position));
     setServerRead({ unread: count, position });
   }
-  return { serverSaid, unread, lastRead };
+  // A restored workspace can start below the previous read position.
+  function resetRead() {
+    setLastRead(0n);
+    setServerRead({ unread: 0, position: 0n });
+  }
+  return { serverSaid, unread, lastRead, resetRead };
 }
