@@ -6,17 +6,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Added
 
-- Migration 0140 adds a trigram index for company searches. Contact lists include exact totals on the first page. CSV exports accept the same filters as the lists.
+- Migration 0142 adds a trigram index for company searches. Contact lists include exact totals on the first page. CSV exports accept the same filters as the lists.
 - Open the conversations behind the Inbox count, save filtered views in this browser, and hand off selected waiting conversations with a private note before going away. The bulk API supports handoff.
 - Inspect conversations without a first reply in Analytics, read the charts as tables, and open replies from campaign results.
 - Business hours uses the same clock and calendar as Campaigns. Mark holidays as closed, copy opening hours between days, and preview the widget when the team is away or closed.
-
-### Fixed
-
-- The dashboard explains when its address differs from the server’s public URL, including during two-step sign-in setup.
-- Contacts exports follow the selected search and filters across pages. Exporting everyone who chatted is a separate choice. Open a contact from anywhere on the row. Returning from a contact restores the list.
-- Hovering over an action in Business hours or Team settings shows a single tooltip.
-- Business hours warns before leaving with unsaved edits. The widget preview respects the server's email settings.
 
 ### Changed
 
@@ -40,11 +33,14 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - The first section of each documentation page lines up with both sidebars.
 - The pricing page explains the Cloud limits. The widget page shows a sample conversation. The blog groups posts by topic. The public site centers Pricing, Docs and Blog in the desktop header. Older mobile browsers show the links in a second row. The waves and boat appear while the animation loads.
 - The tools clear old results after invalid input and keep email and WhatsApp drafts out of the page address. The WhatsApp generator accepts typographic dashes. Calculator links save numbers such as `1e3` as `1000`.
-
 - Each entry in What's new that lives on one page has a button that opens it, such as "Open Settings > Business hours". The button shows only when the operator can open that page. Older entries now say what the operator can do, such as "Get new messages in Telegram" in place of "Alerts in Telegram".
 
 ### Fixed
 
+- The dashboard explains when its address differs from the server’s public URL, including during two-step sign-in setup.
+- Contacts exports follow the selected search and filters across pages. Exporting everyone who chatted is a separate choice. Open a contact from anywhere on the row. Returning from a contact restores the list.
+- Hovering over an action in Business hours or Team settings shows a single tooltip.
+- Business hours warns before leaving with unsaved edits. The widget preview respects the server's email settings.
 - After a restore, refreshing an expired attachment link in the web inbox removes replies missing from the backup.
 - The web inbox can finish loading a long conversation from servers before 0.77.0. If a server switches to a version before 0.59.1 during a load, the phone keeps earlier messages.
 - If the web inbox cannot load conversations, it keeps the last list and offers Retry inbox.
