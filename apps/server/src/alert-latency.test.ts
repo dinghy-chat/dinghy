@@ -4,7 +4,13 @@ import { pino } from "pino";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL } from "../test/env.ts";
-import { claimDeliveries, finishDelivery, retryDelivery } from "./alert-queue.ts";
+import {
+  claimDeliveries,
+  finishDelivery,
+  postponeDelivery,
+  releaseDelivery,
+  retryDelivery,
+} from "./alert-queue.ts";
 import { fanOutOne } from "./alerts.ts";
 import { createApp } from "./app.ts";
 import {
@@ -115,7 +121,13 @@ test("the web role sees aggregate queue ages, first claims, retries and final fa
   expect(active("oldest_due_seconds")).toBe(0);
   expect(active("first_claim_p95_seconds")).toBeGreaterThanOrEqual(10);
   expect(active("first_sent_p95_seconds")).toBeNaN();
-  await retryDelivery(workerDb, first, 60_000);
+  // A shutdown or a rate limit gives back the attempt, but the first claim still happened.
+  await releaseDelivery(workerDb, first);
+  await postponeDelivery(workerDb, await claim(), new Date(0));
+  const resumed = await claim();
+  expect(resumed.attempts).toBe(1);
+  expect((await scrape())("first_claim_p95_seconds")).toBe(active("first_claim_p95_seconds"));
+  await retryDelivery(workerDb, resumed, 60_000);
   const retry = await scrape();
   expect(retry("retries_waiting")).toBe(1);
   expect(retry("oldest_due_seconds")).toBe(0);
@@ -138,6 +150,13 @@ test("the web role sees aggregate queue ages, first claims, retries and final fa
   const failed = await scrape();
   expect(failed("failures_5m")).toBe(1);
   expect(failed("messages_sent")).toBe(1);
+
+  // The endpoint must discard earlier readings when it cannot read the next snapshot.
+  await owner.execute(sql`revoke execute on function alert_metrics() from dinghy_app`);
+  const unavailable = await scrape();
+  expect(unavailable("messages_sent")).toBeNaN();
+  expect(unavailable("oldest_due_seconds")).toBeNaN();
+  expect(unavailable("first_sent_p95_seconds")).toBeNaN();
 });
 
 test("two channels for the same visitor message count once, at the first successful delivery", async () => {
@@ -211,6 +230,39 @@ test("a workspace with stalled pushes leaves room for a different workspace", as
     expect(waiting).toBe(19);
     release.resolve();
     await expect.poll(() => received, { timeout: 5000 }).toBe(25);
+  } finally {
+    release.resolve();
+    await worker.stop();
+  }
+}, 15_000);
+
+test("two workspaces can use all 20 slots together", async () => {
+  const first = await inbox("first");
+  const second = await inbox("second");
+  for (let n = 0; n < 10; n++) {
+    await first.write();
+    await second.write();
+  }
+  while (await fanOutOne(workerDb, channels));
+  const release = Promise.withResolvers<void>();
+  let waiting = 0;
+  const worker = startWorker({
+    db: workerDb,
+    appDb: app,
+    logger,
+    publicUrl: PUBLIC_URL,
+    secret: AUTH_SECRET,
+    push: {
+      publicKey: "test",
+      async send() {
+        waiting++;
+        await release.promise;
+        return "sent";
+      },
+    },
+  });
+  try {
+    await expect.poll(() => waiting, { timeout: 5000 }).toBe(20);
   } finally {
     release.resolve();
     await worker.stop();

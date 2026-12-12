@@ -278,7 +278,7 @@ export function createApp({
     },
   });
 
-  const { requests, duration, registry, collectAlerts } = createMetrics(db);
+  const { requests, duration, registry, collectAlerts } = createMetrics(db, logger);
 
   app.use(requestId());
   // HSTS keeps a browser on HTTPS after its first visit, so a hostile network cannot hold it on

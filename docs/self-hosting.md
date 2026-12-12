@@ -456,6 +456,10 @@ Set `METRICS_TOKEN` to enable `/metrics`. Send the token as a bearer token. The 
 
 Each scrape samples visitor messages among the latest 1,000 events from the past five minutes. Each message counts once per sample, even with multiple recipients or channels. A message enters each sample only when the worker records that step. A successful send means the provider accepted the alert. It cannot confirm when a device displayed it.
 
+Set backlog alerts on `dinghy_alert_oldest_event_seconds` and `dinghy_alert_oldest_due_seconds`. The percentiles exclude messages still waiting for that step and messages older than five minutes. They can look low during a backlog.
+
+Retry and failure counts include visitor emails and transcripts. A permanent failure can mean a recipient refused mail.
+
 An empty queue reports zero seconds. A percentile with no samples reports `NaN`. If Postgres cannot supply the snapshot, all alert gauges report `NaN`.
 
 ## Keeping it running

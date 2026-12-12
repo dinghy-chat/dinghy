@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import type { Logger } from "pino";
 import { Counter, collectDefaultMetrics, Gauge, Histogram, Registry } from "prom-client";
 import { workerHeartbeat } from "./db/schema.ts";
 import type { Database } from "./db/tenant.ts";
@@ -46,7 +47,7 @@ const ALERT_GAUGES = {
     "P95 from visitor message creation to the first successful operator delivery.",
 };
 
-export function createMetrics(db: Database) {
+export function createMetrics(db: Database, logger: Logger) {
   const registry = new Registry();
   collectDefaultMetrics({ register: registry });
   const requests = new Counter({
@@ -81,7 +82,10 @@ export function createMetrics(db: Database) {
   async function collectAlerts() {
     const result = await db
       .execute<Record<string, string | number | null>>(sql`select * from alert_metrics()`)
-      .catch(() => null);
+      .catch((err) => {
+        logger.warn({ err }, "could not collect alert metrics");
+        return null;
+      });
     const row = result?.rows[0];
     for (const { field, gauge } of alerts) {
       // No sample or a database outage must not look like instant delivery.
