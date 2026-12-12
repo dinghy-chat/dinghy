@@ -1,6 +1,7 @@
 /** @jsxImportSource react */
 import { useEffect } from "react";
 import { BillingPage } from "../../../ee/operator/billing.tsx";
+import { teamUpgrade } from "../../../ee/operator/plans.tsx";
 import type { BillingState, Me, Member, Role, WorkspaceApi } from "./api.ts";
 import { AppearancePage } from "./appearance.tsx";
 import { BusinessHoursPage } from "./business-hours.tsx";
@@ -207,7 +208,11 @@ export function Settings({
   }, [shown, onMembersChanged]);
   // Owners and admins read them, and only on a page that shows them.
   const readsSettings = role !== "member" && SETTINGS_READERS.includes(shown);
-  const settings = useLoad(() => (readsSettings ? api.settings() : null), [api, readsSettings]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a plan change refreshes the displayed price and limits.
+  const settings = useLoad(
+    () => (readsSettings ? api.settings() : null),
+    [api, readsSettings, billing?.plan ?? "cloud"],
+  );
   // Visitor replies use the notification service, which can be off even with sign-in mail.
   const showsAvailability = shown === "appearance" || shown === "business-hours";
   const alerts = useLoad(() => (showsAvailability ? api.alerts() : null), [api, showsAvailability]);
@@ -255,6 +260,14 @@ export function Settings({
       case "team":
         return (
           <TeamPage
+            upgrade={
+              billing?.state === "active" &&
+              billing.plan &&
+              usage &&
+              usage.operators.used >= usage.operators.limit
+                ? teamUpgrade(usage.operators.used)
+                : null
+            }
             api={api}
             me={me}
             role={role}

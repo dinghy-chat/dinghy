@@ -24,11 +24,14 @@ import {
   openSignInLink,
   signIn,
 } from "../../apps/server/test/operators.ts";
-import { billingFromConfig, verifyStripeSignature } from "./billing.ts";
+import { billingFromConfig } from "./billing.ts";
 import { onboardingStopUrl } from "./lifecycle-emails.ts";
 import { freeWorkspace } from "./signup.ts";
+import { verifyStripeSignature } from "./stripe.ts";
 import {
   type FakeStripe,
+  LARGER_PRICES,
+  priceFor,
   STRIPE_PRICE_ID,
   STRIPE_SECRET_KEY,
   STRIPE_WEBHOOK_SECRET,
@@ -172,6 +175,7 @@ beforeAll(async () => {
         secretKey: STRIPE_SECRET_KEY,
         webhookSecret: STRIPE_WEBHOOK_SECRET,
         priceId: STRIPE_PRICE_ID,
+        planChanges: { prices: LARGER_PRICES, portalId: "bpc_plans" },
         apiBase: stripe.apiBase,
         beforeCommit: () => beforeCommit?.() ?? Promise.resolve(),
         now: () => new Date(Date.now() + ahead),
@@ -261,6 +265,112 @@ describe("signup", () => {
     }
     expect(statuses.slice(0, 10).every((status) => status === 400)).toBe(true);
     expect(statuses[10]).toBe(429);
+  });
+});
+
+describe("flat Cloud plans", () => {
+  test("an owner can change a pending choice. Only a paid Stripe price updates limits", async () => {
+    const { workspaceId, cookie } = await signup();
+    const base = `/v1/operator/workspaces/${workspaceId}`;
+    const choose = (plan: string) =>
+      request(app, "POST", `${base}/checkout?plan=${plan}`, { cookie });
+    const usage = async () =>
+      (
+        (await (await request(app, "GET", `${base}/settings`, { cookie })).json()) as {
+          usage: unknown;
+        }
+      ).usage;
+    expect((await choose("other")).status).toBe(400);
+    const first = sessionIdOf(await (await choose("business")).json());
+    expect(stripe.sessions.get(first)?.params.get("line_items[0][price]")).toBe(
+      LARGER_PRICES.business,
+    );
+    stripe.failures.expire = 1;
+    const count = stripe.sessions.size;
+    expect((await choose("plus")).status).toBe(500);
+    expect(stripe.sessions.size).toBe(count);
+    const second = sessionIdOf(await (await choose("plus")).json());
+    expect(stripe.sessions.get(first)?.expired).toBe(true);
+    expect(stripe.sessions.get(second)?.params.get("line_items[0][price]")).toBe(
+      LARGER_PRICES.plus,
+    );
+    expect(sessionIdOf(await (await choose("plus")).json())).toBe(second);
+    expect((await billingRow(workspaceId))?.plan).toBe("cloud");
+    const paid = stripe.pay(second);
+    expect((await deliver(completed(workspaceId, paid.id))).status).toBe(200);
+    expect(await usage()).toMatchObject({
+      operators: { limit: 15 },
+      uploadBytes: { limit: 25_000_000_000 },
+    });
+    paid.items.data[0].price = priceFor(LARGER_PRICES.business);
+    paid.status = "past_due";
+    const sync = () => deliver(updated(workspaceId, paid.id, paid.status));
+    await sync();
+    expect((await billingRow(workspaceId))?.plan).toBe("plus");
+    paid.status = "active";
+    await sync();
+    expect(await usage()).toMatchObject({
+      operators: { limit: 50 },
+      uploadBytes: { limit: 100_000_000_000 },
+    });
+    paid.items.data[0].price = priceFor("price_retired");
+    await sync();
+    expect((await billingRow(workspaceId))?.plan).toBe("business");
+    paid.items.data[0].price = priceFor(STRIPE_PRICE_ID);
+    await sync();
+    expect(await usage()).toMatchObject({
+      operators: { limit: 5 },
+      uploadBytes: { limit: 5_000_000_000 },
+    });
+  });
+
+  test("two plans in different tabs cannot create two payable sessions or return the wrong price", async () => {
+    const { workspaceId, cookie } = await signup();
+    const choose = (plan: string) =>
+      request(app, "POST", `/v1/operator/workspaces/${workspaceId}/checkout?plan=${plan}`, {
+        cookie,
+      });
+    const count = stripe.sessions.size;
+    stripe.hooks.beforeCheckoutCreate = async () => {
+      expect((await choose("plus")).status).toBe(200);
+    };
+    expect((await choose("business")).status).toBe(503);
+    expect(stripe.sessions.size).toBe(count + 1);
+    const retried = sessionIdOf(await (await choose("business")).json());
+    expect(stripe.sessions.get(retried)?.params.get("line_items[0][price]")).toBe(
+      LARGER_PRICES.business,
+    );
+    const payable = [...stripe.sessions.values()].filter(
+      (session) => session.params.get("client_reference_id") === workspaceId && !session.expired,
+    );
+    expect(payable.map((session) => session.id)).toEqual([retried]);
+  });
+
+  test("plan changes need a portal and three distinct prices", () => {
+    const config = {
+      DATABASE_URL: "postgres://x/y",
+      VALKEY_URL: "redis://x",
+      AUTH_SECRET,
+      STRIPE_SECRET_KEY,
+      STRIPE_WEBHOOK_SECRET,
+      STRIPE_PRICE_ID,
+      STRIPE_PLUS_PRICE_ID: LARGER_PRICES.plus,
+      STRIPE_BUSINESS_PRICE_ID: LARGER_PRICES.business,
+    };
+    expect(() => billingFromConfig(loadConfig(config))).toThrow();
+    expect(() =>
+      billingFromConfig(
+        loadConfig({
+          ...config,
+          STRIPE_PLAN_PORTAL_ID: "bpc_plans",
+          STRIPE_BUSINESS_PRICE_ID: STRIPE_PRICE_ID,
+        }),
+      ),
+    ).toThrow();
+    expect(
+      billingFromConfig(loadConfig({ ...config, STRIPE_PLAN_PORTAL_ID: "bpc_plans" }))?.planChanges
+        ?.prices,
+    ).toEqual(LARGER_PRICES);
   });
 });
 
@@ -780,6 +890,22 @@ describe("the billing page", () => {
     }
   });
 
+  test("a blocked direct update opens the plan portal, but a cancellation blocks changes", async () => {
+    const { workspaceId, cookie, paid } = await activeSignup();
+    const change = () =>
+      request(app, "POST", `/v1/operator/workspaces/${workspaceId}/billing-portal?change=plan`, {
+        cookie,
+      });
+    stripe.failures.planUpdate = 1;
+    const { url } = (await (await change()).json()) as { url: string };
+    const portal = stripe.portals.get(url.split("/").at(-1) ?? "");
+    expect(portal?.get("configuration")).toBe("bpc_plans");
+    expect(portal?.has("flow_data[type]")).toBe(false);
+    paid.cancel_at_period_end = true;
+    await deliver(updated(workspaceId, paid.id, paid.status));
+    expect((await change()).status).toBe(409);
+  });
+
   test("Stripe's portal returns to the billing page", async () => {
     const created = await activeSignup();
     const response = await request(
@@ -789,6 +915,7 @@ describe("the billing page", () => {
       { cookie: created.cookie },
     );
     const { url } = (await response.json()) as { url: string };
+    expect(stripe.portals.get(url.split("/").at(-1) ?? "")?.has("configuration")).toBe(false);
     expect(stripe.portals.get(url.split("/").at(-1) ?? "")?.get("return_url")).toBe(
       `${ORIGIN}/settings/billing?workspace=${created.workspaceId}`,
     );

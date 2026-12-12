@@ -38,7 +38,7 @@ test("a workspace with 5 operators shows the limit when an owner creates an invi
   await expect(operators).toContainText("All team places are in use.");
   await expect(operators).toHaveClass(/full/);
   const files = plan.locator(".meter", { hasText: "File storage" });
-  await expect(files).toContainText("0 MB of 1 GB");
+  await expect(files).toContainText("0 MB of 5 GB");
   await expect(files).toHaveClass(/ ok/);
   await expect(
     page.getByText("Dinghy Cloud automatically deletes chat images and files after 12 months."),
@@ -50,7 +50,7 @@ test("a workspace with 5 operators shows the limit when an owner creates an invi
   await page.getByRole("dialog").getByLabel("Email").fill("new@example.com");
   await page.getByRole("button", { name: "Send invite" }).click();
   await expect(
-    page.getByText("This workspace has reached its limit of 5 team members", { exact: false }),
+    page.getByText("This workspace has reached its team limit", { exact: false }),
   ).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Invite link" })).toHaveCount(0);
 });

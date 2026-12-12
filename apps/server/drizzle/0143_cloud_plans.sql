@@ -1,0 +1,1 @@
+ALTER TABLE "subscription" ADD COLUMN "plan" text DEFAULT 'cloud' NOT NULL;

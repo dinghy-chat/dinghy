@@ -1539,6 +1539,10 @@ export const subscription = pgTable("subscription", {
   workspaceId: workspaceId().primaryKey(),
   stripeCustomerId: text("stripe_customer_id").notNull(),
   stripeSubscriptionId: text("stripe_subscription_id"),
+  // Only a paid subscription changes the workspace's limits.
+  plan: text("plan", { enum: ["cloud", "plus", "business"] })
+    .notNull()
+    .default("cloud"),
   // Stripe's own status, such as active or past_due.
   status: text("status"),
   currentPeriodEnd: timestamp("current_period_end", { withTimezone: true }),

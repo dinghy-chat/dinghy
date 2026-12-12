@@ -13,12 +13,14 @@ import { type TextId, t } from "../../apps/operator/src/text.ts";
 import {
   DocLink,
   ErrorNote,
+  FormDialog,
   failureText,
   Loading,
   Page,
   PageRow,
 } from "../../apps/operator/src/ui.tsx";
 import { formatMoney } from "./money.ts";
+import { ComparePlans, type Plan, PlanChoice, planName } from "./plans.tsx";
 
 // The states come from the server's leaf module, which has no Node code, so the app can name them.
 export type { BillingStateName } from "../server/billing-states.ts";
@@ -62,35 +64,62 @@ function PayButton({
   billing,
   label,
   className,
+  changePlan = false,
 }: {
   api: WorkspaceApi;
   workspaceId: string;
   billing: BillingState;
   label: TextId;
   className: string;
+  changePlan?: boolean;
 }) {
   const [error, setError] = useState<TextId | null>(null);
   const [busy, setBusy] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  const [plan, setPlan] = useState<Plan>(billing.plan ?? "cloud");
   const pay = async () => {
     setError(null);
     setBusy(true);
     try {
       const { url } =
         billing.payWith === "checkout"
-          ? await startCheckout(workspaceId)
-          : await api.billingPortal();
+          ? await startCheckout(workspaceId, choosing ? plan : undefined)
+          : await api.billingPortal(changePlan);
       location.assign(url);
     } catch (failure) {
       setBusy(false);
       setError(failureText(failure, CHECKOUT_FAILURES));
     }
   };
+  const open = () => {
+    if (billing.payWith === "checkout" && billing.plan) {
+      setError(null);
+      setPlan(billing.plan);
+      setChoosing(true);
+    } else void pay();
+  };
   return (
     <>
-      <button type="button" className={className} disabled={busy} onClick={() => void pay()}>
+      <button type="button" className={className} disabled={busy} onClick={open}>
         {t(label)}
       </button>
-      <ErrorNote text={error} />
+      {choosing ? (
+        <FormDialog
+          title={t(label)}
+          failure={error}
+          submitLabel={t("payButton")}
+          submitDisabled={busy}
+          onSubmit={() => void pay()}
+          onClose={() => {
+            setChoosing(false);
+            setError(null);
+          }}
+        >
+          <PlanChoice value={plan} onChange={setPlan} disabled={busy} />
+        </FormDialog>
+      ) : (
+        <ErrorNote text={error} />
+      )}
     </>
   );
 }
@@ -105,6 +134,7 @@ export function WaitingBanner({
   email,
   owner,
   billing,
+  state,
 }: {
   api: WorkspaceApi;
   workspaceId: string;
@@ -112,6 +142,7 @@ export function WaitingBanner({
   owner: boolean;
   /** True when this server takes payments. */
   billing: boolean;
+  state: BillingState | null;
 }) {
   if (!billing) {
     return (
@@ -135,7 +166,7 @@ export function WaitingBanner({
       <PayButton
         api={api}
         workspaceId={workspaceId}
-        billing={{ state: "pending", date: null, payWith: "checkout" }}
+        billing={state ?? { state: "pending", date: null, payWith: "checkout" }}
         label="turnOnButton"
         className="btn light small"
       />
@@ -255,7 +286,7 @@ function PlanCard({
       <div className="plan-top">
         <div>
           <p className="plan-eyebrow">{t("billingPlanLabel")}</p>
-          <h3 id="plan-name">{t("billingPlanName")}</h3>
+          <h3 id="plan-name">{planName(billing.plan ?? "cloud")}</h3>
         </div>
         <span className={`chip ${chip.tone}`}>{t(chip.text)}</span>
       </div>
@@ -265,16 +296,27 @@ function PlanCard({
           <span>{perPeriod(price)}</span>
         </p>
       )}
+      {billing.plan && billing.state === "active" && <ComparePlans current={billing.plan} />}
       <div className="plan-event">
         <p className="plan-state">{withDate(STATE_TEXT[billing.state], billing.date)}</p>
         {action !== null && (
           <div className="actions">
+            {billing.plan && billing.state === "active" && (
+              <PayButton
+                api={api}
+                workspaceId={workspaceId}
+                billing={billing}
+                changePlan
+                label="changePlan"
+                className="pill dark"
+              />
+            )}
             <PayButton
               api={api}
               workspaceId={workspaceId}
               billing={{ ...billing, payWith: action.payWith }}
               label={action.label}
-              className="pill dark"
+              className={billing.plan && billing.state === "active" ? "pill" : "pill dark"}
             />
           </div>
         )}
@@ -395,7 +437,8 @@ export function BillingPage({
     if (loaded.data !== null) setLatest(loaded.data);
   }, [loaded.data]);
   const billing = { data: latest, failure: latest === null ? loaded.failure : null };
-  const details = useLoad(() => api.billingDetails(), [api]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a plan change refreshes the displayed price and limits.
+  const details = useLoad(() => api.billingDetails(), [api, billing.data?.plan ?? "cloud"]);
   return (
     <Page
       title={t("pageBilling")}

@@ -19,6 +19,7 @@ import {
   message,
   operator,
   storageDeletion,
+  subscription,
   visitor,
   workspaceMember,
 } from "../../apps/server/src/db/schema.ts";
@@ -34,7 +35,7 @@ import { createTestDatabase, type TestDatabase } from "../../apps/server/test/da
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../../apps/server/test/env.ts";
 import { signedInOperator } from "../../apps/server/test/operators.ts";
 import { type CloudSettings, cloudWorkerStep } from "./index.ts";
-import { createLimits, MAX_OPERATORS } from "./limits.ts";
+import { createLimits } from "./limits.ts";
 import { removeOldUploads, uploadCutoff } from "./retention.ts";
 
 const ORIGIN = new URL(PUBLIC_URL).origin;
@@ -248,7 +249,36 @@ function uploadPdf(server: App, space: NewWorkspace, visitorBearer: string, size
   );
 }
 
-describe("operators: 5 per workspace on the cloud", () => {
+describe("Cloud workspace limits", () => {
+  test("changing a plan preserves members and files and applies new limits to the next write", async () => {
+    const space = await createWorkspace(db, "Changing plans", [SITE]);
+    const boss = await person(cloud, space);
+    await Promise.all(Array.from({ length: 5 }, () => person(cloud, space, "member")));
+    await importedFileIn(space, 100);
+    const limits = createLimits(valkey, logger);
+    await withWorkspace(db, space.id, async (tx) => {
+      await tx
+        .insert(subscription)
+        .values({ workspaceId: space.id, stripeCustomerId: randomUUID(), plan: "plus" });
+      expect(await limits.mayInvite(tx, space.id)).toBe(true);
+      expect(await limits.operatorsFit(tx, space.id)).toBe(true);
+      expect(await limits.mayStore(tx, space.id, 25_000_000_000 - 100)).toBe(true);
+      expect(await limits.mayStore(tx, space.id, 25_000_000_000 - 99)).toBe(false);
+      await tx
+        .update(subscription)
+        .set({ plan: "cloud" })
+        .where(eq(subscription.workspaceId, space.id));
+      expect(await limits.mayInvite(tx, space.id)).toBe(false);
+      expect(await limits.operatorsFit(tx, space.id)).toBe(false);
+      expect(await limits.mayStore(tx, space.id, 5_000_000_000)).toBe(false);
+      expect(await limits.usage(tx, space.id)).toEqual({
+        operators: { used: 6, limit: 5 },
+        uploadBytes: { used: 100, limit: 5_000_000_000 },
+      });
+    });
+    expect((await invite(cloud, space, boss)).status).toBe(409);
+  });
+
   test("two simultaneous acceptances at the limit admit one", async () => {
     const space = await createWorkspace(db, "Full", [SITE]);
     const boss = await person(cloud, space);
@@ -275,7 +305,7 @@ describe("operators: 5 per workspace on the cloud", () => {
     expect(answers.map((one) => one.status).sort()).toEqual([200, 409]);
     const loser = answers.find((one) => one.status === 409);
     expect(await loser?.json()).toMatchObject({ error: { code: "operator_limit" } });
-    expect(await members(space)).toBe(MAX_OPERATORS);
+    expect(await members(space)).toBe(5);
 
     // A new account through an invite made before the plan filled is refused too, and its
     // rollback leaves no account.
@@ -298,7 +328,7 @@ describe("operators: 5 per workspace on the cloud", () => {
     expect(await joined.json()).toMatchObject({ error: { code: "operator_limit" } });
     expect(joined.headers.getSetCookie()).toEqual([]);
     expect(await owner.select().from(operator).where(eq(operator.email, email))).toEqual([]);
-    expect(await members(space)).toBe(MAX_OPERATORS);
+    expect(await members(space)).toBe(5);
   });
 
   test("Settings shows the plan's use", async () => {

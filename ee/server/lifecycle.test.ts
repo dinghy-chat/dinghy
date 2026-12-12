@@ -53,6 +53,7 @@ import { lifecycleHtml, lifecycleMail } from "./lifecycle-emails.ts";
 import type { Notice, Notify } from "./telegram.ts";
 import {
   type FakeStripe,
+  priceFor,
   STRIPE_PRICE_ID,
   STRIPE_SECRET_KEY,
   STRIPE_WEBHOOK_SECRET,
@@ -844,6 +845,7 @@ describe("the subscription lifecycle", () => {
     const customer = (await row(paid.workspaceId))?.stripeCustomerId ?? "";
     stripe.subscriptions.set("sub_again", {
       id: "sub_again",
+      items: { data: [{ price: priceFor(STRIPE_PRICE_ID) }] },
       customer,
       status: "active",
       current_period_end: Math.floor(clock.getTime() / 1000) + 30 * 86_400,

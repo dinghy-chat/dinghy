@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- Dinghy Cloud now offers three monthly plans per workspace. Cloud includes 5 teammates and 5 GB for $9, Cloud Plus includes 15 teammates and 25 GB for $19, and Cloud Business includes 50 teammates and 100 GB for $39. Existing $9 workspaces get 5 GB at the same price. For more than 50 teammates or 100 GB, [contact us](mailto:hello@dinghy.chat).
+
 ### Changed
 
 - The pricing page shows Cloud and self-hosting side by side. Open a question for details about billing, storage or team limits.

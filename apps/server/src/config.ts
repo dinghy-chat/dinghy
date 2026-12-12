@@ -85,6 +85,9 @@ const schema = z.object({
   STRIPE_SECRET_KEY: z.string().min(1).optional(),
   STRIPE_WEBHOOK_SECRET: z.string().min(1).optional(),
   STRIPE_PRICE_ID: z.string().min(1).optional(),
+  STRIPE_PLUS_PRICE_ID: z.string().min(1).optional(),
+  STRIPE_BUSINESS_PRICE_ID: z.string().min(1).optional(),
+  STRIPE_PLAN_PORTAL_ID: z.string().min(1).optional(),
   // Tests point this at a local fake.
   STRIPE_API_BASE: z.url().default("https://api.stripe.com"),
   // Cloud only, and a self-hosted install leaves it unset. With `early` and no Stripe keys, anyone

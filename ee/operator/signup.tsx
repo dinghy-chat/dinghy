@@ -18,13 +18,14 @@ import { ErrorNote, Field, failureText } from "../../apps/operator/src/ui.tsx";
 import { DeleteWorkspaceDialog } from "../../apps/operator/src/workspace.tsx";
 import { trackEvent } from "./analytics.ts";
 import { CHECKOUT_FAILURES } from "./billing.tsx";
+import { type Plan, PlanChoice, requestedPlan } from "./plans.tsx";
 
 const POLL_MS = 2000;
 const POLL_FOR_MS = 2 * 60_000;
 
 /** Opens Stripe Checkout, or the payment screen if Checkout cannot start. */
-async function openCheckout(workspaceId: string): Promise<void> {
-  const { url } = await startCheckout(workspaceId);
+async function openCheckout(workspaceId: string, plan: Plan): Promise<void> {
+  const { url } = await startCheckout(workspaceId, plan);
   navigate(url);
 }
 
@@ -43,7 +44,7 @@ export function Signup({ early }: { early: boolean }) {
     setError(null);
     setBusy(true);
     try {
-      await signUp(email.trim());
+      await signUp(email.trim(), early ? undefined : requestedPlan());
       trackEvent("signup email sent");
       setSentTo(email.trim());
     } catch (failure) {
@@ -82,12 +83,14 @@ export function Signup({ early }: { early: boolean }) {
  * `early`, the workspace opens at once. Otherwise it waits for payment, on Checkout next.
  */
 export function Onboarding({
+  largerPlans,
   early,
   me,
   onSignedOut,
   onAccountDeleted,
   deletedName = null,
 }: {
+  largerPlans: boolean;
   early: boolean;
   me: Me;
   onSignedOut(): void;
@@ -98,6 +101,9 @@ export function Onboarding({
   const [name, setName] = useState(me.name);
   const [workspaceName, setWorkspaceName] = useState("");
   const [error, setError] = useState<TextId | null>(null);
+  const [plan, setPlan] = useState<Plan>(() =>
+    largerPlans ? (requestedPlan() ?? "cloud") : "cloud",
+  );
   const [busy, setBusy] = useState(false);
 
   const submit = async (event: FormEvent) => {
@@ -118,7 +124,9 @@ export function Onboarding({
       return;
     }
     // The workspace exists now, so a failed Checkout falls back to the payment screen.
-    await openCheckout(workspaceId).catch(() => navigate(`/?workspace=${workspaceId}`));
+    await openCheckout(workspaceId, plan).catch(() =>
+      navigate(`/?workspace=${workspaceId}&plan=${plan}`),
+    );
   };
 
   return (
@@ -131,7 +139,7 @@ export function Onboarding({
           </p>
         )}
         <h1>{t("onboardingTitle")}</h1>
-        {!early && <p className="note">{t("signupHelp")}</p>}
+        {!early && !largerPlans && <p className="note">{t("signupHelp")}</p>}
         <Field
           label={t("yourName")}
           autoComplete="name"
@@ -151,6 +159,7 @@ export function Onboarding({
           value={workspaceName}
           onChange={setWorkspaceName}
         />
+        {largerPlans && <PlanChoice value={plan} onChange={setPlan} disabled={busy} />}
         <ErrorNote text={error} />
         <button type="submit" className="btn primary large" disabled={busy}>
           {t(early ? "onboardingCreate" : "onboardingPay")}
@@ -178,6 +187,7 @@ export function Onboarding({
 
 /** A workspace that waits for payment. Only its owner can pay. */
 export function FinishPayment({
+  largerPlans,
   me,
   workspace,
   others,
@@ -186,6 +196,7 @@ export function FinishPayment({
   onWorkspaceDeleted,
   onAccountDeleted,
 }: {
+  largerPlans: boolean;
   me: Me;
   workspace: Me["workspaces"][number];
   /** The operator's paid workspaces, so this screen is never a dead end. */
@@ -196,6 +207,9 @@ export function FinishPayment({
   onAccountDeleted(): void;
 }) {
   const [error, setError] = useState<TextId | null>(null);
+  const [plan, setPlan] = useState<Plan>(() =>
+    largerPlans ? (requestedPlan() ?? "cloud") : "cloud",
+  );
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const isOwner = workspace.role === "owner";
@@ -203,7 +217,7 @@ export function FinishPayment({
     setError(null);
     setBusy(true);
     try {
-      await openCheckout(workspace.workspaceId);
+      await openCheckout(workspace.workspaceId, plan);
     } catch (failure) {
       setBusy(false);
       setError(failureText(failure, CHECKOUT_FAILURES));
@@ -215,7 +229,11 @@ export function FinishPayment({
       <p className="note">{workspace.name}</p>
       {isOwner ? (
         <>
-          <p className="note">{t("payHelp")}</p>
+          {largerPlans ? (
+            <PlanChoice value={plan} onChange={setPlan} disabled={busy} />
+          ) : (
+            <p className="note">{t("payHelp")}</p>
+          )}
           <ErrorNote text={error} />
           <button
             type="button"

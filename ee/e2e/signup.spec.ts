@@ -3,6 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { openLink } from "../../tests/e2e/links.ts";
 import { openSettings } from "../../tests/e2e/settings.ts";
 import { startCloudE2EServer } from "../server/test/e2e-cloud.ts";
+import { LARGER_PRICES } from "../server/test/fake-stripe.ts";
 
 type Server = Awaited<ReturnType<typeof startCloudE2EServer>>;
 
@@ -86,6 +87,68 @@ test.describe("with billing on", () => {
     await server.completeCheckout(sessionId);
     await expect(page.getByRole("heading", { name: "Harbor Shop" })).toBeVisible();
     expect(new URL(page.url()).pathname).toBe("/");
+  });
+
+  test("a pricing link carries the plan through email, checkout and billing", async ({ page }) => {
+    const email = `plus-${Date.now()}@example.com`;
+    await page.goto(`${server.apiOrigin}/signup?plan=plus`);
+    await page.getByLabel("Email").fill(email);
+    await page.getByRole("button", { name: "Email me a sign-up link" }).click();
+    await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
+    await openLink(page, await server.linkTo(email, 0), "Get started");
+    await expect(page.getByRole("radio", { name: /Cloud Plus/ })).toBeChecked();
+    const contact = page.getByRole("link", { name: "Contact us" });
+    await expect(contact).toHaveAttribute("href", "mailto:hello@dinghy.chat");
+    await page.getByRole("radio", { name: /Cloud Business/ }).check();
+    await onboard(page, "Big Shop");
+    const { sessionId, workspaceId } = await onCheckout(page, server);
+    expect(server.stripe?.sessions.get(sessionId)?.params.get("line_items[0][price]")).toBe(
+      LARGER_PRICES.business,
+    );
+    await server.completeCheckout(sessionId);
+    await page.goto(`${server.apiOrigin}/?workspace=${workspaceId}`);
+    await openSettings(page, "Billing");
+    const plan = page.getByRole("region", { name: "Cloud Business" });
+    await expect(plan).toContainText("$39");
+    await expect(plan.getByRole("link", { name: "Contact us" })).toBeVisible();
+    await expect(plan).toContainText("Need more than 50 teammates or 100 GB of storage?");
+    await expect(page.getByText("1 of 50", { exact: true })).toBeVisible();
+    await expect(page.getByText("0 MB of 100 GB")).toBeVisible();
+    await plan.getByText("Compare Cloud plans").click();
+    await expect(plan.getByText("15 teammates · 25 GB of files")).toBeVisible();
+  });
+
+  test("a full team shows the owner the next price before asking for another invite", async ({
+    page,
+  }) => {
+    await signUp(page, server, "Full Shop");
+    const { sessionId, workspaceId } = await onCheckout(page, server);
+    await server.completeCheckout(sessionId);
+    for (const name of ["amy", "bob", "cam", "dan"]) {
+      const invite = await page.request.post(
+        `${server.apiOrigin}/v1/operator/workspaces/${workspaceId}/invites`,
+        {
+          headers: { origin: server.apiOrigin },
+          data: { email: `${name}@example.com`, role: "member" },
+        },
+      );
+      expect(invite.ok()).toBe(true);
+    }
+    await page.goto(`${server.apiOrigin}/settings/team?workspace=${workspaceId}`);
+    await expect(page.getByText(/15 teammates for \$19 a month/)).toBeVisible();
+    await page.getByRole("link", { name: "Compare Cloud plans" }).click();
+    await expect(page.getByText("15 teammates · 25 GB of files")).toBeVisible();
+    await page.getByRole("button", { name: "Change plan" }).click();
+    await expect(page.getByRole("heading", { name: "Fake billing portal" })).toBeVisible();
+    const portal = server.stripe?.portals.get(page.url().split("/").at(-1) ?? "");
+    expect(portal?.get("configuration")).toBe("bpc_plans");
+    expect(portal?.get("flow_data[type]")).toBe("subscription_update");
+    expect(portal?.get("flow_data[after_completion][type]")).toBe("redirect");
+    expect(portal?.get("flow_data[after_completion][redirect][return_url]")).toBe(
+      `${server.apiOrigin}/settings/billing?workspace=${workspaceId}`,
+    );
+    const id = portal?.get("flow_data[subscription_update][subscription]");
+    expect(server.stripe?.subscriptions.get(id ?? "")?.metadata.workspace_id).toBe(workspaceId);
   });
 
   test("an abandoned Checkout leaves the workspace waiting, with a way back to pay", async ({

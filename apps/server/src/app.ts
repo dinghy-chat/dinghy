@@ -197,6 +197,7 @@ const metaRoute = createRoute({
               name: z.string(),
               version: z.string(),
               billing: z.boolean(),
+              largerPlans: z.boolean().optional(),
               // How cloud signup works on this server, or null where nobody can sign up.
               signup: z.enum(["payment", "early"]).nullable(),
               // Dinghy Cloud's own product analytics, or null on every other server.
@@ -368,6 +369,7 @@ export function createApp({
       version,
       billing: cloud?.billing ?? false,
       signup: cloud?.signup ?? null,
+      ...(cloud?.largerPlans && { largerPlans: true }),
       analytics: cloud?.analytics ?? null,
       email: auth !== undefined && mailer !== undefined,
     }),

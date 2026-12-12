@@ -35,6 +35,15 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "cloud-plans",
+    date: "2026-12-12",
+    kind: "improvement",
+    title: "Add up to 50 teammates on Dinghy Cloud",
+    text: "The $9 plan now includes 5 GB of files. Owners can compare plans for 5, 15 or 50 teammates in Settings > Billing. Your price stays the same unless you change plans. If you need more than 50 teammates or 100 GB, contact us from Billing.",
+    docs: "operator-guide#plan-and-usage",
+    opens: { settings: "billing" },
+  },
+  {
     id: "inbox-filter-height",
     date: "2026-12-12",
     kind: "fix",

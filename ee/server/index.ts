@@ -14,19 +14,16 @@ import type { Live, Signals } from "../../apps/server/src/live.ts";
 import type { Mailer } from "../../apps/server/src/mailer.ts";
 import type { RateLimit } from "../../apps/server/src/rate-limit.ts";
 import type { ObjectStore } from "../../apps/server/src/storage.ts";
+import { CLOUD_CONTACT } from "../plans.ts";
 import { captureWidgetInstall } from "./analytics.ts";
-import {
-  type BillingOptions,
-  billingFromConfig,
-  createBilling,
-  registerBillingRoutes,
-} from "./billing.ts";
+import { type BillingOptions, billingFromConfig, createBilling } from "./billing.ts";
+import { registerBillingRoutes } from "./billing-routes.ts";
 import { runLifecycle } from "./lifecycle.ts";
 import { registerOnboardingStop } from "./lifecycle-emails.ts";
-import { createLimits, type LimitOptions, MAX_OPERATORS } from "./limits.ts";
+import { createLimits, type LimitOptions } from "./limits.ts";
 import { createCloudNotice } from "./notices.ts";
 import { removeOldUploads } from "./retention.ts";
-import { CLOUD_CONTACT, registerSignup, type SignupMode } from "./signup.ts";
+import { registerSignup, type SignupMode } from "./signup.ts";
 import { createTelegram, type TelegramSettings, telegramFromConfig } from "./telegram.ts";
 import {
   createCopyChange,
@@ -37,7 +34,7 @@ import {
 } from "./welcome.ts";
 
 /** For `chat demo`, which adds teammates within the plan's limit. */
-export { MAX_OPERATORS, seatsTaken } from "./limits.ts";
+export { seatsTaken, workspacePlan } from "./limits.ts";
 /** For `chat signups`, which lists the early signups that wait for the cloud. */
 export { freeWorkspace, signupsCsv } from "./signup.ts";
 
@@ -111,6 +108,7 @@ export interface CloudDeps {
 /** What the app needs from the cloud: its flags, the delete hook and its routes. */
 export interface Cloud {
   billing: boolean;
+  largerPlans: boolean;
   signup: SignupMode;
   /** Where the app reports its page views, or null without analytics. */
   analytics: Analytics | null;
@@ -159,11 +157,12 @@ export function createCloud(
   const limits = createLimits(valkey, logger, settings?.limits);
   const welcome = settings?.welcome;
   const notify = createTelegram(settings?.telegram, logger);
-  const maxOperators = settings?.limits?.maxOperators ?? MAX_OPERATORS;
+  const maxOperators = settings?.limits?.maxOperators;
   const analytics = settings?.analytics;
   const telegramNotice = notify && createCloudNotice({ db, logger, notify, maxOperators });
   return {
     billing: client !== undefined,
+    largerPlans: billing?.planChanges !== undefined,
     signup,
     analytics: analytics ?? null,
     now: client?.now ?? (() => new Date()),
