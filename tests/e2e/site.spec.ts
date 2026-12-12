@@ -69,6 +69,15 @@ for (const [tool, field, invalid, valid] of [
   });
 }
 
+test("calculator links restore numbers entered in scientific notation", async ({ page }) => {
+  await page.goto(`${site}/tools/aht-calculator`);
+  const chat = page.locator("#aht-chat");
+  await chat.fill("1e3");
+  await page.locator('[data-share="link"]').click();
+  await page.reload();
+  await expect(chat).toHaveValue("1000");
+});
+
 for (const [tool, name, invalid, valid, message] of [
   ["mailto", "bcc", "bad-address", "a@example.com", "body"],
   ["whatsapp", "phone", "xyz", "07700 900456", "message"],
@@ -299,6 +308,25 @@ test("the still boat and waves stay until the first animation frame", async ({ p
   ).toBe(255);
 });
 
+test("phone navigation stays reachable in browsers without popovers", async ({ page }) => {
+  const css = pages.get(join(PUBLIC, "css/site.css"));
+  if (typeof css !== "string") throw new Error("Missing site styles");
+  await page.route("**/css/site.css", (route) =>
+    route.fulfill({
+      contentType: "text/css",
+      body: css.replaceAll(":popover-open", ":unsupported-popover"),
+    }),
+  );
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto(site);
+  await page.locator("#main-nav").evaluate((nav) => nav.removeAttribute("popover"));
+  const header = page.locator(".site-header");
+  for (const name of ["Pricing", "Docs", "Blog", "Log in", "Get started"]) {
+    await expect(header.getByRole("link", { name, exact: true })).toBeInViewport();
+  }
+  await expect(header.getByRole("button", { name: "Menu" })).toBeHidden();
+});
+
 test.describe("navigation without JavaScript", () => {
   test.use({ javaScriptEnabled: false, viewport: { width: 390, height: 800 } });
   test("opens on a phone and fits a small laptop", async ({ page }) => {
@@ -368,6 +396,7 @@ test("the public site only fetches the interactive modules used by each page", a
     expect(modules.has("/js/hero.js"), path).toBe(false);
     expect(modules.has("/js/compare.js"), path).toBe(path === "/compare/");
     expect(modules.has("/js/tools.js"), path).toBe(path === "/tools/nps-calculator");
+    expect(modules.has("/js/tool-results.js"), path).toBe(path === "/tools/nps-calculator");
     expect(modules.has("/js/tool-math.js"), path).toBe(path === "/tools/nps-calculator");
     await expect(page.locator(".docs-water .boat")).toBeVisible();
   }

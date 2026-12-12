@@ -16,7 +16,7 @@ Gorgias charges by the number of tickets you handle each month, not per agent. S
 
 Prices are from [Gorgias's pricing page](https://www.gorgias.com/pricing), checked on November 27, 2026.
 
-## What your ticket volume costs
+## <span id="what-1-3-and-5-people-pay">What your ticket volume costs</span>
 
 **Holiday sale.** A store on Basic normally handles 300 tickets. In December it handles 500. The extra 200 at $0.40 each add $80 to the bill, even if the same three people answer every ticket.
 

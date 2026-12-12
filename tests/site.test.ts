@@ -288,6 +288,15 @@ test("every post appears in its topic and links back to the blog", () => {
   expect(readPage("tools/uptime-calculator.html")).toContain('"@type":"WebApplication"');
 });
 
+test.each([
+  ["pricing", "what-if-my-team-has-more-than-5-people"],
+  ["open-source-live-chat", "why-i-made-another-one"],
+  ["compare/gorgias-pricing", "what-1-3-and-5-people-pay"],
+  ["blog/bring-your-own-ai-agent", "your-agent-connects-through-mcp-or-the-api"],
+])("%s keeps links to renamed sections working", (page, id) => {
+  expect(readPage(`${page}.html`)).toContain(`id="${id}"`);
+});
+
 test("the homepage and pricing page use the same plan details", () => {
   const plans = readPage("index.html").match(/<div class="price-cards">[\s\S]*?\n {8}<\/div>/)?.[0];
   expect(plans).toContain("$9");

@@ -18,7 +18,7 @@ stat: $9 flat
 
 Both options include the same chat features and the “Live chat by Dinghy” badge.
 
-## What happens at the Cloud limits?
+## <span id="what-if-my-team-has-more-than-5-people">What happens at the Cloud limits?</span>
 
 **5 teammates.** The owner and pending invitations count toward the five spots. When all five are taken, you can’t invite another person. In **Settings > Team**, remove a teammate or cancel a pending invitation to free a spot.
 
@@ -43,7 +43,9 @@ Pay through Stripe when you create the workspace, and cancel anytime. To host it
 
 ## What's included
 
-Every workspace gets the chat widget, the shared inbox, saved replies, notes, labels, files, business hours, campaigns and outbound messages, analytics, the API, webhooks and the MCP server. Use the [Android app](https://play.google.com/store/apps/details?id=chat.dinghy.operator) or install the web app on your phone for push alerts. Nothing is a paid add-on.
+Every workspace gets the chat widget, the shared inbox, saved replies, notes, labels, files, business hours, campaigns and outbound messages, analytics, the API, webhooks and the MCP server. Nothing is a paid add-on.
+
+Both plans support [phone alerts through the web app](/docs/operator-guide#phone-notifications). Dinghy Cloud also sends alerts to the [Android app](https://play.google.com/store/apps/details?id=chat.dinghy.operator). On your own server, native Android alerts require Firebase setup.
 
 Dinghy has no built-in AI, so there's no AI fee. If you want AI replies, [connect your own agent](/blog/bring-your-own-ai-agent) through MCP or the API, and pay your model provider directly. Its replies wait as drafts for a person to send.
 

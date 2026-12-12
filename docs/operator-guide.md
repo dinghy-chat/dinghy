@@ -171,10 +171,13 @@ Open **Settings > Notifications**. These settings affect only you, and each one 
 
 ### Android
 
+If you host Dinghy yourself, use [browser notifications](#get-alerts) for alerts without Firebase. Native alerts require an Android build and [server settings](self-hosting.md#settings) that use the same Firebase project.
+
 1. [Install Dinghy from Google Play](https://play.google.com/store/apps/details?id=chat.dinghy.operator).
-2. Enter your email and sign in with the code from your email. If you use two-step sign-in, enter your authenticator or recovery code next.
-3. Allow notifications and enable alerts for incoming conversations.
-4. Lock the phone and send a message from the widget. Tap the alert to check that it opens the right conversation.
+2. Leave **Dinghy Cloud** selected for a Cloud account. For your own server, select **Self-hosted** and enter its HTTPS address.
+3. Enter your email and sign in with the code from your email. If you use two-step sign-in, enter your authenticator or recovery code next.
+4. Allow notifications and enable alerts for incoming conversations.
+5. Lock the phone and send a message from the widget. Tap the alert to check that it opens the right conversation.
 
 If you use the web app on Android, follow the [browser notification steps](#get-alerts). Installing it from the browser menu is optional.
 

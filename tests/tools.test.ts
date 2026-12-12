@@ -378,6 +378,10 @@ describe("WhatsApp links", () => {
       isInternational: true,
     });
     expect(math.whatsappNumber("1", "0044 7700 900123")?.number).toBe("447700900123");
+    expect(math.whatsappNumber("44", "+44 (0) 7700–900123")?.number).toBe("447700900123");
+    expect(math.whatsappNumber("49", "0171/1234567")?.number).toBe("491711234567");
+    expect(math.whatsappNumber("+1 684", "5550100")?.number).toBe("16845550100");
+    expect(math.whatsappNumber("1-684", "5550100")?.number).toBe("16845550100");
   });
 
   test("a number flags a repeated country code and rejects wrong lengths", () => {

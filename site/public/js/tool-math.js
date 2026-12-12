@@ -314,8 +314,8 @@ export function whatsappNumber(countryCode, phone) {
   const isInternational = /^\s*(\+|00)/.test(phone);
   const national = phone.replaceAll("(0)", "").replace(/\D/g, "").replace(/^0+/, "");
   if (!phone.trim()) return { number: "", repeatsCode: false, isInternational };
-  if (!national || !/^\+?[\d\s().-]+$/.test(phone.trim())) return null;
-  if (!isInternational && !/^\+?\d+$/.test(countryCode.trim())) return null;
+  if (!national || !/^\+?[\d\s()./\p{Dash_Punctuation}]+$/u.test(phone.trim())) return null;
+  if (!isInternational && !/^\+?\d+(?:[\s\p{Dash_Punctuation}]+\d+)*$/u.test(countryCode.trim())) return null;
   const country = isInternational ? "" : countryCode.replace(/\D/g, "").replace(/^0+/, "");
   if (!isInternational && !country) return null;
   const number = country + national;

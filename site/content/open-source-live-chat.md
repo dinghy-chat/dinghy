@@ -10,7 +10,7 @@ card: Free on your server, or $9 on ours
 
 # Open-source live chat you can host yourself
 
-I wanted people to reach me from my website without setting up a separate help desk. A visitor should be able to send a screenshot, close the tab and still get my answer. I built Dinghy around that conversation.
+<span id="why-i-made-another-one">I wanted people to reach me from my website without setting up a separate help desk.</span> A visitor should be able to send a screenshot, close the tab and still get my answer. I built Dinghy around that conversation.
 
 [See a sample conversation](/live-chat-widget#demo) · [Read the code on GitHub](https://github.com/dinghy-chat/dinghy) · [Install Dinghy](/docs/self-hosting)
 

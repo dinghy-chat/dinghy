@@ -16,7 +16,7 @@ Connect your own bot to Dinghy and it starts in **Drafts only**. It writes a rep
 
 Dinghy Cloud is $9 a month per workspace for up to five people. We don't charge per AI reply. If your bot uses a paid model, you'll still pay that provider.
 
-## From a question to a handoff
+## <span id="your-agent-connects-through-mcp-or-the-api">From a question to a handoff</span>
 
 A customer asks, “Can I return this jacket? It arrived damaged.”
 
