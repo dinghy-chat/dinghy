@@ -10260,6 +10260,25 @@
           },
           {
             "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": ["0"]
+                },
+                {
+                  "type": "string",
+                  "pattern": "^\\d{1,9}\\.\\d{1,18}$"
+                }
+              ],
+              "description": "On the first page, pass 0 to start or the last sync.cursor for the same filter. Ignored on older pages."
+            },
+            "required": false,
+            "description": "On the first page, pass 0 to start or the last sync.cursor for the same filter. Ignored on older pages.",
+            "name": "changesAfter",
+            "in": "query"
+          },
+          {
+            "schema": {
               "type": "string",
               "format": "date-time"
             },
@@ -10353,6 +10372,19 @@
                       "items": {
                         "$ref": "#/components/schemas/Conversation"
                       }
+                    },
+                    "sync": {
+                      "type": "object",
+                      "properties": {
+                        "cursor": {
+                          "type": "string"
+                        },
+                        "refreshOlder": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": ["cursor", "refreshOlder"],
+                      "description": "With changesAfter, refreshOlder asks you to reload any cached older pages. Otherwise merge the first page by ID. Expiring snoozes and read receipts can change without an event."
                     },
                     "hasMore": {
                       "type": "boolean"

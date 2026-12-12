@@ -41,7 +41,7 @@ import type {
   Session,
 } from "./types";
 
-type Scope = "all" | "mine" | "unassigned";
+import type { InboxScope as Scope } from "./use-inbox";
 
 /** The server searches message text and closed conversations from this many characters. */
 const SEARCH_MIN = 3;
@@ -346,10 +346,9 @@ function WorkspaceHeader({
                 {me?.away ? t("statusAway") : t("statusAvailable")}
               </Text>
               {waiting > 0
-                ? t("mobileHarborQueue", {
-                    count: waiting,
-                    longest: longest ?? t("mobileWaitNow"),
-                  })
+                ? longest === null
+                  ? t("mobileQueueCount", { count: waiting })
+                  : t("mobileHarborQueue", { count: waiting, longest })
                 : t("mobileQueueClear")}
             </Text>
           </View>
@@ -539,6 +538,11 @@ export function InboxScreen({
   api,
   conversations,
   hasInbox,
+  hasMore,
+  loadingMore,
+  onMore,
+  scope,
+  onScope,
   isOffline,
   loading,
   me,
@@ -560,6 +564,11 @@ export function InboxScreen({
   api: DinghyApi;
   conversations: Conversation[];
   hasInbox: boolean;
+  hasMore: boolean;
+  loadingMore: boolean;
+  onMore(): void;
+  scope: Scope;
+  onScope(scope: Scope): void;
   isOffline: boolean;
   loading: boolean;
   me: Me | null;
@@ -581,7 +590,6 @@ export function InboxScreen({
   onWorkspace(workspaceId: string): void;
 }) {
   const dockInset = useTabBarInset();
-  const [scope, setScope] = useState<Scope>("all");
   const [refreshing, setRefreshing] = useState(false);
   const [compact, setCompact] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
@@ -612,10 +620,10 @@ export function InboxScreen({
     }
     return result;
   }, [conversations, meId, scope]);
-  const allWaiting = conversations
-    .filter((conversation) => groupFor(conversation, meId) === "needsReply")
-    .sort((left, right) => Date.parse(lastActivity(left)) - Date.parse(lastActivity(right)));
-  const longest = allWaiting[0] ? elapsedLabel(lastActivity(allWaiting[0])) : null;
+  // The server counts the whole workspace. Only claim a longest wait when all waits are here.
+  const oldest = groups.needsReply[0];
+  const longest =
+    oldest && groups.needsReply.length === waiting ? elapsedLabel(lastActivity(oldest)) : null;
   const pendingByConversation = pending.filter(
     (reply, index) =>
       pending.findIndex((other) => other.conversationId === reply.conversationId) === index,
@@ -680,11 +688,12 @@ export function InboxScreen({
       )}
       <ScopeTabs
         onFilter={() => setFilterOpen(true)}
-        onScope={setScope}
+        onScope={onScope}
         palette={palette}
         scope={scope}
       />
       <ScrollView
+        key={scope}
         style={{ flex: 1 }}
         alwaysBounceVertical
         keyboardShouldPersistTaps="handled"
@@ -698,6 +707,11 @@ export function InboxScreen({
         scrollIndicatorInsets={{ bottom: dockInset }}
         contentContainerStyle={[screen.inboxContent, { paddingBottom: 16 + dockInset }]}
       >
+        {!searching && hasMore && (
+          <Text style={[screen.pageNote, { color: palette.sub }]}>
+            {t("mobileRecentConversations", { count: conversations.length })}
+          </Text>
+        )}
         {!searching && pendingByConversation.length > 0 && (
           <View style={[screen.savedReplies, { borderBottomColor: palette.line }]}>
             <Text style={[screen.savedTitle, { color: palette.ink }]}>
@@ -789,7 +803,7 @@ export function InboxScreen({
             {scope !== "all" && (
               <Pressable
                 accessibilityRole="button"
-                onPress={() => setScope("all")}
+                onPress={() => onScope("all")}
                 style={[screen.emptyAction, { borderColor: palette.line }]}
               >
                 <Text style={[screen.emptyActionText, { color: palette.ink }]}>
@@ -821,10 +835,26 @@ export function InboxScreen({
             </View>
           ))
         )}
+        {!searching && hasMore && !isOffline && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("loadMore")}
+            accessibilityState={{ busy: loadingMore, disabled: loadingMore }}
+            disabled={loadingMore}
+            onPress={onMore}
+            style={[screen.emptyAction, screen.more, { borderColor: palette.line }]}
+          >
+            {loadingMore ? (
+              <ActivityIndicator color={palette.blue} />
+            ) : (
+              <Text style={[screen.emptyActionText, { color: palette.ink }]}>{t("loadMore")}</Text>
+            )}
+          </Pressable>
+        )}
       </ScrollView>
       <FilterSheet
         onClose={() => setFilterOpen(false)}
-        onScope={setScope}
+        onScope={onScope}
         palette={palette}
         scope={scope}
         visible={filterOpen}

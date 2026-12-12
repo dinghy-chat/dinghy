@@ -467,6 +467,7 @@ export function Inbox({
                   setClicked(caret ? id : null);
                   setFound(findWords === null ? null : { id, words: findWords });
                 }}
+                loadingMore={data.loadingMore}
                 onMore={data.loadMore}
                 onChanged={reload}
                 onLook={setLook}

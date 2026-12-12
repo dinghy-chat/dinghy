@@ -1,5 +1,6 @@
 import { fetch } from "expo/fetch";
 import type { components } from "../../../packages/sdk/src/openapi.ts";
+import { type InboxPage, type ListPosition, listQuery } from "../../operator/src/inbox-pages.ts";
 import { type LinkPreview, sentPreview } from "../../operator/src/link-preview.ts";
 import { t } from "../../operator/src/text.ts";
 import type {
@@ -18,6 +19,7 @@ import type {
   Thread,
 } from "./types";
 
+export const INBOX_PAGE_SIZE = 100;
 const REQUEST_TIMEOUT_MS = 30_000;
 const THREAD_RELOAD_MS = 10 * 60_000;
 const UPLOAD_TIMEOUT_MS = 5 * 60_000;
@@ -210,26 +212,19 @@ export class DinghyApi {
     return this.call(this.workspace("/visitors/live/count"));
   }
 
-  async conversations(): Promise<{ conversations: Conversation[]; waiting: number }> {
-    const query = new URLSearchParams({ status: "open", limit: "100" });
-    const conversations = new Map<string, Conversation>();
-    let waiting = 0;
-    for (;;) {
-      const page = await this.call<{
-        conversations: Conversation[];
-        waiting: number;
-        hasMore: boolean;
-      }>(this.workspace(`/conversations?${query}`));
-      if (!query.has("beforeId")) waiting = page.waiting;
-      for (const item of page.conversations) {
-        if (!conversations.has(item.id)) conversations.set(item.id, this.withVisitorPicture(item));
-      }
-      const last = page.conversations.at(-1);
-      if (!page.hasMore || !last) break;
-      query.set("beforeUpdatedAt", last.updatedAt);
-      query.set("beforeId", last.id);
-    }
-    return { conversations: [...conversations.values()], waiting };
+  async conversations(
+    position: ListPosition = { changesAfter: "0" },
+    scope: "all" | "mine" | "unassigned" = "all",
+  ): Promise<InboxPage<Conversation>> {
+    const query = listQuery(INBOX_PAGE_SIZE, position);
+    if (scope !== "all") query.set("assignee", scope === "mine" ? "me" : "none");
+    const page = await this.call<InboxPage<Conversation>>(
+      this.workspace(`/conversations?status=open&${query}`),
+    );
+    return {
+      ...page,
+      conversations: page.conversations.map((item) => this.withVisitorPicture(item)),
+    };
   }
 
   async thread(conversationId: string, previous?: Thread): Promise<Thread> {

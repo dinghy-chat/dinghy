@@ -35,6 +35,15 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "inbox-pages",
+    date: "2026-12-12",
+    kind: "improvement",
+    title: "Open a large inbox sooner",
+    text: "The phone shows the first 100 conversations that match your filter. Select Load more for older ones. The waiting count still includes everyone waiting for you. On the web, the inbox keeps your place as new replies move to the top.",
+    opens: { view: "inbox" },
+    docs: "operator-guide#find-a-conversation",
+  },
+  {
     id: "recover-unsent-replies",
     date: "2026-12-12",
     kind: "improvement",

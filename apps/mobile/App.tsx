@@ -62,6 +62,7 @@ import {
 } from "./src/thread-route";
 import { ThreadScreen } from "./src/thread-screen";
 import type { Conversation, Me, Member, NotificationRoute, Session, Thread } from "./src/types";
+import { useInbox } from "./src/use-inbox";
 import { useReduceMotion } from "./src/use-reduce-motion";
 import { VisitorsScreen } from "./src/visitors-screen";
 
@@ -176,14 +177,8 @@ function SignedInApp({
     !(page === "contacts" && contactOpen);
   const [members, setMembers] = useState<Member[]>([]);
   const [me, setMe] = useState<Me | null>(null);
-  const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [waiting, setWaiting] = useState(0);
-  // Each workspace's waiting count, for the switcher. Empty with one workspace.
-  const [waitingBy, setWaitingBy] = useState<Record<string, number>>({});
   const [thread, setThread] = useState<Thread | null>(null);
   const threadCache = useRef(new Map<string, Thread>());
-  const [inboxLoading, setInboxLoading] = useState(false);
-  const [hasInbox, setHasInbox] = useState(false);
   const [threadLoading, setThreadLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isOffline, setOffline] = useState(false);
@@ -201,13 +196,9 @@ function SignedInApp({
   const pendingRoute = useRef<string | null>(null);
   const push = useRef<PushRegistration | null>(null);
   const consumedColdStart = useRef(false);
-  const inboxRequest = useRef(0);
   const threadRequest = useRef(0);
   const routeRequest = useRef(0);
   const pushRequest = useRef(0);
-  // The waiting counts: the last request sent, and the newest one whose answer shows.
-  const countsRequest = useRef(0);
-  const countsShown = useRef(0);
   const threadTarget = useRef<{ scope: string; conversationId: string } | null>(null);
 
   const handleFailure = useCallback(
@@ -246,44 +237,21 @@ function SignedInApp({
     return () => subscription.remove();
   }, []);
 
-  const refreshInbox = useCallback(
-    async (showLoading = true) => {
-      const request = ++inboxRequest.current;
-      const requestScope = scopeKey;
-      if (showLoading) setInboxLoading(true);
-      try {
-        const [account, result] = await Promise.all([api.me(), api.conversations()]);
-        if (scopeRef.current !== requestScope || inboxRequest.current !== request) return;
-        setMe(account);
-        setConversations(result.conversations);
-        setWaiting(result.waiting);
-        setHasInbox(true);
-        if (account.workspaces.length > 1) {
-          // The other workspaces have no stream here, so their counts load with the list.
-          const countsId = ++countsRequest.current;
-          void api.waitingByWorkspace().then(
-            (counts) => {
-              // An older answer still shows if no newer one arrived, even when a newer one failed.
-              if (scopeRef.current === requestScope && countsId > countsShown.current) {
-                countsShown.current = countsId;
-                setWaitingBy(counts);
-              }
-            },
-            () => undefined,
-          );
-        }
-      } catch (failure) {
-        if (scopeRef.current === requestScope && inboxRequest.current === request) {
-          await handleFailure(failure);
-        }
-      } finally {
-        if (scopeRef.current === requestScope && inboxRequest.current === request) {
-          setInboxLoading(false);
-        }
-      }
-    },
-    [api, handleFailure, scopeKey],
-  );
+  const {
+    conversations,
+    waiting,
+    waitingBy,
+    hasInbox,
+    inboxLoading,
+    markRead,
+    refreshInbox,
+    resetInbox,
+    scope,
+    setScope,
+    hasMore,
+    loadingMore,
+    loadMore,
+  } = useInbox(api, scopeKey, scopeRef, setMe, handleFailure);
 
   const loadThread = useCallback(
     async (conversationId: string, showLoading = true) => {
@@ -316,10 +284,9 @@ function SignedInApp({
         if (newest) {
           // The stream sends no event for a read, so the row loses its dot here.
           void api.markRead(conversationId, newest).then(
-            () =>
-              setConversations((current) =>
-                current.map((row) => (row.id === conversationId ? { ...row, unread: false } : row)),
-              ),
+            () => {
+              if (scopeRef.current === requestScope) markRead(conversationId);
+            },
             () => undefined,
           );
         }
@@ -344,7 +311,7 @@ function SignedInApp({
         }
       }
     },
-    [api, handleFailure, scopeKey],
+    [api, handleFailure, markRead, scopeKey],
   );
 
   // The tabs stay mounted under the conversation, so their search, scroll and open contact are
@@ -438,7 +405,6 @@ function SignedInApp({
           if (routeRequest.current !== request || scopeRef.current !== scopeKey) return;
           const nextScope = `${next.origin}\n${next.workspace.id}\n${next.operator.id}`;
           scopeRef.current = nextScope;
-          inboxRequest.current += 1;
           threadRequest.current += 1;
           threadTarget.current = null;
           openedRef.current = null;
@@ -447,14 +413,10 @@ function SignedInApp({
           setOpened(null);
           threadCache.current.clear();
           setThread(null);
-          setInboxLoading(false);
           setThreadLoading(false);
           setMe(null);
           setMembers([]);
-          setHasInbox(false);
-          setConversations([]);
-          setWaiting(0);
-          setWaitingBy({});
+          resetInbox();
           setChecking(false);
           activeDelivery.current = null;
           setSendingId(null);
@@ -471,19 +433,17 @@ function SignedInApp({
       if (!conversationId) return;
       openById(conversationId);
     },
-    [api, handleFailure, openById, scopeKey, session],
+    [api, handleFailure, openById, resetInbox, scopeKey, session],
   );
-
-  useEffect(() => {
-    void refreshInbox();
-  }, [refreshInbox]);
 
   // While the list shows, it refreshes every 30 seconds, and at once when the operator comes back
   // to it from a conversation or from another app. The first load shows its own spinner.
+  const lastInbox = useRef(refreshInbox);
   const listShown = useRef(false);
   useEffect(() => {
     if (page !== "inbox" || isThreadOpen || isOffline || !isForeground) return;
-    if (listShown.current) void refreshInbox(false);
+    if (listShown.current && lastInbox.current === refreshInbox) void refreshInbox(false);
+    lastInbox.current = refreshInbox;
     listShown.current = true;
     const timer = setInterval(() => void refreshInbox(false), LIVE_COUNT_INTERVAL_MS);
     return () => clearInterval(timer);
@@ -792,7 +752,6 @@ function SignedInApp({
     }
     const nextScope = `${next.origin}\n${next.workspace.id}\n${next.operator.id}`;
     scopeRef.current = nextScope;
-    inboxRequest.current += 1;
     threadRequest.current += 1;
     routeRequest.current += 1;
     threadTarget.current = null;
@@ -805,14 +764,10 @@ function SignedInApp({
     setThread(null);
     setMe(null);
     setMembers([]);
-    setHasInbox(false);
-    setConversations([]);
-    setWaiting(0);
-    setWaitingBy({});
+    resetInbox();
     setChecking(false);
     activeDelivery.current = null;
     setSendingId(null);
-    setInboxLoading(false);
     setThreadLoading(false);
     setSession(next);
   };
@@ -901,6 +856,11 @@ function SignedInApp({
                     conversations={conversations}
                     isOffline={isOffline}
                     hasInbox={hasInbox}
+                    hasMore={hasMore}
+                    loadingMore={loadingMore}
+                    onMore={loadMore}
+                    scope={scope}
+                    onScope={setScope}
                     loading={inboxLoading}
                     me={me}
                     onOpen={openConversation}

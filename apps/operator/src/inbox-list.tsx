@@ -32,6 +32,7 @@ import {
   ListFilters,
   type Status,
 } from "./inbox-filters.tsx";
+import { InboxRows } from "./inbox-rows.tsx";
 import { BulkBar, type Selection, useSelection, useTouchSelect } from "./inbox-select.tsx";
 import { LabelPills } from "./labels.tsx";
 import { ListEmpty } from "./list-empty.tsx";
@@ -516,6 +517,7 @@ export function InboxList({
   maySetUp,
   onFilter,
   onSelect,
+  loadingMore,
   onMore,
   onChanged,
   onLook,
@@ -552,6 +554,7 @@ export function InboxList({
   onFilter(filter: Filter): void;
   /** `findWords` are the search's words, when the conversation was found by its messages. */
   onSelect(conversationId: string, clicked: boolean, findWords: string | null): void;
+  loadingMore: boolean;
   onMore(): void;
   /** A bulk action changed conversations, so the list loads again. */
   onChanged(): void;
@@ -659,7 +662,7 @@ export function InboxList({
         </div>
       )}
       {found === null && !listed && !listFailed && <RowsSkeleton />}
-      <ul className={selection.chosen.length > 0 ? "rows selecting" : "rows"} aria-busy={searching}>
+      <InboxRows rows={rows} selecting={selection.chosen.length > 0} searching={searching}>
         {rows.map((conversation) => {
           return (
             <ConversationRow
@@ -682,7 +685,7 @@ export function InboxList({
             />
           );
         })}
-      </ul>
+      </InboxRows>
       {found !== null && imported.length > 0 && (
         <ImportedResults conversations={imported} words={words} onOpen={setEarlierId} />
       )}
@@ -701,7 +704,7 @@ export function InboxList({
         />
       )}
       {listed && hasMore && !listFailed && found === null && (
-        <button type="button" className="text-button" onClick={onMore}>
+        <button type="button" className="text-button" disabled={loadingMore} onClick={onMore}>
           {t("loadMore")}
         </button>
       )}

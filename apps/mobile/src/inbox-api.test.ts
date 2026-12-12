@@ -20,18 +20,34 @@ const answer = (body: unknown) => Response.json(body);
 
 beforeEach(() => mockedFetch.mockReset());
 
-test("the inbox follows the cursor and keeps conversations from both pages", async () => {
+test("the inbox loads one page at a time and sends the full cursor for more", async () => {
   mockedFetch
     .mockResolvedValueOnce(answer({ conversations: [conversation], hasMore: true, waiting: 5 }))
     .mockResolvedValueOnce(
       answer({ conversations: [{ ...conversation, id: "older" }], hasMore: false, waiting: 6 }),
     );
   const result = await api.conversations();
-  expect(result.conversations.map((row) => row.id)).toEqual(["conversation", "older"]);
+  expect(mockedFetch).toHaveBeenCalledTimes(1);
+  expect(result.conversations.map((row) => row.id)).toEqual(["conversation"]);
+  expect(result.hasMore).toBe(true);
+  const next = await api.conversations({ before: conversation });
+  expect(next.conversations.map((row) => row.id)).toEqual(["older"]);
   expect(result.waiting).toBe(5);
   const url = new URL(String(mockedFetch.mock.calls[1]?.[0]));
   expect(url.searchParams.get("beforeId")).toBe(conversation.id);
   expect(url.searchParams.get("beforeUpdatedAt")).toBe(conversation.updatedAt);
+});
+
+test.each([
+  ["mine", "me"],
+  ["unassigned", "none"],
+] as const)("the %s filter applies before the phone pages", async (scope, value) => {
+  mockedFetch.mockResolvedValueOnce(answer({ conversations: [], hasMore: false, waiting: 55 }));
+  const result = await api.conversations({ changesAfter: "2.7" }, scope);
+  const url = new URL(String(mockedFetch.mock.calls[0]?.[0]));
+  expect(url.searchParams.get("assignee")).toBe(value);
+  expect(url.searchParams.get("changesAfter")).toBe("2.7");
+  expect(result.waiting).toBe(55);
 });
 
 test("thread refresh applies edited messages and retains the unchanged history", async () => {

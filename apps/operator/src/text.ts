@@ -243,6 +243,9 @@ const en = {
   mobileOpenFile: "Open {name}",
   // Native harbor inbox. Keep this block together so brand-specific mobile copy is easy to review.
   mobileHarborAllChats: "All chats",
+  mobileQueueCount: " · {count} need reply",
+  mobileRecentConversations:
+    "Showing the {count} most recent conversations. Load more below to see older ones.",
   mobileHarborQueue: " · {count} need reply · longest {longest}",
   mobileHarborYou: "You",
   mobileHarborBotHandoff: "Bot handoff",

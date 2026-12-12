@@ -326,13 +326,41 @@ test("a slow response cannot fill the wrong tab", async ({ browser }) => {
   await expect(operator.getByText("No closed conversations.")).toBeVisible();
 });
 
-test("an operator can reach conversations past the first page", async ({ browser }) => {
-  await server.seedConversations(55, "paged");
+test("Load more reads just the next page and a reply moves across the boundary once", async ({
+  browser,
+}) => {
+  await server.closeConversations();
+  const older = await visitor(browser, server, "/plain", "Oldest on page two");
+  await server.seedConversations(70, "paged");
   const operator = await signedIn(browser, server, "anna@example.com");
-  await expect(row(operator, "paged message 54")).toBeVisible();
-  await expect(row(operator, "paged message 0")).toHaveCount(0);
+  await expect(row(operator, "paged message 69")).toBeVisible();
+  await expect(row(operator, "paged message 12")).toHaveCount(0);
+  const lists: URLSearchParams[] = [];
+  operator.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.endsWith("/conversations")) lists.push(url.searchParams);
+  });
+  const last = await operator.locator(".row").last().getAttribute("data-conversation");
   await operator.getByRole("button", { name: "Load more" }).click();
-  await expect(row(operator, "paged message 0")).toBeVisible();
+  await expect(row(operator, "Oldest on page two")).toBeVisible();
+  expect(lists.at(-1)?.get("beforeId")).toBe(last);
+  expect(lists.at(-1)?.get("beforeUpdatedAt")).toBeTruthy();
+  await row(operator, "paged message 12").click();
+  await expect(reply(operator)).toBeVisible();
+  const anchor = row(operator, "paged message 12");
+  const top = await anchor.evaluate((el) => el.getBoundingClientRect().top);
+  lists.length = 0;
+  await say(older, "Moved to page one");
+  await expect(operator.locator(".row").first()).toContainText("Moved to page one");
+  await expect(operator.locator(".row")).toHaveCount(71);
+  await expect(anchor).toHaveAttribute("aria-current", "true");
+  await expect(operator.locator(`[data-conversation="${last}"]`)).toHaveCount(1);
+  expect(
+    Math.abs((await anchor.evaluate((el) => el.getBoundingClientRect().top)) - top),
+  ).toBeLessThan(3);
+  expect(lists.every((query) => query.get("limit") === "50" && !query.has("beforeId"))).toBe(true);
+  await operator.context().close();
+  await older.context().close();
   await server.closeConversations();
 });
 

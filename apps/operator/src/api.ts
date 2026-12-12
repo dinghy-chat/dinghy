@@ -22,6 +22,7 @@ import type {
 } from "../../server/src/db/schema.ts";
 import type { CountKind, ImportKind, SkipReason } from "../../server/src/imports/types.ts";
 import type { OperatorNotice } from "../../server/src/live.ts";
+import { type InboxPage, type ListPosition, listQuery } from "./inbox-pages.ts";
 import { type LinkCard, type LinkPreview, sentPreview } from "./link-preview.ts";
 
 export type { CampaignDefinition, CampaignResults, CampaignSettingsView, Condition, Quote };
@@ -865,7 +866,7 @@ const early = new Map<string, { at: number; signal: AbortSignal; response: Promi
  * so the first row comes after one round trip instead of two. The inbox's first load takes it.
  */
 export function loadInboxEarly(workspaceId: string) {
-  const path = `/v1/operator/workspaces/${workspaceId}/conversations?status=open&limit=${INBOX_PAGE_SIZE}`;
+  const path = `/v1/operator/workspaces/${workspaceId}/conversations?status=open&${listQuery(INBOX_PAGE_SIZE, { changesAfter: "0" })}`;
   const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   const response = fetch(path, { cache: "no-store", signal });
   // The load that takes it sees the failure. With none, nothing must report it.
@@ -1338,48 +1339,18 @@ export function workspaceApi(workspaceId: string) {
     alerts: () => call<AlertSettings>(`${base}/alerts`),
     setAlerts: (change: { email: boolean }) =>
       call<AlertSettings>(`${base}/alerts`, { method: "PATCH", body: JSON.stringify(change) }),
-    /** Reads pages from the server's cursor until it has this many conversations. */
-    async list(
+    list(
       status: "open" | "closed",
       assignee: Assignee | null,
       labelId: string | null,
       startedByTeam: boolean,
-      limit: number,
-      cancelled: () => boolean,
+      position: ListPosition,
     ) {
-      const conversations: Conversation[] = [];
-      let waiting = 0;
-      let snoozeEndsInMs: number | null = null;
-      let openBy: OpenCounts | null = null;
-      const whose =
-        (assignee === null ? "" : `&assignee=${assignee}`) +
-        (labelId === null ? "" : `&label=${labelId}`) +
-        (startedByTeam ? "&startedBy=team" : "");
-      for (;;) {
-        const last = conversations.at(-1);
-        const before =
-          last === undefined
-            ? ""
-            : `&beforeUpdatedAt=${encodeURIComponent(last.updatedAt)}&beforeId=${last.id}`;
-        const size = Math.min(limit - conversations.length, 100);
-        const page = await call<{
-          conversations: Conversation[];
-          hasMore: boolean;
-          waiting: number;
-          snoozeEndsInMs: number | null;
-          openBy: OpenCounts;
-        }>(`${base}/conversations?status=${status}${whose}&limit=${size}${before}`);
-        conversations.push(...page.conversations);
-        // From the first page, so the count matches the rows on screen.
-        if (last === undefined) {
-          waiting = page.waiting;
-          snoozeEndsInMs = page.snoozeEndsInMs;
-          openBy = page.openBy;
-        }
-        if (!page.hasMore || conversations.length >= limit || cancelled()) {
-          return { conversations, hasMore: page.hasMore, waiting, snoozeEndsInMs, openBy };
-        }
-      }
+      const query = listQuery(INBOX_PAGE_SIZE, position);
+      if (assignee) query.set("assignee", assignee);
+      if (labelId) query.set("label", labelId);
+      if (startedByTeam) query.set("startedBy", "team");
+      return call<InboxPage<Conversation>>(`${base}/conversations?status=${status}&${query}`);
     },
     /** History in display order, or updates since a change cursor. */
     messages: (id: string, page: { changesAfter: string } | { before: string }) =>
