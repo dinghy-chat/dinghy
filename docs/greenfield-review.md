@@ -81,13 +81,20 @@ The [history query](../apps/server/src/message-history.ts) now owns paging in bo
 
 The [shared test](../apps/server/test/message-history.ts) starts from each client's first request. It interrupts the load between an edit and the updated quote, resumes, deletes the original and checks a stale generation. The [browser test](../tests/e2e/images.spec.ts) also checks a restore during an image refresh. The [phone tests](../apps/mobile/src/inbox-api.test.ts) cover a restore or a switch to an older server during a load.
 
-## Remaining work, in order
+### Time to the first alert
 
-1. **Measure time to the first alert.** A completed worker pass cannot establish delivery. Track the oldest due alert, time to claim, retries and final failures using existing local metrics. Test a slow provider and a quiet workspace beside a busy one. Batch fan-out only if it reduces end-to-end delay without changing recipients or email limits.
-2. **Separate inbox list queries as they change.** [messages.ts](../apps/server/src/messages.ts) still holds list filters, counts and display fields alongside send rules. Keep the existing [inbox page](../apps/server/src/inbox-page.ts) as the caller and preserve the query plan tests.
+The [worker](../apps/server/src/worker.ts) used to let one workspace occupy all 20 alert slots. It now reserves the last slot for another workspace when a single workspace holds the other 19. This costs one concurrent send on a single-workspace server. Two busy workspaces can still occupy all 20 slots. The change leaves recipient selection, email limits and fan-out unchanged.
+
+In the [two-workspace test](../apps/server/src/alert-latency.test.ts), I queued 24 pushes for one workspace on local Postgres. For the timing runs, I held those sends for one second after the other workspace started writing its message. The median time from that write to the push stub was 1,020 ms before the scheduling change and 16 ms after it, over three runs each. The regression test keeps the first workspace blocked until the second reaches the stub.
+
+The [alert gauges](self-hosting.md#alert-metrics) show queue age, retries, failures and the time to the first claim and successful send. Device receipt remains outside the measurement.
+
+## Remaining work
+
+**Separate inbox list queries as they change.** [messages.ts](../apps/server/src/messages.ts) still holds list filters, counts and display fields alongside send rules. Keep the existing [inbox page](../apps/server/src/inbox-page.ts) as the caller and preserve the query plan tests.
 
 ## Rollout and limits
 
-Deploy the server before new clients when mixing versions. The extra cursor on `before=end` is additive. A previous server with `changesAfter` can start at zero. Existing clients can ignore the new field. There is no migration, extra service or new setting. A rollback restores the old behavior and needs no data conversion.
+Deploy the server before new clients when mixing versions. The extra cursor on `before=end` is additive. A previous server with `changesAfter` can start at zero. Existing clients can ignore the new field. The inbox changes need no migration. Before starting the updated worker, run migrations 0140 and 0141 for the nullable first claim time and the metrics function. Existing deliveries keep their data. The worker does not infer a past claim time for a retry. The changes need no extra service or new setting.
 
 The generation tests change the feed generation in a real test database. They do not perform a full backup restore. The alert test uses a controlled store and push recipient. The tests establish ordering and recovery. They do not measure production throughput. Run the existing [capacity checks](measurements.md) before changing published limits.

@@ -6,7 +6,7 @@ import { and, desc, eq, gt, inArray } from "drizzle-orm";
 import { escapeHtml } from "../../../packages/widget/src/markdown.ts";
 import { quoteStandIn } from "../../../packages/widget/src/quote.ts";
 import { firstName } from "../../../packages/widget/src/shared.ts";
-import type { ClaimedDelivery } from "./alerts.ts";
+import type { ClaimedDelivery } from "./alert-queue.ts";
 import { alertDelivery, emailStop } from "./db/schema.ts";
 import type { Transaction } from "./db/tenant.ts";
 import { emailAddressHash } from "./identity.ts";

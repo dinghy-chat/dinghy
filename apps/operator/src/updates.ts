@@ -35,6 +35,13 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "alert-capacity",
+    date: "2026-12-12",
+    kind: "improvement",
+    title: "Get alerts while another workspace waits",
+    text: "If one workspace has a backlog of slow alerts, Dinghy now keeps room to send an alert for another workspace on the same server.",
+  },
+  {
     id: "restored-conversation-history",
     date: "2026-12-12",
     kind: "fix",

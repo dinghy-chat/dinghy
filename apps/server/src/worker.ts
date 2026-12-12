@@ -3,27 +3,29 @@ import type { Redis } from "iovalkey";
 import type { Logger } from "pino";
 import { type CloudSettings, cloudWorkerStep } from "../../../ee/server/index.ts";
 import {
-  type AlertPlan,
   type ClaimedDelivery,
   claimDeliveries,
-  fanOutOne,
   finishDelivery,
-  MAX_ATTEMPTS,
-  planDelivery,
   postponeDelivery,
-  pruneOnce,
   releaseDelivery,
   retryDelivery,
+} from "./alert-queue.ts";
+import {
+  type AlertPlan,
+  fanOutOne,
+  MAX_ATTEMPTS,
+  planDelivery,
+  pruneOnce,
   sendToOperator,
 } from "./alerts.ts";
 import { openRuns, runCampaignRuns } from "./campaign-runs.ts";
 import { endDueCampaigns } from "./campaigns.ts";
-import { workerHeartbeat } from "./db/schema.ts";
 import type { Database } from "./db/tenant.ts";
 import { type ImportRunner, runImports } from "./imports/index.ts";
 import { type Limits, NO_LIMITS } from "./limits.ts";
 import { noLive, type Signals } from "./live.ts";
 import { MAIL_CONNECTIONS, type Mailer, recipientRejected } from "./mailer.ts";
+import { recordHeartbeat } from "./metrics.ts";
 import type { NativePush } from "./native-push.ts";
 import { pruneOAuth } from "./oauth-grants.ts";
 import { expireOutbound, runDueOutbound } from "./outbound.ts";
@@ -50,21 +52,6 @@ import {
   type WebhookPolicy,
 } from "./webhooks.ts";
 import { purgeDeletedWorkspaces } from "./workspace-delete.ts";
-
-/** Records that a pass finished. Every worker instance writes the same row. */
-async function recordHeartbeat(db: Database): Promise<void> {
-  const passedAt = new Date();
-  await db
-    .insert(workerHeartbeat)
-    .values({ passedAt })
-    .onConflictDoUpdate({ target: workerHeartbeat.id, set: { passedAt } });
-}
-
-/** When any worker last finished a pass, or null if none ever did. */
-export async function lastWorkerPass(db: Database): Promise<Date | null> {
-  const [row] = await db.select({ passedAt: workerHeartbeat.passedAt }).from(workerHeartbeat);
-  return row?.passedAt ?? null;
-}
 
 export interface Worker {
   stop(): Promise<void>;
@@ -349,11 +336,14 @@ export function startWorker({
   };
 
   // A delivery holds no connection while it sends, so slots only bound the open requests.
-  const inFlight = new Set<Promise<void>>();
+  const inFlight = new Map<Promise<void>, string>();
   const startDeliveries = async () => {
     const free = IN_FLIGHT - inFlight.size;
     if (free <= 0) return false;
-    const rows = await claimDeliveries(db, free, CLAIM_MS);
+    // Claim the last slot separately so a single workspace cannot take all of them.
+    const active = free === 1 ? new Set(inFlight.values()) : null;
+    const skip = active?.size === 1 ? active.values().next().value : undefined;
+    const rows = await claimDeliveries(db, Math.max(1, free - 1), CLAIM_MS, skip);
     for (const row of rows) {
       const job: Promise<void> = deliver(row)
         .catch((err) => logger.error({ err, deliveryId: row.id }, "alert could not finish"))
@@ -361,7 +351,7 @@ export function startWorker({
           inFlight.delete(job);
           sendsIdle.wake();
         });
-      inFlight.add(job);
+      inFlight.set(job, row.workspaceId);
     }
     return rows.length > 0;
   };
@@ -552,7 +542,7 @@ export function startWorker({
       sendsIdle.wake();
       await Promise.race([
         Promise.allSettled([makingDeliveries, running, sending]).then(() =>
-          Promise.allSettled([...inFlight, ...hooksInFlight, sweepRun, importing]),
+          Promise.allSettled([...inFlight.keys(), ...hooksInFlight, sweepRun, importing]),
         ),
         delay(STOP_WAIT_MS, undefined, { ref: false }),
       ]);

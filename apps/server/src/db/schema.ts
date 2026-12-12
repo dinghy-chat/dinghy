@@ -1015,6 +1015,7 @@ export const alertDelivery = pgTable(
     channel: alertChannel("channel").notNull(),
     attempts: integer("attempts").notNull().default(0),
     nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+    firstClaimedAt: timestamp("first_claimed_at", { withTimezone: true }),
     claimedUntil: timestamp("claimed_until", { withTimezone: true }),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
     outcome: alertOutcome("outcome"),

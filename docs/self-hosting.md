@@ -439,6 +439,25 @@ If any step fails, it says so and your old data is unchanged. Fix the error and 
 
 The old version's files stay in the `postgres` volume after a success, and the script prints the command to remove them. Until you run that command, your previous `compose.yaml` still runs on them, without the messages written since the upgrade. If you go back and take new messages, the script later stops and tells you to remove the out-of-date copy before you upgrade again. Do not start the new `compose.yaml` before that, because it would run on that copy.
 
+## Alert metrics
+
+Set `METRICS_TOKEN` to enable `/metrics`. Send the token as a bearer token. The alert gauges cover the whole installation and contain no workspace or recipient identifiers.
+
+| Gauge | What it measures |
+| --- | --- |
+| `dinghy_alert_oldest_event_seconds` | Age of the oldest event waiting for the worker to select recipients |
+| `dinghy_alert_oldest_due_seconds` | Time the oldest available delivery has been due, excluding active claims and future attempts |
+| `dinghy_alert_retries_waiting` | Deliveries waiting for another attempt, including delayed retries and expired claims |
+| `dinghy_alert_retried_5m` | Deliveries that finished in the last five minutes after multiple attempts, including failures |
+| `dinghy_alert_failures_5m` | Permanent failures in the last five minutes |
+| `dinghy_alert_first_claim_p95_seconds` | 95th percentile of time from a visitor message to the first worker claim for an operator |
+| `dinghy_alert_first_sent_p95_seconds` | 95th percentile of time from a visitor message to the first successful send to an operator |
+| `dinghy_alert_messages_claimed`, `dinghy_alert_messages_sent` | Number of messages in each percentile sample |
+
+Each scrape samples visitor messages among the latest 1,000 events from the past five minutes. Each message counts once per sample, even with multiple recipients or channels. A message enters each sample only when the worker records that step. A successful send means the provider accepted the alert. It cannot confirm when a device displayed it.
+
+An empty queue reports zero seconds. A percentile with no samples reports `NaN`. If Postgres cannot supply the snapshot, all alert gauges report `NaN`.
+
 ## Keeping it running
 
 A migration runs at each start, under a lock, with a backup first if it would change an install that holds data. The Postgres major version is pinned, because a new major version needs `scripts/upgrade-postgres.sh`.
