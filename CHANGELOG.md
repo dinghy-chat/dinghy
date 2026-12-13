@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- On iPhone, a message that wraps no longer leaves an empty space at the bottom of its bubble.
+
 ## [0.80.0] - 2026-12-12
 
 ### Added

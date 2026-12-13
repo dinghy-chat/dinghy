@@ -4,12 +4,14 @@ import {
   AccessibilityInfo,
   Alert,
   Animated,
+  type LayoutChangeEvent,
   PanResponder,
   Platform,
   Pressable,
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { plainText } from "../../../packages/widget/src/markdown.ts";
@@ -27,7 +29,7 @@ import { MessageMarkdown, markdownLinks, openMarkdownLink } from "./message-mark
 import { canDeleteMessage, editAvailability, hasReceipt, type ReceiptState } from "./message-state";
 import { Sheet } from "./sheet";
 import type { Palette } from "./theme";
-import type { Rect } from "./thread-logic";
+import { BUBBLE_SHARE, fillsRow, type Rect } from "./thread-logic";
 import { conversationBackEdge } from "./thread-route";
 import type { Message, Quote, ReplyReceipts } from "./types";
 
@@ -311,9 +313,6 @@ function EditSheet({
   );
 }
 
-/** A word too long for one line of a bubble. */
-const LONG_WORD = /\S{40,}/;
-
 const replyThreshold = 64;
 const replyMax = 96;
 const backEdge = Platform.OS === "ios" ? conversationBackEdge : 24;
@@ -484,6 +483,8 @@ export function ThreadMessage({
   const [menuOpen, setMenuOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
+  const screen = useWindowDimensions();
+  const [wrappedFor, setWrappedFor] = useState<string | null>(null);
   const bubbleRef = useRef<ComponentRef<typeof View>>(null);
   if (message.kind === "closed" || message.kind === "reopened") {
     return (
@@ -496,10 +497,15 @@ export function ThreadMessage({
   const outgoing = !message.fromVisitor;
   const isNote = message.kind === "note";
   const mayReply = canReply && !message.deleted && !isNote;
-  // iOS measures a bubble that fits its text at a narrower width than it draws, and text broken
-  // inside a long word, such as a DKIM key, then leaves empty lines at the bottom. Such text fills
-  // the row anyway, so its bubble takes the row's width and is measured at its final width.
-  const unbroken = !message.deleted && LONG_WORD.test(message.body ?? "");
+  // A new text, screen width or text size can unwrap the text, so the bubble fits it again first.
+  const layoutKey = `${screen.width}|${screen.fontScale}|${message.body}`;
+  const full = !message.deleted && message.body !== null && wrappedFor === layoutKey;
+  // iOS measures a bubble that fits its text at a narrower width than it draws, and wrapped text
+  // then leaves empty lines at the bottom. A bubble as wide as its row holds wrapped text, so it
+  // takes the row's width and is measured again at that width.
+  const measure = (event: LayoutChangeEvent) => {
+    if (fillsRow(event.nativeEvent.layout.width, screen.width)) setWrappedFor(layoutKey);
+  };
   const copyable = !message.deleted && (message.kind === "text" || isNote) && Boolean(message.body);
   const links = copyable ? markdownLinks(message.body ?? "") : [];
   const availability = editAvailability(message, meId, receipts, canWrite);
@@ -573,9 +579,10 @@ export function ThreadMessage({
   );
   const bubble = isNote ? (
     <View
+      onLayout={measure}
       style={[
         messageStyles.note,
-        unbroken && messageStyles.fullBubble,
+        full && messageStyles.fullBubble,
         { backgroundColor: palette.note },
       ]}
     >
@@ -623,10 +630,11 @@ export function ThreadMessage({
     </View>
   ) : (
     <View
+      onLayout={measure}
       style={[
         messageStyles.bubble,
         outgoing ? messageStyles.out : messageStyles.in,
-        unbroken && messageStyles.fullBubble,
+        full && messageStyles.fullBubble,
         { backgroundColor: outgoing ? palette.tint : palette.wash },
       ]}
     >
@@ -688,7 +696,7 @@ export function ThreadMessage({
     <>
       <SwipeReply
         enabled={mayReply}
-        full={unbroken}
+        full={full}
         onReply={() => onReply(message)}
         outgoing={outgoing}
         palette={palette}
@@ -798,8 +806,8 @@ const messageStyles = StyleSheet.create({
   swipeWrap: { position: "relative", marginBottom: 3 },
   sideIn: { alignItems: "flex-start" },
   sideOut: { alignItems: "flex-end" },
-  swipeRow: { maxWidth: "88%" },
-  fullRow: { width: "88%" },
+  swipeRow: { maxWidth: `${BUBBLE_SHARE * 100}%` },
+  fullRow: { width: `${BUBBLE_SHARE * 100}%` },
   fullBubble: { alignSelf: "stretch" },
   swipeHint: {
     position: "absolute",

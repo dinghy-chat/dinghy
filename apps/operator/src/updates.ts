@@ -35,6 +35,13 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "mobile-bubble-space",
+    date: "2026-12-13",
+    kind: "fix",
+    title: "Read long messages on iPhone without a gap",
+    text: "In the iPhone app, a message that wraps over several lines no longer leaves an empty space at the bottom of its bubble.",
+  },
+  {
     id: "cloud-plans",
     date: "2026-12-12",
     kind: "improvement",

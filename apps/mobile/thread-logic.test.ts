@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   displayLink,
+  fillsRow,
   foundMessageIds,
   matchSavedReplies,
   menuPlacement,
@@ -93,4 +94,17 @@ test("find counts text and notes that hold the words, not deleted or status line
     message("e", "text", "Thanks"),
   ];
   expect(foundMessageIds(messages, "refund")).toEqual(["a", "b"]);
+});
+
+describe("fillsRow", () => {
+  // On a 393 pt iPhone, the widest bubble is (393 - 32) × 0.88 = 317.68 pt.
+  test("is true for a bubble as wide as its row, whose text wrapped", () => {
+    expect(fillsRow(317.68, 393)).toBe(true);
+    expect(fillsRow(317, 393)).toBe(true);
+  });
+
+  test("is false for a bubble that fits a short text", () => {
+    expect(fillsRow(180, 393)).toBe(false);
+    expect(fillsRow(317.68, 700)).toBe(false);
+  });
 });

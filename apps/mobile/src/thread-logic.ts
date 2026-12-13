@@ -119,6 +119,20 @@ export function matchSavedReplies(replies: SavedReply[], word: string): SavedRep
 /** A saved reply's words on one line, for the list. */
 export const savedReplyPreview = (reply: SavedReply) => plainText(reply.body).replace(/\s+/g, " ");
 
+/** The thread's margin on each side, in points. */
+const THREAD_MARGIN_PT = 16;
+/** A bubble's widest share of the thread. */
+export const BUBBLE_SHARE = 0.88;
+/** How far under the row's width a bubble may be and still have wrapped, in points. */
+const ROUNDING_PT = 1;
+
+/**
+ * Whether a bubble `bubblePt` wide, on a screen `screenPt` wide, is as wide as its row: a bubble
+ * fits its text, so its text wrapped.
+ */
+export const fillsRow = (bubblePt: number, screenPt: number) =>
+  bubblePt >= (screenPt - 2 * THREAD_MARGIN_PT) * BUBBLE_SHARE - ROUNDING_PT;
+
 /** A bare link as people read it: no scheme, and no slash at the end of a bare domain. */
 export function displayLink(href: string): string {
   return href.replace(/^(https?:\/\/|mailto:)/i, "").replace(/^([^/]+)\/$/, "$1");
