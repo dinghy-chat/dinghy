@@ -27,7 +27,7 @@ import { MessageMarkdown, markdownLinks, openMarkdownLink } from "./message-mark
 import { canDeleteMessage, editAvailability, hasReceipt, type ReceiptState } from "./message-state";
 import { Sheet } from "./sheet";
 import type { Palette } from "./theme";
-import type { Rect } from "./thread-logic";
+import { fillsRow, type Rect } from "./thread-logic";
 import { conversationBackEdge } from "./thread-route";
 import type { Message, Quote, ReplyReceipts } from "./types";
 
@@ -311,9 +311,6 @@ function EditSheet({
   );
 }
 
-/** A word too long for one line of a bubble. */
-const LONG_WORD = /\S{40,}/;
-
 const replyThreshold = 64;
 const replyMax = 96;
 const backEdge = Platform.OS === "ios" ? conversationBackEdge : 24;
@@ -496,10 +493,7 @@ export function ThreadMessage({
   const outgoing = !message.fromVisitor;
   const isNote = message.kind === "note";
   const mayReply = canReply && !message.deleted && !isNote;
-  // iOS measures a bubble that fits its text at a narrower width than it draws, and text broken
-  // inside a long word, such as a DKIM key, then leaves empty lines at the bottom. Such text fills
-  // the row anyway, so its bubble takes the row's width and is measured at its final width.
-  const unbroken = !message.deleted && LONG_WORD.test(message.body ?? "");
+  const full = !message.deleted && fillsRow(message.body ?? "");
   const copyable = !message.deleted && (message.kind === "text" || isNote) && Boolean(message.body);
   const links = copyable ? markdownLinks(message.body ?? "") : [];
   const availability = editAvailability(message, meId, receipts, canWrite);
@@ -575,7 +569,7 @@ export function ThreadMessage({
     <View
       style={[
         messageStyles.note,
-        unbroken && messageStyles.fullBubble,
+        full && messageStyles.fullBubble,
         { backgroundColor: palette.note },
       ]}
     >
@@ -626,7 +620,7 @@ export function ThreadMessage({
       style={[
         messageStyles.bubble,
         outgoing ? messageStyles.out : messageStyles.in,
-        unbroken && messageStyles.fullBubble,
+        full && messageStyles.fullBubble,
         { backgroundColor: outgoing ? palette.tint : palette.wash },
       ]}
     >
@@ -688,7 +682,7 @@ export function ThreadMessage({
     <>
       <SwipeReply
         enabled={mayReply}
-        full={unbroken}
+        full={full}
         onReply={() => onReply(message)}
         outgoing={outgoing}
         palette={palette}

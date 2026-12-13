@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- In the phone app, pasted text with quotes no longer shows and sends them as `&quot;`, and a long message no longer leaves an empty space at the bottom of its bubble on iPhone.
+
 ## [0.80.0] - 2026-12-12
 
 ### Added

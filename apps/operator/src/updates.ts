@@ -35,6 +35,13 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "mobile-paste-quotes",
+    date: "2026-12-13",
+    kind: "fix",
+    title: "Paste formatted replies on your phone",
+    text: "In the phone app, quotes in pasted text now stay quotes instead of turning into &quot;, and long messages no longer leave an empty space at the bottom of their bubble.",
+  },
+  {
     id: "cloud-plans",
     date: "2026-12-12",
     kind: "improvement",

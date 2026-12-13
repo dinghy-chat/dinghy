@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import {
   displayLink,
+  fillsRow,
   foundMessageIds,
   matchSavedReplies,
   menuPlacement,
@@ -93,4 +94,12 @@ test("find counts text and notes that hold the words, not deleted or status line
     message("e", "text", "Thanks"),
   ];
   expect(foundMessageIds(messages, "refund")).toEqual(["a", "b"]);
+});
+
+describe("fillsRow", () => {
+  test("is true for a line that wraps, not for short lines", () => {
+    expect(fillsRow("Thanks!\nSee you soon")).toBe(false);
+    expect(fillsRow("DNS can take up to 24h. Shipmail checks on its own.")).toBe(true);
+    expect(fillsRow(`key ${"a".repeat(40)}`)).toBe(true);
+  });
 });

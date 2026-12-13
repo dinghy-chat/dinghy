@@ -119,6 +119,16 @@ export function matchSavedReplies(replies: SavedReply[], word: string): SavedRep
 /** A saved reply's words on one line, for the list. */
 export const savedReplyPreview = (reply: SavedReply) => plainText(reply.body).replace(/\s+/g, " ");
 
+/** Characters of a line that a bubble cannot hold on one line. */
+const LONG_LINE = /[^\n]{40,}/;
+
+/**
+ * Whether a message's text wraps in its bubble. iOS measures a bubble that fits its text at a
+ * narrower width than it draws, and wrapped text then leaves empty lines at the bottom. Wrapped
+ * text fills the row anyway, so its bubble takes the row's width and is measured at that width.
+ */
+export const fillsRow = (body: string) => LONG_LINE.test(body);
+
 /** A bare link as people read it: no scheme, and no slash at the end of a bare domain. */
 export function displayLink(href: string): string {
   return href.replace(/^(https?:\/\/|mailto:)/i, "").replace(/^([^/]+)\/$/, "$1");
