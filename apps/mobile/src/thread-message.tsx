@@ -484,7 +484,7 @@ export function ThreadMessage({
   const [editOpen, setEditOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const screen = useWindowDimensions();
-  const [wrappedBody, setWrappedBody] = useState<string | null>(null);
+  const [wrappedFor, setWrappedFor] = useState<string | null>(null);
   const bubbleRef = useRef<ComponentRef<typeof View>>(null);
   if (message.kind === "closed" || message.kind === "reopened") {
     return (
@@ -497,12 +497,14 @@ export function ThreadMessage({
   const outgoing = !message.fromVisitor;
   const isNote = message.kind === "note";
   const mayReply = canReply && !message.deleted && !isNote;
-  const full = !message.deleted && wrappedBody === message.body;
+  // A new text, screen width or text size can unwrap the text, so the bubble fits it again first.
+  const layoutKey = `${screen.width}|${screen.fontScale}|${message.body}`;
+  const full = !message.deleted && message.body !== null && wrappedFor === layoutKey;
   // iOS measures a bubble that fits its text at a narrower width than it draws, and wrapped text
   // then leaves empty lines at the bottom. A bubble as wide as its row holds wrapped text, so it
   // takes the row's width and is measured again at that width.
   const measure = (event: LayoutChangeEvent) => {
-    if (fillsRow(event.nativeEvent.layout.width, screen.width)) setWrappedBody(message.body);
+    if (fillsRow(event.nativeEvent.layout.width, screen.width)) setWrappedFor(layoutKey);
   };
   const copyable = !message.deleted && (message.kind === "text" || isNote) && Boolean(message.body);
   const links = copyable ? markdownLinks(message.body ?? "") : [];
