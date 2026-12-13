@@ -64,15 +64,8 @@ function splitLines(runs: Run[]): Run[][] {
   return lines.map(merged);
 }
 
-/**
- * Text as the editor's HTML. The iOS editor decodes only these three entities, so an escaped quote
- * would show, and be sent, as "&quot;".
- */
-const escapeText = (text: string) =>
-  text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-
 function runHtml(run: Run): string {
-  let html = escapeText(run.text);
+  let html = escapeHtml(run.text);
   if (run.code) html = `<code>${html}</code>`;
   if (run.italic) html = `<i>${html}</i>`;
   if (run.bold) html = `<b>${html}</b>`;

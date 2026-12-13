@@ -10,6 +10,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from "react-native";
 import { plainText } from "../../../packages/widget/src/markdown.ts";
@@ -311,6 +312,16 @@ function EditSheet({
   );
 }
 
+/** The thread's margin on each side, and a bubble's padding on each side, in points. */
+const THREAD_MARGIN_PT = 16;
+const BUBBLE_PADDING_PT = 12;
+/** A bubble's widest share of the thread, as `swipeRow` and `fullRow` set it. */
+const BUBBLE_SHARE = 0.88;
+
+/** How wide the text of the widest bubble is on a screen `screenPt` wide. */
+const bubbleTextWidth = (screenPt: number) =>
+  (screenPt - 2 * THREAD_MARGIN_PT) * BUBBLE_SHARE - 2 * BUBBLE_PADDING_PT;
+
 const replyThreshold = 64;
 const replyMax = 96;
 const backEdge = Platform.OS === "ios" ? conversationBackEdge : 24;
@@ -481,6 +492,7 @@ export function ThreadMessage({
   const [menuOpen, setMenuOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
+  const screen = useWindowDimensions();
   const bubbleRef = useRef<ComponentRef<typeof View>>(null);
   if (message.kind === "closed" || message.kind === "reopened") {
     return (
@@ -493,7 +505,9 @@ export function ThreadMessage({
   const outgoing = !message.fromVisitor;
   const isNote = message.kind === "note";
   const mayReply = canReply && !message.deleted && !isNote;
-  const full = !message.deleted && fillsRow(message.body ?? "");
+  const full =
+    !message.deleted &&
+    fillsRow(message.body ?? "", bubbleTextWidth(screen.width), screen.fontScale);
   const copyable = !message.deleted && (message.kind === "text" || isNote) && Boolean(message.body);
   const links = copyable ? markdownLinks(message.body ?? "") : [];
   const availability = editAvailability(message, meId, receipts, canWrite);

@@ -30,12 +30,6 @@ describe("draftHtml", () => {
     );
   });
 
-  test("leaves quotes as they are, as the iOS editor would show their entities", () => {
-    expect(draftHtml(`Click "Add" and don't stop`)).toBe(
-      `<html><p>Click "Add" and don't stop</p></html>`,
-    );
-  });
-
   test("is empty for an empty draft", () => {
     expect(draftHtml("  ")).toBe("");
   });

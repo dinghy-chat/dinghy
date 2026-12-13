@@ -97,9 +97,23 @@ test("find counts text and notes that hold the words, not deleted or status line
 });
 
 describe("fillsRow", () => {
+  // An iPhone 16's bubble holds about 40 letters on a line.
+  const wraps = (body: string, fontScale = 1) => fillsRow(body, 322, fontScale);
+
   test("is true for a line that wraps, not for short lines", () => {
-    expect(fillsRow("Thanks!\nSee you soon")).toBe(false);
-    expect(fillsRow("DNS can take up to 24h. Shipmail checks on its own.")).toBe(true);
-    expect(fillsRow(`key ${"a".repeat(40)}`)).toBe(true);
+    expect(wraps("Thanks!\nSee you soon")).toBe(false);
+    expect(wraps("DNS can take up to 24h. Shipmail checks on its own.")).toBe(true);
+    expect(wraps(`key ${"a".repeat(40)}`)).toBe(true);
+  });
+
+  test("counts the words the bubble shows, not the Markdown or a link's scheme", () => {
+    expect(wraps("[Click here for help](https://example.com/help)")).toBe(false);
+    expect(wraps("See https://dinghy.chat/docs/self-hosting")).toBe(false);
+  });
+
+  test("follows the text size, the screen and wide characters", () => {
+    expect(wraps("Your domain is ready to receive mail", 1.25)).toBe(true);
+    expect(fillsRow("DNS can take up to 24h. Shipmail checks on its own.", 700, 1)).toBe(false);
+    expect(wraps("你好，我们已经收到你的邮件，会尽快回复你的问题")).toBe(true);
   });
 });

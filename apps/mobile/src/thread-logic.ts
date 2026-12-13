@@ -119,15 +119,25 @@ export function matchSavedReplies(replies: SavedReply[], word: string): SavedRep
 /** A saved reply's words on one line, for the list. */
 export const savedReplyPreview = (reply: SavedReply) => plainText(reply.body).replace(/\s+/g, " ");
 
-/** Characters of a line that a bubble cannot hold on one line. */
-const LONG_LINE = /[^\n]{40,}/;
+/** About how wide a character of a message is at the default text size, in points. */
+const CHARACTER_WIDTH_PT = 8;
+/** Characters, such as Chinese or an emoji, about twice as wide as a letter. */
+const WIDE =
+  /[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFF00-\uFF60]|\p{Extended_Pictographic}/gu;
 
 /**
- * Whether a message's text wraps in its bubble. iOS measures a bubble that fits its text at a
- * narrower width than it draws, and wrapped text then leaves empty lines at the bottom. Wrapped
- * text fills the row anyway, so its bubble takes the row's width and is measured at that width.
+ * Whether a message's text wraps in a bubble whose text is `widthPt` wide. iOS measures a bubble
+ * that fits its text at a narrower width than it draws, and wrapped text then leaves empty lines
+ * at the bottom. Wrapped text fills the row anyway, so its bubble takes the row's width and is
+ * measured at that width. Counts the words the bubble shows, not the Markdown around them.
  */
-export const fillsRow = (body: string) => LONG_LINE.test(body);
+export function fillsRow(body: string, widthPt: number, fontScale: number): boolean {
+  const fits = widthPt / (CHARACTER_WIDTH_PT * fontScale);
+  return plainText(body)
+    .replace(/https?:\/\//g, "")
+    .split("\n")
+    .some((line) => [...line].length + (line.match(WIDE)?.length ?? 0) >= fits);
+}
 
 /** A bare link as people read it: no scheme, and no slash at the end of a bare domain. */
 export function displayLink(href: string): string {
