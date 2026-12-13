@@ -4,6 +4,7 @@ import {
   AccessibilityInfo,
   Alert,
   Animated,
+  type LayoutChangeEvent,
   PanResponder,
   Platform,
   Pressable,
@@ -28,7 +29,7 @@ import { MessageMarkdown, markdownLinks, openMarkdownLink } from "./message-mark
 import { canDeleteMessage, editAvailability, hasReceipt, type ReceiptState } from "./message-state";
 import { Sheet } from "./sheet";
 import type { Palette } from "./theme";
-import { fillsRow, type Rect } from "./thread-logic";
+import { BUBBLE_SHARE, fillsRow, type Rect } from "./thread-logic";
 import { conversationBackEdge } from "./thread-route";
 import type { Message, Quote, ReplyReceipts } from "./types";
 
@@ -312,16 +313,6 @@ function EditSheet({
   );
 }
 
-/** The thread's margin on each side, and a bubble's padding on each side, in points. */
-const THREAD_MARGIN_PT = 16;
-const BUBBLE_PADDING_PT = 12;
-/** A bubble's widest share of the thread, as `swipeRow` and `fullRow` set it. */
-const BUBBLE_SHARE = 0.88;
-
-/** How wide the text of the widest bubble is on a screen `screenPt` wide. */
-const bubbleTextWidth = (screenPt: number) =>
-  (screenPt - 2 * THREAD_MARGIN_PT) * BUBBLE_SHARE - 2 * BUBBLE_PADDING_PT;
-
 const replyThreshold = 64;
 const replyMax = 96;
 const backEdge = Platform.OS === "ios" ? conversationBackEdge : 24;
@@ -493,6 +484,7 @@ export function ThreadMessage({
   const [editOpen, setEditOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const screen = useWindowDimensions();
+  const [wrappedBody, setWrappedBody] = useState<string | null>(null);
   const bubbleRef = useRef<ComponentRef<typeof View>>(null);
   if (message.kind === "closed" || message.kind === "reopened") {
     return (
@@ -505,9 +497,13 @@ export function ThreadMessage({
   const outgoing = !message.fromVisitor;
   const isNote = message.kind === "note";
   const mayReply = canReply && !message.deleted && !isNote;
-  const full =
-    !message.deleted &&
-    fillsRow(message.body ?? "", bubbleTextWidth(screen.width), screen.fontScale);
+  const full = !message.deleted && wrappedBody === message.body;
+  // iOS measures a bubble that fits its text at a narrower width than it draws, and wrapped text
+  // then leaves empty lines at the bottom. A bubble as wide as its row holds wrapped text, so it
+  // takes the row's width and is measured again at that width.
+  const measure = (event: LayoutChangeEvent) => {
+    if (fillsRow(event.nativeEvent.layout.width, screen.width)) setWrappedBody(message.body);
+  };
   const copyable = !message.deleted && (message.kind === "text" || isNote) && Boolean(message.body);
   const links = copyable ? markdownLinks(message.body ?? "") : [];
   const availability = editAvailability(message, meId, receipts, canWrite);
@@ -581,6 +577,7 @@ export function ThreadMessage({
   );
   const bubble = isNote ? (
     <View
+      onLayout={measure}
       style={[
         messageStyles.note,
         full && messageStyles.fullBubble,
@@ -631,6 +628,7 @@ export function ThreadMessage({
     </View>
   ) : (
     <View
+      onLayout={measure}
       style={[
         messageStyles.bubble,
         outgoing ? messageStyles.out : messageStyles.in,
@@ -806,8 +804,8 @@ const messageStyles = StyleSheet.create({
   swipeWrap: { position: "relative", marginBottom: 3 },
   sideIn: { alignItems: "flex-start" },
   sideOut: { alignItems: "flex-end" },
-  swipeRow: { maxWidth: "88%" },
-  fullRow: { width: "88%" },
+  swipeRow: { maxWidth: `${BUBBLE_SHARE * 100}%` },
+  fullRow: { width: `${BUBBLE_SHARE * 100}%` },
   fullBubble: { alignSelf: "stretch" },
   swipeHint: {
     position: "absolute",

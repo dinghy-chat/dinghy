@@ -97,23 +97,14 @@ test("find counts text and notes that hold the words, not deleted or status line
 });
 
 describe("fillsRow", () => {
-  // An iPhone 16's bubble holds about 40 letters on a line.
-  const wraps = (body: string, fontScale = 1) => fillsRow(body, 322, fontScale);
-
-  test("is true for a line that wraps, not for short lines", () => {
-    expect(wraps("Thanks!\nSee you soon")).toBe(false);
-    expect(wraps("DNS can take up to 24h. Shipmail checks on its own.")).toBe(true);
-    expect(wraps(`key ${"a".repeat(40)}`)).toBe(true);
+  // On a 393 pt iPhone, the widest bubble is (393 - 32) × 0.88 = 317.68 pt.
+  test("is true for a bubble as wide as its row, whose text wrapped", () => {
+    expect(fillsRow(317.68, 393)).toBe(true);
+    expect(fillsRow(317, 393)).toBe(true);
   });
 
-  test("counts the words the bubble shows, not the Markdown or a link's scheme", () => {
-    expect(wraps("[Click here for help](https://example.com/help)")).toBe(false);
-    expect(wraps("See https://dinghy.chat/docs/self-hosting")).toBe(false);
-  });
-
-  test("follows the text size, the screen and wide characters", () => {
-    expect(wraps("Your domain is ready to receive mail", 1.25)).toBe(true);
-    expect(fillsRow("DNS can take up to 24h. Shipmail checks on its own.", 700, 1)).toBe(false);
-    expect(wraps("你好，我们已经收到你的邮件，会尽快回复你的问题")).toBe(true);
+  test("is false for a bubble that fits a short text", () => {
+    expect(fillsRow(180, 393)).toBe(false);
+    expect(fillsRow(317.68, 700)).toBe(false);
   });
 });
