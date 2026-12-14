@@ -268,6 +268,8 @@ export function BottomNav({
   }, [index, onPage, position, settle, tabWidth]);
   if (page === "contacts" && keyboardVisible) return null;
   const glass = isLiquidGlassAvailable();
+  // UIKit's bar keeps its own space under the capsule, so its host sits on the screen's edge.
+  const bottomSpace = keyboardVisible ? 6 : nativeTabBarAvailable ? 0 : bottom + 6;
 
   const surface = {
     width: barWidth,
@@ -283,10 +285,7 @@ export function BottomNav({
     />
   );
   return (
-    <View
-      pointerEvents="box-none"
-      style={[dock.anchor, { paddingBottom: keyboardVisible ? 6 : bottom + 6 }]}
-    >
+    <View pointerEvents="box-none" style={[dock.anchor, { paddingBottom: bottomSpace }]}>
       {search && nativeSearchFieldAvailable && (
         <NativeSearchField query={query} onQuery={onQuery} dark={dark} width={barWidth} />
       )}

@@ -132,7 +132,6 @@ export function NativeTabBar({
         width: Math.min(window.width, width + 40),
         height: 74,
         marginTop: page === "inbox" ? 0 : -10,
-        marginBottom: -10,
       }}
     />
   );

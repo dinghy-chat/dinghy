@@ -217,6 +217,19 @@ button:disabled {
   opacity: 0.55;
   cursor: default;
 }
+/* Native controls that a browser draws without a pointer. */
+:where(
+  summary,
+  select:enabled,
+  input:is([type="checkbox"], [type="radio"], [type="range"]):enabled,
+  label:has(input:is([type="checkbox"], [type="radio"]):enabled)
+) {
+  cursor: pointer;
+}
+/* The cross that clears a search field. */
+input[type="search"]::-webkit-search-cancel-button {
+  cursor: pointer;
+}
 a {
   color: inherit;
 }

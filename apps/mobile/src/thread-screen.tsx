@@ -1201,7 +1201,9 @@ export function ThreadScreen({
           }
           ListEmptyComponent={
             loading && thread === null && !isOffline ? (
-              <ActivityIndicator accessibilityLabel={t("loading")} color={palette.sub} />
+              <View style={screenStyles.loadingLog}>
+                <ActivityIndicator accessibilityLabel={t("loading")} color={palette.sub} />
+              </View>
             ) : undefined
           }
           // The native anchor can restore the old position during the same commit as our reply.
@@ -1513,6 +1515,7 @@ const screenStyles = StyleSheet.create({
   logWrap: { flex: 1 },
   // The log is inverted, so its top padding shows under the newest message.
   log: { flexGrow: 1, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 12 },
+  loadingLog: { flex: 1, alignItems: "center", justifyContent: "center" },
   othersLink: {
     minHeight: 44,
     flexDirection: "row",
