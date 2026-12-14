@@ -35,6 +35,13 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "mobile-layout-cursors",
+    date: "2026-12-14",
+    kind: "fix",
+    title: "See more of your screen on iPhone",
+    text: "The tab bar now sits lower, and a conversation shows its loading spinner in the middle. On desktop, the cross that clears a search shows a pointer.",
+  },
+  {
     id: "mobile-bubble-space",
     date: "2026-12-13",
     kind: "fix",
