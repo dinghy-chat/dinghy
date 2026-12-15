@@ -151,6 +151,8 @@ function useJump(log: RefObject<HTMLDivElement | null>) {
 
 /** How far above the newest line the operator has scrolled before the log stops following it. */
 const AWAY_PX = 80;
+/** Sub-pixel rounding in scrollTop on scaled displays, which is not a scroll up. */
+const SCROLL_TOLERANCE_PX = 1;
 
 const stillMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -161,6 +163,7 @@ const stillMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches
  */
 function useLogScroll(
   log: RefObject<HTMLDivElement | null>,
+  body: RefObject<HTMLDivElement | null>,
   lines: Line[],
   bottom: (string | number | boolean)[],
   scrolled: { away: boolean; onAway(away: boolean): void },
@@ -171,6 +174,12 @@ function useLogScroll(
   const [missed, setMissed] = useState(false);
   const pending = lines.filter((line) => line.seq === null).length;
   const seen = useRef({ lines: lines.length, pending, last: lines.at(-1)?.id });
+  // Live scroll state between events and renders, so a resize keeps the newest line in view without
+  // undoing a scroll up or a jump whose scroll event has not arrived yet.
+  const awayNow = useRef(away);
+  const lastTop = useRef<number | null>(null);
+  const onAwayNow = useRef(onAway);
+  onAwayNow.current = onAway;
   // The line at the top of the view, and its distance below the log's top, while scrolled up.
   const anchor = useRef<{ id: string; top: number } | null>(null);
   const remember = () => {
@@ -197,10 +206,11 @@ function useLogScroll(
   useLayoutEffect(() => {
     const box = log.current;
     const kept = anchor.current;
-    if (!away || box === null || kept === null) return;
+    if (!awayNow.current || box === null || kept === null) return;
     const line = box.querySelector(`#${CSS.escape(kept.id)}`);
     if (line === null) return;
     box.scrollTop += line.getBoundingClientRect().top - box.getBoundingClientRect().top - kept.top;
+    lastTop.current = box.scrollTop;
   }, [lines]);
   // Before the paint, so the log never shows a frame above its newest line.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a new line or what is under the last one scrolls down.
@@ -209,17 +219,62 @@ function useLogScroll(
     const grew = lines.length > before.lines;
     const sent = pending > before.pending;
     seen.current = { lines: lines.length, pending, last: lines.at(-1)?.id };
-    if (!away || sent) {
-      if (log.current !== null) log.current.scrollTop = log.current.scrollHeight;
+    if (!awayNow.current || sent) {
+      const box = log.current;
+      if (box !== null) {
+        box.scrollTop = box.scrollHeight;
+        lastTop.current = box.scrollTop;
+      }
+      if (sent && awayNow.current) {
+        awayNow.current = false;
+        onAwayNow.current(false);
+        setMissed(false);
+      }
     } else if (grew && lines.at(-1)?.id !== before.last) setMissed(true);
     remember();
   }, [lines.length, pending, ...bottom]);
+  // The composer mounts after this log's first layout, and drafts, receipts, images or a resize can
+  // also shrink the log or grow its body while the operator is at the newest line.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: log, body and anchor are refs.
+  useLayoutEffect(() => {
+    const box = log.current;
+    const content = body.current;
+    if (box === null || content === null) return;
+    const follow = () => {
+      if (awayNow.current) {
+        lastTop.current = box.scrollTop;
+        return;
+      }
+      const gap = box.scrollHeight - box.scrollTop - box.clientHeight;
+      // A scroll up or a jump to a match may move scrollTop before its scroll event fires.
+      if (
+        lastTop.current !== null &&
+        lastTop.current - box.scrollTop > SCROLL_TOLERANCE_PX &&
+        gap > AWAY_PX
+      ) {
+        awayNow.current = true;
+        lastTop.current = box.scrollTop;
+        onAwayNow.current(true);
+        remember();
+        return;
+      }
+      box.scrollTop = box.scrollHeight;
+      lastTop.current = box.scrollTop;
+      remember();
+    };
+    const observer = new ResizeObserver(follow);
+    observer.observe(box);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [log, body]);
 
   const onScroll = () => {
     const box = log.current;
     if (box === null) return;
     remember();
     const far = box.scrollHeight - box.scrollTop - box.clientHeight > AWAY_PX;
+    awayNow.current = far;
+    lastTop.current = box.scrollTop;
     onAway(far);
     if (!far) setMissed(false);
   };
@@ -302,10 +357,12 @@ export function ThreadLog({
   onDiscard(id: string): void;
 }) {
   const log = useRef<HTMLDivElement>(null);
+  const body = useRef<HTMLDivElement>(null);
   const { flashId, jump } = useJump(log);
   // Before the find's own effects, so a jump to a match comes after a scroll to the newest line.
   const { onScroll, missed, toNewest } = useLogScroll(
     log,
+    body,
     lines,
     [draftCount, typingDraft !== null, botTyping !== null],
     scrolled,
@@ -412,26 +469,28 @@ export function ThreadLog({
           ref={log}
           onScroll={onScroll}
         >
-          {lines.length === 0 && <p className="empty">{t("noMessages")}</p>}
-          {lines.map((line, index) => (
-            <Fragment key={line.id}>
-              {index === staleAt && olderDrafts.node}
-              {line.createdAt !== undefined && dayOf(line) !== dayOf(lines[index - 1]) && (
-                <div className="day">{dayLabel(line.createdAt)}</div>
-              )}
-              {isStatusLine(line) ? (
-                <StatusNote line={line} meId={who.meId} />
-              ) : line.handoff !== null && !line.deleted ? (
-                <HandoffNote line={line} meId={who.meId} members={members} />
-              ) : (
-                renderLine(line, index)
-              )}
-            </Fragment>
-          ))}
-          {staleAt < 0 && olderDrafts.node}
-          {typingDraft !== null && <TypingDraft draft={typingDraft} />}
-          {drafts}
-          {botTyping !== null && <BotTyping name={botTyping} />}
+          <div className="log-body" ref={body}>
+            {lines.length === 0 && <p className="empty">{t("noMessages")}</p>}
+            {lines.map((line, index) => (
+              <Fragment key={line.id}>
+                {index === staleAt && olderDrafts.node}
+                {line.createdAt !== undefined && dayOf(line) !== dayOf(lines[index - 1]) && (
+                  <div className="day">{dayLabel(line.createdAt)}</div>
+                )}
+                {isStatusLine(line) ? (
+                  <StatusNote line={line} meId={who.meId} />
+                ) : line.handoff !== null && !line.deleted ? (
+                  <HandoffNote line={line} meId={who.meId} members={members} />
+                ) : (
+                  renderLine(line, index)
+                )}
+              </Fragment>
+            ))}
+            {staleAt < 0 && olderDrafts.node}
+            {typingDraft !== null && <TypingDraft draft={typingDraft} />}
+            {drafts}
+            {botTyping !== null && <BotTyping name={botTyping} />}
+          </div>
         </div>
         {scrolled.away && (
           <button

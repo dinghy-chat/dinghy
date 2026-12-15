@@ -3371,16 +3371,20 @@ img.ws-tile {
   background: var(--blue);
 }
 .log {
-  display: flex;
   flex: 1;
-  flex-direction: column;
-  gap: 6px;
   min-height: 0;
-  padding: 24px 28px;
   overflow-y: auto;
   scrollbar-gutter: stable;
   /* The log keeps the reader's place itself, the same in every browser: Safari has no anchoring. */
   overflow-anchor: none;
+}
+/* Holds the lines at their natural height so ResizeObserver sees growth inside the log. */
+.log-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 100%;
+  padding: 24px 28px;
 }
 /* Laid out, so it can scroll to the newest line, but not painted until the newest page is in. */
 .log.loading {
@@ -6557,7 +6561,7 @@ button.quote:hover {
   .replying {
     padding-inline: 14px;
   }
-  .log {
+  .log-body {
     padding: 16px 14px;
   }
   .msg,

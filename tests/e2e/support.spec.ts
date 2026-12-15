@@ -212,6 +212,42 @@ test("scrolled up, the log stays put and an arrow goes back to the newest messag
   }
 });
 
+test("opening a conversation shows the bottom of the newest message and its receipt", async ({
+  browser,
+}) => {
+  await visitor(browser, server, "/pricing", "A long question");
+  for (let reply = 1; reply <= 20; reply++) await server.reply(`Answer part ${reply}`);
+  const owner = await signedIn(browser, server, "owner@example.com");
+  await owner.locator(".row", { hasText: "Answer part 20" }).click();
+  const log = owner.locator(".log");
+  const receipt = owner.locator(".log .receipt").last();
+  await expect(receipt).toBeVisible();
+  const gap = () => log.evaluate((box) => box.scrollHeight - box.scrollTop - box.clientHeight);
+  // The composer mounts after the log's first layout, so the log must still land at the very bottom.
+  await expect.poll(gap).toBeLessThanOrEqual(1);
+  const receiptBelowLog = await receipt.evaluate((line) => {
+    const box = line.closest(".log");
+    return box === null
+      ? Infinity
+      : line.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
+  });
+  expect(receiptBelowLog).toBeLessThanOrEqual(0);
+  // Typing a multi-line reply shrinks the log without cropping the newest message.
+  const reply = owner.getByRole("textbox", { name: "Your reply" });
+  await reply.click();
+  for (const line of ["Line one", "Line two", "Line three", "Line four"]) {
+    await owner.keyboard.type(line);
+    await owner.keyboard.press("Shift+Enter");
+  }
+  await expect.poll(gap).toBeLessThanOrEqual(1);
+  // Scrolled up, growing the composer keeps the reader's place.
+  await log.evaluate((box) => box.scrollTo({ top: 0 }));
+  await expect(owner.getByRole("button", { name: "Go to the newest message" })).toBeVisible();
+  await owner.keyboard.type("Line five");
+  await owner.keyboard.press("Shift+Enter");
+  await expect.poll(() => log.evaluate((box) => box.scrollTop)).toBe(0);
+});
+
 test("a search result in a long conversation opens on its newest match", async ({ browser }) => {
   const customer = await visitor(browser, server, "/pricing", "Where is my parcel 9921?");
   // More than one page of messages, which the thread loads newest first.
