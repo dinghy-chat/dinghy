@@ -35,6 +35,14 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "conversation-open-bottom",
+    date: "2026-12-15",
+    kind: "fix",
+    title: "See the full newest message when opening a conversation",
+    text: "Opening a conversation now scrolls all the way to the bottom of the newest message and its receipt, and keeps them in view as the reply box grows.",
+    opens: { view: "inbox" },
+  },
+  {
     id: "mobile-layout-cursors",
     date: "2026-12-14",
     kind: "fix",

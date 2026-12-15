@@ -10,6 +10,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - On iPhone, the tab bar sits close to the bottom of the screen, with less empty space under it.
 - In the iPhone and Android apps, the loading indicator of a conversation is in the middle of the log, not above the reply box.
 - On desktop, the cross that clears a search, and other controls that the browser draws itself, show a pointer.
+- Opening a conversation scrolls all the way to the bottom of the newest message and its receipt, and stays there as the reply box or message content grows.
 
 ## [0.80.0] - 2026-12-12
 
