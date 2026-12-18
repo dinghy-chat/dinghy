@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Security
+
+- The Dinghy image now uses Debian Slim on AMD64 and ARM64. The database stays on PostgreSQL 18. This release includes the changes from 0.81.0 and 0.81.1, whose images did not pass the release checks.
+
 ## [0.81.1] - 2026-12-18
 
 ### Security

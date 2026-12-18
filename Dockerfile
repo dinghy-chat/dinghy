@@ -1,16 +1,19 @@
 # One image for every role. `web`, `worker` and `all` choose the process, and `chat ...` runs a command.
-# Alpine, because pg_dump must match the Postgres major version, and Alpine packages it directly.
 
-FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS install
+FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS manifests
 WORKDIR /repo
 COPY package.json bun.lock ./
 COPY apps/server/package.json apps/server/
 COPY apps/operator/package.json apps/operator/
 COPY packages/widget/package.json packages/widget/
 COPY ee/package.json ee/
+
+FROM manifests AS install
 RUN bun install --frozen-lockfile --ignore-scripts
 
-FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS bundles
+FROM node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS node-base
+
+FROM node-base AS bundles
 WORKDIR /repo
 COPY --from=install /repo ./
 # Only what the two bundles import, so a server-only change does not build them again.
@@ -28,35 +31,37 @@ RUN node --input-type=module -e " \
 # DB-IP's IP to Country Lite (CC BY 4.0, no account), for the live view's countries. This month's file
 # comes out during the month, so the previous month's is the fallback. Without either, the image
 # still builds, and countries are unknown.
-FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS geo
+FROM node-base AS geo
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates wget
 RUN mkdir /geo \
-  && for month in "$(date -u +%Y-%m)" "$(date -u -d "@$(( $(date -u +%s) - 32 * 86400 ))" +%Y-%m)"; do \
-       wget -q -O /geo/country.mmdb.gz "https://download.db-ip.com/free/dbip-country-lite-$month.mmdb.gz" \
+  && current="$(date -u +%Y-%m)" \
+  && for month in "$current" "$(date -u -d "$current-01 -1 day" +%Y-%m)"; do \
+       timeout 60s wget -q --tries=1 -O /geo/country.mmdb.gz "https://download.db-ip.com/free/dbip-country-lite-$month.mmdb.gz" \
          && gunzip /geo/country.mmdb.gz && mv /geo/country.mmdb /geo/dbip-country-lite.mmdb && break; \
        rm -f /geo/country.mmdb.gz /geo/country.mmdb; \
      done; \
   ls /geo/dbip-country-lite.mmdb || echo "No DB-IP database: countries stay unknown."
 
-FROM oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b AS production
-WORKDIR /repo
-COPY package.json bun.lock ./
-COPY apps/server/package.json apps/server/
-COPY apps/operator/package.json apps/operator/
-COPY packages/widget/package.json packages/widget/
-COPY ee/package.json ee/
+FROM manifests AS production
 # sharp's native parts come as packages for this architecture, so install scripts stay off.
 # Hoisted, because the default store keeps every package in the lockfile. No peers, because the auth
 # library lists build and test tools as optional peers, and Bun would install them.
 RUN bun install --frozen-lockfile --production --ignore-scripts --linker=hoisted --omit=peer \
   && mkdir -p apps/server/node_modules ee/node_modules
 
-FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f
-# The major version in compose.yaml. pg_restore refuses a newer server, and the install check compares them.
+FROM node-base
+# Match the Postgres major version in compose.yaml. Debian's client-common supplies the
+# signing key for the PostgreSQL repository, which packages this version for both architectures.
+RUN apt-get update \
+  && apt-get upgrade -y --no-install-recommends \
+  && apt-get install -y --no-install-recommends ca-certificates postgresql-client-common \
+  && echo 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt trixie-pgdg main' > /etc/apt/sources.list.d/pgdg.list \
+  && apt-get update \
+  && apt-get install -y --no-install-recommends postgresql-client-18 \
+  && rm -rf /var/lib/apt/lists/*
+
 # The server never uses npm or corepack, and the image scan finds their bundled packages.
-# The upgrade takes Alpine's security fixes that the pinned base image does not have yet.
 RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
-  && apk upgrade --no-cache \
-  && apk add --no-cache postgresql18-client \
   && mkdir -p /data/images /data/backups \
   && chown -R node:node /data \
   && printf '#!/bin/sh\nexec node /app/apps/server/src/cli.ts "$@"\n' > /usr/local/bin/chat \

@@ -377,8 +377,6 @@ What a decision on Bun needs:
 
 - `Bun.serve({ fetch: app.fetch, idleTimeout: 0 })` in place of `@hono/node-server`, which is what
   the plan asked to measure. Bun's default idle timeout would close a stream before its heartbeat.
-- The image's base: the Dockerfile uses Alpine, where `sharp` loads other binaries than on the
-  Debian image of this trial.
 - Every role of the one image: `web`, `worker`, `all`, `chat` and `cli.ts`, as the image cannot
   run one role on Node and another on Bun.
 - A check of `sharp`, `pg`, `iovalkey`, `better-auth`, `web-push` and `nodemailer`. No load script
