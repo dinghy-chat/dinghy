@@ -115,6 +115,15 @@ export function draftHtml(markdown: string): string {
   return `<html>${html.join("")}</html>`;
 }
 
+/** Keep the source if the rich field would rewrite it, e.g. a list starting at 5. */
+export function editableHtml(markdown: string): string | null {
+  // Android normalizes whitespace while loading HTML, including indentation in fenced code.
+  if (/^ | {2}|\t/m.test(markdown) || markdown.split("\n").some((line) => FENCE.test(line)))
+    return null;
+  const html = draftHtml(markdown);
+  return draftMarkdown(html).markdown === markdown ? html : null;
+}
+
 // The editor's HTML to Markdown
 
 const ENTITIES: Record<string, string> = {

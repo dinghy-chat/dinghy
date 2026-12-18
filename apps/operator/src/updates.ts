@@ -35,6 +35,13 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "mobile-edit-and-visitor-details",
+    date: "2026-12-18",
+    kind: "improvement",
+    title: "Edit messages without losing your draft on mobile",
+    text: "Press and hold a message, then tap Edit. Your draft comes back when you save or cancel. Tap the visitor’s name to copy individual details or share the full page.",
+  },
+  {
     id: "conversation-open-bottom",
     date: "2026-12-15",
     kind: "fix",

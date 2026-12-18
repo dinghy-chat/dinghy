@@ -4,8 +4,14 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- On mobile, edit messages and private notes in the conversation without losing a draft. Tap a visitor detail to copy it, or share the full page as text.
+- On mobile, search and reply controls move with the keyboard. Copy link moved out of the message menu. It remains in the conversation menu.
+
 ### Fixed
 
+- On mobile, inline code wraps without a shaded gap. Message info has dividers only between rows, and the visitor header uses one continuous sky.
 - On iPhone, a message that wraps no longer leaves an empty space at the bottom of its bubble.
 - On iPhone, the tab bar sits close to the bottom of the screen, with less empty space under it.
 - In the iPhone and Android apps, the loading indicator of a conversation is in the middle of the log, not above the reply box.

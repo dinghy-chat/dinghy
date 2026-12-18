@@ -4,7 +4,6 @@ import {
   AccessibilityInfo,
   ActivityIndicator,
   Alert,
-  AppState,
   BackHandler,
   FlatList,
   Keyboard,
@@ -14,251 +13,37 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  useColorScheme,
   View,
 } from "react-native";
 import type { EnrichedTextInputInstance } from "react-native-enriched-html";
 import type { LinkPreview } from "../../operator/src/link-preview.ts";
 import { plural, t } from "../../operator/src/text.ts";
-import { Harbor } from "../Harbor";
 import type { PendingReply, ReplyDraft } from "../outbox";
 import { AnchoredMenu, type MenuItem } from "./anchored-menu";
 import type { DinghyApi } from "./api";
 import { Avatar, readableError, SheetCloseButton, visitorName } from "./common";
 import { ThreadComposer } from "./composer-tools";
 import { ConversationList, otherConversations } from "./contact-view";
+import { ControlEntrance } from "./control-entrance";
+import { EditComposer } from "./edit-composer";
 import { fonts } from "./fonts";
 import { Icon } from "./icon";
 import { MessageIcon } from "./message-icon";
 import { MessageMarkdown } from "./message-markdown";
 import { shownReceipts } from "./message-state";
 import { Sheet } from "./sheet";
-import { day as dayTheme, night as nightTheme, type Palette } from "./theme";
+import type { Palette } from "./theme";
 import { FindBar, type Finding, NewestArrow, useNewestArrow, useThreadFind } from "./thread-find";
 import { type Rect, visitorContext } from "./thread-logic";
 import { MessageQuote, ThreadMessage } from "./thread-message";
 import type { Conversation, Member, Message, Thread, Workspace } from "./types";
+import { useReduceMotion } from "./use-reduce-motion";
+import { VisitorDetails } from "./visitor-sheet";
 
 /** How close to the newest message, in points, still follows a new message. */
 const NEWEST_SLACK = 80;
 /** How many times the find tries again to scroll to a row the list had not measured. */
 const SHOW_TRIES = 3;
-
-function SheetTools({ onClose, palette }: { onClose(): void; palette: Palette }) {
-  return (
-    <View style={screenStyles.sheetTools}>
-      <SheetCloseButton label={t("mobileDismiss")} onPress={onClose} palette={palette} />
-    </View>
-  );
-}
-
-function VisitorDetailsSheet({
-  bottomInset,
-  conversation,
-  detail,
-  failure,
-  isNight,
-  meId,
-  members,
-  name,
-  onClose,
-  onOpenConversation,
-  onRetry,
-  palette,
-  visible,
-}: {
-  bottomInset: number;
-  conversation: Conversation;
-  detail: ContactDetail | null;
-  failure: string | null;
-  isNight: boolean;
-  meId: string;
-  members: Member[];
-  name: string;
-  onClose(): void;
-  onOpenConversation(conversationId: string): void;
-  onRetry(): void;
-  palette: Palette;
-  visible: boolean;
-}) {
-  const visitorId = conversation.visitor.id;
-  if (!visible) return null;
-  const assignee = members.find((member) => member.id === conversation.assigneeOperatorId);
-  const assignment = conversation.assigneeOperatorId
-    ? conversation.assigneeOperatorId === meId
-      ? t("mobileAssigned")
-      : assignee
-        ? t("mobileAssignedTo", { name: assignee.name })
-        : t("mobileAssignedOther")
-    : t("unassigned");
-  const formatDate = (date?: string | null) =>
-    date
-      ? new Date(date).toLocaleDateString(undefined, {
-          year: "numeric",
-          month: "short",
-          day: "numeric",
-        })
-      : null;
-  const facts = [
-    [t("colCompany"), detail?.company],
-    [t("countryLabel"), detail?.country],
-    [t("businessHoursZone"), detail?.timeZone],
-    [t("deviceLabel"), detail?.device],
-    [t("contactFirstSeen"), formatDate(detail?.createdAt)],
-    [t("sortLastSeen"), formatDate(detail?.lastSeenAt)],
-    [t("mobileLastPage"), detail?.lastPage],
-    [t("contactConversations"), detail?.conversationCount.toString()],
-    [t("mobileConversationStatus"), conversation.status === "open" ? t("open") : t("closed")],
-    [t("mobileConversationAssignment"), assignment],
-  ].filter((fact): fact is [string, string] => Boolean(fact[1]));
-  const attributes = Object.entries(detail?.attributes ?? {}).filter(
-    ([key, value]) =>
-      key !== "company" &&
-      key !== "avatarPath" &&
-      ["string", "number", "boolean"].includes(typeof value),
-  );
-  return (
-    <Sheet
-      bottomInset={bottomInset}
-      fullBleed
-      onClose={onClose}
-      palette={palette}
-      visible={visible}
-    >
-      {/* The scene's plain sky continues under the grabber, so the picture is not stretched. */}
-      <View
-        style={[
-          screenStyles.visitorSky,
-          { backgroundColor: (isNight ? nightTheme : dayTheme).analyticsSky },
-        ]}
-      >
-        <View style={screenStyles.visitorHarbor}>
-          <Harbor night={isNight} />
-        </View>
-        <SheetTools onClose={onClose} palette={palette} />
-      </View>
-      <View style={screenStyles.visitorTop}>
-        <View style={[screenStyles.visitorPortrait, { borderColor: palette.paper }]}>
-          <Avatar
-            name={name}
-            picture={conversation.visitor.pictureUrl}
-            size={53}
-            palette={palette}
-          />
-        </View>
-        <Text
-          numberOfLines={2}
-          style={[screenStyles.detailsName, { color: palette.ink, fontFamily: fonts.display }]}
-        >
-          {name}
-        </Text>
-        <Text
-          selectable
-          style={[screenStyles.detailsEmail, { color: palette.sub, fontFamily: fonts.body }]}
-        >
-          {conversation.visitor.email || t("mobileNoEmail")}
-        </Text>
-      </View>
-      <ScrollView style={screenStyles.sheetScroll}>
-        <View style={screenStyles.facts}>
-          {facts.map(([label, value]) => (
-            <View key={label} style={[screenStyles.factRow, { borderTopColor: palette.line }]}>
-              <Text
-                style={[screenStyles.factLabel, { color: palette.sub, fontFamily: fonts.body }]}
-              >
-                {label}
-              </Text>
-              <Text
-                selectable={label === t("mobileLastPage")}
-                style={[screenStyles.factValue, { color: palette.ink, fontFamily: fonts.medium }]}
-              >
-                {value}
-              </Text>
-            </View>
-          ))}
-        </View>
-        {detail && (
-          <OtherConversations
-            detail={detail}
-            currentId={conversation.id}
-            onOpen={onOpenConversation}
-            palette={palette}
-          />
-        )}
-        {detail?.note && (
-          <View style={[screenStyles.contactNote, { backgroundColor: palette.note }]}>
-            <Text style={{ fontFamily: fonts.semibold, color: palette.noteInk }}>
-              {t("mobilePrivateNote")}
-            </Text>
-            <Text selectable style={{ fontFamily: fonts.body, color: palette.noteInk }}>
-              {detail.note}
-            </Text>
-          </View>
-        )}
-        {attributes.length > 0 && (
-          <View style={screenStyles.facts}>
-            <Text style={[screenStyles.sectionLabel, { color: palette.ink }]}>
-              {t("contactDataAttributes")}
-            </Text>
-            {attributes.map(([key, value]) => (
-              <View key={key} style={[screenStyles.factRow, { borderTopColor: palette.line }]}>
-                <Text style={[screenStyles.factLabel, { color: palette.sub }]}>{key}</Text>
-                <Text selectable style={[screenStyles.factValue, { color: palette.ink }]}>
-                  {String(value)}
-                </Text>
-              </View>
-            ))}
-          </View>
-        )}
-        {!detail && visitorId !== "" && (
-          <View style={screenStyles.contactFeedback}>
-            <Text accessibilityLiveRegion="polite" style={{ color: palette.sub }}>
-              {failure ?? t("loading")}
-            </Text>
-            {failure && (
-              <Pressable
-                accessibilityRole="button"
-                onPress={onRetry}
-                style={{ minHeight: 44, justifyContent: "center" }}
-              >
-                <Text style={{ color: palette.blue }}>{t("mobileRetry")}</Text>
-              </Pressable>
-            )}
-          </View>
-        )}
-        <View style={screenStyles.detailsBottomSpace} />
-      </ScrollView>
-    </Sheet>
-  );
-}
-
-/** The visitor's other conversations, and those of other visitors with their email. */
-function OtherConversations({
-  currentId,
-  detail,
-  onOpen,
-  palette,
-}: {
-  currentId: string;
-  detail: ContactDetail;
-  onOpen(conversationId: string): void;
-  palette: Palette;
-}) {
-  const others = otherConversations(detail, currentId);
-  if (others.length === 0) return null;
-  return (
-    <View style={screenStyles.facts}>
-      <Text style={[screenStyles.sectionLabel, { color: palette.ink }]}>
-        {plural(others.length, "contactOtherConversationsOne", "contactOtherConversationsMany")}
-      </Text>
-      <ConversationList
-        conversations={others}
-        onOpen={(other) => onOpen(other.id)}
-        palette={palette}
-      />
-    </View>
-  );
-}
 
 /** At the top of the log: the visitor's other conversations, which open in a sheet. */
 function OtherConversationsLink({
@@ -634,6 +419,7 @@ type ContactDetail = Awaited<ReturnType<DinghyApi["contact"]>>;
 const wash16 = (hex: string) => (/^#[0-9a-f]{6}$/i.test(hex) ? `${hex}29` : hex);
 
 export function ThreadScreen({
+  keyboardVisible,
   api,
   conversation,
   thread,
@@ -658,6 +444,7 @@ export function ThreadScreen({
   onAssign,
   onOpenConversation,
   onStatus,
+  onEditingChange,
   find,
 }: {
   api: DinghyApi;
@@ -688,35 +475,16 @@ export function ThreadScreen({
   onAssign(): Promise<void>;
   onOpenConversation(conversationId: string): void;
   onStatus(): Promise<void>;
+  onEditingChange(editing: boolean): void;
+  keyboardVisible: boolean;
   /**
    * The inbox search's words, when it found this conversation by its messages. Each opening from
    * the search is a new object, so the find bar opens again after the operator closed it.
    */
   find: { words: string } | null;
 }) {
-  const isNight = useColorScheme() === "dark";
-  const [keyboardVisible, setKeyboardVisible] = useState(Keyboard.isVisible());
-  useEffect(() => {
-    // iOS can skip the "will" events when the app goes to the background and back, so the "did"
-    // events and the return to the app read the keyboard state again.
-    const sync = () => setKeyboardVisible(Keyboard.isVisible());
-    const subscriptions = [
-      Keyboard.addListener(Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow", () =>
-        setKeyboardVisible(true),
-      ),
-      Keyboard.addListener(Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide", () =>
-        setKeyboardVisible(false),
-      ),
-      Keyboard.addListener("keyboardDidShow", sync),
-      Keyboard.addListener("keyboardDidHide", sync),
-      AppState.addEventListener("change", (state) => {
-        if (state === "active") sync();
-      }),
-    ];
-    return () => {
-      for (const subscription of subscriptions) subscription.remove();
-    };
-  }, []);
+  const reduceMotion = useReduceMotion();
+  const cancelEdit = useRef<((afterClose?: () => void) => void) | null>(null);
   useEffect(() => {
     if (Platform.OS !== "android") return;
     const back = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -724,11 +492,19 @@ export function ThreadScreen({
         Keyboard.dismiss();
         return true;
       }
-      onBack();
+      if (cancelEdit.current) cancelEdit.current();
+      else onBack();
       return true;
     });
     return () => back.remove();
   }, [keyboardVisible, onBack]);
+  const [editing, setEditing] = useState<Message | null>(null);
+  const isEditing = editing !== null;
+  useEffect(() => {
+    if (!isEditing) return;
+    onEditingChange(true);
+    return () => onEditingChange(false);
+  }, [isEditing, onEditingChange]);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [othersOpen, setOthersOpen] = useState(false);
   const [handoffOpen, setHandoffOpen] = useState(false);
@@ -739,7 +515,7 @@ export function ThreadScreen({
   const [assignBusy, setAssignBusy] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<Rect | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [contact, setContact] = useState<ContactDetail | null>(null);
+  const [loadedContact, setContact] = useState<ContactDetail | null>(null);
   const [contactFailure, setContactFailure] = useState<string | null>(null);
   const [contactRequest, setContactRequest] = useState(0);
   const [now, setNow] = useState(() => new Date());
@@ -749,8 +525,14 @@ export function ThreadScreen({
   const [followClientId, setFollowClientId] = useState<string>();
   const current = thread?.conversation ?? conversation;
   const isClosed = current.status === "closed";
+  const hideComposer = isClosed || isEditing;
+  useEffect(() => {
+    // On Android, blurring the reply field hides the keyboard for the edit field too.
+    if (isClosed && !isEditing) input.current?.blur();
+  }, [isClosed, isEditing]);
   const name = visitorName(current);
   const visitorId = current.visitor.id;
+  const contact = loadedContact?.id === visitorId ? loadedContact : null;
   const owner = current.assigneeOperatorId;
   const assignee = members.find((member) => member.id === owner);
   const messages = thread?.messages ?? [];
@@ -780,6 +562,7 @@ export function ThreadScreen({
   }, [find]);
   // The message the find scrolls to. A row the list has not measured yet takes a few tries, and
   // each try finds the message again, as a new message moves every row.
+  const centerEdit = useRef<string | null>(null);
   const showing = useRef<{ id: string; tries: number } | null>(null);
   const rowsNow = useRef(rows);
   rowsNow.current = rows;
@@ -787,7 +570,7 @@ export function ThreadScreen({
     const index = rowsNow.current.findIndex((row) => !isPending(row) && row.id === id);
     if (index < 0) return;
     showing.current = { id, tries: 0 };
-    list.current?.scrollToIndex({ index, viewPosition: 0.5, animated });
+    list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: animated && !reduceMotion });
   };
   const found = useThreadFind(finding, messages, thread !== null && !loading, showMessage);
   const foundIds = useMemo(() => new Set(found.ids), [found.ids]);
@@ -834,9 +617,13 @@ export function ThreadScreen({
 
   const otherCount = contact === null ? 0 : otherConversations(contact, current.id).length;
   const openOther = (conversationId: string) => {
-    setOthersOpen(false);
-    setDetailsOpen(false);
-    onOpenConversation(conversationId);
+    const open = () => {
+      setOthersOpen(false);
+      setDetailsOpen(false);
+      onOpenConversation(conversationId);
+    };
+    if (cancelEdit.current) cancelEdit.current(open);
+    else open();
   };
 
   const { place, time } = visitorContext(contact?.country ?? null, contact?.timeZone ?? null, now);
@@ -932,7 +719,9 @@ export function ThreadScreen({
     {
       label: t("findLabel"),
       icon: (color: string) => <Icon color={color} name="search" size={19} />,
-      run: () => setFinding((current) => current ?? { query: "", opening: {}, focus: true }),
+      run: () => {
+        setFinding((current) => current ?? { query: "", opening: {}, focus: true });
+      },
     },
     ...(!isClosed && owner !== meId
       ? [
@@ -1001,7 +790,10 @@ export function ThreadScreen({
           <Pressable
             accessibilityLabel={t("back")}
             accessibilityRole="button"
-            onPress={onBack}
+            onPress={() => {
+              if (cancelEdit.current) cancelEdit.current();
+              else onBack();
+            }}
             style={({ pressed }) => [screenStyles.back, { opacity: pressed ? 0.5 : 1 }]}
           >
             <Icon
@@ -1154,20 +946,30 @@ export function ThreadScreen({
       </View>
 
       {finding !== null && (
-        <FindBar
-          finding={finding}
-          found={found}
-          onClose={() => setFinding(null)}
-          onQuery={(query) => setFinding({ ...finding, query })}
-          palette={palette}
-        />
+        <ControlEntrance reduceMotion={reduceMotion}>
+          <FindBar
+            finding={finding}
+            found={found}
+            onClose={() => setFinding(null)}
+            onQuery={(query) => setFinding({ ...finding, query })}
+            palette={palette}
+          />
+        </ControlEntrance>
       )}
       <View style={screenStyles.logWrap}>
         <FlatList
           ref={list}
+          onLayout={() => {
+            if (!editing || centerEdit.current !== editing.id) return;
+            showMessage(editing.id, false);
+            if (keyboardVisible) centerEdit.current = null;
+          }}
           data={rows}
           inverted
           onScroll={newestArrow.onScroll}
+          onScrollBeginDrag={() => {
+            centerEdit.current = null;
+          }}
           scrollEventThrottle={100}
           // A row the list has not measured yet: go near it, then to it once it is drawn.
           onScrollToIndexFailed={({ index, averageItemLength }) => {
@@ -1260,8 +1062,8 @@ export function ThreadScreen({
                 <ThreadMessage
                   api={api}
                   bottomInset={bottomInset}
-                  canReply={!isClosed && canWrite}
-                  canWrite={canWrite}
+                  canReply={!editing && !isClosed && canWrite}
+                  canWrite={!editing && canWrite}
                   conversationId={current.id}
                   mayDeleteAnyone={mayDeleteAnyone}
                   meId={meId}
@@ -1269,6 +1071,11 @@ export function ThreadScreen({
                   meta={messageMeta(messages, index, meId)}
                   onAttachmentError={onReload}
                   onChanged={onReload}
+                  onEdit={(message) => {
+                    input.current?.blur();
+                    centerEdit.current = message.id;
+                    setEditing(message);
+                  }}
                   onError={onError}
                   onReply={replyTo}
                   palette={palette}
@@ -1284,13 +1091,31 @@ export function ThreadScreen({
         {newestArrow.away && (
           <NewestArrow
             missed={newestArrow.missed}
-            onPress={() => list.current?.scrollToOffset({ offset: 0, animated: true })}
+            onPress={() => list.current?.scrollToOffset({ offset: 0, animated: !reduceMotion })}
             palette={palette}
           />
         )}
       </View>
 
-      {isClosed ? (
+      {editing && (
+        <ControlEntrance reduceMotion={reduceMotion}>
+          <EditComposer
+            ref={cancelEdit}
+            api={api}
+            bottomInset={keyboardVisible ? 6 : Math.max(bottomInset, 8)}
+            original={editing}
+            current={messages.find((message) => message.id === editing.id)}
+            receipts={thread?.receipts ?? null}
+            meId={meId}
+            canWrite={canWrite}
+            palette={palette}
+            onChanged={onReload}
+            onClose={() => setEditing(null)}
+            onError={onError}
+          />
+        </ControlEntrance>
+      )}
+      {isClosed && !editing && (
         <Pressable
           accessibilityRole="button"
           onPress={confirmStatus}
@@ -1309,12 +1134,21 @@ export function ThreadScreen({
             {t("mobileReopenReply")}
           </Text>
         </Pressable>
-      ) : (
+      )}
+      {/* display:none recycles the native editor on iOS, leaving a blank field with a sendable draft. */}
+      <View
+        collapsable={false}
+        pointerEvents={hideComposer ? "none" : "auto"}
+        accessibilityElementsHidden={hideComposer}
+        importantForAccessibility={hideComposer ? "no-hide-descendants" : "auto"}
+        style={hideComposer && screenStyles.hiddenComposer}
+      >
         <ThreadComposer
           api={api}
           bottomInset={bottomInset}
           conversationId={current.id}
           initialDraft={initialDraft}
+          isClosed={isClosed}
           isOffline={isOffline}
           inputRef={input}
           keyboardVisible={keyboardVisible}
@@ -1336,7 +1170,7 @@ export function ThreadScreen({
           palette={palette}
           replyingTo={replyingTo}
         />
-      )}
+      </View>
       <AnchoredMenu
         anchor={menuAnchor}
         items={menuItems}
@@ -1346,21 +1180,26 @@ export function ThreadScreen({
         side="end"
         visible={menuOpen}
       />
-      <VisitorDetailsSheet
+      <Sheet
         bottomInset={bottomInset}
-        conversation={current}
-        detail={contact}
-        failure={contactFailure}
-        isNight={isNight}
-        meId={meId}
-        members={members}
-        name={name}
+        fullBleed
         onClose={() => setDetailsOpen(false)}
-        onOpenConversation={openOther}
-        onRetry={() => setContactRequest((value) => value + 1)}
         palette={palette}
         visible={detailsOpen}
-      />
+      >
+        <VisitorDetails
+          conversation={current}
+          detail={contact}
+          failure={contactFailure}
+          meId={meId}
+          members={members}
+          name={name}
+          onClose={() => setDetailsOpen(false)}
+          onOpenConversation={openOther}
+          onRetry={() => setContactRequest((value) => value + 1)}
+          palette={palette}
+        />
+      </Sheet>
       <OtherConversationsSheet
         bottomInset={bottomInset}
         currentId={current.id}
@@ -1392,45 +1231,8 @@ export function ThreadScreen({
 
 const screenStyles = StyleSheet.create({
   page: { flex: 1 },
-  sheetTools: {
-    height: 64,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    paddingLeft: 16,
-    paddingRight: 11,
-    paddingTop: 2,
-    position: "relative",
-    zIndex: 2,
-  },
+  hiddenComposer: { position: "absolute", bottom: 0, left: 0, right: 0, opacity: 0 },
   sheetScroll: { flexShrink: 1 },
-  visitorSky: { height: 138, paddingTop: 22, position: "relative", overflow: "hidden" },
-  visitorHarbor: { position: "absolute", left: 0, right: 0, bottom: 0, height: 116 },
-  visitorTop: { paddingHorizontal: 19, paddingBottom: 12, marginTop: -25, position: "relative" },
-  visitorPortrait: {
-    width: 59,
-    height: 59,
-    borderRadius: 30,
-    borderWidth: 3,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  detailsName: { fontSize: 28, lineHeight: 31, letterSpacing: -0.9, marginTop: 7 },
-  detailsEmail: { fontSize: 13, lineHeight: 18, marginTop: 3 },
-  facts: { paddingHorizontal: 16 },
-  factRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 12,
-    paddingVertical: 9,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  factLabel: { flex: 1, fontSize: 13 },
-  factValue: { flex: 1.4, fontSize: 13, lineHeight: 18, textAlign: "right" },
-  sectionLabel: { fontFamily: fonts.semibold, fontSize: 16, marginVertical: 12 },
-  contactNote: { margin: 16, padding: 14, gap: 6, borderRadius: 16 },
-  contactFeedback: { paddingHorizontal: 16, paddingVertical: 12 },
-  detailsBottomSpace: { height: 12 },
   assignHead: { paddingLeft: 20, paddingRight: 11, paddingBottom: 5 },
   assignTitleRow: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8 },
   assignTitle: { flex: 1, fontSize: 28, lineHeight: 31, letterSpacing: -0.9 },

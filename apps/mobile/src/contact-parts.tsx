@@ -2,6 +2,7 @@ import * as Clipboard from "expo-clipboard";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
+  Alert,
   BackHandler,
   Linking,
   Platform,
@@ -48,19 +49,23 @@ function dateTime(value: string): string {
 }
 
 export function useCopy() {
-  const [copied, setCopied] = useState(false);
+  const [copies, setCopies] = useState(0);
   useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), COPIED_MS);
+    if (!copies) return;
+    const timer = setTimeout(() => setCopies(0), COPIED_MS);
     return () => clearTimeout(timer);
-  }, [copied]);
+  }, [copies]);
   const copy = (value: string) => {
-    void Clipboard.setStringAsync(value).then(() => {
-      setCopied(true);
-      AccessibilityInfo.announceForAccessibility(t("copied"));
-    });
+    void Clipboard.setStringAsync(value).then(
+      (success) => {
+        if (!success) return Alert.alert(t("mobileCopyFailed"));
+        setCopies((count) => count + 1);
+        AccessibilityInfo.announceForAccessibility(t("copied"));
+      },
+      () => Alert.alert(t("mobileCopyFailed")),
+    );
   };
-  return { copied, copy };
+  return { copied: copies > 0, copy };
 }
 
 export function CopiedToast({ palette, visible }: { palette: Palette; visible: boolean }) {

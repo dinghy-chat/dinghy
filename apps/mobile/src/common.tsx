@@ -4,9 +4,7 @@ import {
   Animated,
   I18nManager,
   Image,
-  Keyboard,
   PanResponder,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -197,6 +195,7 @@ const connectionStyles = StyleSheet.create({
 });
 
 export function BottomNav({
+  keyboardVisible,
   page,
   palette,
   onPage,
@@ -204,6 +203,7 @@ export function BottomNav({
   query,
   liveCount,
 }: {
+  keyboardVisible: boolean;
   page: TabPage;
   liveCount: number | null;
   palette: Palette;
@@ -213,21 +213,6 @@ export function BottomNav({
 }) {
   const search = page === "inbox";
   const { bottom } = useSafeAreaInsets();
-  const [keyboardVisible, setKeyboardVisible] = useState(false);
-  useEffect(() => {
-    const show = Keyboard.addListener(
-      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow",
-      () => setKeyboardVisible(true),
-    );
-    const hide = Keyboard.addListener(
-      Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide",
-      () => setKeyboardVisible(false),
-    );
-    return () => {
-      show.remove();
-      hide.remove();
-    };
-  }, []);
   const dark = palette === night;
   const { width } = useWindowDimensions();
   const barWidth = Math.min(340, width - 32);
