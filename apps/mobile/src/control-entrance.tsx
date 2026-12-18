@@ -24,7 +24,6 @@ export function ControlEntrance({
   return (
     <Animated.View
       style={{
-        opacity: progress,
         transform: [
           { translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [6, 0] }) },
         ],
