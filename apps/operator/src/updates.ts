@@ -35,6 +35,14 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "wrap-message-code-blocks",
+    date: "2026-12-18",
+    kind: "fix",
+    title: "Read code blocks without scrolling sideways",
+    text: "Long lines now wrap in the inbox and chat widget, even on a phone. When you copy the text, it keeps its original line breaks and indentation.",
+    opens: { view: "inbox" },
+  },
+  {
     id: "mobile-edit-and-visitor-details",
     date: "2026-12-18",
     kind: "improvement",

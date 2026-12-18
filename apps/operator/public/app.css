@@ -3445,10 +3445,12 @@ img.ws-tile {
   border-radius: 5px;
   background: rgb(127 127 127 / 0.18);
 }
+:is(.msg, .draft-body, .handoff-text, .compose-field, .saved-reply-preview) :where(pre) {
+  white-space: pre-wrap;
+}
 :is(.msg, .draft-body, .handoff-text, .compose-field, .saved-reply-preview) :where(pre code) {
   display: block;
   padding: 8px 10px;
-  overflow-x: auto;
 }
 :is(.msg, .draft-body, .handoff-text, .compose-field, .saved-reply-preview) :where(a) {
   color: inherit;
@@ -3911,9 +3913,6 @@ button.quote:hover {
   /* Tiptap's own styles, which it cannot add itself under the content security policy. */
   white-space: break-spaces;
   font-variant-ligatures: none;
-}
-.compose-field pre {
-  white-space: pre-wrap;
 }
 .compose-field img.ProseMirror-separator {
   display: inline;
