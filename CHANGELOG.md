@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.81.0] - 2026-12-18
+
 ### Changed
 
 - On mobile, edit messages and private notes in the conversation without losing a draft. Tap a visitor detail to copy it, or share the full page as text.
@@ -1168,7 +1170,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.80.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.81.0...HEAD
+[0.81.0]: https://github.com/dinghy-chat/dinghy/compare/v0.80.0...v0.81.0
 [0.80.0]: https://github.com/dinghy-chat/dinghy/compare/v0.79.0...v0.80.0
 [0.79.0]: https://github.com/dinghy-chat/dinghy/compare/v0.78.0...v0.79.0
 [0.78.0]: https://github.com/dinghy-chat/dinghy/compare/v0.77.0...v0.78.0
