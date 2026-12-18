@@ -60,7 +60,7 @@ export const CSS = `
 .email-slot{display:flow-root;flex:none}.email-slot:empty{display:none}.entry .email-slot:not(:empty){margin-top:8px}
 .msg{font-size:15px;align-self:flex-start;max-width:84%;padding:9px 13px;border-radius:18px 18px 18px 5px;background:var(--paper);box-shadow:0 1px 2px rgb(13 34 64/.08);overflow-wrap:anywhere;white-space:pre-wrap}
 .msg :where(p,ul,ol,pre,blockquote){margin:0}.msg blockquote{padding:6px 10px;border-radius:10px;background:rgb(127 127 127/.14)}.msg>*+*{margin-top:10px}.msg ul,.msg ol{padding-left:20px}
-.msg pre,.msg code{font:13px/1.4 ui-monospace,monospace}.msg code{padding:0 3px;border-radius:4px;background:rgb(127 127 127/.18)}.msg pre code{display:block;padding:6px 8px;overflow-x:auto}.msg a{color:inherit}
+.msg pre,.msg code{font:13px/1.4 ui-monospace,monospace}.msg code{padding:0 3px;border-radius:4px;background:rgb(127 127 127/.18)}.msg pre code{display:block;padding:6px 8px;white-space:pre-wrap}.msg a{color:inherit}
 .doc{display:flex;align-items:center;gap:8px;text-decoration:none}.doc>*+*{margin-top:0}.doc span{min-width:0}.doc small{flex:none;opacity:.7}
 .mine{align-self:flex-end;border-radius:18px 18px 5px 18px;background:var(--primary);color:var(--d-primary-text,#fff);box-shadow:none}
 .note{align-self:center;margin:6px 0;font-size:12px;line-height:16px;color:var(--mute);text-align:center}

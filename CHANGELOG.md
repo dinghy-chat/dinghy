@@ -11,6 +11,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Fixed
 
+- In the web inbox and chat widget, long lines in code blocks wrap to fit the message bubble.
 - On mobile, inline code wraps without a shaded gap. Message info has dividers only between rows, and the visitor header uses one continuous sky.
 - On iPhone, a message that wraps no longer leaves an empty space at the bottom of its bubble.
 - On iPhone, the tab bar sits close to the bottom of the screen, with less empty space under it.
