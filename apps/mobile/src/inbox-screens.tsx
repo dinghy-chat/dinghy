@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -695,6 +696,7 @@ export function InboxScreen({
       />
       <ScrollView
         key={scope}
+        keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
         style={{ flex: 1 }}
         alwaysBounceVertical
         keyboardShouldPersistTaps="handled"

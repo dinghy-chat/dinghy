@@ -10,16 +10,14 @@ import {
   Pressable,
   StyleSheet,
   Text,
-  TextInput,
   useWindowDimensions,
   View,
 } from "react-native";
 import { plainText } from "../../../packages/widget/src/markdown.ts";
 import { t } from "../../operator/src/text.ts";
 import { AnchoredMenu, type MenuItem } from "./anchored-menu";
-import { ApiError, type DinghyApi } from "./api";
+import type { DinghyApi } from "./api";
 import { MessageAttachmentView } from "./attachments";
-import { readableError } from "./common";
 import { fonts } from "./fonts";
 import { Icon } from "./icon";
 import { LinkCardView } from "./link-card";
@@ -142,7 +140,7 @@ function InfoSheet({
       visible={visible}
     >
       <View style={messageStyles.info}>
-        <View style={[messageStyles.infoRow, { borderBottomColor: palette.line }]}>
+        <View style={messageStyles.infoRow}>
           <Text style={[messageStyles.infoLabel, { color: palette.sub }]}>
             {t("infoSentLabel")}
           </Text>
@@ -153,14 +151,26 @@ function InfoSheet({
             })}
           </Text>
         </View>
-        <View style={[messageStyles.infoRow, { borderBottomColor: palette.line }]}>
+        <View
+          style={[
+            messageStyles.infoRow,
+            messageStyles.infoDivider,
+            { borderTopColor: palette.line },
+          ]}
+        >
           <Text style={[messageStyles.infoLabel, { color: palette.sub }]}>
             {t("infoAuthorLabel")}
           </Text>
           <Text style={[messageStyles.infoValue, { color: palette.ink }]}>{via}</Text>
         </View>
         {wantsReceipt && (
-          <View style={messageStyles.infoRow}>
+          <View
+            style={[
+              messageStyles.infoRow,
+              messageStyles.infoDivider,
+              { borderTopColor: palette.line },
+            ]}
+          >
             <Text style={[messageStyles.infoLabel, { color: palette.sub }]}>
               {t("infoSeenLabel")}
             </Text>
@@ -192,125 +202,6 @@ function shortTime(iso: string): string {
         hour: "numeric",
         minute: "2-digit",
       });
-}
-
-function EditSheet({
-  api,
-  bottomInset,
-  conversationId,
-  message,
-  onChanged,
-  onClose,
-  onError,
-  palette,
-  visible,
-}: {
-  api: DinghyApi;
-  bottomInset: number;
-  conversationId: string;
-  message: Message;
-  onChanged(): void;
-  onClose(): void;
-  onError(error: unknown): void;
-  palette: Palette;
-  visible: boolean;
-}) {
-  const [draft, setDraft] = useState(message.body ?? "");
-  const [saving, setSaving] = useState(false);
-  // The sheet covers the screen's error banner, so a failed save shows its error here.
-  const [error, setError] = useState("");
-  useEffect(() => {
-    if (!visible) return;
-    setDraft(message.body ?? "");
-    setError("");
-  }, [message.body, visible]);
-  const blocked = !draft.trim() || saving;
-  const save = async () => {
-    const body = draft.trim();
-    if (blocked) return;
-    setSaving(true);
-    setError("");
-    try {
-      await api.editMessage(
-        conversationId,
-        message.id,
-        body,
-        message.kind === "note" ? message.mentions : [],
-      );
-      onClose();
-      onChanged();
-    } catch (failure) {
-      if (failure instanceof ApiError && failure.status === 401) {
-        // The app signs the operator out.
-        onError(failure);
-      } else if (failure instanceof ApiError && failure.code === "message_seen") {
-        setError(t("mobileEditTooLate"));
-        // The thread reloads, so its menu shows whether the reply was read.
-        onChanged();
-      } else {
-        setError(readableError(failure));
-      }
-    } finally {
-      setSaving(false);
-    }
-  };
-  return (
-    <Sheet
-      bottomInset={bottomInset}
-      onClose={() => {
-        if (!saving) onClose();
-      }}
-      dismissible={!saving}
-      palette={palette}
-      title={t("mobileEditMessageTitle")}
-      visible={visible}
-    >
-      <View style={messageStyles.editForm}>
-        <TextInput
-          accessibilityLabel={t("editLabel")}
-          autoFocus
-          editable={!saving}
-          multiline
-          onChangeText={setDraft}
-          style={[
-            messageStyles.editInput,
-            {
-              backgroundColor: palette.wash,
-              borderColor: palette.line,
-              color: palette.ink,
-              fontFamily: fonts.body,
-            },
-          ]}
-          textAlignVertical="top"
-          value={draft}
-        />
-        {error !== "" && (
-          <Text
-            accessibilityRole="alert"
-            style={{ color: palette.danger, fontFamily: fonts.body, fontSize: 15, lineHeight: 21 }}
-          >
-            {error}
-          </Text>
-        )}
-        <Pressable
-          accessibilityRole="button"
-          disabled={blocked}
-          onPress={() => void save()}
-          style={({ pressed }) => [
-            messageStyles.save,
-            {
-              backgroundColor: palette.blue,
-              opacity: blocked ? 0.45 : pressed ? 0.7 : 1,
-            },
-          ]}
-        >
-          <Text style={{ color: palette.onBlue, fontFamily: fonts.semibold, fontSize: 15 }}>
-            {saving ? t("mobileSavingChanges") : t("saveEdit")}
-          </Text>
-        </Pressable>
-      </View>
-    </Sheet>
-  );
 }
 
 const replyThreshold = 64;
@@ -451,6 +342,7 @@ export function ThreadMessage({
   meta,
   onAttachmentError,
   onChanged,
+  onEdit,
   onError,
   onReply,
   palette,
@@ -470,6 +362,7 @@ export function ThreadMessage({
   meta: string | null;
   onAttachmentError(): void | Promise<void>;
   onChanged(): void;
+  onEdit(message: Message): void;
   onError(error: unknown): void;
   onReply(message: Message): void;
   palette: Palette;
@@ -481,7 +374,6 @@ export function ThreadMessage({
 }) {
   const [menuAnchor, setMenuAnchor] = useState<Rect | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [editOpen, setEditOpen] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const screen = useWindowDimensions();
   const [wrappedFor, setWrappedFor] = useState<string | null>(null);
@@ -543,13 +435,6 @@ export function ThreadMessage({
       run: () => copy(message.body ?? "", t("copied")),
     });
   }
-  if (!message.deleted) {
-    items.push({
-      label: t("messageCopyLink"),
-      icon: icon("link"),
-      run: () => copy(api.messageLink(conversationId, message.id), t("linkCopied")),
-    });
-  }
   items.push({ label: t("infoTitle"), icon: icon("info"), run: () => setInfoOpen(true) });
   // Edit and Delete keep the server's rules: your own text until the visitor read it or it went
   // by email, and Delete for your own messages, or anyone's for an owner or admin.
@@ -563,7 +448,7 @@ export function ThreadMessage({
           : availability === "emailed"
             ? t("messageAlreadyEmailed")
             : undefined,
-      run: () => setEditOpen(true),
+      run: () => onEdit(message),
     });
   }
   if (canDeleteMessage(message, meId, canWrite, mayDeleteAnyone)) {
@@ -772,17 +657,6 @@ export function ThreadMessage({
         side={outgoing ? "end" : "start"}
         visible={menuOpen}
       />
-      <EditSheet
-        api={api}
-        bottomInset={bottomInset}
-        conversationId={conversationId}
-        message={message}
-        onChanged={onChanged}
-        onClose={() => setEditOpen(false)}
-        onError={onError}
-        palette={palette}
-        visible={editOpen}
-      />
       <InfoSheet
         api={api}
         bottomInset={bottomInset}
@@ -862,24 +736,13 @@ const messageStyles = StyleSheet.create({
   meta: { fontSize: 10, lineHeight: 14, marginBottom: 8 },
   metaIn: { alignSelf: "flex-start", marginLeft: 3 },
   metaOut: { alignSelf: "flex-end", marginRight: 3 },
-  editForm: { paddingHorizontal: 20, paddingBottom: 8, gap: 10 },
-  editInput: {
-    minHeight: 120,
-    maxHeight: 260,
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 12,
-    fontSize: 15,
-    lineHeight: 21,
-  },
-  save: { minHeight: 46, borderRadius: 23, alignItems: "center", justifyContent: "center" },
   info: { paddingHorizontal: 20, paddingBottom: 8 },
   infoRow: {
     flexDirection: "row",
     gap: 14,
     paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  infoDivider: { borderTopWidth: StyleSheet.hairlineWidth },
   infoLabel: { width: 60, fontFamily: fonts.body, fontSize: 12, lineHeight: 18 },
   infoValue: { flex: 1, fontFamily: fonts.medium, fontSize: 13, lineHeight: 18 },
   infoValues: { flex: 1, gap: 3 },

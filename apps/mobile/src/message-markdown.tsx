@@ -82,11 +82,8 @@ export function MessageMarkdown({
       if (typeof part === "string") return markedParts(part, marked, id);
       if (part.tag === "code") {
         return (
-          <Text
-            key={id}
-            style={{ fontFamily: mono, fontSize: size - 2, backgroundColor: palette.codeWash }}
-          >
-            {markedParts(` ${part.text} `, marked, id)}
+          <Text key={id} style={{ fontFamily: mono, fontSize: size - 2 }}>
+            {markedParts(part.text, marked, id)}
           </Text>
         );
       }

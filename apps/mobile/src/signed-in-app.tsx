@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   AppState,
-  Keyboard,
   KeyboardAvoidingView,
   Linking,
   Platform,
@@ -18,6 +17,7 @@ import { clearSession, saveSession } from "./auth";
 import { BottomNav, ConnectionBanner, ErrorBanner, readableError, type TabPage } from "./common";
 import { ContactsScreen } from "./contacts-screen";
 import { InboxScreen, SettingsScreen } from "./inbox-screens";
+import { useKeyboardVisible } from "./keyboard-motion";
 import { TabBarInsetContext } from "./tab-bar-inset";
 import { type Palette, styles, type ThemePreference } from "./theme";
 import { conversationBackEdge } from "./thread-route";
@@ -67,20 +67,12 @@ export function SignedInApp({
   const [contactsQuery, setContactsQuery] = useState("");
   const [contactOpen, setContactOpen] = useState(false);
   const [tabBarHeight, setTabBarHeight] = useState(0);
-  const [keyboardShown, setKeyboardShown] = useState(false);
-  useEffect(() => {
-    const show = Keyboard.addListener("keyboardWillShow", () => setKeyboardShown(true));
-    const hide = Keyboard.addListener("keyboardWillHide", () => setKeyboardShown(false));
-    return () => {
-      show.remove();
-      hide.remove();
-    };
-  }, []);
+  const keyboardVisible = useKeyboardVisible(reduceMotion);
   // The dock floats over the list, which scrolls behind it. While the inbox search field is open,
   // the dock sits under the list instead, so the keyboard padding lifts it above the keyboard.
   const overlaysList =
     Platform.OS === "ios" &&
-    !(page === "inbox" && keyboardShown) &&
+    !(page === "inbox" && keyboardVisible) &&
     !(page === "contacts" && contactOpen);
   const [members, setMembers] = useState<Member[]>([]);
   const [me, setMe] = useState<Me | null>(null);
@@ -360,7 +352,7 @@ export function SignedInApp({
           {banner}
           <KeyboardAvoidingView
             style={styles.mainPage}
-            behavior={Platform.OS === "ios" && page === "inbox" ? "padding" : undefined}
+            behavior={page === "inbox" && !isThreadOpen ? "padding" : undefined}
           >
             <TabBarInsetContext.Provider value={overlaysList ? tabBarHeight : 0}>
               <View style={styles.mainPage}>
@@ -398,6 +390,7 @@ export function SignedInApp({
                 )}
                 {page === "contacts" && (
                   <ContactsScreen
+                    keyboardVisible={keyboardVisible}
                     api={api}
                     palette={palette}
                     topInset={0}
@@ -495,6 +488,7 @@ export function SignedInApp({
               }
             >
               <BottomNav
+                keyboardVisible={keyboardVisible}
                 liveCount={liveCount}
                 onPage={(next) => {
                   setInboxQuery("");
@@ -530,6 +524,7 @@ export function SignedInApp({
           <View style={[styles.app, { paddingTop: insets.top, backgroundColor: palette.paper }]}>
             {banner}
             <ThreadScreen
+              keyboardVisible={keyboardVisible}
               api={api}
               bottomInset={insets.bottom}
               conversation={opened.conversation}

@@ -358,12 +358,6 @@ export class DinghyApi {
     return url.href;
   }
 
-  messageLink(conversationId: string, messageId: string): string {
-    const url = new URL(this.conversationLink(conversationId));
-    url.hash = `message-${messageId}`;
-    return url.href;
-  }
-
   savedReplies(): Promise<{ savedReplies: SavedReply[] }> {
     return this.call(this.workspace("/saved-replies"));
   }

@@ -97,6 +97,16 @@ const en = {
   mobileReplyPlaceholder: "Reply to {name}…",
   mobileSendReply: "Send reply",
   mobileEditMessageTitle: "Edit message",
+  mobileEditNoteTitle: "Edit private note",
+  mobileEditChanged: "This message changed or was deleted. Copy your changes before you cancel.",
+  mobileVisitorActivity: "Activity",
+  mobileVisitorConversation: "Conversation",
+  mobileExportVisitor: "Share visitor details",
+  mobileExportConfirm: "Share all visitor details?",
+  mobileExportWarning:
+    "This includes any private note and previews of other conversations on this page.",
+  mobileCopyFailed: "Couldn’t copy this value.",
+  mobileExportFailed: "Couldn’t share visitor details.",
   mobileSavingChanges: "Saving…",
   mobileEditTooLate:
     "The visitor may already have this reply, by chat or by email, so it can no longer change. To correct it, send a new reply.",

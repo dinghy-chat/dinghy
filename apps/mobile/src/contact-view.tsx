@@ -79,7 +79,7 @@ function shortDate(value: string): string {
   });
 }
 
-function conversationPreview(conversation: ContactConversation): string {
+export function conversationPreview(conversation: ContactConversation): string {
   if (conversation.lastKind === null) return t("noMessages");
   if (conversation.lastBody?.trim()) return conversation.lastBody.trim();
   return t(conversation.lastKind === "file" ? "file" : "image");

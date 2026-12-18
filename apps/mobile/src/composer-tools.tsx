@@ -5,7 +5,6 @@ import {
   ActivityIndicator,
   Animated,
   Easing,
-  LayoutAnimation,
   Platform,
   Pressable,
   StyleSheet,
@@ -27,6 +26,7 @@ import { usePhotoComposer } from "./attachments";
 import { readableError } from "./common";
 import { fonts } from "./fonts";
 import { Icon } from "./icon";
+import { animateControls } from "./keyboard-motion";
 import { LinkCardView, useLinkPreview } from "./link-card";
 import {
   draftHtml,
@@ -303,6 +303,7 @@ export function ThreadComposer({
 
   const switchMode = (next: Mode) => {
     if (next === field.current.mode) return;
+    animateControls(reduceMotion);
     setMode(next);
     field.current.mode = next;
     setSavedToolOpen(false);
@@ -336,16 +337,12 @@ export function ThreadComposer({
   /** Opens or closes the row in place. The row slides in, unless the phone asks for less motion. */
   const toggleTools = (open = !toolsOpen) => {
     if (open) setFormatting(false);
-    if (!reduceMotion) {
-      LayoutAnimation.configureNext(LayoutAnimation.create(200, "easeInEaseOut", "opacity"));
-    }
+    animateControls(reduceMotion);
     setToolsOpen(open);
   };
 
   const showFormats = (show: boolean) => {
-    if (!reduceMotion) {
-      LayoutAnimation.configureNext(LayoutAnimation.create(160, "easeInEaseOut", "opacity"));
-    }
+    animateControls(reduceMotion);
     setFormatting(show);
   };
 
@@ -623,7 +620,10 @@ export function ThreadComposer({
             // The editor would link "example.com" with no scheme, which the message shows as
             // Markdown. The message links web addresses itself.
             linkRegex={null}
-            onBlur={() => setFocused(false)}
+            onBlur={() => {
+              animateControls(reduceMotion);
+              setFocused(false);
+            }}
             onChangeHtml={(event) => changeHtml(event.nativeEvent.value)}
             onChangeSelection={({ nativeEvent: { start, end } }) => {
               // iOS counts the hidden character of an empty list line, and Android does not.
@@ -632,7 +632,10 @@ export function ThreadComposer({
               setSelection({ start: at(start), end: at(end) });
             }}
             onChangeState={(event) => setStyleState(event.nativeEvent)}
-            onFocus={() => setFocused(true)}
+            onFocus={() => {
+              animateControls(reduceMotion);
+              setFocused(true);
+            }}
             placeholder={
               isNote
                 ? t("mobilePrivateNotePlaceholder")

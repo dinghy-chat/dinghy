@@ -262,6 +262,7 @@ function ContactRow({
 
 function ContactsList({
   api,
+  keyboardVisible,
   onQuery,
   query: typed,
   onOpen,
@@ -269,6 +270,7 @@ function ContactsList({
   revision,
   topInset,
 }: {
+  keyboardVisible: boolean;
   api: ContactsApi;
   onQuery(value: string): void;
   query: string;
@@ -289,17 +291,6 @@ function ContactsList({
   const [refreshing, setRefreshing] = useState(false);
   const [moreBusy, setMoreBusy] = useState(false);
   const [moreError, setMoreError] = useState("");
-  const [keyboardVisible, setKeyboardVisible] = useState(false);
-
-  useEffect(() => {
-    const shown = Keyboard.addListener("keyboardDidShow", () => setKeyboardVisible(true));
-    const hidden = Keyboard.addListener("keyboardDidHide", () => setKeyboardVisible(false));
-    return () => {
-      shown.remove();
-      hidden.remove();
-    };
-  }, []);
-
   useEffect(() => {
     const timer = setTimeout(() => setQuery(typed.trim()), 350);
     return () => clearTimeout(timer);
@@ -461,6 +452,7 @@ function ContactsList({
 
 export function ContactsScreen({
   api,
+  keyboardVisible,
   palette,
   topInset,
   onDetailChange,
@@ -469,6 +461,7 @@ export function ContactsScreen({
   query,
   readOnly,
 }: {
+  keyboardVisible: boolean;
   api: ContactsApi;
   palette: Palette;
   topInset: number;
@@ -508,6 +501,7 @@ export function ContactsScreen({
   }
   return (
     <ContactsList
+      keyboardVisible={keyboardVisible}
       api={api}
       onQuery={onQuery}
       query={query}

@@ -69,3 +69,9 @@ export function canDeleteMessage(
 ): boolean {
   return !message.deleted && canWrite && (message.authorOperatorId === meId || mayDeleteAnyone);
 }
+
+/** A live update can change or remove the message while the operator is editing it. */
+export function editBody(original: string, current: string | null, draft: string): string | null {
+  const body = draft.trim();
+  return original === current && body && body !== original.trim() ? body : null;
+}

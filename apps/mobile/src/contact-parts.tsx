@@ -2,6 +2,7 @@ import * as Clipboard from "expo-clipboard";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
+  Alert,
   BackHandler,
   Linking,
   Platform,
@@ -55,10 +56,14 @@ export function useCopy() {
     return () => clearTimeout(timer);
   }, [copied]);
   const copy = (value: string) => {
-    void Clipboard.setStringAsync(value).then(() => {
-      setCopied(true);
-      AccessibilityInfo.announceForAccessibility(t("copied"));
-    });
+    void Clipboard.setStringAsync(value).then(
+      (success) => {
+        if (!success) return Alert.alert(t("mobileCopyFailed"));
+        setCopied(true);
+        AccessibilityInfo.announceForAccessibility(t("copied"));
+      },
+      () => Alert.alert(t("mobileCopyFailed")),
+    );
   };
   return { copied, copy };
 }
