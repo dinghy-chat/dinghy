@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Security
+
+- The Docker image now uses Node.js 24.24.0. The image checks blocked 0.81.0 before publication, so this release also includes all the changes listed under 0.81.0.
+
 ## [0.81.0] - 2026-12-18
 
 ### Changed
