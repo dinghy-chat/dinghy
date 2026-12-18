@@ -4,7 +4,6 @@
 }
 
 .section-features {
-  --row-gap: clamp(20px, 100vw - var(--content-width) - 2 * var(--gutter), 48px);
   padding-top: 0;
 }
 
@@ -71,13 +70,16 @@
 }
 
 /* Features */
+.bento,
+.extras {
+  max-width: var(--content-width);
+  margin-inline: auto;
+}
+
 .bento {
-  --gap: 20px;
-  --narrow: calc((var(--content-width) - 2 * var(--gap)) / 3);
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--row-gap) var(--gap);
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 20px;
 }
 
 .tile {
@@ -103,15 +105,12 @@
   letter-spacing: -.02em;
 }
 
-/* A wide tile takes two columns and their gap. Extra room stays between tiles. */
-.tile-narrow {
-  flex: 1 0 25%;
-  max-width: var(--narrow);
+.tile-wide {
+  grid-column: span 4;
 }
 
-.tile-wide {
-  flex: 2 0 calc(50% + var(--gap));
-  max-width: calc(2 * var(--narrow) + var(--gap));
+.tile-narrow {
+  grid-column: span 2;
 }
 
 .store-badges {
