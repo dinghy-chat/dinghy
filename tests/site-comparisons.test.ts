@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { Marked } from "marked";
 import { expect, test } from "vitest";
+import { HOME } from "../site/build-docs.ts";
 
 const read = (page: string) => readFileSync(`site/content/${page}.md`, "utf8");
 const index = read("compare/index");
@@ -66,14 +67,13 @@ test("each Tidio annual price includes its monthly equivalent rounded to cents",
 
 test("the three-person example and home page use the same rates as the comparison", () => {
   const example = read("blog/live-chat-cost-small-team");
-  const home = readFileSync("site/public/index.html", "utf8");
   const prices = read("compare/intercom-pricing").match(
     /\| Essential \| \$(\d+) \| \$(\d+) \| \$(\d+) \|/,
   );
   const [offer, list, monthly] = (prices?.slice(1) ?? []).map((seat) => Number(seat) * 3);
   expect(example).toContain(`| Intercom Essential | $${offer} to $${monthly} |`);
-  expect(home).toContain(`pin-intercom"><em>$${list}</em>`);
-  expect(home).toContain(`$${(Number(list) - 9) * 12} a year`);
+  expect(HOME).toContain(`pin-intercom"><em>$${list}</em>`);
+  expect(HOME).toContain(`$${(Number(list) - 9) * 12} a year`);
   expect(example).toContain("| tawk.to | $0 | $29 to $39 |");
   expect(example).toContain("$690 for a year ($57.50 a month)");
 });

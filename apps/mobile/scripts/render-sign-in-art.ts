@@ -260,10 +260,10 @@ try {
     });
   });
   // The page holds the hero's gull markup. The site's own scripts are not run.
-  const hero = readFileSync(join(SITE, "index.html"), "utf8").match(
+  const hero = readFileSync(join(ROOT, "site", "home", "index.html"), "utf8").match(
     /<svg class="gull gull-a"[\s\S]*?<\/svg>/,
   );
-  if (!hero) throw new Error("The gull is missing from site/public/index.html.");
+  if (!hero) throw new Error("The gull is missing from site/home/index.html.");
   await page.route(`${ORIGIN}/render`, (route) =>
     route.fulfill({ contentType: "text/html", body: `<!doctype html><body>${hero[0]}</body>` }),
   );

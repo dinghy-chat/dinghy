@@ -95,7 +95,7 @@ jobs:
                 -e 's#^docs/([^/]+)\.md$#/docs/\1#p' \
                 -e 's#^site/content/(.+/)?index\.md$#/\1#p' \
                 -e 's#^site/content/(.+)\.md$#/\1#p' \
-                -e 's#^site/public/index\.html$#/#p' \
+                -e 's#^site/home/[^/]+\.html$#/#p' \
                 -e 's#^site/public/([^/]+)\.html$#/\1#p' \
                 -e 's#^apps/operator/src/updates\.ts$#/changelog/#p' \
             | sed 's#^#https://dinghy.chat#' \
