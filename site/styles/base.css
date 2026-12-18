@@ -41,8 +41,7 @@
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --header-height: 72px;
   --gutter: clamp(20px, 4vw, 56px);
-  --content-width: 1140px;
-  --page-width: var(--content-width);
+  --page-width: 1140px;
   --reading-width: 800px;
   --spring: cubic-bezier(.2, 1.5, .4, 1);
 }

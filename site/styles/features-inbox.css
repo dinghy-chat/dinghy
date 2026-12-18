@@ -70,12 +70,6 @@
 }
 
 /* Features */
-.bento,
-.extras {
-  max-width: var(--content-width);
-  margin-inline: auto;
-}
-
 .bento {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
