@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.81.1] - 2026-12-18
+
 ### Security
 
 - The Docker image now uses Node.js 24.24.0. The image checks blocked 0.81.0 before publication, so this release also includes all the changes listed under 0.81.0.
@@ -1174,7 +1176,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.81.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.81.1...HEAD
+[0.81.1]: https://github.com/dinghy-chat/dinghy/compare/v0.81.0...v0.81.1
 [0.81.0]: https://github.com/dinghy-chat/dinghy/compare/v0.80.0...v0.81.0
 [0.80.0]: https://github.com/dinghy-chat/dinghy/compare/v0.79.0...v0.80.0
 [0.79.0]: https://github.com/dinghy-chat/dinghy/compare/v0.78.0...v0.79.0
