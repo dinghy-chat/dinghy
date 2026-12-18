@@ -10,14 +10,63 @@
 .section-head {
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-  gap: 16px 48px;
-  align-items: end;
+  gap: 24px 48px;
+  align-items: center;
   margin-bottom: clamp(36px, 4vw, 56px);
 }
 
 .section-head p {
+  margin-top: 14px;
   font-size: 18px;
   line-height: 1.45;
+}
+
+.chat-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  margin-top: 6px;
+}
+
+.chat-actions button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.chat-actions button,
+.chat-actions a {
+  line-height: 44px;
+  color: var(--blue-deep);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: .15em;
+}
+
+.maker-note {
+  margin: 0;
+}
+
+.maker-note blockquote {
+  margin: 0 0 10px;
+  padding: 16px 20px;
+  border-radius: 20px 20px 20px 4px;
+  background: var(--yellow-pale);
+  color: var(--navy);
+  font: 500 20px/1.35 var(--display);
+}
+
+.maker-note figcaption {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+}
+
+.maker-note img {
+  border-radius: 50%;
 }
 
 /* Features */

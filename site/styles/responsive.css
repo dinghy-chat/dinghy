@@ -9,7 +9,7 @@
 /* Narrower screens */
 /* Keeps the footer links clear of the anchor chain. */
 @media (min-width: 821px) and (max-width: 1400px) {
-  .footer-grid {
+  body:not(.home-page) .footer-grid {
     padding-right: 120px;
   }
 }

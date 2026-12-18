@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- The homepage lets you open Dinghy’s own support chat and links to the load test for self-hosting. The homepage and pricing page use more of the screen on desktop.
+
 ## [0.81.2] - 2026-12-18
 
 ### Security

@@ -1,8 +1,8 @@
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { buildWidget } from "../../packages/widget/build.ts";
 import { buildSite } from "../../site/build-docs.ts";
 import { PUBLIC } from "../../site/pages.ts";
+import { siteChatTests } from "./site-chat.ts";
 
 const site = "https://dinghy.test";
 let pages: ReturnType<typeof buildSite>;
@@ -149,27 +149,10 @@ test("template indexes lead straight to copyable replies on a phone", async ({ p
   }
 });
 
+siteChatTests(site);
+
 test.describe("phone navigation", () => {
   test.use({ viewport: { width: 320, height: 800 } });
-
-  test("the sample chat switches sides and the menu works with a keyboard", async ({ page }) => {
-    await page.goto(`${site}/live-chat-widget`);
-    const sample = page.locator("#demo");
-    await expect(sample.getByText("Flour & Co")).toBeVisible();
-    await sample.getByText("Team inbox").click();
-    await expect(sample.getByText("Flour & Co")).toBeHidden();
-    await expect(sample.getByText("Assigned to Ana", { exact: false })).toBeVisible();
-    const menu = page.getByRole("button", { name: "Menu" });
-    await menu.click();
-    await page.keyboard.press("Tab");
-    await expect(page.locator("#main-nav").getByText("Docs")).toBeFocused();
-    await page.keyboard.press("Escape");
-    await expect(menu).toBeFocused();
-    await expect(page.locator("#main-nav")).toBeHidden();
-    await menu.click();
-    await page.locator("#main-nav").getByText("Blog").click();
-    await expect(page).toHaveURL(`${site}/blog/`);
-  });
 
   test("topics filter the blog and a reply copies without its label", async ({ page }) => {
     await page.goto(`${site}/blog/`);
@@ -217,23 +200,6 @@ test.describe("phone navigation", () => {
     await expect(cells.nth(1)).toHaveAttribute("data-label", "5 people");
     await select.selectOption("0");
     await expect(cells).toHaveCount(5);
-  });
-
-  test("the real chat launcher moves out of the text on phones", async ({ page }) => {
-    const widget = await buildWidget();
-    await page.route("https://app.dinghy.chat/widget/loader.js", (route) =>
-      route.fulfill({
-        contentType: "application/javascript",
-        body: Buffer.from(widget["loader.js"] ?? []),
-      }),
-    );
-    await page.goto(`${site}/blog/one-small-server`);
-    await expect(page.locator(".header-chat")).toBeVisible();
-    await expect(page.locator(".launcher")).toBeHidden();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
-    await page.setViewportSize({ width: 1280, height: 900 });
-    await expect(page.locator(".header-chat")).toHaveCount(0);
-    await expect(page.locator(".launcher")).toBeVisible();
   });
 });
 

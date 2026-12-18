@@ -43,9 +43,7 @@ if (menu) {
 }
 
 // On small screens the floating launcher can cover the end of a line of text.
-function putChatInHeader() {
-  const chat = window.Dinghy;
-  if (!chat?.open) return;
+function putChatInHeader(chat) {
   const phone = matchMedia("(max-width: 640px)");
   const button = document.createElement("button");
   button.type = "button";
@@ -69,7 +67,28 @@ function putChatInHeader() {
   sync();
 }
 
-if (document.querySelector("article.doc")) {
-  if (window.Dinghy?.open) putChatInHeader();
-  else document.querySelector("script[data-key]")?.addEventListener("load", putChatInHeader, { once: true });
+function connectChat() {
+  const chat = window.Dinghy;
+  if (!chat?.open) return;
+  if (document.querySelector("article.doc")) putChatInHeader(chat);
+  const button = document.querySelector("[data-open-chat]");
+  if (button) {
+    let openedHere = false;
+    button.addEventListener("click", () => {
+      openedHere = document.activeElement === button;
+      chat.open();
+    });
+    // A launcher retry supersedes a failed request. Tabbing away during a slow load does not.
+    document.addEventListener("click", (event) => {
+      if (event.target.localName === "dinghy-chat" && !chat.state.open) openedHere = false;
+    }, true);
+    chat.on("close", () => {
+      if (openedHere) button.focus({ preventScroll: true });
+      openedHere = false;
+    });
+    button.hidden = false;
+  }
 }
+
+if (window.Dinghy?.open) connectChat();
+else document.querySelector("script[data-key]")?.addEventListener("load", connectChat, { once: true });

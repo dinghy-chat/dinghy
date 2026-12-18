@@ -151,6 +151,8 @@ h3 {
 
 /* Shared parts */
 .header-bar,
+.home-page,
+.pricing-page,
 .docs-page {
   --page-width: 1288px;
 }

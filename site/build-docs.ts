@@ -1,8 +1,6 @@
 /**
- * Builds the generated pages of dinghy.chat: the docs from docs/*.md, the content pages from
- * site/content/**\/*.md, and sitemap.xml, llms.txt and llms-full.txt from both. The Markdown is the
- * only source. The files it writes are not committed: the Site workflow builds them before it tests
- * and deploys. Run `bun run docs:build` to preview the site locally.
+ * The Site workflow builds the homepage from site/home/ and the other generated pages from
+ * docs/ and site/content/. Run `bun run docs:build` before previewing the site locally.
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -27,7 +25,10 @@ const longDate = (date: string) => {
   return `${MONTHS[(month ?? 1) - 1]} ${day}, ${year}`;
 };
 
-const HOME = readFileSync(join(PUBLIC, "index.html"), "utf8");
+export const HOME = readFileSync("site/home/index.html", "utf8").replace(
+  /^ *<!-- include ([a-z-]+\.html) -->$/gm,
+  (_, file: string) => readFileSync(join("site/home", file), "utf8").trimEnd(),
+);
 
 function homeFragment(pattern: RegExp): string {
   const match = HOME.match(pattern);
@@ -374,7 +375,7 @@ function llmsFull(): string {
   return [header, ...docs].join("\n---\n\n");
 }
 
-/** Every page on the site, for search engines. The hand-written pages come first, and the 404 page is left out. */
+/** Every page on the site, for search engines. The 404 page is left out. */
 function sitemap(): string {
   const entries = [
     ...["/", "/terms", "/privacy", "/support"].map((path) => ({ path, updated: undefined as string | undefined })),
@@ -404,6 +405,7 @@ function llms(): string {
 /** Every file this script makes, by path, with the contents it should have now. */
 export function buildSite(): Map<string, string | Buffer> {
   const files = new Map<string, string | Buffer>();
+  files.set(fileFor("/"), HOME);
   files.set(join(PUBLIC, "css/site.css"), stylesheet());
   for (const page of ALL_PAGES) {
     const { html, images } = buildPage(page);

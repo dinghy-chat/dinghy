@@ -1,0 +1,108 @@
+import { expect, test } from "@playwright/test";
+import { buildWidget } from "../../packages/widget/build.ts";
+
+export function siteChatTests(site: string) {
+  test("the homepage opens the real support chat with an empty message", async ({ page }) => {
+    const widget = await buildWidget();
+    await page.route("https://app.dinghy.chat/widget/*.js*", (route) => {
+      const file = new URL(route.request().url()).pathname.slice("/widget/".length);
+      return route.fulfill({
+        contentType: "application/javascript",
+        body: Buffer.from(widget[file] ?? []),
+      });
+    });
+    await page.goto(site);
+    const features = page.locator("#features");
+    await expect(features.getByRole("link", { name: "See a sample chat" })).toBeVisible();
+    const invitation = features.getByRole("button", { name: "Chat with us" });
+    // Hold the bundle until the visitor moves on to the next link.
+    const bundle = Promise.withResolvers<void>();
+    await page.route(
+      "**/widget/widget.js*",
+      async (route) => {
+        await bundle.promise;
+        await route.fallback();
+      },
+      { times: 1 },
+    );
+    await invitation.press("Enter");
+    await page.keyboard.press("Tab");
+    await expect(features.getByRole("link", { name: "See a sample chat" })).toBeFocused();
+    bundle.resolve();
+    const message = page.getByRole("textbox", { name: "Your message" });
+    await expect(message).toBeVisible();
+    await expect(message).toHaveValue("");
+    await page.locator("#pricing").scrollIntoViewIfNeeded();
+    const scroll = await page.evaluate(() => scrollY);
+    await message.press("Escape");
+    await expect(invitation).toBeFocused();
+    expect(await page.evaluate(() => scrollY)).toBe(scroll);
+
+    const launcher = page.getByRole("button", { name: "Open chat" });
+    await launcher.click();
+    await message.press("Escape");
+    await expect(launcher).toBeFocused();
+
+    // A failed attempt must not take focus from the launcher when it retries.
+    await page.reload();
+    await page.route("**/widget/widget.js*", (route) => route.abort(), { times: 1 });
+    const failure = page.waitForEvent("requestfailed", (request) =>
+      request.url().includes("/widget/widget.js"),
+    );
+    await invitation.press("Enter");
+    await failure;
+    await expect(features.getByRole("link", { name: "See a sample chat" })).toBeVisible();
+    await launcher.click();
+    await message.press("Escape");
+    await expect(launcher).toBeFocused();
+  });
+
+  test.describe("chat on phones", () => {
+    test.use({ viewport: { width: 320, height: 800 } });
+
+    test("the homepage links to a sample when the chat loader is blocked", async ({ page }) => {
+      await page.goto(site);
+      const features = page.locator("#features");
+      await expect(features.getByRole("button", { name: "Chat with us" })).toBeHidden();
+      await features.getByRole("link", { name: "See a sample chat" }).click();
+      await expect(page).toHaveURL(`${site}/live-chat-widget#demo`);
+      await expect(page.locator("#demo")).toBeVisible();
+    });
+
+    test("the sample chat switches sides and the menu works with a keyboard", async ({ page }) => {
+      await page.goto(`${site}/live-chat-widget`);
+      const sample = page.locator("#demo");
+      await expect(sample.getByText("Flour & Co")).toBeVisible();
+      await sample.getByText("Team inbox").click();
+      await expect(sample.getByText("Flour & Co")).toBeHidden();
+      await expect(sample.getByText("Assigned to Ana", { exact: false })).toBeVisible();
+      const menu = page.getByRole("button", { name: "Menu" });
+      await menu.click();
+      await page.keyboard.press("Tab");
+      await expect(page.locator("#main-nav").getByText("Docs")).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(menu).toBeFocused();
+      await expect(page.locator("#main-nav")).toBeHidden();
+      await menu.click();
+      await page.locator("#main-nav").getByText("Blog").click();
+      await expect(page).toHaveURL(`${site}/blog/`);
+    });
+
+    test("the real chat launcher moves out of the text on phones", async ({ page }) => {
+      const widget = await buildWidget();
+      await page.route("https://app.dinghy.chat/widget/loader.js", (route) =>
+        route.fulfill({
+          contentType: "application/javascript",
+          body: Buffer.from(widget["loader.js"] ?? []),
+        }),
+      );
+      await page.goto(`${site}/blog/one-small-server`);
+      await expect(page.locator(".header-chat")).toBeVisible();
+      await expect(page.locator(".launcher")).toBeHidden();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+      await page.setViewportSize({ width: 1280, height: 900 });
+      await expect(page.locator(".header-chat")).toHaveCount(0);
+      await expect(page.locator(".launcher")).toBeVisible();
+    });
+  });
+}
