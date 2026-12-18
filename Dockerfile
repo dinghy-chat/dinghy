@@ -34,8 +34,9 @@ RUN node --input-type=module -e " \
 FROM node-base AS geo
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates wget
 RUN mkdir /geo \
-  && for month in "$(date -u +%Y-%m)" "$(date -u -d "@$(( $(date -u +%s) - 32 * 86400 ))" +%Y-%m)"; do \
-       wget -q -O /geo/country.mmdb.gz "https://download.db-ip.com/free/dbip-country-lite-$month.mmdb.gz" \
+  && current="$(date -u +%Y-%m)" \
+  && for month in "$current" "$(date -u -d "$current-01 -1 day" +%Y-%m)"; do \
+       timeout 60s wget -q --tries=1 -O /geo/country.mmdb.gz "https://download.db-ip.com/free/dbip-country-lite-$month.mmdb.gz" \
          && gunzip /geo/country.mmdb.gz && mv /geo/country.mmdb /geo/dbip-country-lite.mmdb && break; \
        rm -f /geo/country.mmdb.gz /geo/country.mmdb; \
      done; \
