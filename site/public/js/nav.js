@@ -75,11 +75,15 @@ function connectChat() {
   if (button) {
     let openedHere = false;
     button.addEventListener("click", () => {
-      openedHere = true;
+      openedHere = document.activeElement === button;
       chat.open();
     });
+    button.addEventListener("blur", () => {
+      // If the widget failed to load, the next attempt can come from the launcher.
+      if (!chat.state.open) openedHere = false;
+    });
     chat.on("close", () => {
-      if (openedHere) button.focus();
+      if (openedHere) button.focus({ preventScroll: true });
       openedHere = false;
     });
     button.hidden = false;

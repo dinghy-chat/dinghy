@@ -19,8 +19,21 @@ export function siteChatTests(site: string) {
     const message = page.getByRole("textbox", { name: "Your message" });
     await expect(message).toBeVisible();
     await expect(message).toHaveValue("");
+    await page.locator("#pricing").scrollIntoViewIfNeeded();
+    const scroll = await page.evaluate(() => scrollY);
     await message.press("Escape");
     await expect(invitation).toBeFocused();
+    expect(await page.evaluate(() => scrollY)).toBe(scroll);
+
+    // A failed attempt must not take focus from the launcher when it retries.
+    await page.reload();
+    await page.route("**/widget/widget.js*", (route) => route.abort(), { times: 1 });
+    const failure = page.waitForEvent("requestfailed", (request) =>
+      request.url().includes("/widget/widget.js"),
+    );
+    await invitation.press("Enter");
+    await failure;
+    await expect(features.getByRole("link", { name: "See a sample chat" })).toBeVisible();
     const launcher = page.getByRole("button", { name: "Open chat" });
     await launcher.click();
     await message.press("Escape");
