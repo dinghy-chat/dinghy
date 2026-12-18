@@ -43,9 +43,7 @@ if (menu) {
 }
 
 // On small screens the floating launcher can cover the end of a line of text.
-function putChatInHeader() {
-  const chat = window.Dinghy;
-  if (!chat?.open) return;
+function putChatInHeader(chat) {
   const phone = matchMedia("(max-width: 640px)");
   const button = document.createElement("button");
   button.type = "button";
@@ -69,7 +67,17 @@ function putChatInHeader() {
   sync();
 }
 
-if (document.querySelector("article.doc")) {
-  if (window.Dinghy?.open) putChatInHeader();
-  else document.querySelector("script[data-key]")?.addEventListener("load", putChatInHeader, { once: true });
+function connectChat() {
+  const chat = window.Dinghy;
+  if (!chat?.open) return;
+  if (document.querySelector("article.doc")) putChatInHeader(chat);
+  const button = document.querySelector("[data-open-chat]");
+  if (button) {
+    button.addEventListener("click", () => chat.open());
+    button.hidden = false;
+    document.querySelector("[data-sample-chat]").hidden = true;
+  }
 }
+
+if (window.Dinghy?.open) connectChat();
+else document.querySelector("script[data-key]")?.addEventListener("load", connectChat, { once: true });
