@@ -527,8 +527,9 @@ export function ThreadScreen({
   const isClosed = current.status === "closed";
   const hideComposer = isClosed || isEditing;
   useEffect(() => {
-    if (isClosed) input.current?.blur();
-  }, [isClosed]);
+    // On Android, blurring the reply field hides the keyboard for the edit field too.
+    if (isClosed && !isEditing) input.current?.blur();
+  }, [isClosed, isEditing]);
   const name = visitorName(current);
   const visitorId = current.visitor.id;
   const contact = loadedContact?.id === visitorId ? loadedContact : null;
