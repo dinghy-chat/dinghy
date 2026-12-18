@@ -25,9 +25,8 @@ next_app="dinghy-upgrade-check:$$"
 docker build -q -t "$next_app" -f - "$work" >/dev/null <<EOF
 FROM $image
 USER root
-RUN apk add --no-cache lz4-libs zstd-libs krb5-libs libldap
-COPY --from=$next_image /usr/local/bin/pg_dump /usr/local/bin/pg_restore /usr/local/bin/
-COPY --from=$next_image /usr/local/lib/libpq.so.5 /usr/local/lib/
+RUN apt-get update && apt-get install -y --no-install-recommends postgresql-client-$next_major
+ENV PATH="/usr/lib/postgresql/$next_major/bin:\$PATH"
 USER node
 EOF
 export DINGHY_IMAGE="$next_app"
