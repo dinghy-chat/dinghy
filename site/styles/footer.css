@@ -1,10 +1,16 @@
 /* Footer */
 .site-footer {
+  --chain-right: calc(5% + 50px);
   position: relative;
   isolation: isolate;
   overflow: hidden;
   background: var(--navy);
   color: #c9d6e6;
+}
+
+/* Keep the chain in the gutter beside the wider homepage links. */
+.home-page .site-footer {
+  --chain-right: clamp(22px, (100% - var(--page-width)) / 2 - 24px, 5% + 50px);
 }
 
 .site-footer :focus-visible {
@@ -18,7 +24,7 @@
 
 .chain {
   position: absolute;
-  right: calc(5% + 50px);
+  right: var(--chain-right);
   top: 190px;
   bottom: 102px;
   z-index: 0;
@@ -51,6 +57,7 @@
   margin-top: 16px;
   font-size: clamp(18px, 1.45vw, 21px);
   line-height: 1.4;
+  text-wrap: pretty;
 }
 
 .footer-pitch .btn {
@@ -215,7 +222,7 @@
 
 .anchor {
   position: absolute;
-  right: calc(5% + 32px);
+  right: calc(var(--chain-right) - 18px);
   bottom: -20px;
 }
 

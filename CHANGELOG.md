@@ -6,7 +6,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Changed
 
-- The homepage lets you open Dinghy’s own support chat and links to the load test for self-hosting.
+- The homepage lets you open Dinghy’s own support chat and links to the load test for self-hosting. On wide screens, the feature cards have more space between them.
 
 ## [0.81.2] - 2026-12-18
 
