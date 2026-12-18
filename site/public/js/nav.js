@@ -78,10 +78,10 @@ function connectChat() {
       openedHere = document.activeElement === button;
       chat.open();
     });
-    button.addEventListener("blur", () => {
-      // If the widget failed to load, the next attempt can come from the launcher.
-      if (!chat.state.open) openedHere = false;
-    });
+    // A launcher retry supersedes a failed request. Tabbing away during a slow load does not.
+    document.addEventListener("click", (event) => {
+      if (event.target.localName === "dinghy-chat" && !chat.state.open) openedHere = false;
+    }, true);
     chat.on("close", () => {
       if (openedHere) button.focus({ preventScroll: true });
       openedHere = false;

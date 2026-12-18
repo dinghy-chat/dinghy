@@ -15,7 +15,20 @@ export function siteChatTests(site: string) {
     const features = page.locator("#features");
     await expect(features.getByRole("link", { name: "See a sample chat" })).toBeVisible();
     const invitation = features.getByRole("button", { name: "Chat with us" });
+    // Hold the bundle until the visitor moves on to the next link.
+    const bundle = Promise.withResolvers<void>();
+    await page.route(
+      "**/widget/widget.js*",
+      async (route) => {
+        await bundle.promise;
+        await route.fallback();
+      },
+      { times: 1 },
+    );
     await invitation.press("Enter");
+    await page.keyboard.press("Tab");
+    await expect(features.getByRole("link", { name: "See a sample chat" })).toBeFocused();
+    bundle.resolve();
     const message = page.getByRole("textbox", { name: "Your message" });
     await expect(message).toBeVisible();
     await expect(message).toHaveValue("");
@@ -24,6 +37,11 @@ export function siteChatTests(site: string) {
     await message.press("Escape");
     await expect(invitation).toBeFocused();
     expect(await page.evaluate(() => scrollY)).toBe(scroll);
+
+    const launcher = page.getByRole("button", { name: "Open chat" });
+    await launcher.click();
+    await message.press("Escape");
+    await expect(launcher).toBeFocused();
 
     // A failed attempt must not take focus from the launcher when it retries.
     await page.reload();
@@ -34,7 +52,6 @@ export function siteChatTests(site: string) {
     await invitation.press("Enter");
     await failure;
     await expect(features.getByRole("link", { name: "See a sample chat" })).toBeVisible();
-    const launcher = page.getByRole("button", { name: "Open chat" });
     await launcher.click();
     await message.press("Escape");
     await expect(launcher).toBeFocused();
