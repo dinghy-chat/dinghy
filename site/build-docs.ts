@@ -1,8 +1,6 @@
 /**
- * Builds the generated pages of dinghy.chat: the docs from docs/*.md, the content pages from
- * site/content/**\/*.md, and sitemap.xml, llms.txt and llms-full.txt from both. The Markdown is the
- * only source. The files it writes are not committed: the Site workflow builds them before it tests
- * and deploys. Run `bun run docs:build` to preview the site locally.
+ * The Site workflow builds the homepage from site/home/ and the other generated pages from
+ * docs/ and site/content/. Run `bun run docs:build` before previewing the site locally.
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -377,7 +375,7 @@ function llmsFull(): string {
   return [header, ...docs].join("\n---\n\n");
 }
 
-/** Every page on the site, for search engines. The hand-written pages come first, and the 404 page is left out. */
+/** Every page on the site, for search engines. The 404 page is left out. */
 function sitemap(): string {
   const entries = [
     ...["/", "/terms", "/privacy", "/support"].map((path) => ({ path, updated: undefined as string | undefined })),

@@ -222,7 +222,7 @@ test("the sitemap lists every page, and robots.txt points to it", () => {
   );
 });
 
-/** The pages written by hand in site/public. The others are built from Markdown. */
+/** The pages written in HTML. The others are built from Markdown. */
 const staticPages = new Set([
   "index.html",
   "404.html",

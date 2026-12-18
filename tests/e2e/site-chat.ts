@@ -13,11 +13,18 @@ export function siteChatTests(site: string) {
     });
     await page.goto(site);
     const features = page.locator("#features");
-    await expect(features.getByRole("link", { name: "See a sample chat" })).toBeHidden();
-    await features.getByRole("button", { name: "Chat with us" }).click();
+    await expect(features.getByRole("link", { name: "See a sample chat" })).toBeVisible();
+    const invitation = features.getByRole("button", { name: "Chat with us" });
+    await invitation.press("Enter");
     const message = page.getByRole("textbox", { name: "Your message" });
     await expect(message).toBeVisible();
     await expect(message).toHaveValue("");
+    await message.press("Escape");
+    await expect(invitation).toBeFocused();
+    const launcher = page.getByRole("button", { name: "Open chat" });
+    await launcher.click();
+    await message.press("Escape");
+    await expect(launcher).toBeFocused();
   });
 
   test.describe("chat on phones", () => {

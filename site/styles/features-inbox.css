@@ -21,7 +21,14 @@
   line-height: 1.45;
 }
 
-.section-head button {
+.chat-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+  margin-top: 6px;
+}
+
+.chat-actions button {
   padding: 0;
   border: 0;
   background: none;
@@ -29,8 +36,9 @@
   cursor: pointer;
 }
 
-.section-head button,
-.section-head a {
+.chat-actions button,
+.chat-actions a {
+  line-height: 44px;
   color: var(--blue-deep);
   font-weight: 600;
   text-decoration: underline;
@@ -52,13 +60,14 @@
 }
 
 .maker-note figcaption {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   font-size: 15px;
 }
 
 .maker-note img {
-  margin-right: 10px;
   border-radius: 50%;
-  vertical-align: middle;
 }
 
 /* Features */

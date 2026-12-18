@@ -73,9 +73,16 @@ function connectChat() {
   if (document.querySelector("article.doc")) putChatInHeader(chat);
   const button = document.querySelector("[data-open-chat]");
   if (button) {
-    button.addEventListener("click", () => chat.open());
+    let openedHere = false;
+    button.addEventListener("click", () => {
+      openedHere = true;
+      chat.open();
+    });
+    chat.on("close", () => {
+      if (openedHere) button.focus();
+      openedHere = false;
+    });
     button.hidden = false;
-    document.querySelector("[data-sample-chat]").hidden = true;
   }
 }
 
