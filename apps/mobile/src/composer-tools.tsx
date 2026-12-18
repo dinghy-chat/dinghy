@@ -7,7 +7,6 @@ import {
   Easing,
   Platform,
   Pressable,
-  StyleSheet,
   Text,
   useWindowDimensions,
   View,
@@ -17,13 +16,21 @@ import {
   type EnrichedTextInputInstance,
   type OnChangeStateEvent,
 } from "react-native-enriched-html";
-import { markdownText } from "../../../packages/widget/src/markdown.ts";
 import { type LinkPreview, previewCard } from "../../operator/src/link-preview.ts";
 import { t } from "../../operator/src/text.ts";
 import type { ReplyDraft } from "../outbox";
 import { ApiError, ConnectionError, type DinghyApi } from "./api";
 import { usePhotoComposer } from "./attachments";
 import { readableError } from "./common";
+import {
+  type ComposerFormat,
+  ComposerMode,
+  ComposerToolbar,
+  type Mode,
+  ReplyChip,
+  composerStyles as styles,
+  TOGGLE,
+} from "./composer-controls";
 import { fonts } from "./fonts";
 import { Icon } from "./icon";
 import { animateControls } from "./keyboard-motion";
@@ -43,13 +50,12 @@ import { matchSavedReplies, typedSlash } from "./thread-logic";
 import type { Message, SavedReply } from "./types";
 import { useReduceMotion } from "./use-reduce-motion";
 
-type Mode = "reply" | "note";
-
 type ComposerProps = {
   api: DinghyApi;
   bottomInset: number;
   conversationId: string;
   initialDraft: ReplyDraft;
+  isClosed: boolean;
   isOffline: boolean;
   inputRef: RefObject<EnrichedTextInputInstance | null>;
   keyboardVisible: boolean;
@@ -65,58 +71,9 @@ type ComposerProps = {
   onSend(body: string, replyToMessageId: string | null, preview: LinkPreview | null): boolean;
 };
 
-type IconName = Parameters<typeof Icon>[0]["name"];
-
 type Selection = { start: number; end: number };
 
-/** Turns a format on or off at the selection, or for the next words typed. */
-const TOGGLE: Record<InlineFormat, (input: EnrichedTextInputInstance) => void> = {
-  bold: (input) => input.toggleBold(),
-  italic: (input) => input.toggleItalic(),
-  code: (input) => input.toggleInlineCode(),
-};
-
 /**
- * The formats of the web composer, in the web's order: the styles that show each one as on, and
- * what it does. Code over several lines is a code block, as on the web.
- */
-const FORMATS: {
-  label: Parameters<typeof t>[0];
-  icon: IconName;
-  styles: ("bold" | "italic" | "inlineCode" | "codeBlock" | "unorderedList" | "orderedList")[];
-  apply(input: EnrichedTextInputInstance, block: boolean): void;
-}[] = [
-  { label: "formatBold", icon: "bold", styles: ["bold"], apply: TOGGLE.bold },
-  { label: "formatItalic", icon: "italic", styles: ["italic"], apply: TOGGLE.italic },
-  {
-    label: "formatCode",
-    icon: "code",
-    styles: ["inlineCode", "codeBlock"],
-    apply: (input, block) => (block ? input.toggleCodeBlock() : TOGGLE.code(input)),
-  },
-  {
-    label: "formatBulleted",
-    icon: "bulletList",
-    styles: ["unorderedList"],
-    apply: (input) => input.toggleUnorderedList(),
-  },
-  {
-    label: "formatNumbered",
-    icon: "numberList",
-    styles: ["orderedList"],
-    apply: (input) => input.toggleOrderedList(),
-  },
-];
-
-/**
- * The thread's composer: a chevron and a field. The chevron opens a row of labelled tools above the
- * field, Photo, Saved replies and Formatting, and closes it again. The row opens in place: the
- * keyboard, the field and its selection stay as they were. The field shows formats, not Markdown,
- * as the web composer does, and pasted Markdown turns into its formats. Formatting turns the row
- * into Bold, Italic, Code and the two lists. The draft stays Markdown. While the field has focus,
- * the Reply or Note switch sits above it, and `/` lists the saved replies as on the web. A note has
- * no photo, so its row leaves Photo out.
- *
  * A reply and a note keep separate drafts, so switching to Reply never turns note text into a message
  * the visitor receives. The reply draft is saved on the phone and sent through the outbox. A note
  * goes straight to the server and keeps its clientId until its text changes, so a retry after a lost
@@ -127,6 +84,7 @@ export function ThreadComposer({
   bottomInset,
   conversationId,
   initialDraft,
+  isClosed,
   isOffline,
   inputRef,
   keyboardVisible,
@@ -233,7 +191,8 @@ export function ThreadComposer({
   const linkPreview = useLinkPreview({
     ask: (url) => api.linkPreview(conversationId, url),
     draft: replyDraft,
-    isActive: !isNote,
+    // Closed conversations return an empty preview that would stick after reopening.
+    isActive: !isClosed && !isNote,
     removedLinks,
     setRemovedLinks: (links) => {
       setRemovedLinks(links);
@@ -347,7 +306,7 @@ export function ThreadComposer({
   };
 
   /** One format on the selection, or on the next words typed when nothing is selected. */
-  const applyFormat = (format: (typeof FORMATS)[number]) => {
+  const applyFormat = (format: ComposerFormat) => {
     const input = inputRef.current;
     if (!input) return;
     const lines = fieldText.slice(selection.start, selection.end).includes("\n");
@@ -432,35 +391,12 @@ export function ThreadComposer({
         />
       )}
       {replyingTo && !isNote && (
-        <View style={[styles.replyChip, { backgroundColor: palette.wash }]}>
-          <View style={styles.replyQuote}>
-            <Text
-              numberOfLines={1}
-              style={[styles.replyTitle, { color: palette.blue, fontFamily: fonts.semibold }]}
-            >
-              {t("replyingTo", {
-                name: replyingTo.fromVisitor ? name : (replyingTo.authorName ?? t("aTeammate")),
-              })}
-            </Text>
-            <Text
-              numberOfLines={1}
-              style={[styles.replyText, { color: palette.sub, fontFamily: fonts.body }]}
-            >
-              {replyingTo.body
-                ? markdownText(replyingTo.body)
-                : t(replyingTo.kind === "image" ? "quoteImage" : "mobileAttachment")}
-            </Text>
-          </View>
-          <Pressable
-            accessibilityLabel={t("cancelReply")}
-            accessibilityRole="button"
-            hitSlop={4}
-            onPress={onCancelReply}
-            style={styles.replyClose}
-          >
-            <Icon color={palette.sub} name="x" size={16} />
-          </Pressable>
-        </View>
+        <ReplyChip
+          replyingTo={replyingTo}
+          name={name}
+          onCancelReply={onCancelReply}
+          palette={palette}
+        />
       )}
       {linkPreview.card !== null && (
         <LinkCardView
@@ -470,56 +406,7 @@ export function ThreadComposer({
         />
       )}
       {showTools && (
-        <View style={styles.tools}>
-          <View
-            accessibilityRole="radiogroup"
-            style={[styles.segment, { backgroundColor: isNote ? palette.warm : palette.wash }]}
-          >
-            {(["reply", "note"] as const).map((option) => {
-              const selected = option === mode;
-              return (
-                <Pressable
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected }}
-                  hitSlop={{ top: 7, bottom: 7 }}
-                  key={option}
-                  onPress={() => switchMode(option)}
-                  style={[
-                    styles.segmentItem,
-                    selected && {
-                      backgroundColor: option === "note" ? palette.note : palette.paper,
-                    },
-                    selected && styles.segmentOn,
-                  ]}
-                >
-                  {option === "note" && (
-                    <Icon color={selected ? palette.noteInk : palette.sub} name="lock" size={12} />
-                  )}
-                  <Text
-                    style={[
-                      styles.segmentText,
-                      {
-                        color: selected
-                          ? option === "note"
-                            ? palette.noteInk
-                            : palette.ink
-                          : palette.sub,
-                        fontFamily: fonts.semibold,
-                      },
-                    ]}
-                  >
-                    {option === "note" ? t("mobileNoteMode") : t("mobileReplyMode")}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          {isNote && (
-            <Text style={[styles.noteHint, { color: palette.noteInk, fontFamily: fonts.medium }]}>
-              {t(isOffline ? "mobileOfflineNoteHint" : "mobileNoteModeHint")}
-            </Text>
-          )}
-        </View>
+        <ComposerMode mode={mode} isOffline={isOffline} switchMode={switchMode} palette={palette} />
       )}
       {!isNote && isOffline && (
         <Text style={[styles.connectionHint, { color: palette.amber }]}>
@@ -533,56 +420,18 @@ export function ThreadComposer({
       )}
       <View>
         {toolsOpen && (
-          <View style={styles.toolRow}>
-            {formatting ? (
-              <>
-                <ToolButton
-                  icon="back"
-                  label={t("mobileComposerToolsBack")}
-                  onPress={() => showFormats(false)}
-                  palette={palette}
-                />
-                {FORMATS.map((format) => (
-                  <ToolButton
-                    icon={format.icon}
-                    key={format.label}
-                    label={t(format.label)}
-                    on={format.styles.some((style) => styleState?.[style].isActive === true)}
-                    onPress={() => applyFormat(format)}
-                    palette={palette}
-                  />
-                ))}
-              </>
-            ) : (
-              <>
-                {!isNote && (
-                  <ToolButton
-                    disabled={isOffline}
-                    icon="image"
-                    label={t("mobilePhotoTool")}
-                    onPress={pickPhoto}
-                    palette={palette}
-                    shown
-                  />
-                )}
-                <ToolButton
-                  expanded={listOpen}
-                  icon="savedReply"
-                  label={t("mobileUseSavedReply")}
-                  onPress={toggleSavedReplies}
-                  palette={palette}
-                  shown
-                />
-                <ToolButton
-                  icon="format"
-                  label={t("formatTools")}
-                  onPress={() => showFormats(true)}
-                  palette={palette}
-                  shown
-                />
-              </>
-            )}
-          </View>
+          <ComposerToolbar
+            palette={palette}
+            isNote={isNote}
+            isOffline={isOffline}
+            formatting={formatting}
+            listOpen={listOpen}
+            styleState={styleState}
+            showFormats={showFormats}
+            applyFormat={applyFormat}
+            pickPhoto={pickPhoto}
+            toggleSavedReplies={toggleSavedReplies}
+          />
         )}
         {toolsOpen && !formatting && !isNote && isOffline && (
           <Text style={[styles.connectionHint, { color: palette.amber }]}>
@@ -603,6 +452,7 @@ export function ThreadComposer({
             </Animated.View>
           </Pressable>
           <EnrichedTextInput
+            editable={!isClosed}
             accessibilityLabel={isNote ? t("mobilePrivateNoteTitle") : t("mobileReplyTo", { name })}
             defaultValue={initialHtml}
             htmlStyle={{
@@ -680,144 +530,3 @@ export function ThreadComposer({
     </View>
   );
 }
-
-/**
- * A button of the tools row. With `shown`, its name shows next to its icon. A format button shows
- * only its icon, and its name is for VoiceOver. An open list or a format that is `on` at the caret
- * shows as lit.
- */
-function ToolButton({
-  disabled = false,
-  expanded,
-  icon,
-  label,
-  on,
-  onPress,
-  palette,
-  shown = false,
-}: {
-  disabled?: boolean;
-  expanded?: boolean;
-  icon: IconName;
-  label: string;
-  on?: boolean;
-  onPress(): void;
-  palette: Palette;
-  shown?: boolean;
-}) {
-  const lit = on ?? expanded ?? false;
-  const color = lit ? palette.blue : palette.ink;
-  return (
-    <Pressable
-      accessibilityLabel={label}
-      accessibilityRole={on === undefined ? "button" : "togglebutton"}
-      accessibilityState={{ disabled, checked: on, expanded }}
-      disabled={disabled}
-      hitSlop={{ top: 4, bottom: 4 }}
-      onPress={onPress}
-      style={({ pressed }) => [
-        shown ? styles.tool : styles.iconTool,
-        {
-          backgroundColor: lit || pressed ? palette.tint : palette.wash,
-          opacity: disabled ? 0.5 : 1,
-        },
-      ]}
-    >
-      <Icon color={color} name={icon} size={17} />
-      {shown && (
-        <Text style={[styles.toolText, { color, fontFamily: fonts.semibold }]}>{label}</Text>
-      )}
-    </Pressable>
-  );
-}
-
-const styles = StyleSheet.create({
-  composer: {
-    gap: 8,
-    paddingHorizontal: 10,
-    paddingTop: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  row: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
-  round: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  input: {
-    flex: 1,
-    minHeight: 38,
-    // Six lines of 21 pt, then the field scrolls.
-    maxHeight: 6 * 21 + 17,
-    borderRadius: 19,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingTop: 8,
-    paddingBottom: 8,
-    fontSize: 16,
-    lineHeight: 21,
-  },
-  tools: { flexDirection: "row", alignItems: "center", gap: 6, minHeight: 36 },
-  segment: { flexDirection: "row", borderRadius: 999, padding: 3 },
-  segmentItem: {
-    minHeight: 28,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 12,
-    borderRadius: 999,
-  },
-  segmentOn: {
-    shadowColor: "#0b2239",
-    shadowOpacity: 0.15,
-    shadowRadius: 3,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 1,
-  },
-  segmentText: { fontSize: 13, lineHeight: 17 },
-  connectionHint: { paddingHorizontal: 4, fontSize: 13, fontFamily: fonts.medium },
-  noteHint: { flex: 1, fontSize: 13, lineHeight: 17, marginLeft: 4 },
-  // A bare chevron, as wide as the field is tall, so it lines up with a one-line field.
-  chevron: { width: 30, height: 38, alignItems: "center", justifyContent: "center" },
-  // The row wraps at large text and on narrow phones, so every name stays whole.
-  toolRow: {
-    paddingBottom: 8,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  tool: {
-    flexShrink: 1,
-    minHeight: 36,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingLeft: 11,
-    paddingRight: 14,
-    borderRadius: 999,
-  },
-  iconTool: {
-    minWidth: 44,
-    minHeight: 36,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 999,
-  },
-  toolText: { flexShrink: 1, fontSize: 13.5, lineHeight: 18 },
-  noteError: { fontFamily: fonts.medium, fontSize: 13, lineHeight: 18, paddingHorizontal: 4 },
-  replyChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    borderRadius: 14,
-    paddingLeft: 12,
-    paddingRight: 2,
-    paddingVertical: 4,
-  },
-  replyQuote: { flex: 1, minWidth: 0, paddingVertical: 3 },
-  replyTitle: { fontSize: 12.5, lineHeight: 16 },
-  replyText: { fontSize: 13, lineHeight: 17 },
-  replyClose: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
-});

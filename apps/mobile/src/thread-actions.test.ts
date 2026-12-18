@@ -72,3 +72,8 @@ test("sharing a chat preview never appends the rest of the last message", () => 
   expect(preview).toMatch(/^A message x+…$/);
   expect(preview).not.toContain("hidden text");
 });
+
+test("the chat preview keeps a flag together at the cutoff", () => {
+  const prefix = "a".repeat(79);
+  expect(conversationPreview({ lastKind: "text", lastBody: `${prefix}🇵🇹more` })).toBe(`${prefix}…`);
+});

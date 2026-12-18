@@ -616,9 +616,11 @@ export function ThreadScreen({
 
   const otherCount = contact === null ? 0 : otherConversations(contact, current.id).length;
   const openOther = (conversationId: string) => {
-    setOthersOpen(false);
-    setDetailsOpen(false);
-    const open = () => onOpenConversation(conversationId);
+    const open = () => {
+      setOthersOpen(false);
+      setDetailsOpen(false);
+      onOpenConversation(conversationId);
+    };
     if (cancelEdit.current) cancelEdit.current(open);
     else open();
   };
@@ -878,15 +880,15 @@ export function ThreadScreen({
               isClosed ? t("mobileReopenConversation") : t("mobileCloseConversation")
             }
             accessibilityRole="button"
-            accessibilityState={{ busy: statusBusy, disabled: statusBusy || isEditing }}
-            disabled={statusBusy || isEditing}
+            accessibilityState={{ busy: statusBusy, disabled: statusBusy }}
+            disabled={statusBusy}
             hitSlop={3}
             onPress={confirmStatus}
             style={({ pressed }) => [
               screenStyles.round,
               {
                 backgroundColor: isClosed ? palette.wash : wash16(palette.green),
-                opacity: isEditing ? 0.4 : pressed ? 0.6 : 1,
+                opacity: pressed ? 0.6 : 1,
               },
             ]}
           >
@@ -964,6 +966,9 @@ export function ThreadScreen({
           data={rows}
           inverted
           onScroll={newestArrow.onScroll}
+          onScrollBeginDrag={() => {
+            centerEdit.current = null;
+          }}
           scrollEventThrottle={100}
           // A row the list has not measured yet: go near it, then to it once it is drawn.
           onScrollToIndexFailed={({ index, averageItemLength }) => {
@@ -1142,6 +1147,7 @@ export function ThreadScreen({
           bottomInset={bottomInset}
           conversationId={current.id}
           initialDraft={initialDraft}
+          isClosed={isClosed}
           isOffline={isOffline}
           inputRef={input}
           keyboardVisible={keyboardVisible}

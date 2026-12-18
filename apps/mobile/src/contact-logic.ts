@@ -116,6 +116,7 @@ export const isIdName = (name: string) => /(^|_)(id|ID)$|[a-z0-9](Id|ID)$/.test(
 // The visitor sheet shares exactly this preview. Bound the text before layout so a narrow
 // screen can wrap it without hiding part of what the operator will share.
 const PREVIEW_CHARACTERS = 80;
+const graphemes = typeof Intl.Segmenter === "function" ? new Intl.Segmenter() : null;
 export function conversationPreview(conversation: {
   lastKind: "text" | "image" | "file" | null;
   lastBody: string | null;
@@ -124,7 +125,9 @@ export function conversationPreview(conversation: {
   const body = conversation.lastBody?.trim().replace(/\s+/g, " ");
   if (!body) return t(conversation.lastKind === "file" ? "file" : "image");
   const characters = Array.from(body);
-  return characters.length > PREVIEW_CHARACTERS
-    ? `${characters.slice(0, PREVIEW_CHARACTERS).join("").trimEnd()}…`
-    : body;
+  if (characters.length <= PREVIEW_CHARACTERS) return body;
+  const cut = characters.slice(0, PREVIEW_CHARACTERS).join("").length;
+  // Avoid splitting a flag or a combined emoji on engines with grapheme support.
+  const end = graphemes?.segment(body).containing(cut)?.index ?? cut;
+  return `${body.slice(0, end).trimEnd()}…`;
 }
