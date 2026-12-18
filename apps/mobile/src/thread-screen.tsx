@@ -24,10 +24,10 @@ import type { DinghyApi } from "./api";
 import { Avatar, readableError, SheetCloseButton, visitorName } from "./common";
 import { ThreadComposer } from "./composer-tools";
 import { ConversationList, otherConversations } from "./contact-view";
+import { ControlEntrance } from "./control-entrance";
 import { EditComposer } from "./edit-composer";
 import { fonts } from "./fonts";
 import { Icon } from "./icon";
-import { animateControls } from "./keyboard-motion";
 import { MessageIcon } from "./message-icon";
 import { MessageMarkdown } from "./message-markdown";
 import { shownReceipts } from "./message-state";
@@ -444,6 +444,7 @@ export function ThreadScreen({
   onAssign,
   onOpenConversation,
   onStatus,
+  onEditingChange,
   find,
 }: {
   api: DinghyApi;
@@ -474,14 +475,16 @@ export function ThreadScreen({
   onAssign(): Promise<void>;
   onOpenConversation(conversationId: string): void;
   onStatus(): Promise<void>;
+  onEditingChange(editing: boolean): void;
+  keyboardVisible: boolean;
   /**
    * The inbox search's words, when it found this conversation by its messages. Each opening from
    * the search is a new object, so the find bar opens again after the operator closed it.
    */
-  keyboardVisible: boolean;
   find: { words: string } | null;
 }) {
   const reduceMotion = useReduceMotion();
+  const cancelEdit = useRef<((afterClose?: () => void) => void) | null>(null);
   useEffect(() => {
     if (Platform.OS !== "android") return;
     const back = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -489,12 +492,19 @@ export function ThreadScreen({
         Keyboard.dismiss();
         return true;
       }
-      onBack();
+      if (cancelEdit.current) cancelEdit.current();
+      else onBack();
       return true;
     });
     return () => back.remove();
   }, [keyboardVisible, onBack]);
   const [editing, setEditing] = useState<Message | null>(null);
+  const isEditing = editing !== null;
+  useEffect(() => {
+    if (!isEditing) return;
+    onEditingChange(true);
+    return () => onEditingChange(false);
+  }, [isEditing, onEditingChange]);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [othersOpen, setOthersOpen] = useState(false);
   const [handoffOpen, setHandoffOpen] = useState(false);
@@ -515,6 +525,10 @@ export function ThreadScreen({
   const [followClientId, setFollowClientId] = useState<string>();
   const current = thread?.conversation ?? conversation;
   const isClosed = current.status === "closed";
+  const hideComposer = isClosed || isEditing;
+  useEffect(() => {
+    if (isClosed) input.current?.blur();
+  }, [isClosed]);
   const name = visitorName(current);
   const visitorId = current.visitor.id;
   const contact = loadedContact?.id === visitorId ? loadedContact : null;
@@ -547,6 +561,7 @@ export function ThreadScreen({
   }, [find]);
   // The message the find scrolls to. A row the list has not measured yet takes a few tries, and
   // each try finds the message again, as a new message moves every row.
+  const centerEdit = useRef<string | null>(null);
   const showing = useRef<{ id: string; tries: number } | null>(null);
   const rowsNow = useRef(rows);
   rowsNow.current = rows;
@@ -603,7 +618,9 @@ export function ThreadScreen({
   const openOther = (conversationId: string) => {
     setOthersOpen(false);
     setDetailsOpen(false);
-    onOpenConversation(conversationId);
+    const open = () => onOpenConversation(conversationId);
+    if (cancelEdit.current) cancelEdit.current(open);
+    else open();
   };
 
   const { place, time } = visitorContext(contact?.country ?? null, contact?.timeZone ?? null, now);
@@ -700,7 +717,6 @@ export function ThreadScreen({
       label: t("findLabel"),
       icon: (color: string) => <Icon color={color} name="search" size={19} />,
       run: () => {
-        animateControls(reduceMotion);
         setFinding((current) => current ?? { query: "", opening: {}, focus: true });
       },
     },
@@ -771,7 +787,10 @@ export function ThreadScreen({
           <Pressable
             accessibilityLabel={t("back")}
             accessibilityRole="button"
-            onPress={onBack}
+            onPress={() => {
+              if (cancelEdit.current) cancelEdit.current();
+              else onBack();
+            }}
             style={({ pressed }) => [screenStyles.back, { opacity: pressed ? 0.5 : 1 }]}
           >
             <Icon
@@ -859,15 +878,15 @@ export function ThreadScreen({
               isClosed ? t("mobileReopenConversation") : t("mobileCloseConversation")
             }
             accessibilityRole="button"
-            accessibilityState={{ busy: statusBusy, disabled: statusBusy }}
-            disabled={statusBusy}
+            accessibilityState={{ busy: statusBusy, disabled: statusBusy || isEditing }}
+            disabled={statusBusy || isEditing}
             hitSlop={3}
             onPress={confirmStatus}
             style={({ pressed }) => [
               screenStyles.round,
               {
                 backgroundColor: isClosed ? palette.wash : wash16(palette.green),
-                opacity: pressed ? 0.6 : 1,
+                opacity: isEditing ? 0.4 : pressed ? 0.6 : 1,
               },
             ]}
           >
@@ -924,20 +943,24 @@ export function ThreadScreen({
       </View>
 
       {finding !== null && (
-        <FindBar
-          finding={finding}
-          found={found}
-          onClose={() => {
-            animateControls(reduceMotion);
-            setFinding(null);
-          }}
-          onQuery={(query) => setFinding({ ...finding, query })}
-          palette={palette}
-        />
+        <ControlEntrance reduceMotion={reduceMotion}>
+          <FindBar
+            finding={finding}
+            found={found}
+            onClose={() => setFinding(null)}
+            onQuery={(query) => setFinding({ ...finding, query })}
+            palette={palette}
+          />
+        </ControlEntrance>
       )}
       <View style={screenStyles.logWrap}>
         <FlatList
           ref={list}
+          onLayout={() => {
+            if (!editing || centerEdit.current !== editing.id) return;
+            showMessage(editing.id, false);
+            if (keyboardVisible) centerEdit.current = null;
+          }}
           data={rows}
           inverted
           onScroll={newestArrow.onScroll}
@@ -1043,10 +1066,9 @@ export function ThreadScreen({
                   onAttachmentError={onReload}
                   onChanged={onReload}
                   onEdit={(message) => {
-                    animateControls(reduceMotion);
                     input.current?.blur();
+                    centerEdit.current = message.id;
                     setEditing(message);
-                    showMessage(message.id, false);
                   }}
                   onError={onError}
                   onReply={replyTo}
@@ -1070,74 +1092,77 @@ export function ThreadScreen({
       </View>
 
       {editing && (
-        <EditComposer
-          api={api}
-          bottomInset={keyboardVisible ? 6 : Math.max(bottomInset, 8)}
-          original={editing}
-          current={messages.find((message) => message.id === editing.id)}
-          receipts={thread?.receipts ?? null}
-          meId={meId}
-          canWrite={canWrite}
-          palette={palette}
-          onChanged={onReload}
-          onClose={() => {
-            animateControls(reduceMotion);
-            setEditing(null);
-          }}
-          onError={onError}
-        />
-      )}
-      {/* Keep both unsent drafts, the reply quote and the field selection across an edit. */}
-      <View style={editing && { display: "none" }}>
-        {isClosed ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={confirmStatus}
-            style={({ pressed }) => [
-              screenStyles.reopen,
-              {
-                borderTopColor: palette.line,
-                minHeight: 50 + bottomInset,
-                opacity: pressed ? 0.68 : 1,
-                paddingBottom: bottomInset,
-              },
-            ]}
-          >
-            <Icon color={palette.blue} name="reopen" size={18} />
-            <Text
-              style={[screenStyles.reopenText, { color: palette.ink, fontFamily: fonts.medium }]}
-            >
-              {t("mobileReopenReply")}
-            </Text>
-          </Pressable>
-        ) : (
-          <ThreadComposer
+        <ControlEntrance reduceMotion={reduceMotion}>
+          <EditComposer
+            ref={cancelEdit}
             api={api}
-            bottomInset={bottomInset}
-            conversationId={current.id}
-            initialDraft={initialDraft}
-            isOffline={isOffline}
-            inputRef={input}
-            keyboardVisible={keyboardVisible}
-            name={name}
-            onCancelReply={() => setReplyingTo(null)}
-            onDraftChange={onDraftChange}
-            onError={onError}
-            onNoteAdded={onReload}
-            onPhotoSent={(message) => {
-              setFollowClientId(message.clientId);
-              setReplyingTo(null);
-              onReload();
-            }}
-            onSend={(body, replyToMessageId, preview) => {
-              const clientId = onSend(body, replyToMessageId, preview);
-              if (clientId !== undefined) setFollowClientId(clientId);
-              return clientId !== undefined;
-            }}
+            bottomInset={keyboardVisible ? 6 : Math.max(bottomInset, 8)}
+            original={editing}
+            current={messages.find((message) => message.id === editing.id)}
+            receipts={thread?.receipts ?? null}
+            meId={meId}
+            canWrite={canWrite}
             palette={palette}
-            replyingTo={replyingTo}
+            onChanged={onReload}
+            onClose={() => setEditing(null)}
+            onError={onError}
           />
-        )}
+        </ControlEntrance>
+      )}
+      {isClosed && !editing && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={confirmStatus}
+          style={({ pressed }) => [
+            screenStyles.reopen,
+            {
+              borderTopColor: palette.line,
+              minHeight: 50 + bottomInset,
+              opacity: pressed ? 0.68 : 1,
+              paddingBottom: bottomInset,
+            },
+          ]}
+        >
+          <Icon color={palette.blue} name="reopen" size={18} />
+          <Text style={[screenStyles.reopenText, { color: palette.ink, fontFamily: fonts.medium }]}>
+            {t("mobileReopenReply")}
+          </Text>
+        </Pressable>
+      )}
+      {/* display:none recycles the native editor on iOS, leaving a blank field with a sendable draft. */}
+      <View
+        collapsable={false}
+        pointerEvents={hideComposer ? "none" : "auto"}
+        accessibilityElementsHidden={hideComposer}
+        importantForAccessibility={hideComposer ? "no-hide-descendants" : "auto"}
+        style={hideComposer && screenStyles.hiddenComposer}
+      >
+        <ThreadComposer
+          api={api}
+          bottomInset={bottomInset}
+          conversationId={current.id}
+          initialDraft={initialDraft}
+          isOffline={isOffline}
+          inputRef={input}
+          keyboardVisible={keyboardVisible}
+          name={name}
+          onCancelReply={() => setReplyingTo(null)}
+          onDraftChange={onDraftChange}
+          onError={onError}
+          onNoteAdded={onReload}
+          onPhotoSent={(message) => {
+            setFollowClientId(message.clientId);
+            setReplyingTo(null);
+            onReload();
+          }}
+          onSend={(body, replyToMessageId, preview) => {
+            const clientId = onSend(body, replyToMessageId, preview);
+            if (clientId !== undefined) setFollowClientId(clientId);
+            return clientId !== undefined;
+          }}
+          palette={palette}
+          replyingTo={replyingTo}
+        />
       </View>
       <AnchoredMenu
         anchor={menuAnchor}
@@ -1199,6 +1224,7 @@ export function ThreadScreen({
 
 const screenStyles = StyleSheet.create({
   page: { flex: 1 },
+  hiddenComposer: { position: "absolute", bottom: 0, left: 0, right: 0, opacity: 0 },
   sheetScroll: { flexShrink: 1 },
   assignHead: { paddingLeft: 20, paddingRight: 11, paddingBottom: 5 },
   assignTitleRow: { minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8 },

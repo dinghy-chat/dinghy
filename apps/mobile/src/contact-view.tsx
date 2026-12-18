@@ -27,7 +27,7 @@ import { t } from "../../operator/src/text.ts";
 import { AnchoredMenu, type MenuItem } from "./anchored-menu";
 import type { DinghyApi } from "./api";
 import { Avatar, elapsedLabel, readableError } from "./common";
-import { countryName, detailRows, pageRuns } from "./contact-logic";
+import { conversationPreview, countryName, detailRows, pageRuns } from "./contact-logic";
 import {
   CompactBar,
   CopiedToast,
@@ -77,12 +77,6 @@ function shortDate(value: string): string {
     month: "short",
     year: "numeric",
   });
-}
-
-export function conversationPreview(conversation: ContactConversation): string {
-  if (conversation.lastKind === null) return t("noMessages");
-  if (conversation.lastBody?.trim()) return conversation.lastBody.trim();
-  return t(conversation.lastKind === "file" ? "file" : "image");
 }
 
 export function ScreenError({
@@ -374,7 +368,7 @@ function ConversationRow({
           {elapsedLabel(conversation.updatedAt)}
         </Text>
       </View>
-      <Text numberOfLines={2} style={[s.conversationBody, { color: palette.ink }]}>
+      <Text style={[s.conversationBody, { color: palette.ink }]}>
         {conversationPreview(conversation)}
       </Text>
       <Text numberOfLines={1} style={[s.meta, { color: palette.sub }]}>

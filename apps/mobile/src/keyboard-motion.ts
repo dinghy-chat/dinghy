@@ -18,7 +18,12 @@ export function useKeyboardVisible(reduceMotion: boolean) {
     const change = (event: KeyboardEvent, shown: boolean) => {
       if (!reduceMotion) {
         if (event.duration) Keyboard.scheduleLayoutAnimation(event);
-        else if (Platform.OS === "android") animateControls(false);
+        else if (Platform.OS === "android") {
+          LayoutAnimation.configureNext({
+            duration: TRANSITION_MS,
+            update: { type: "easeInEaseOut" },
+          });
+        }
       }
       setVisible(shown);
     };

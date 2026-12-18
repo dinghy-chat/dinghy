@@ -620,10 +620,7 @@ export function ThreadComposer({
             // The editor would link "example.com" with no scheme, which the message shows as
             // Markdown. The message links web addresses itself.
             linkRegex={null}
-            onBlur={() => {
-              animateControls(reduceMotion);
-              setFocused(false);
-            }}
+            onBlur={() => setFocused(false)}
             onChangeHtml={(event) => changeHtml(event.nativeEvent.value)}
             onChangeSelection={({ nativeEvent: { start, end } }) => {
               // iOS counts the hidden character of an empty list line, and Android does not.
@@ -632,10 +629,7 @@ export function ThreadComposer({
               setSelection({ start: at(start), end: at(end) });
             }}
             onChangeState={(event) => setStyleState(event.nativeEvent)}
-            onFocus={() => {
-              animateControls(reduceMotion);
-              setFocused(true);
-            }}
+            onFocus={() => setFocused(true)}
             placeholder={
               isNote
                 ? t("mobilePrivateNotePlaceholder")

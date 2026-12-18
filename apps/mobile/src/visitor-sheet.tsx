@@ -3,9 +3,9 @@ import { plural, t } from "../../operator/src/text.ts";
 import { Harbor } from "../Harbor";
 import type { DinghyApi } from "./api";
 import { Avatar, SheetCloseButton } from "./common";
-import { countryName } from "./contact-logic";
+import { conversationPreview, countryName } from "./contact-logic";
 import { CopiedToast, useCopy } from "./contact-parts";
-import { ConversationList, conversationPreview, otherConversations } from "./contact-view";
+import { ConversationList, otherConversations } from "./contact-view";
 import { fonts } from "./fonts";
 import { Icon } from "./icon";
 import { night, type Palette } from "./theme";
@@ -42,10 +42,8 @@ export function VisitorDetails({
   const assignee = members.find((member) => member.id === conversation.assigneeOperatorId);
   const assignment = conversation.assigneeOperatorId
     ? conversation.assigneeOperatorId === meId
-      ? t("mobileAssigned")
-      : assignee
-        ? t("mobileAssignedTo", { name: assignee.name })
-        : t("mobileAssignedOther")
+      ? t("you")
+      : (assignee?.name ?? t("aTeammate"))
     : t("unassigned");
   const formatDate = (date?: string | null) =>
     date
@@ -57,6 +55,7 @@ export function VisitorDetails({
       : null;
   const { email } = conversation.visitor;
   const activity = [
+    [t("userIdTitle"), detail?.userId],
     [t("colCompany"), detail?.company],
     [t("countryLabel"), detail?.country ? countryName(detail.country) : null],
     [t("businessHoursZone"), detail?.timeZone],
@@ -84,7 +83,7 @@ export function VisitorDetails({
       [
         t(chat.status),
         "signedIn" in chat && !chat.signedIn ? t("contactNotSignedIn") : null,
-        new Date(chat.updatedAt).toLocaleString(),
+        formatDate(chat.updatedAt),
         chat.assigneeName,
         t(chat.messageCount === 1 ? "contactMessagesOne" : "contactMessagesMany", {
           count: chat.messageCount,
@@ -99,7 +98,12 @@ export function VisitorDetails({
   };
   const exportPage = () => {
     if (!detail?.note && !others.length) return share();
-    Alert.alert(t("mobileExportConfirm"), t("mobileExportWarning"), [
+    const warning = detail?.note
+      ? others.length
+        ? "mobileExportWarning"
+        : "mobileExportNote"
+      : "mobileExportChats";
+    Alert.alert(t("mobileExportConfirm"), t(warning), [
       { text: t("cancel"), style: "cancel" },
       { text: t("mobileInstallShare"), onPress: share },
     ]);
@@ -109,7 +113,7 @@ export function VisitorDetails({
     <>
       <View style={[s.sky, { backgroundColor: palette.cover }]}>
         <View style={s.harbor}>
-          <Harbor night={palette === night} />
+          <Harbor night={palette === night} shore={palette.sheet} />
         </View>
         <View style={s.actions}>
           <Pressable
@@ -130,15 +134,19 @@ export function VisitorDetails({
         <Avatar name={name} picture={conversation.visitor.pictureUrl} size={54} palette={palette} />
       </View>
       <ScrollView style={s.scroll} contentContainerStyle={s.body}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${name === email ? t("mobileCopyEmail") : t("copyValue", { name: t("nameLabel") })}, ${name}`}
-          onPress={() => copy(name)}
-          style={({ pressed }) => [s.identity, pressed && s.pressed]}
-        >
+        {!conversation.visitor.name && !email ? (
           <Text style={[s.name, { color: palette.ink }]}>{name}</Text>
-          <Icon name="copy" size={16} color={palette.sub} />
-        </Pressable>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${name === email ? t("mobileCopyEmail") : t("copyValue", { name: t("nameLabel") })}, ${name}`}
+            onPress={() => copy(name)}
+            style={({ pressed }) => [s.identity, pressed && s.pressed]}
+          >
+            <Text style={[s.name, { color: palette.ink }]}>{name}</Text>
+            <Icon name="copy" size={16} color={palette.sub} />
+          </Pressable>
+        )}
         {email && email !== name ? (
           <Pressable
             accessibilityRole="button"
@@ -162,7 +170,8 @@ export function VisitorDetails({
                 <Pressable
                   key={key}
                   accessibilityRole="button"
-                  accessibilityLabel={`${t("copyValue", { name: key })}, ${value}`}
+                  accessibilityLabel={`${key}, ${value}`}
+                  accessibilityHint={t("copyValue", { name: key })}
                   onPress={() => copy(value)}
                   style={({ pressed }) => [
                     s.row,
@@ -228,7 +237,7 @@ export function VisitorDetails({
 const s = StyleSheet.create({
   sky: { height: 126, paddingTop: 22 },
   harbor: { position: "absolute", bottom: 0, left: 0, right: 0, height: 104 },
-  actions: { flexDirection: "row", justifyContent: "flex-end", paddingRight: 12 },
+  actions: { flexDirection: "row", justifyContent: "space-between", paddingHorizontal: 12 },
   share: { width: 44, height: 44, justifyContent: "center", alignItems: "center" },
   disc: { width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center" },
   portrait: {
@@ -244,7 +253,7 @@ const s = StyleSheet.create({
   identity: {
     flexDirection: "row",
     alignItems: "center",
-    minHeight: 40,
+    minHeight: 36,
     gap: 8,
     alignSelf: "flex-start",
   },

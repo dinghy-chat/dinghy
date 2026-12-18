@@ -1,18 +1,19 @@
-import { useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { type Ref, useImperativeHandle, useState } from "react";
+import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { EnrichedTextInput } from "react-native-enriched-html";
 import { t } from "../../operator/src/text.ts";
 import { ApiError, type DinghyApi } from "./api";
 import { readableError } from "./common";
+import { useCopy } from "./contact-parts";
 import { fonts } from "./fonts";
 import { Icon } from "./icon";
 import { editAvailability, editBody } from "./message-state";
-import { draftHtml, draftMarkdown } from "./rich-draft";
+import { draftMarkdown, editableHtml } from "./rich-draft";
 import type { Palette } from "./theme";
 import type { Message, ReplyReceipts } from "./types";
 
-/** The edit lives outside the recycled message row and never writes to the reply or note draft. */
 export function EditComposer({
+  ref,
   api,
   bottomInset,
   original,
@@ -25,6 +26,7 @@ export function EditComposer({
   onClose,
   onError,
 }: {
+  ref: Ref<(afterClose?: () => void) => void>;
   api: DinghyApi;
   bottomInset: number;
   original: Message;
@@ -39,11 +41,8 @@ export function EditComposer({
 }) {
   const initial = original.body ?? "";
   const [draft, setDraft] = useState(initial);
-  // Keep the source if the rich field would rewrite it, e.g. a list starting at 5.
-  const [html] = useState(() => {
-    const value = draftHtml(initial);
-    return draftMarkdown(value).markdown === initial ? value : null;
-  });
+  const [html] = useState(() => editableHtml(initial));
+  const { copy, copied } = useCopy();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [tooLate, setTooLate] = useState(false);
@@ -65,6 +64,19 @@ export function EditComposer({
     setDraft(value);
     setError("");
   };
+  const cancel = (afterClose?: () => void) => {
+    if (saving) return;
+    const discard = () => {
+      onClose();
+      afterClose?.();
+    };
+    if (draft.trim() === initial.trim()) return discard();
+    Alert.alert(t("mobileDiscardEdit"), undefined, [
+      { text: t("mobileKeepEditing"), style: "cancel" },
+      { text: t("discardUnsent"), style: "destructive", onPress: discard },
+    ]);
+  };
+  useImperativeHandle(ref, () => cancel);
   const save = async () => {
     if (blocked || !current) return;
     setSaving(true);
@@ -104,7 +116,7 @@ export function EditComposer({
         <Pressable
           accessibilityRole="button"
           disabled={saving}
-          onPress={onClose}
+          onPress={() => cancel()}
           style={({ pressed }) => [s.action, pressed && s.pressed]}
         >
           <Text style={[s.cancel, { color: palette.blue }]}>{t("cancel")}</Text>
@@ -117,12 +129,19 @@ export function EditComposer({
         </View>
         <Pressable
           accessibilityRole="button"
-          disabled={blocked}
-          onPress={() => void save()}
-          style={({ pressed }) => [s.action, { opacity: blocked ? 0.45 : pressed ? 0.7 : 1 }]}
+          disabled={conflict ? !draft.trim() : blocked}
+          onPress={() => (conflict ? copy(draft) : void save())}
+          style={({ pressed }) => [
+            s.action,
+            { opacity: blocked && !conflict ? 0.45 : pressed ? 0.7 : 1 },
+          ]}
         >
           <Text style={[s.save, { color: palette.onBlue, backgroundColor: palette.blue }]}>
-            {saving ? t("mobileSavingChanges") : t("saveEdit")}
+            {conflict
+              ? t(copied ? "copied" : "copy")
+              : saving
+                ? t("mobileSavingChanges")
+                : t("saveEdit")}
           </Text>
         </Pressable>
       </View>
@@ -167,7 +186,7 @@ const s = StyleSheet.create({
     gap: 6,
   },
   title: { flexShrink: 1, fontFamily: fonts.semibold, fontSize: 16 },
-  action: { minHeight: 44, minWidth: 64, alignItems: "center", justifyContent: "center" },
+  action: { minHeight: 44, minWidth: 76, alignItems: "center", justifyContent: "center" },
   cancel: { fontFamily: fonts.medium, fontSize: 15 },
   save: {
     fontFamily: fonts.semibold,
@@ -175,7 +194,7 @@ const s = StyleSheet.create({
     borderRadius: 17,
     overflow: "hidden",
     paddingVertical: 7,
-    paddingHorizontal: 16,
+    paddingHorizontal: 12,
   },
   pressed: { opacity: 0.6 },
   field: {
@@ -183,7 +202,6 @@ const s = StyleSheet.create({
     maxHeight: 7 * 22 + 20,
     paddingHorizontal: 14,
     paddingVertical: 10,
-    fontFamily: fonts.body,
     fontSize: 16,
     lineHeight: 22,
     borderWidth: 1,

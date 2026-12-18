@@ -2,6 +2,7 @@
 // URL object: React Native's URL does not implement every part on every engine.
 
 import { countryName as localizedCountry } from "../../operator/src/place.ts";
+import { t } from "../../operator/src/text.ts";
 import regionNames from "./region-names.json";
 
 /** Hermes can lack Intl.DisplayNames. Use the English region name in that case. */
@@ -111,3 +112,19 @@ export function detailRows(contact: {
 
 /** A name such as "id", "orgId" or "account_id", whose value someone may paste elsewhere. */
 export const isIdName = (name: string) => /(^|_)(id|ID)$|[a-z0-9](Id|ID)$/.test(name);
+
+// The visitor sheet shares exactly this preview. Bound the text before layout so a narrow
+// screen can wrap it without hiding part of what the operator will share.
+const PREVIEW_CHARACTERS = 80;
+export function conversationPreview(conversation: {
+  lastKind: "text" | "image" | "file" | null;
+  lastBody: string | null;
+}): string {
+  if (conversation.lastKind === null) return t("noMessages");
+  const body = conversation.lastBody?.trim().replace(/\s+/g, " ");
+  if (!body) return t(conversation.lastKind === "file" ? "file" : "image");
+  const characters = Array.from(body);
+  return characters.length > PREVIEW_CHARACTERS
+    ? `${characters.slice(0, PREVIEW_CHARACTERS).join("").trimEnd()}…`
+    : body;
+}

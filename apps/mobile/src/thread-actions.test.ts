@@ -1,5 +1,7 @@
 import { expect, test } from "vitest";
+import { conversationPreview } from "./contact-logic";
 import { editBody } from "./message-state";
+import { editableHtml } from "./rich-draft";
 import { visitorAttributes, visitorText } from "./visitor-details";
 
 test("saving requires changed text and the same original message", () => {
@@ -50,4 +52,23 @@ test("the share text includes each visible section, note and other chat summary"
   expect(text).toContain("Private note\nTeam only");
   expect(text).toContain("Closed · 2 messages · Help with a return");
   expect(visitorText("Ana", null, [], null, [])).toBe("Ana");
+});
+
+test("rich editing keeps formatting and falls back to source for a custom list start", () => {
+  expect(editableHtml("Hello **there**")).toContain("<b>there</b>");
+  expect(editableHtml("5. five\n6. six")).toBeNull();
+});
+
+test("an edit preserves code indentation and deliberate spaces on native keyboards", () => {
+  expect(editableHtml("Before\n```\nif ready:\n    run()\n```")).toBeNull();
+  expect(editableHtml("one  two")).toBeNull();
+});
+
+test("sharing a chat preview never appends the rest of the last message", () => {
+  const preview = conversationPreview({
+    lastKind: "text",
+    lastBody: `A\nmessage ${"x".repeat(90)}hidden text`,
+  });
+  expect(preview).toMatch(/^A message x+…$/);
+  expect(preview).not.toContain("hidden text");
 });

@@ -65,6 +65,7 @@ export function SignedInApp({
   const [page, setPage] = useState<TabPage>("inbox");
   const [inboxQuery, setInboxQuery] = useState("");
   const [contactsQuery, setContactsQuery] = useState("");
+  const [editingMessage, setEditingMessage] = useState(false);
   const [contactOpen, setContactOpen] = useState(false);
   const [tabBarHeight, setTabBarHeight] = useState(0);
   const keyboardVisible = useKeyboardVisible(reduceMotion);
@@ -511,6 +512,7 @@ export function SignedInApp({
           contentStyle={{ backgroundColor: palette.paper }}
           // Use the native pan transition only within the strip reserved for Back.
           customAnimationOnSwipe={Platform.OS === "ios"}
+          gestureEnabled={!editingMessage}
           fullScreenSwipeEnabled={Platform.OS === "ios"}
           gestureResponseDistance={{ end: conversationBackEdge }}
           stackAnimation={Platform.OS === "ios" ? iosThreadAnimation : "default"}
@@ -551,6 +553,7 @@ export function SignedInApp({
               onSend={(body, replyToMessageId, preview) =>
                 send(opened.conversationId, body, replyToMessageId, preview)
               }
+              onEditingChange={setEditingMessage}
               onStatus={changeStatus}
               palette={palette}
               pending={pendingReplies.filter(
