@@ -24,28 +24,18 @@
   line-height: 1.45;
 }
 
-.chat-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 20px;
+.chat-invite {
   margin-top: 6px;
-}
-
-.chat-actions button {
   padding: 0;
   border: 0;
   background: none;
-  font: inherit;
-  cursor: pointer;
-}
-
-.chat-actions button,
-.chat-actions a {
-  line-height: 44px;
   color: var(--blue-deep);
+  font: inherit;
   font-weight: 600;
+  line-height: 44px;
   text-decoration: underline;
   text-underline-offset: .15em;
+  cursor: pointer;
 }
 
 .maker-note {

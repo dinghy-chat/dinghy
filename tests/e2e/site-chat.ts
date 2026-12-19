@@ -13,8 +13,8 @@ export function siteChatTests(site: string) {
     });
     await page.goto(site);
     const features = page.locator("#features");
-    await expect(features.getByRole("link", { name: "See a sample chat" })).toBeVisible();
     const invitation = features.getByRole("button", { name: "Chat with us" });
+    await expect(invitation).toBeVisible();
     // Hold the bundle until the visitor moves on to the next link.
     const bundle = Promise.withResolvers<void>();
     await page.route(
@@ -27,7 +27,7 @@ export function siteChatTests(site: string) {
     );
     await invitation.press("Enter");
     await page.keyboard.press("Tab");
-    await expect(features.getByRole("link", { name: "See a sample chat" })).toBeFocused();
+    await expect(features.getByRole("link", { name: "Get it on Google Play" })).toBeFocused();
     bundle.resolve();
     const message = page.getByRole("textbox", { name: "Your message" });
     await expect(message).toBeVisible();
@@ -51,7 +51,7 @@ export function siteChatTests(site: string) {
     );
     await invitation.press("Enter");
     await failure;
-    await expect(features.getByRole("link", { name: "See a sample chat" })).toBeVisible();
+    await expect(invitation).toBeVisible();
     await launcher.click();
     await message.press("Escape");
     await expect(launcher).toBeFocused();
@@ -60,13 +60,9 @@ export function siteChatTests(site: string) {
   test.describe("chat on phones", () => {
     test.use({ viewport: { width: 320, height: 800 } });
 
-    test("the homepage links to a sample when the chat loader is blocked", async ({ page }) => {
+    test("the homepage offers no chat when the chat loader is blocked", async ({ page }) => {
       await page.goto(site);
-      const features = page.locator("#features");
-      await expect(features.getByRole("button", { name: "Chat with us" })).toBeHidden();
-      await features.getByRole("link", { name: "See a sample chat" }).click();
-      await expect(page).toHaveURL(`${site}/live-chat-widget#demo`);
-      await expect(page.locator("#demo")).toBeVisible();
+      await expect(page.locator("#features [data-open-chat]")).toBeHidden();
     });
 
     test("the sample chat switches sides and the menu works with a keyboard", async ({ page }) => {
