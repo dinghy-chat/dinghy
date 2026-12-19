@@ -87,6 +87,16 @@
     font-size: 64px;
   }
 
+  /* A plan's name and price share a line, and what it includes goes under them. */
+  .plan-rows li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .plan-rows span {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
 
   .cloud-a {
     top: 8px;
@@ -292,16 +302,6 @@
     flex-direction: column;
     width: fit-content;
     margin-inline: auto;
-  }
-
-  /* A plan's name and price share a line, and what it includes goes under them. */
-  .plan-rows li {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .plan-rows span {
-    grid-row: 2;
-    grid-column: 1 / -1;
   }
 
   /* The text of this tile already names each control, so a phone leaves the list out. */

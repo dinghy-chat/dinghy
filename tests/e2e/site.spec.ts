@@ -299,6 +299,19 @@ test("the gulls never fly across the hero's text", async ({ page }) => {
   }
 });
 
+test("the agent prompt's copied note wraps inside its bubble", async ({ page }) => {
+  for (const width of [390, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(site);
+    const button = page.getByRole("button", { name: "Set up with your agent" });
+    await button.click();
+    const note = button.locator(".tip");
+    await expect(note).toHaveCSS("opacity", "1");
+    const fits = await note.evaluate((bubble) => bubble.scrollWidth <= bubble.clientWidth);
+    expect(fits, `${width}px wide`).toBe(true);
+  }
+});
+
 test("the footer's email address stays clear of the chat button", async ({ page }) => {
   // The button is 60px wide and sits 16px from the right edge of the window.
   const CHAT_BUTTON_SPACE_PX = 76;
