@@ -84,6 +84,7 @@
   font: 400 13px/1.55 var(--mono);
   text-align: left;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .hero-agent-copy .icon-done,

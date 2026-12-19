@@ -89,16 +89,24 @@ export function siteChatTests(site: string) {
         page,
       }) => {
         const widget = await buildWidget();
-        await page.route("https://app.dinghy.chat/widget/loader.js", (route) =>
-          route.fulfill({
+        await page.route("https://app.dinghy.chat/widget/*.js*", (route) => {
+          const file = new URL(route.request().url()).pathname.slice("/widget/".length);
+          return route.fulfill({
             contentType: "application/javascript",
-            body: Buffer.from(widget["loader.js"] ?? []),
-          }),
-        );
+            body: Buffer.from(widget[file] ?? []),
+          });
+        });
         await page.goto(site + path);
-        await expect(page.locator(".header-chat")).toBeVisible();
+        const chat = page.locator(".header-chat");
+        await expect(chat).toBeVisible();
         await expect(page.locator(".launcher")).toBeHidden();
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+        // The launcher is hidden, so the header button takes the keyboard back on close.
+        await chat.press("Enter");
+        const message = page.getByRole("textbox", { name: "Your message" });
+        await expect(message).toBeVisible();
+        await message.press("Escape");
+        await expect(chat).toBeFocused();
         await page.setViewportSize({ width: 1280, height: 900 });
         await expect(page.locator(".header-chat")).toHaveCount(0);
         await expect(page.locator(".launcher")).toBeVisible();
