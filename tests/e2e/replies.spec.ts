@@ -181,9 +181,11 @@ test("a deleted message leaves its quotes at once, in the widget's live chat", a
 
   await messageAction(alice, "My password is", "Delete", ".bubble-row.visitor");
   await alice.getByRole("button", { name: "Delete message" }).click();
-  // The open chat gets the delete from its stream, and the quote changes with it, with no reload.
+  // The open chat drops the deleted message at once, and the quote updates with no reload.
   await expect(reply.locator(".quote")).toHaveText("YouOriginal message deleted");
   await expect(customer.locator(".log")).not.toContainText("hunter2");
+  await expect(customer.locator(".log")).not.toContainText("Message deleted");
+  await expect(customer.locator(".log .msg")).toHaveCount(1);
   const quoted = alice.locator(".bubble-row", { hasText: "Please change it now." });
   await expect(quoted.locator(".quote")).toContainText("Original message deleted");
 
@@ -225,6 +227,8 @@ test("a deleted reply leaves the widget's unread count", async ({ browser }) => 
   await messageAction(alice, "Wrong chat, sorry.", "Delete");
   await alice.getByRole("button", { name: "Delete message" }).click();
   await expect(badge).toHaveText("1");
+  await customer.getByRole("button", { name: /^Open chat/ }).click();
+  await expect(customer.locator(".log .msg")).toHaveText(["Is anyone there?", "Yes, hello!"]);
 
   for (const page of [customer, alice]) await page.context().close();
 });

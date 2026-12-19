@@ -5,6 +5,7 @@ import {
   coldStartRoute,
   conversationFromRoute,
   listenForNotificationRoutes,
+  listenForReceivedNotifications,
   routeFromLink,
 } from "./notifications";
 import type { NotificationRoute, Session } from "./types";
@@ -17,6 +18,7 @@ export function useNotificationRoutes({
   link,
   onLinkOpened,
   openById,
+  onReceived,
   showWorkspace,
   handleFailure,
 }: {
@@ -27,6 +29,7 @@ export function useNotificationRoutes({
   link: string | null;
   onLinkOpened(): void;
   openById(id: string): void;
+  onReceived(conversationId: string): void;
   showWorkspace(next: Session): void;
   handleFailure(failure: unknown): Promise<void>;
 }) {
@@ -84,6 +87,14 @@ export function useNotificationRoutes({
     }
     return listenForNotificationRoutes((route) => void openRoute(route));
   }, [openRoute]);
+
+  useEffect(() => {
+    return listenForReceivedNotifications((route) => {
+      if (scopeRef.current !== scopeKey) return;
+      const conversationId = conversationFromRoute(route, session.workspace.id);
+      if (conversationId) onReceived(conversationId);
+    });
+  }, [onReceived, scopeKey, scopeRef, session.workspace.id]);
 
   useEffect(() => {
     if (link === null) return;

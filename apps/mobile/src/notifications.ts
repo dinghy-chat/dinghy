@@ -19,8 +19,8 @@ function safeId(value: unknown): string | undefined {
   return typeof value === "string" && UUID.test(value) ? value : undefined;
 }
 
-function routeFromResponse(response: Notifications.NotificationResponse): NotificationRoute {
-  const data = response.notification.request.content.data ?? {};
+function routeFromNotification(notification: Notifications.Notification): NotificationRoute {
+  const data = notification.request.content.data ?? {};
   const route: NotificationRoute = {};
   const workspaceId = safeId(data.workspaceId);
   const conversationId = safeId(data.conversationId);
@@ -28,6 +28,10 @@ function routeFromResponse(response: Notifications.NotificationResponse): Notifi
   if (conversationId) route.conversationId = conversationId;
   if (typeof data.url === "string" && data.url.startsWith("/?")) route.url = data.url;
   return route;
+}
+
+function routeFromResponse(response: Notifications.NotificationResponse): NotificationRoute {
+  return routeFromNotification(response.notification);
 }
 
 function routeFromUrl(url?: string): NotificationRoute {
@@ -147,6 +151,15 @@ export function listenForNotificationRoutes(
 ): () => void {
   const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
     onRoute(routeFromResponse(response));
+  });
+  return () => subscription.remove();
+}
+
+export function listenForReceivedNotifications(
+  onRoute: (route: NotificationRoute) => void,
+): () => void {
+  const subscription = Notifications.addNotificationReceivedListener((notification) => {
+    onRoute(routeFromNotification(notification));
   });
   return () => subscription.remove();
 }

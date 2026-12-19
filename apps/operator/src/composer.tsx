@@ -15,6 +15,7 @@ import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } fr
 import { acceptedFiles, enterSends } from "../../../packages/widget/src/compose.ts";
 import { markdownHtml, SAFE_LINK } from "../../../packages/widget/src/markdown.ts";
 import { MESSAGE_MAX } from "../../../packages/widget/src/shared.ts";
+import { splitSelectedLines } from "./composer-lines.ts";
 import { laterSave } from "./drafts.ts";
 import { Icon, type IconName } from "./icons.tsx";
 import { type PickerKey, type PickerSources, usePicker } from "./picker.tsx";
@@ -80,7 +81,27 @@ function toggleCode(editor: Editor) {
   const isBlock =
     editor.isActive("codeBlock") ||
     editor.state.doc.textBetween(from, to, "\n", "\n").includes("\n");
-  run(editor, (chain) => (isBlock ? chain.toggleCodeBlock() : chain.toggleCode()));
+  run(editor, (chain) =>
+    isBlock
+      ? chain
+          .command(({ tr }) => {
+            if (!editor.isActive("codeBlock")) splitSelectedLines(tr, false);
+            return true;
+          })
+          .toggleCodeBlock()
+      : chain.toggleCode(),
+  );
+}
+
+/** Toggles a bulleted or numbered list on only the selected lines. */
+function toggleList(editor: Editor, kind: "bullet" | "ordered") {
+  run(editor, (chain) => {
+    const split = chain.command(({ tr }) => {
+      splitSelectedLines(tr, true);
+      return true;
+    });
+    return kind === "bullet" ? split.toggleBulletList() : split.toggleOrderedList();
+  });
 }
 
 /**
@@ -120,13 +141,13 @@ const FORMATS: {
     name: "formatBulleted",
     icon: "listBullets",
     active: ["bulletList"],
-    apply: (editor) => run(editor, (chain) => chain.toggleBulletList()),
+    apply: (editor) => toggleList(editor, "bullet"),
   },
   {
     name: "formatNumbered",
     icon: "listNumbers",
     active: ["orderedList"],
-    apply: (editor) => run(editor, (chain) => chain.toggleOrderedList()),
+    apply: (editor) => toggleList(editor, "ordered"),
   },
 ];
 
