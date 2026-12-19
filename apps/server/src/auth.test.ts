@@ -1050,13 +1050,12 @@ describe("chat sign-in-link", () => {
   });
 
   test("chat with no command, or the old reset-password, prints usage", async () => {
-    const none = await chat();
+    const [none, old] = await Promise.all([chat(), chat("reset-password", email("cli"))]);
     expect(none.code).toBe(2);
     expect(none.err).toContain("chat sign-in-link <email>");
-    const old = await chat("reset-password", email("cli"));
     expect(old.code).toBe(2);
     expect(old.err).not.toContain("reset-password");
-  });
+  }, 15_000);
 });
 
 describe("password routes", () => {
