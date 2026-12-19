@@ -187,8 +187,16 @@
   font-size: 14px;
 }
 
-/* The track call of "Turn app events into chat messages", in the terminal's colors. */
+/* The campaign list, and beside it the track call that starts one, in the terminal's colors. */
+.campaign-toy {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: end;
+}
+
 .code-window {
+  align-self: stretch;
   border-radius: 16px 16px 0 0;
   box-shadow: 0 12px 32px rgb(11 34 57 / .14);
 }
@@ -453,6 +461,14 @@
     height: 250px;
   }
 
+  .campaign-toy {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .code-window {
+    display: none;
+  }
+
   .extras {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -481,7 +497,8 @@
   --duo: var(--blue);
   --duo-opacity: .2;
   display: grid;
-  margin-top: auto;
+  flex: 1;
+  grid-auto-rows: 1fr;
   padding: 6px;
   border-radius: 16px 16px 0 0;
   background: #fff;
@@ -492,7 +509,7 @@
   display: flex;
   gap: 10px;
   align-items: center;
-  height: 56px;
+  min-height: 56px;
   padding: 0 11px;
   border-bottom: 1px solid #eef1f4;
   border-radius: 10px;

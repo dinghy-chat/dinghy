@@ -175,12 +175,22 @@ test.each(pages)("%s has the same short navigation as the homepage", (page) => {
     "/pricing",
     "/docs/",
     "/blog/",
+    "https://github.com/dinghy-chat/dinghy",
     "https://app.dinghy.chat",
     "https://app.dinghy.chat/signup",
   ]);
   if (page !== "support.html") expect(readPage(page)).toContain('href="/support"');
   if (page.startsWith("docs/"))
     expect(readPage(page)).toContain('href="https://github.com/dinghy-chat/dinghy"');
+});
+
+test("the homepage's first screen offers Cloud, the agent prompt and self-hosting", () => {
+  const hero = readPage("index.html").match(/<section class="hero"[\s\S]*?<\/section>/)?.[0] ?? "";
+  expect(attributeValues(hero, "href")).toEqual([
+    "https://app.dinghy.chat/signup",
+    "/docs/self-hosting",
+  ]);
+  expect(hero).toMatch(/<button class="btn [^"]*" type="button" data-copy="agent-prompt"/);
 });
 
 test("the old self-host address moves to the docs", () => {

@@ -65,11 +65,22 @@
     margin-top: 28px;
     padding-top: 34px;
   }
+
+  /* A plan's name and price share a line, and what it includes goes under them. */
+  .plan-rows li {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .plan-rows span {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
 }
 
 @media (max-width: 980px) {
   .section-head,
-  .install {
+  .install,
+  .faq {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -97,14 +108,6 @@
 
   .cloud-c {
     display: none;
-  }
-
-  .gull-a {
-    bottom: 216px;
-  }
-
-  .gull-b {
-    bottom: 200px;
   }
 
   .bubble {
@@ -270,23 +273,6 @@
     bottom: 56px;
   }
 
-  .faq-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-  }
-
-  .faq-card {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-  }
-
-  .faq-icon {
-    grid-row: auto;
-    width: 44px;
-    height: 44px;
-    margin-bottom: 6px;
-  }
-
   .price-line {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
@@ -311,6 +297,26 @@
 }
 
 @media (max-width: 560px) {
+  /* The two hero buttons stack at the width of the longer one. */
+  .hero-actions {
+    flex-direction: column;
+    width: fit-content;
+    margin-inline: auto;
+  }
+
+  /* The text of this tile already names each control, so a phone leaves the list out. */
+  .control-list {
+    display: none;
+  }
+
+  .tile:has(.control-list) {
+    padding-bottom: 22px;
+  }
+
+  .tile:has(.control-list) > p {
+    margin-bottom: 0;
+  }
+
   /* A phone keeps each campaign's name and status, and leaves out its result. */
   .campaign-line {
     grid-template-columns: 30px minmax(0, 1fr) auto;

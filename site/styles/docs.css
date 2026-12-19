@@ -578,6 +578,17 @@
     margin-top: 32px;
   }
 
+  /* That leaves no sky under the text, so the gulls fly above the headline, by the clouds. */
+  .hero .gull-a {
+    top: 30px;
+    bottom: auto;
+  }
+
+  .hero .gull-b {
+    top: 14px;
+    bottom: auto;
+  }
+
   .hero-water::before {
     left: 30%;
     top: 34%;

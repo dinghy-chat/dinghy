@@ -1,10 +1,13 @@
 /* Sections */
+/* One gap between sections: each section pads its bottom only, and the hero has its own margin. */
 .section {
-  padding-block: clamp(60px, 7.2vw, 104px);
+  padding-bottom: clamp(60px, 7.2vw, 104px);
+  scroll-margin-top: 24px;
 }
 
-.section-features {
-  padding-top: 0;
+/* The footer brings its own strip of sky above the water. */
+.section:last-child {
+  padding-bottom: 0;
 }
 
 .section-head {
@@ -21,28 +24,18 @@
   line-height: 1.45;
 }
 
-.chat-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 20px;
+.chat-invite {
   margin-top: 6px;
-}
-
-.chat-actions button {
   padding: 0;
   border: 0;
   background: none;
-  font: inherit;
-  cursor: pointer;
-}
-
-.chat-actions button,
-.chat-actions a {
-  line-height: 44px;
   color: var(--blue-deep);
+  font: inherit;
   font-weight: 600;
+  line-height: 44px;
   text-decoration: underline;
   text-underline-offset: .15em;
+  cursor: pointer;
 }
 
 .maker-note {
@@ -105,6 +98,14 @@
 
 .tile-narrow {
   grid-column: span 2;
+}
+
+.tile-full {
+  grid-column: span 6;
+}
+
+.tile-full > p {
+  max-width: 620px;
 }
 
 .store-badges {

@@ -1,37 +1,31 @@
-    <section class="section section-faq" id="questions">
-      <div class="wrap">
+    <section class="section" id="questions">
+      <div class="wrap faq">
         <div class="faq-head">
           <h2>Questions</h2>
           <p>The short answers. For anything else, write to <a href="mailto:hello@dinghy.chat">hello@dinghy.chat</a>.</p>
         </div>
-        <div class="faq-grid">
-          <article class="faq-card tile-blue">
-            <span class="faq-icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 256 256" fill="currentColor"><path class="duo" d="M224,128a96,96,0,1,1-96-96A96,96,0,0,1,224,128Z"/><path d="M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm40-68a28,28,0,0,1-28,28h-4v8a8,8,0,0,1-16,0v-8H104a8,8,0,0,1,0-16h36a12,12,0,0,0,0-24H116a28,28,0,0,1,0-56h4V72a8,8,0,0,1,16,0v8h16a8,8,0,0,1,0,16H116a12,12,0,0,0,0,24h24A28,28,0,0,1,168,148Z"/></svg></span>
+        <div class="faq-list">
+          <article>
             <h3>How much does it cost?</h3>
             <p>Free if you host it on your own server. Cloud plans start at $9 a month per workspace, plus VAT or sales tax where it applies.</p>
           </article>
-          <article class="faq-card tile-yellow">
-            <span class="faq-icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 256 256" fill="currentColor"><rect class="duo" x="40" y="104" width="176" height="112" rx="8"/><path d="M208,96H96V64a32,32,0,0,1,61.6-12.2,8,8,0,1,0,14.8-6.1A48,48,0,0,0,80,64V96H48a16,16,0,0,0-16,16v96a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V112A16,16,0,0,0,208,96Zm0,112H48V112H208Zm-68-56a12,12,0,1,1-12-12A12,12,0,0,1,140,152Z"/></svg></span>
+          <article>
             <h3>Is anything locked behind a plan?</h3>
             <p>You get the inbox, widget and campaigns on either setup. Dinghy Cloud handles updates and backups for you.</p>
           </article>
-          <article class="faq-card tile-mint">
-            <span class="faq-icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 256 256" fill="currentColor"><path class="duo" d="M232,152v24a8,8,0,0,1-8,8H32a8,8,0,0,1-8-8V153.13C24,95.65,70.15,48.2,127.63,48A104,104,0,0,1,232,152Z"/><path d="M207.06,72.67A111.24,111.24,0,0,0,128,40h-.4C66.07,40.21,16,91,16,153.13V176a16,16,0,0,0,16,16H224a16,16,0,0,0,16-16V152A111.25,111.25,0,0,0,207.06,72.67ZM224,176H119.71l54.76-75.3a8,8,0,0,0-12.94-9.42L99.92,176H32V153.13c0-3.08.15-6.12.43-9.13H56a8,8,0,0,0,0-16H35.27c10.32-38.86,44-68.24,84.73-71.66V80a8,8,0,0,0,16,0V56.33A96.14,96.14,0,0,1,221,128H200a8,8,0,0,0,0,16h23.67c.21,2.65.33,5.31.33,8Z"/></svg></span>
+          <article>
             <h3>Will it slow down my site?</h3>
             <p>The <a href="/live-chat-widget">widget loader</a> takes under 4 KB gzipped. The full chat loads only when needed.</p>
           </article>
-          <article class="faq-card tile-peach">
-            <span class="faq-icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 256 256" fill="currentColor"><path class="duo" d="M224,64V192a8,8,0,0,1-8,8H80L45.15,230.11A8,8,0,0,1,32,224V64a8,8,0,0,1,8-8H216A8,8,0,0,1,224,64Z"/><path d="M216,48H40A16,16,0,0,0,24,64V224a15.85,15.85,0,0,0,9.24,14.5A16.13,16.13,0,0,0,40,240a15.89,15.89,0,0,0,10.25-3.78l.09-.07L83,208H216a16,16,0,0,0,16-16V64A16,16,0,0,0,216,48ZM40,224h0ZM216,192H80a8,8,0,0,0-5.23,1.95L40,224V64H216ZM88,112a8,8,0,0,1,8-8h64a8,8,0,0,1,0,16H96A8,8,0,0,1,88,112Zm0,32a8,8,0,0,1,8-8h64a8,8,0,1,1,0,16H96A8,8,0,0,1,88,144Z"/></svg></span>
+          <article>
             <h3>Can an AI agent answer chats?</h3>
             <p>Yours can. Dinghy has no AI of its own, but your bot or agent connects through MCP or the API. Its replies wait as drafts by default. If your bot supports revisions, your team can <a href="/docs/agents#ask-to-change">ask it to revise a draft</a> before sending.</p>
           </article>
-          <article class="faq-card tile-fog">
-            <span class="faq-icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 256 256" fill="currentColor"><path class="duo" d="M216,48V208H40V48A16,16,0,0,1,56,32H200A16,16,0,0,1,216,48Z"/><path d="M224,144v64a8,8,0,0,1-8,8H40a8,8,0,0,1-8-8V144a8,8,0,0,1,16,0v56H208V144a8,8,0,0,1,16,0Zm-101.66,5.66a8,8,0,0,0,11.32,0l40-40a8,8,0,0,0-11.32-11.32L136,124.69V32a8,8,0,0,0-16,0v92.69L93.66,98.34a8,8,0,0,0-11.32,11.32Z"/></svg></span>
+          <article>
             <h3>Can I take my data with me?</h3>
             <p>Yes. A workspace owner can <a href="/blog/move-to-your-own-server">export the workspace</a> and import it into a self-hosted Dinghy.</p>
           </article>
-          <article class="faq-card tile-blue">
-            <span class="faq-icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 256 256" fill="currentColor"><path class="duo" d="M216,152v48a8,8,0,0,1-8,8H48a8,8,0,0,1-8-8V152a8,8,0,0,1,8-8H208A8,8,0,0,1,216,152ZM208,48H48a8,8,0,0,0-8,8v48a8,8,0,0,0,8,8H208a8,8,0,0,0,8-8V56A8,8,0,0,0,208,48Z"/><path d="M208,136H48a16,16,0,0,0-16,16v48a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V152A16,16,0,0,0,208,136Zm0,64H48V152H208v48Zm0-160H48A16,16,0,0,0,32,56v48a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V56A16,16,0,0,0,208,40Zm0,64H48V56H208v48ZM192,80a12,12,0,1,1-12-12A12,12,0,0,1,192,80Zm0,96a12,12,0,1,1-12-12A12,12,0,0,1,192,176Z"/></svg></span>
+          <article>
             <h3>What do I need to host it myself?</h3>
             <p>A small Linux server and a domain. You need no third-party account or API key.</p>
           </article>

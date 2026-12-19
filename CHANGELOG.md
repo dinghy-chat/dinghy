@@ -7,6 +7,11 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 ### Changed
 
 - The homepage lets you open Dinghy’s own support chat and links to the load test for self-hosting. The homepage and pricing page use more of the screen on desktop.
+- The homepage’s first screen says that Dinghy is open source, and links to self-hosting and GitHub. The agent prompt is a button. Campaigns share one section, the questions are a plain list, the Cloud plans have a row each, and the page is shorter on a phone.
+
+### Fixed
+
+- On the homepage, the gulls no longer fly across the text, and the chat button no longer covers the email address in the footer.
 
 ## [0.81.2] - 2026-12-18
 
