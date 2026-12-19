@@ -73,6 +73,20 @@
   text-underline-offset: 3px;
 }
 
+/* The prompt shows only when the browser refuses the copy, selected, under the bubble that says so. */
+#agent-prompt {
+  max-width: 36em;
+  margin: 44px auto 0;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #fff;
+  color: var(--navy);
+  font: 400 13px/1.55 var(--mono);
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .hero-agent-copy .icon-done,
 .hero-agent-copy.is-done .icon-copy {
   visibility: hidden;
@@ -115,7 +129,9 @@
   border-bottom-color: #fff;
 }
 
-.hero-agent-copy.is-done .tip,
+/* One bubble for a copy, and another when the browser refused it. */
+.hero-agent-copy.is-done .tip:not(.tip-selected),
+.hero-agent-copy.is-selected .tip-selected,
 .store-soon.is-done .tip {
   opacity: 1;
   transform: translate(-50%, 0);

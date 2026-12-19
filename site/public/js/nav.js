@@ -43,13 +43,13 @@ if (menu) {
 }
 
 // On small screens the floating launcher can cover the end of a line of text.
-function putChatInHeader(chat) {
+function putChatInHeader(chat, openFrom) {
   const phone = matchMedia("(max-width: 640px)");
   const button = document.createElement("button");
   button.type = "button";
   button.className = "header-chat";
   button.textContent = "Chat";
-  button.addEventListener("click", () => chat.open());
+  button.addEventListener("click", () => openFrom(button));
   chat.on("unread", (count) => {
     button.classList.toggle("has-unread", count > 0);
     button.setAttribute("aria-label", count ? `Chat, ${count} unread` : "Chat with Dinghy");
@@ -65,27 +65,32 @@ function putChatInHeader(chat) {
   };
   phone.addEventListener("change", sync);
   sync();
+  return button;
 }
 
 function connectChat() {
   const chat = window.Dinghy;
   if (!chat?.open) return;
-  if (document.querySelector("article.doc")) putChatInHeader(chat);
+  // The page's own button that opened the chat with the keyboard. It takes focus back on close.
+  let opener = null;
+  const openFrom = (button) => {
+    opener = document.activeElement === button ? button : null;
+    chat.open();
+  };
+  // A launcher retry supersedes a failed request. Tabbing away during a slow load does not.
+  document.addEventListener("click", (event) => {
+    if (event.target.localName === "dinghy-chat" && !chat.state.open) opener = null;
+  }, true);
+  const headerButton = document.querySelector("article.doc, .home-page") ? putChatInHeader(chat, openFrom) : null;
+  chat.on("close", () => {
+    // While the launcher is hidden, the header button stands in for it.
+    const target = opener ?? (headerButton?.isConnected ? headerButton : null);
+    target?.focus({ preventScroll: true });
+    opener = null;
+  });
   const button = document.querySelector("[data-open-chat]");
   if (button) {
-    let openedHere = false;
-    button.addEventListener("click", () => {
-      openedHere = document.activeElement === button;
-      chat.open();
-    });
-    // A launcher retry supersedes a failed request. Tabbing away during a slow load does not.
-    document.addEventListener("click", (event) => {
-      if (event.target.localName === "dinghy-chat" && !chat.state.open) openedHere = false;
-    }, true);
-    chat.on("close", () => {
-      if (openedHere) button.focus({ preventScroll: true });
-      openedHere = false;
-    });
+    button.addEventListener("click", () => openFrom(button));
     button.hidden = false;
   }
 }

@@ -84,21 +84,39 @@ export function siteChatTests(site: string) {
       await expect(page).toHaveURL(`${site}/blog/`);
     });
 
-    test("the real chat launcher moves out of the text on phones", async ({ page }) => {
-      const widget = await buildWidget();
-      await page.route("https://app.dinghy.chat/widget/loader.js", (route) =>
-        route.fulfill({
-          contentType: "application/javascript",
-          body: Buffer.from(widget["loader.js"] ?? []),
-        }),
-      );
-      await page.goto(`${site}/blog/one-small-server`);
-      await expect(page.locator(".header-chat")).toBeVisible();
-      await expect(page.locator(".launcher")).toBeHidden();
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
-      await page.setViewportSize({ width: 1280, height: 900 });
-      await expect(page.locator(".header-chat")).toHaveCount(0);
-      await expect(page.locator(".launcher")).toBeVisible();
-    });
+    for (const path of ["/blog/one-small-server", "/"]) {
+      test(`the real chat launcher moves out of the text on phones, on ${path}`, async ({
+        page,
+      }) => {
+        const widget = await buildWidget();
+        await page.route("https://app.dinghy.chat/widget/*.js*", (route) => {
+          const file = new URL(route.request().url()).pathname.slice("/widget/".length);
+          return route.fulfill({
+            contentType: "application/javascript",
+            body: Buffer.from(widget[file] ?? []),
+          });
+        });
+        await page.goto(site + path);
+        const chat = page.locator(".header-chat");
+        await expect(chat).toBeVisible();
+        await expect(page.locator(".launcher")).toBeHidden();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+        // The launcher is hidden, so the header button takes the keyboard back on close.
+        await chat.press("Enter");
+        const message = page.getByRole("textbox", { name: "Your message" });
+        await expect(message).toBeVisible();
+        await message.press("Escape");
+        await expect(chat).toBeFocused();
+        await page.setViewportSize({ width: 1280, height: 900 });
+        await expect(page.locator(".header-chat")).toHaveCount(0);
+        await expect(page.locator(".launcher")).toBeVisible();
+        // A chat opened from the launcher still returns the keyboard after the screen narrows.
+        await page.getByRole("button", { name: "Open chat" }).click();
+        await expect(message).toBeVisible();
+        await page.setViewportSize({ width: 320, height: 800 });
+        await message.press("Escape");
+        await expect(chat).toBeFocused();
+      });
+    }
   });
 }
