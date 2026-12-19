@@ -391,7 +391,8 @@ function useDraft({ editor, synced, later, used }: ComposerEditor, draft: string
     // A draft set elsewhere, such as a bot's draft to edit, replaces the keys still waiting.
     later.cancel();
     synced.current = draft;
-    replaceText(editor, draft);
+    // Keep the caret if the operator already typed the same text.
+    if (draft !== markdownOf(editor.state.doc)) replaceText(editor, draft);
   }, [draft, editor, later, synced]);
   // Empties the box after a send. The draft may still be empty, as its save waits for a pause in
   // the typing, so emptying the draft alone would not reach the editor.

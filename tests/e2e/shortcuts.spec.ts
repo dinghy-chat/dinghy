@@ -121,9 +121,12 @@ test("a draft save keeps the space and letter typed while the inbox updates", as
   const operator = await signedIn(browser, server, "alice@example.com");
   await operator.locator(".row", { hasText: "When will it arrive?" }).click();
   const reply = operator.getByRole("textbox", { name: "Your reply" });
-  await reply.pressSequentially("On");
-  // Flush the waiting save and type before React can render the saved draft.
-  await operator.evaluate(() => {
+  await reply.click();
+  await operator.evaluate(async () => {
+    document.execCommand("insertText", false, "On");
+    // Let the editor observe the input, then flush and type again in the same task.
+    // Neither the save timer nor React can run between the two edits.
+    await Promise.resolve();
     window.dispatchEvent(new Event("pagehide"));
     document.execCommand("insertText", false, " M");
   });
