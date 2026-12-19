@@ -262,10 +262,13 @@
   text-underline-offset: 3px;
 }
 
+/* The chat button sits in the bottom right corner: 60px wide, 16px from the edge. The address stops
+   8px short of it where the page's own margin is narrower than that. */
 .sand-mail {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
+  margin-right: max(0px, 84px - max(var(--gutter), (100vw - var(--page-width)) / 2));
 }
 
 .sand-row .maker {

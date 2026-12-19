@@ -1,10 +1,13 @@
 /* Sections */
+/* One gap between sections: each section pads its bottom only, and the hero has its own margin. */
 .section {
-  padding-block: clamp(60px, 7.2vw, 104px);
+  padding-bottom: clamp(60px, 7.2vw, 104px);
+  scroll-margin-top: 24px;
 }
 
-.section-features {
-  padding-top: 0;
+/* The footer brings its own strip of sky above the water. */
+.section:last-child {
+  padding-bottom: 0;
 }
 
 .section-head {
@@ -105,6 +108,14 @@
 
 .tile-narrow {
   grid-column: span 2;
+}
+
+.tile-full {
+  grid-column: span 6;
+}
+
+.tile-full > p {
+  max-width: 620px;
 }
 
 .store-badges {

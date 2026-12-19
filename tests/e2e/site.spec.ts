@@ -282,6 +282,38 @@ test("the still boat and waves stay until the first animation frame", async ({ p
   ).toBe(255);
 });
 
+test("the gulls never fly across the hero's text", async ({ page }) => {
+  for (const width of [390, 700, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(site);
+    const crossed = await page.locator(".hero").evaluate((hero) => {
+      const lines = [...hero.querySelectorAll(".hero-text > *")]
+        .map((line) => line.getBoundingClientRect())
+        .filter((line) => line.height > 1);
+      return [...hero.querySelectorAll(".gull")].some((gull) => {
+        const flight = gull.getBoundingClientRect();
+        return lines.some((line) => flight.top < line.bottom && flight.bottom > line.top);
+      });
+    });
+    expect(crossed, `${width}px wide`).toBe(false);
+  }
+});
+
+test("the footer's email address stays clear of the chat button", async ({ page }) => {
+  // The button is 60px wide and sits 16px from the right edge of the window.
+  const CHAT_BUTTON_SPACE_PX = 76;
+  for (const path of ["/", "/docs/"]) {
+    await page.goto(site + path);
+    for (const width of [900, 1280, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      const right = await page
+        .locator(".sand-mail")
+        .evaluate((address) => address.getBoundingClientRect().right);
+      expect(width - right, `${path} at ${width}px`).toBeGreaterThanOrEqual(CHAT_BUTTON_SPACE_PX);
+    }
+  }
+});
+
 test("phone navigation without popovers", async ({ page }) => {
   const css = String(pages.get(join(PUBLIC, "css/site.css")));
   await page.route("**/css/site.css", (route) =>
