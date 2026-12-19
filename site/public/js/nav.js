@@ -65,6 +65,7 @@ function putChatInHeader(chat, openFrom) {
   };
   phone.addEventListener("change", sync);
   sync();
+  return button;
 }
 
 function connectChat() {
@@ -80,11 +81,13 @@ function connectChat() {
   document.addEventListener("click", (event) => {
     if (event.target.localName === "dinghy-chat" && !chat.state.open) opener = null;
   }, true);
+  const headerButton = document.querySelector("article.doc, .home-page") ? putChatInHeader(chat, openFrom) : null;
   chat.on("close", () => {
-    opener?.focus({ preventScroll: true });
+    // While the launcher is hidden, the header button stands in for it.
+    const target = opener ?? (headerButton?.isConnected ? headerButton : null);
+    target?.focus({ preventScroll: true });
     opener = null;
   });
-  if (document.querySelector("article.doc, .home-page")) putChatInHeader(chat, openFrom);
   const button = document.querySelector("[data-open-chat]");
   if (button) {
     button.addEventListener("click", () => openFrom(button));

@@ -110,6 +110,12 @@ export function siteChatTests(site: string) {
         await page.setViewportSize({ width: 1280, height: 900 });
         await expect(page.locator(".header-chat")).toHaveCount(0);
         await expect(page.locator(".launcher")).toBeVisible();
+        // A chat opened from the launcher still returns the keyboard after the screen narrows.
+        await page.getByRole("button", { name: "Open chat" }).click();
+        await expect(message).toBeVisible();
+        await page.setViewportSize({ width: 320, height: 800 });
+        await message.press("Escape");
+        await expect(chat).toBeFocused();
       });
     }
   });
