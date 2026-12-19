@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- In the web inbox, saving a draft no longer erases letters or spaces typed just after a pause.
+
 ## [0.82.0] - 2026-12-19
 
 ### Changed
