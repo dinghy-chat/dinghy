@@ -113,6 +113,37 @@ test("the keyboard moves through the Inbox, replies, and closes a chat to open t
   );
 });
 
+test("a draft save keeps the space and letter typed while the inbox updates", async ({
+  browser,
+}) => {
+  await server.closeConversations();
+  const customer = await visitor(browser, server, "/", "When will it arrive?");
+  const operator = await signedIn(browser, server, "alice@example.com");
+  await operator.locator(".row", { hasText: "When will it arrive?" }).click();
+  const reply = operator.getByRole("textbox", { name: "Your reply" });
+  await reply.click();
+  await operator.evaluate(async () => {
+    document.execCommand("insertText", false, "On");
+    // Let the editor observe the input, then flush and type again in the same task.
+    // Neither the save timer nor React can run between the two edits.
+    await Promise.resolve();
+    window.dispatchEvent(new Event("pagehide"));
+    document.execCommand("insertText", false, " M");
+  });
+  await expect
+    .poll(() =>
+      operator.evaluate(() => {
+        const key = Object.keys(sessionStorage).find((key) => key.startsWith("dinghy:drafts:"));
+        return key && sessionStorage.getItem(key);
+      }),
+    )
+    .toContain("On M");
+  await reply.pressSequentially("onday");
+  await reply.press("Enter");
+  await expect(customer.locator(".msg:not(.mine)")).toHaveText("On Monday");
+  for (const page of [customer, operator]) await page.context().close();
+});
+
 test("Help opens the shortcuts, which the operator can turn off", async ({ browser }) => {
   await server.closeConversations();
   await visitor(browser, server, "/", "Any question");

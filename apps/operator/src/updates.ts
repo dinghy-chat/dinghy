@@ -35,6 +35,14 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "composer-draft-keystrokes",
+    date: "2026-12-19",
+    kind: "fix",
+    title: "Keep typing after a pause without losing letters or spaces",
+    text: "In the web inbox, saving a draft could erase the next character you typed. Replies and private notes now keep that character.",
+    opens: { view: "inbox" },
+  },
+  {
     id: "mobile-refresh-open-chat-on-return",
     date: "2026-12-19",
     kind: "fix",

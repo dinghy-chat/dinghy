@@ -249,8 +249,8 @@ const NO_LATEST: Latest = {
 export interface ComposerEditor {
   editor: Editor;
   latest: RefObject<Latest>;
-  /** The Markdown the editor shows, so a draft that changes elsewhere replaces its content. */
-  shown: RefObject<string>;
+  /** The last draft received or sent to the inbox. The editor may already have newer text. */
+  synced: RefObject<string>;
   later: ReturnType<typeof laterSave>;
   /** Whether a composer showed it before, whose text and undo history the next one must drop. */
   used: RefObject<boolean>;
@@ -264,11 +264,17 @@ export interface ComposerEditor {
  */
 export function useComposerEditor(mode: "draft" | "edit" | "saved", draft = ""): ComposerEditor {
   const latest = useRef(NO_LATEST);
-  const shown = useRef(draft);
+  const synced = useRef(draft);
   const used = useRef(false);
   // The thread whose keys wait, so a switch within the wait still saves them to that thread.
   const waitingFor = useRef(NO_LATEST.setDraft);
-  const [later] = useState(() => laterSave((text) => waitingFor.current(text)));
+  const [later] = useState(() =>
+    laterSave((text) => {
+      // The next key can arrive before React renders this save. Only a different draft replaces it.
+      synced.current = text;
+      waitingFor.current(text);
+    }),
+  );
   // Made once: everything it reads goes through refs, and new options on each render would make
   // Tiptap set them again on each render of the inbox.
   const [options] = useState<Parameters<typeof useEditor>[0]>(() => ({
@@ -332,11 +338,13 @@ export function useComposerEditor(mode: "draft" | "edit" | "saved", draft = ""):
       },
     },
     onUpdate: ({ editor }) => {
-      shown.current = markdownOf(editor.state.doc);
-      if (mode !== "draft") latest.current.setDraft(shown.current);
-      else {
+      const text = markdownOf(editor.state.doc);
+      if (mode === "draft") {
         waitingFor.current = latest.current.setDraft;
-        later.queue(shown.current);
+        later.queue(text);
+      } else {
+        synced.current = text;
+        latest.current.setDraft(text);
       }
     },
     onBlur: later.flush,
@@ -351,7 +359,7 @@ export function useComposerEditor(mode: "draft" | "edit" | "saved", draft = ""):
       later.flush();
     };
   }, [later]);
-  return { editor, latest, shown, later, used };
+  return { editor, latest, synced, later, used };
 }
 
 /** Replaces the editor's text, outside the undo history, so Cmd+Z cannot bring the old text back. */
@@ -363,7 +371,7 @@ const replaceText = (editor: Editor, markdown: string) =>
     .run();
 
 /** Shows `draft` in the composer's editor, and keeps the two in step while it shows. */
-function useDraft({ editor, shown, later, used }: ComposerEditor, draft: string) {
+function useDraft({ editor, synced, later, used }: ComposerEditor, draft: string) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: the draft it opens with, read once.
   useEffect(() => {
     // The keys still waiting belong to the thread before, so they save there first.
@@ -373,23 +381,24 @@ function useDraft({ editor, shown, later, used }: ComposerEditor, draft: string)
       replaceText(editor, draft);
       const { doc, plugins } = editor.state;
       editor.view.updateState(EditorState.create({ doc, plugins }));
-    } else if (shown.current !== draft) replaceText(editor, draft);
-    shown.current = draft;
+    } else if (synced.current !== draft) replaceText(editor, draft);
+    synced.current = draft;
     used.current = true;
     return () => later.flush();
   }, [editor, later]);
   useEffect(() => {
-    if (draft === shown.current) return;
+    if (draft === synced.current) return;
     // A draft set elsewhere, such as a bot's draft to edit, replaces the keys still waiting.
     later.cancel();
-    shown.current = draft;
-    replaceText(editor, draft);
-  }, [draft, editor, later, shown]);
+    synced.current = draft;
+    // Keep the caret if the operator already typed the same text.
+    if (draft !== markdownOf(editor.state.doc)) replaceText(editor, draft);
+  }, [draft, editor, later, synced]);
   // Empties the box after a send. The draft may still be empty, as its save waits for a pause in
   // the typing, so emptying the draft alone would not reach the editor.
   return () => {
     later.cancel();
-    shown.current = "";
+    synced.current = "";
     replaceText(editor, "");
   };
 }
