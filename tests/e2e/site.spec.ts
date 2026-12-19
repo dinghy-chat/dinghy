@@ -305,11 +305,30 @@ test("the agent prompt's copied note wraps inside its bubble", async ({ page }) 
     await page.goto(site);
     const button = page.getByRole("button", { name: "Set up with your agent" });
     await button.click();
-    const note = button.locator(".tip");
+    const note = button.locator(".tip:not(.tip-selected)");
     await expect(note).toHaveCSS("opacity", "1");
     const fits = await note.evaluate((bubble) => bubble.scrollWidth <= bubble.clientWidth);
     expect(fits, `${width}px wide`).toBe(true);
   }
+});
+
+test("a refused copy shows the agent prompt, selected, and does not say it was copied", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    navigator.clipboard.writeText = () => Promise.reject(new Error("Refused"));
+  });
+  await page.goto(site);
+  const button = page.getByRole("button", { name: "Set up with your agent" });
+  await button.click();
+  await expect(button.locator(".tip-selected")).toHaveCSS("opacity", "1");
+  await expect(button.locator(".tip:not(.tip-selected)")).toHaveCSS("opacity", "0");
+  await expect(button.locator(".icon-done")).toBeHidden();
+  const prompt = page.locator("#agent-prompt");
+  await expect(prompt).toBeVisible();
+  expect(await page.evaluate(() => String(getSelection()))).toBe(
+    (await prompt.textContent())?.trim(),
+  );
 });
 
 test("the footer's email address stays clear of the chat button", async ({ page }) => {

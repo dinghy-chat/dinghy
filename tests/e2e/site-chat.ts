@@ -84,21 +84,25 @@ export function siteChatTests(site: string) {
       await expect(page).toHaveURL(`${site}/blog/`);
     });
 
-    test("the real chat launcher moves out of the text on phones", async ({ page }) => {
-      const widget = await buildWidget();
-      await page.route("https://app.dinghy.chat/widget/loader.js", (route) =>
-        route.fulfill({
-          contentType: "application/javascript",
-          body: Buffer.from(widget["loader.js"] ?? []),
-        }),
-      );
-      await page.goto(`${site}/blog/one-small-server`);
-      await expect(page.locator(".header-chat")).toBeVisible();
-      await expect(page.locator(".launcher")).toBeHidden();
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
-      await page.setViewportSize({ width: 1280, height: 900 });
-      await expect(page.locator(".header-chat")).toHaveCount(0);
-      await expect(page.locator(".launcher")).toBeVisible();
-    });
+    for (const path of ["/blog/one-small-server", "/"]) {
+      test(`the real chat launcher moves out of the text on phones, on ${path}`, async ({
+        page,
+      }) => {
+        const widget = await buildWidget();
+        await page.route("https://app.dinghy.chat/widget/loader.js", (route) =>
+          route.fulfill({
+            contentType: "application/javascript",
+            body: Buffer.from(widget["loader.js"] ?? []),
+          }),
+        );
+        await page.goto(site + path);
+        await expect(page.locator(".header-chat")).toBeVisible();
+        await expect(page.locator(".launcher")).toBeHidden();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+        await page.setViewportSize({ width: 1280, height: 900 });
+        await expect(page.locator(".header-chat")).toHaveCount(0);
+        await expect(page.locator(".launcher")).toBeVisible();
+      });
+    }
   });
 }

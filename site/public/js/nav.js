@@ -70,7 +70,7 @@ function putChatInHeader(chat) {
 function connectChat() {
   const chat = window.Dinghy;
   if (!chat?.open) return;
-  if (document.querySelector("article.doc")) putChatInHeader(chat);
+  if (document.querySelector("article.doc, .home-page")) putChatInHeader(chat);
   const button = document.querySelector("[data-open-chat]");
   if (button) {
     let openedHere = false;

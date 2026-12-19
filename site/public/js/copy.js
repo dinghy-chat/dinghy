@@ -12,7 +12,8 @@ function select(block) {
   selection.addRange(range);
 }
 
-/** Copy buttons: each copies the code block named by data-copy, and says so for data-copy-ms, or 2 seconds. */
+/** Copy buttons: each copies the code block named by data-copy, and says so for data-copy-ms, or 2 seconds.
+ *  A button is `is-done` after a copy, and `is-selected` when the clipboard refused and the code is selected. */
 export function startCopyButtons() {
   const status = document.querySelector("[data-copy-status]");
   for (const button of document.querySelectorAll("[data-copy]")) {
@@ -21,21 +22,22 @@ export function startCopyButtons() {
     const idle = label.textContent;
     let timer = 0;
     button.addEventListener("click", async () => {
-      let message = "Copied";
+      let copied = true;
       try {
         await navigator.clipboard.writeText(commandsIn(block));
       } catch {
+        copied = false;
         block.hidden = false;
         select(block);
-        message = "Selected";
       }
-      label.textContent = message;
-      button.classList.add("is-done");
-      if (status) status.textContent = message === "Copied" ? "Copied to the clipboard" : "Selected. Press Ctrl+C or Cmd+C to copy";
+      label.textContent = copied ? "Copied" : "Selected";
+      button.classList.toggle("is-done", copied);
+      button.classList.toggle("is-selected", !copied);
+      if (status) status.textContent = copied ? "Copied to the clipboard" : "Selected. Press Ctrl+C or Cmd+C to copy";
       clearTimeout(timer);
       timer = setTimeout(() => {
         label.textContent = idle;
-        button.classList.remove("is-done");
+        button.classList.remove("is-done", "is-selected");
       }, Number(button.dataset.copyMs) || RESET_MS);
     });
   }
