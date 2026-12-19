@@ -327,6 +327,24 @@ test("an owner turns on business hours in Settings, and the widget follows", asy
   await context.close();
 });
 
+test("weekly hours stay visible while editing a closing time", async ({ browser }) => {
+  const owner = await signedIn(browser, server, "owner@example.com");
+  await openSettings(owner, "Business hours");
+  await owner.getByRole("checkbox", { name: "Use business hours" }).check();
+  const closes = owner.getByLabel("Monday closes at", { exact: true });
+  // A 24-hour clock passes through 02:00 when typing 23 over 17. This hides the preview.
+  await closes.fill("02:00");
+  await expect(owner.getByRole("heading", { name: "Next opening" })).toBeHidden();
+  await closes.fill("23:00");
+  await expect(owner.getByRole("heading", { name: "Next opening" })).toBeVisible();
+  await expect(closes).toBeVisible();
+  await owner.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(owner.getByText("Unsaved changes")).toBeHidden();
+  await owner.reload();
+  await expect(closes).toHaveValue("23:00");
+  await owner.context().close();
+});
+
 test("business hours show one tooltip for the hovered or focused day action", async ({
   browser,
 }) => {

@@ -35,6 +35,14 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "business-hours-edit-time",
+    date: "2026-12-19",
+    kind: "fix",
+    title: "Keep the weekly schedule visible as you edit business hours",
+    text: "In Settings, typing a closing time such as 23:00 could hide the whole week. You can now finish the edit and save it.",
+    opens: { settings: "business-hours" },
+  },
+  {
     id: "composer-draft-keystrokes",
     date: "2026-12-19",
     kind: "fix",

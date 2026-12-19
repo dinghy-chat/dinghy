@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- In Settings, the weekly hours stay visible when you type a new opening or closing time.
+
 ## [0.82.1] - 2026-12-19
 
 ### Fixed
