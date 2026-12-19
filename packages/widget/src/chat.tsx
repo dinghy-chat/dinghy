@@ -93,7 +93,9 @@ function knowVisitor(context: WidgetContext, visitorId: string | null) {
   emit(context, "visitor", visitorId);
 }
 
-function merge(lines: Line[], message: ChatMessage): Line[] {
+export function merge(lines: Line[], message: ChatMessage): Line[] {
+  const others = lines.filter((other) => other.id !== message.id && other.id !== message.clientId);
+  if (message.deleted) return others;
   const { kind, attachment } = message;
   const note = kind === "closed" || kind === "reopened" ? kind : undefined;
   const line: Line = {
@@ -104,16 +106,11 @@ function merge(lines: Line[], message: ChatMessage): Line[] {
       }),
     id: message.id,
     seq: BigInt(message.seq),
-    // A removed image or file, or a deleted message, reads as a note where it was.
-    body: message.deleted
-      ? t("messageDeleted")
-      : attachment?.removed
-        ? t(`${attachment.type}Removed`)
-        : (message.body ?? ""),
+    // A removed image or file reads as a note where it was.
+    body: attachment?.removed ? t(`${attachment.type}Removed`) : (message.body ?? ""),
     attachment: attachment?.removed ? null : attachment,
     quote: message.replyTo,
     link: message.link,
-    gone: message.deleted,
     ...(message.read && { read: true }),
     fromVisitor: message.fromVisitor,
     author:
@@ -127,7 +124,6 @@ function merge(lines: Line[], message: ChatMessage): Line[] {
           },
     status: "sent",
   };
-  const others = lines.filter((other) => other.id !== message.id && other.id !== message.clientId);
   return inCommitOrder(others, line);
 }
 
@@ -502,7 +498,7 @@ function Chat({
 
   // Only the visible tab holds a stream, because browsers allow about six HTTP/1.1 connections per
   // origin across all tabs. A tab catches up from its cursor when it becomes visible again.
-  // It also waits for the chat's language, which a deleted message's placeholder is in.
+  // It also waits for the chat's language, which a removed attachment's placeholder is in.
   const wantsStream = token !== null && visible && (open || openConversation) && hasLanguage;
   // biome-ignore lint/correctness/useExhaustiveDependencies: tokenEpoch asks for a new stream.
   useEffect(() => {
@@ -546,7 +542,7 @@ function Chat({
               // A close ends the conversation, and a reopen brings it back, with no notice.
               if (fresh && (kind === "closed" || kind === "reopened")) {
                 setOpenConversation(kind === "reopened");
-              } else if (fresh && !message.fromVisitor) {
+              } else if (fresh && !message.fromVisitor && !message.deleted) {
                 setBotTyping(null);
                 // Only a reply that arrives now, as history replays before ready.
                 if (replayed.current && wantsChime.current) chime();
@@ -563,6 +559,10 @@ function Chat({
               }
               if (message.outboundId !== null) {
                 outbound.answered({ outboundIds: [message.outboundId] });
+              }
+              if (message.deleted) {
+                setViewing((current) => (current === message.id ? null : current));
+                setQuoting((current) => (current?.id === message.id ? null : current));
               }
               setLines((current) => merge(current, message));
             },
@@ -1028,11 +1028,7 @@ function Chat({
                   onUploadError={refreshUploads}
                   onRetry={() => sendText(line)}
                   onReply={
-                    line.fromVisitor ||
-                    line.note ||
-                    line.gone ||
-                    line.seq === null ||
-                    !openConversation
+                    line.fromVisitor || line.note || line.seq === null || !openConversation
                       ? undefined
                       : () => {
                           if (sendingFiles.current) return;
@@ -1077,7 +1073,6 @@ function Chat({
                 !line.fromVisitor &&
                 !line.read &&
                 !line.note &&
-                !line.gone &&
                 line.seq !== null &&
                 line.seq > lastRead,
             );

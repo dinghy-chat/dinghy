@@ -1895,7 +1895,7 @@ Ask me before you change anything outside the install. Never ask for a secret or
   messageDeleteTitle: "Delete this message?",
   noteDeleteText: 'It becomes "Message deleted" for your team. This can\'t be undone.',
   messageDeleteText:
-    'It becomes "Message deleted" for everyone, the visitor too, and its image or file is removed. This can\'t be undone.',
+    'It disappears for the visitor, becomes "Message deleted" for your team, and its image or file is removed. This can\'t be undone.',
   messageDeleteYes: "Delete message",
   messageDeleteFailed: "The message could not be deleted. Try again.",
   linkCopied: "Link copied",

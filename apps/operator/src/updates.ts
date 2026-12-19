@@ -35,6 +35,29 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "mobile-refresh-open-chat-on-return",
+    date: "2026-12-19",
+    kind: "fix",
+    title: "See new messages right away when returning to a chat on mobile",
+    text: "When you switch back to Dinghy with a conversation open, or receive a notification for it, the latest messages now load right away without leaving and reopening the chat.",
+  },
+  {
+    id: "hide-deleted-messages-in-widget",
+    date: "2026-12-19",
+    kind: "improvement",
+    title: "Deleted messages disappear cleanly for visitors",
+    text: "When you delete a message, it now disappears from the visitor’s chat instead of leaving a “Message deleted” bubble. Your team still sees “Message deleted” in the inbox.",
+    opens: { view: "inbox" },
+  },
+  {
+    id: "composer-list-selected-lines",
+    date: "2026-12-19",
+    kind: "fix",
+    title: "Turn only the selected lines into a list",
+    text: "In the reply box, selecting lines separated by Shift+Enter and clicking Bulleted list or Numbered list now turns just those lines into list items instead of the whole message.",
+    opens: { view: "inbox" },
+  },
+  {
     id: "wrap-message-code-blocks",
     date: "2026-12-18",
     kind: "fix",

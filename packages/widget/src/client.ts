@@ -50,7 +50,7 @@ export interface ChatMessage {
   replyTo: Quote | null;
   /** The card of a reply's first link. */
   link: LinkCard | null;
-  /** The team deleted it, so it shows a placeholder. */
+  /** The team deleted it, so the widget hides it. */
   deleted: boolean;
   read?: boolean;
   /** The outbound message this reply came from, which the widget showed apart before. */

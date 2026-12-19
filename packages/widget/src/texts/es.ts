@@ -57,7 +57,6 @@ export const es: Texts = {
   you: "Tú",
   quoteDeleted: "Mensaje original eliminado",
   quoteImage: "Imagen",
-  messageDeleted: "Mensaje eliminado",
   botTyping: "{name} está escribiendo...",
   outboundCard: "Un mensaje del equipo",
   outboundClose: "Cerrar este mensaje",

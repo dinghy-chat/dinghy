@@ -7,6 +7,7 @@ import type { DeliveryIssue } from "../reply-queue";
 import { ApiError, ConnectionError, type DinghyApi } from "./api";
 import { closeThreadRoute, openThreadRoute, type ThreadRoute } from "./thread-route";
 import type { Conversation, Session, Thread } from "./types";
+import { useThreadRefresh } from "./use-thread-refresh";
 
 const THREAD_CACHE_LIMIT = 5;
 /**
@@ -206,11 +207,7 @@ export function useConversation({
     [knownConversation, openConversation],
   );
 
-  useEffect(() => {
-    if (!openedId || isOffline || !isForeground) return;
-    const timer = setInterval(() => void loadThread(openedId, false), 15_000);
-    return () => clearInterval(timer);
-  }, [isForeground, isOffline, loadThread, openedId]);
+  useThreadRefresh(openedId, !isOffline && isForeground, loadThread);
 
   const deliver = useCallback(
     async (reply: PendingReply) => {

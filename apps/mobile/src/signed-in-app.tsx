@@ -191,8 +191,7 @@ export function SignedInApp({
         if (scopeRef.current !== scopeKey) return;
         setOffline(false);
         const target = threadTarget.current;
-        if (target) void loadThread(target.conversationId, false);
-        else if (page !== "inbox") void refreshInbox(false);
+        if (!target && page !== "inbox") void refreshInbox(false);
         void loadMembers();
       } catch (failure) {
         if (
@@ -208,17 +207,7 @@ export function SignedInApp({
         if (scopeRef.current === scopeKey) setChecking(false);
       }
     },
-    [
-      api,
-      handleFailure,
-      isForeground,
-      loadMembers,
-      loadThread,
-      page,
-      refreshInbox,
-      scopeKey,
-      threadTarget,
-    ],
+    [api, handleFailure, isForeground, loadMembers, page, refreshInbox, scopeKey, threadTarget],
   );
 
   useEffect(() => {
@@ -244,6 +233,17 @@ export function SignedInApp({
     },
     [resetInbox, resetConversation, setLiveCount],
   );
+  const onNotificationReceived = useCallback(
+    (conversationId: string) => {
+      if (!isForeground || isOffline) return;
+      const target = threadTarget.current;
+      if (target?.scope === scopeKey && target.conversationId === conversationId) {
+        void loadThread(conversationId, false);
+      }
+      if (!target && page === "inbox") void refreshInbox(false);
+    },
+    [isForeground, isOffline, loadThread, page, refreshInbox, scopeKey, threadTarget],
+  );
   const cancelRoute = useNotificationRoutes({
     api,
     session,
@@ -252,6 +252,7 @@ export function SignedInApp({
     link,
     onLinkOpened,
     openById,
+    onReceived: onNotificationReceived,
     showWorkspace,
     handleFailure,
   });

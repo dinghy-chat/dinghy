@@ -54,7 +54,6 @@ export function useUnread(
           (line) =>
             !line.fromVisitor &&
             !line.note &&
-            !line.gone &&
             !line.read &&
             line.seq !== null &&
             line.seq > lastRead,
