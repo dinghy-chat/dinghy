@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.82.0] - 2026-12-19
+
 ### Changed
 
 - Deleted messages disappear from the visitor’s chat widget instead of showing a “Message deleted” placeholder. They still appear as “Message deleted” for the team in the inbox.
@@ -1196,7 +1198,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.81.2...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.82.0...HEAD
+[0.82.0]: https://github.com/dinghy-chat/dinghy/compare/v0.81.2...v0.82.0
 [0.81.2]: https://github.com/dinghy-chat/dinghy/compare/v0.81.1...v0.81.2
 [0.81.1]: https://github.com/dinghy-chat/dinghy/compare/v0.81.0...v0.81.1
 [0.81.0]: https://github.com/dinghy-chat/dinghy/compare/v0.80.0...v0.81.0
