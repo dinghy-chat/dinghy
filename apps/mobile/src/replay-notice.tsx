@@ -16,7 +16,7 @@ export function useReplayNotice(
   threadKey: string | undefined,
   palette: Palette,
 ) {
-  const replay = useReplayChoice(origin, operatorId);
+  const replay = useReplayChoice(origin, operatorId, isForeground);
   useScreenAnalytics(replay?.project ?? null, isForeground, isOffline, tab, threadKey);
   if (!replay) return null;
   const { choice, choose } = replay;

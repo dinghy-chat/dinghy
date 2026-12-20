@@ -16,7 +16,14 @@ Xcode signs the iOS build with the App Store Connect API key and creates the cer
 
 The listing, the screenshots and the store forms stay manual.
 
-Before the first release with replay, publish the privacy policy and update both store forms. Check whether the policy change requires an email to account owners before it takes effect. In PostHog, check recording, IP removal and retention settings. Confirm GeoIP enrichment is off for recordings or update the location disclosures before release. Test with a Cloud demo account on both platforms. Allow replay and open a chat, a photo and a private note. Check that the replay hides text and images. Tap Stop replay and check that recording stops. Sign out and check that sign-in and self-hosted screens never appear.
+Before the first release with replay, publish the privacy policy and update both store forms. Check whether the policy change requires an email to account owners before it takes effect. In PostHog, check recording, IP removal and retention settings. Confirm GeoIP enrichment is off for recordings or update the location disclosures before release. Inspect the device and OS fields on a native `$snapshot` event and compare them with the disclosures.
+
+Test replay with a Cloud demo account on both platforms.
+
+1. Decline replay and check that PostHog receives no events. Then allow replay from Settings.
+2. Check inbox previews, a contact with an email address, the visitors list, a chat, a photo and a private note. On Android, also check the analytics chart.
+3. Confirm that replay hides all text and images, including drafts and edits. Check that taps on the tools and Send buttons remain visible.
+4. Tap Stop replay and check that recording stops. Allow replay again and sign out. Check that the sign-in screen and self-hosted sessions never appear.
 
 # App Store release
 

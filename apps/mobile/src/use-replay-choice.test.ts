@@ -34,9 +34,9 @@ vi.mock("react", () => ({
   },
 }));
 
-function show(operatorId?: string, origin = cloud) {
+function show(operatorId?: string, origin = cloud, isForeground = true) {
   // biome-ignore lint/correctness/useHookAtTopLevel: the test runs the effects above.
-  return useReplayChoice(origin, operatorId);
+  return useReplayChoice(origin, operatorId, isForeground);
 }
 
 afterEach(() => {
@@ -87,4 +87,22 @@ test("a sign-out cancels a late grant and development builds never load settings
   saved.resolve("allow");
   await saved.promise;
   expect(mock.state).toBeNull();
+});
+
+test("returning to the app retries a failed lookup and keeps an active recording", async () => {
+  vi.stubGlobal("__DEV__", false);
+  mock.request
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(Response.json({ analytics: project }));
+  mock.get.mockResolvedValueOnce("allow");
+  expect(show("anna")).toBeNull();
+  await Promise.resolve();
+  expect(show("anna", cloud, false)).toBeNull();
+  expect(show("anna")).toBeNull();
+  await vi.waitFor(() => expect(mock.state).not.toBeNull());
+  const active = show("anna")?.project;
+  expect(active?.operatorId).toBe("anna");
+  show("anna", cloud, false);
+  expect(show("anna")?.project).toBe(active);
+  expect(mock.request).toHaveBeenCalledTimes(2);
 });

@@ -10,11 +10,17 @@ type Choice = "ask" | "allow" | "decline";
 type Preference = { origin: string; project: MobileProject; choice: Choice };
 
 /** Ask once per operator on this device. A missing setting or a failed read never opts anyone in. */
-export function useReplayChoice(origin: string, operatorId: string | undefined) {
+export function useReplayChoice(
+  origin: string,
+  operatorId: string | undefined,
+  isForeground: boolean,
+) {
   const [preference, setPreference] = useState<Preference | null>(null);
+  const current = preference?.origin === origin && preference.project.operatorId === operatorId;
   useEffect(() => {
+    if (current) return;
     setPreference(null);
-    if (__DEV__ || !operatorId) return;
+    if (__DEV__ || !operatorId || !isForeground) return;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     async function load(id: string) {
@@ -36,10 +42,9 @@ export function useReplayChoice(origin: string, operatorId: string | undefined) 
       clearTimeout(timer);
       controller.abort();
     };
-  }, [operatorId, origin]);
+  }, [operatorId, origin, isForeground, current]);
 
-  if (!preference || preference.origin !== origin || preference.project.operatorId !== operatorId)
-    return null;
+  if (!current) return null;
   const { project, choice } = preference;
   return {
     project: choice === "allow" ? project : null,
