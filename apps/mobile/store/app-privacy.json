@@ -26,7 +26,12 @@
   },
   {
     "category": "USER_ID",
-    "purposes": ["APP_FUNCTIONALITY"],
+    "purposes": ["APP_FUNCTIONALITY", "ANALYTICS"],
+    "data_protections": ["DATA_LINKED_TO_YOU"]
+  },
+  {
+    "category": "PRODUCT_INTERACTION",
+    "purposes": ["ANALYTICS"],
     "data_protections": ["DATA_LINKED_TO_YOU"]
   },
   {

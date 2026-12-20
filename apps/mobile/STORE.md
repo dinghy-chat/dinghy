@@ -82,7 +82,7 @@ fastlane run upload_app_privacy_details_to_app_store app_identifier:chat.dinghy.
 
 The answers change only when the app collects something new.
 
-The app does not track people, shows no ads and uses no third-party analytics or crash reporting. Every item below is linked to the user, is used only for app functionality and is not used for tracking.
+The app shows no ads. All items below are linked to the user. None are used for tracking. Select App Functionality for all items except Product Interaction. Select Analytics for User ID and Product Interaction. Dinghy Cloud uses PostHog to count screen views. Self-hosted sessions send no analytics.
 
 | Data type                             | What the app collects                                                      |
 | ------------------------------------- | -------------------------------------------------------------------------- |
@@ -93,8 +93,9 @@ The app does not track people, shows no ads and uses no third-party analytics or
 | User content: other user content      | Text the operator types, such as a workspace name or a contact note        |
 | Identifiers: user ID                  | The operator's account ID on the Dinghy server                             |
 | Identifiers: device ID                | The push notification token, so the server can send alerts about new chats |
+| Usage data: product interaction       | Screen names and platform on Dinghy Cloud                                  |
 
-Answer "No" for location, health, financial info, contacts, browsing history, search history, purchases, usage data, diagnostics and sensitive info.
+Answer "No" for location, health, financial info, contacts, browsing history, search history, purchases, other usage data, diagnostics and sensitive info.
 
 The messages that website visitors send belong to the workspace, which decides how they are used. The app shows them to the operator and does not collect them for itself, so they are not listed. See `site/public/privacy.html`.
 
@@ -175,7 +176,7 @@ The demo workspace has chats, contacts and analytics. The Visitors list is often
 The app creates no accounts. Delete the account in Settings, "Delete my account". It can sign in again 10 minutes later.
 ```
 
-The data safety answers match the App Privacy answers. The app collects data, and it shares none with third parties. All data is encrypted in transit. Users can delete their account in the app under Settings, and Play Console also asks for a web link, which is `https://dinghy.chat/privacy`. Every item below is collected, not shared, not processed ephemerally, and used only for app functionality.
+The data safety answers match the App Privacy answers. PostHog processes Cloud screen views on Dinghy's behalf as a service provider. All data is encrypted in transit. Users can delete their account in the app under Settings, and Play Console also asks for a web link, which is `https://dinghy.chat/privacy`. Mark all items below as collected, not shared and not processed ephemerally. Select App functionality for all items except App interactions. Select Analytics for User IDs and App interactions.
 
 | Data type                                  | What the app collects                                                      |
 | ------------------------------------------ | -------------------------------------------------------------------------- |
@@ -185,6 +186,7 @@ The data safety answers match the App Privacy answers. The app collects data, an
 | Photos and videos: photos                  | The operator's profile picture, and images they send in a conversation     |
 | Messages: other in-app messages            | The replies and notes the operator writes in conversations                 |
 | App activity: other user-generated content | Text the operator types, such as a workspace name or a contact note        |
+| App activity: app interactions             | Screen names and platform on Dinghy Cloud                                  |
 | Device or other IDs                        | The push notification token, so the server can send alerts about new chats |
 
 Answer "No" for location, financial info, health and fitness, contacts, calendar, audio, files and docs, web browsing, app info and performance, and the other app activity types.

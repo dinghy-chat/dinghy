@@ -68,7 +68,8 @@ EXTERNAL SERVICES
 - Dinghy Cloud, our own server, stores the account and the chats. A customer can run their own Dinghy server instead and enter its address at sign-in.
 - Apple Push Notification service sends new chat alerts.
 - An email delivery service sends the sign-in code. The demo account needs no email.
-The app uses no AI service, no ads, no analytics and no third-party sign-in.
+- On Dinghy Cloud, PostHog counts screen views by operator ID and platform. It receives no chat content or screen recordings. Self-hosted sessions send no analytics.
+The app uses no AI service, no ads and no third-party sign-in.
 
 REGIONS
 The app works the same in every region where it is available. No feature or content changes by region.

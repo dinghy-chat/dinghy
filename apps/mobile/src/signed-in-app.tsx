@@ -1,3 +1,4 @@
+import { fetch } from "expo/fetch";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
@@ -10,6 +11,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenStack, ScreenStackItem } from "react-native-screens";
+import { mobileAnalytics } from "../../../ee/operator/mobile-analytics.ts";
 import { t } from "../../operator/src/text.ts";
 import { AnalyticsScreen } from "./analytics-screen";
 import { ApiError, ConnectionError, DinghyApi } from "./api";
@@ -172,6 +174,27 @@ export function SignedInApp({
     setOffline,
   });
   const isThreadOpen = opened !== null;
+  const analytics = useRef<ReturnType<typeof mobileAnalytics> | null>(null);
+  // Wait for the server to confirm the saved session before identifying the operator.
+  const operatorId = me?.id;
+  useEffect(() => {
+    if (!operatorId) return;
+    const tracker = mobileAnalytics(session.origin, operatorId, Platform.OS, fetch);
+    analytics.current = tracker;
+    return () => {
+      tracker.stop();
+      analytics.current = null;
+    };
+  }, [session.origin, operatorId]);
+  const screen = isThreadOpen
+    ? "conversation"
+    : page === "contacts" && contactOpen
+      ? "contact"
+      : page;
+  useEffect(() => {
+    if (operatorId && isForeground && !isOffline) void analytics.current?.screen(screen);
+  }, [operatorId, isForeground, isOffline, screen]);
+
   const { liveCount, setLiveCount } = useLiveCount(api, page !== "visitors" && !isThreadOpen);
 
   useInboxRefresh(

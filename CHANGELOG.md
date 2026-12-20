@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- On iOS and Android, Dinghy Cloud now counts screen views in PostHog by operator ID and platform. Self-hosted sessions send no analytics.
+
 ## [0.82.1] - 2026-12-19
 
 ### Fixed
