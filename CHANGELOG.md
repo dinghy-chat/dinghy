@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.83.0] - 2026-12-20
+
 ### Added
 
 - In **Settings > Notifications > Visitor emails**, owners and admins can email visitors about unread replies after 1, 5, 15 or 30 minutes, or choose **Never**. The default stays at 5 minutes. Conversation transcripts keep their own setting.
@@ -1218,7 +1220,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.82.2...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.83.0...HEAD
+[0.83.0]: https://github.com/dinghy-chat/dinghy/compare/v0.82.2...v0.83.0
 [0.82.2]: https://github.com/dinghy-chat/dinghy/compare/v0.82.1...v0.82.2
 [0.82.1]: https://github.com/dinghy-chat/dinghy/compare/v0.82.0...v0.82.1
 [0.82.0]: https://github.com/dinghy-chat/dinghy/compare/v0.81.2...v0.82.0
