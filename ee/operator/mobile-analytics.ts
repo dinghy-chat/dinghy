@@ -43,10 +43,10 @@ export function mobileAnalytics(
   async function settings(options: RequestInit): Promise<Project | null> {
     const response = await request(`${origin}/v1/meta`, options);
     if (!response.ok) throw new Error("Analytics settings unavailable");
-    const { analytics } = await response.json();
+    const { analytics }: { analytics?: Partial<Project> | null } = await response.json();
     if (typeof analytics?.key !== "string" || !/^phc_\w+$/.test(analytics.key)) return null;
     if (typeof analytics.host !== "string" || !analytics.host.startsWith("https://")) return null;
-    return analytics;
+    return { key: analytics.key, host: analytics.host };
   }
 
   return {

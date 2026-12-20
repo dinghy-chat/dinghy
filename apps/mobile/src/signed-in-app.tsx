@@ -159,7 +159,8 @@ export function SignedInApp({
   useScreenAnalytics(
     session.origin,
     me?.id,
-    isForeground && !isOffline,
+    isForeground,
+    isOffline,
     page === "contacts" && contactOpen ? "contact" : page,
     opened?.key,
   );
