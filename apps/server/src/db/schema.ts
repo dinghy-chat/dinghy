@@ -27,11 +27,14 @@ import {
   type BusinessHours,
   CAMPAIGN_GAP_HOURS_DEFAULT,
   CAMPAIGN_GAP_HOURS_MAX,
+  DEFAULT_REPLY_EMAIL_DELAY_MINUTES,
   HEADER_FACES_MAX,
   LABEL_NAME_MAX,
   LOCALES,
   MESSAGE_MAX,
   RADIUS_MAX_PX,
+  REPLY_EMAIL_DELAYS_MINUTES,
+  type ReplyEmailDelayMinutes,
   SAVED_REPLY_BODY_MAX,
   SAVED_REPLY_SHORTCUT,
   WIDGET_DEFAULTS,
@@ -158,6 +161,10 @@ export const workspace = pgTable(
     campaignsPausedAt: timestamp("campaigns_paused_at", { withTimezone: true }),
     // The name of the member or key who paused them, as it was then: a key can pause them too.
     campaignsPausedBy: text("campaigns_paused_by"),
+    replyEmailDelayMinutes: smallint("reply_email_delay_minutes")
+      .$type<ReplyEmailDelayMinutes>()
+      .notNull()
+      .default(DEFAULT_REPLY_EMAIL_DELAY_MINUTES),
     // The fewest hours between two campaign messages to one visitor, checked when one becomes sent.
     // 0 turns the rule off.
     campaignGapHours: smallint("campaign_gap_hours").notNull().default(CAMPAIGN_GAP_HOURS_DEFAULT),
@@ -165,6 +172,10 @@ export const workspace = pgTable(
   },
   (table) => [
     index("workspace_deleted_idx").on(table.deletedAt).where(sql`${table.deletedAt} is not null`),
+    check(
+      "workspace_reply_email_delay_minutes",
+      sql`${table.replyEmailDelayMinutes} in (${sql.raw(REPLY_EMAIL_DELAYS_MINUTES.join(", "))})`,
+    ),
     check(
       "workspace_campaign_gap_hours",
       sql`${table.campaignGapHours} between 0 and ${sql.raw(String(CAMPAIGN_GAP_HOURS_MAX))}`,

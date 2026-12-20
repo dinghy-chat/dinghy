@@ -80,8 +80,6 @@ import { type VisitorWords, visitorWords } from "./visitor-words.ts";
 export const MAX_ATTEMPTS = 6;
 // An email to an operator per conversation, so a burst of messages sends one.
 const OPERATOR_EMAIL_GAP_MS = 15 * MINUTE_MS;
-// The reply email waits, because a visitor who is still on the page reads the reply there.
-export const REPLY_EMAIL_DELAY_MS = 5 * MINUTE_MS;
 // The gap between reply emails, because anyone can type someone else's address into the widget.
 const REPLY_EMAIL_GAP_MS = 15 * MINUTE_MS;
 const REPLIES_IN_EMAIL = 5;
@@ -403,8 +401,14 @@ async function mentionRows(
 /** An operator wrote: one delayed email to the visitor, within the limits on reply emails. */
 async function replyEmailRows(tx: Transaction, base: DeliveryBase): Promise<DeliveryRow[]> {
   const { workspaceId, conversationId } = base;
-  const target = await conversationVisitor(tx, workspaceId, conversationId);
-  if (target === undefined || target.email === null) return [];
+  const [target] = await tx
+    .select({ id: visitor.id, email: visitor.email, delay: workspace.replyEmailDelayMinutes })
+    .from(conversation)
+    .innerJoin(visitor, joinVisitor())
+    .innerJoin(workspace, eq(workspace.id, conversation.workspaceId))
+    .where(and(eq(conversation.workspaceId, workspaceId), eq(conversation.id, conversationId)));
+  if (!target || target.email === null || target.delay === 0) return [];
+  const delayMs = target.delay * MINUTE_MS;
   if (await emailStopped(tx, workspaceId, target.email)) return [];
   const now = Date.now();
   const unfinished = and(
@@ -425,7 +429,7 @@ async function replyEmailRows(tx: Transaction, base: DeliveryBase): Promise<Deli
     await tx
       .update(alertDelivery)
       .set({
-        nextAttemptAt: sql`greatest(${alertDelivery.nextAttemptAt}, ${new Date(now + REPLY_EMAIL_DELAY_MS).toISOString()}::timestamptz)`,
+        nextAttemptAt: sql`greatest(${alertDelivery.nextAttemptAt}, ${new Date(now + delayMs).toISOString()}::timestamptz)`,
       })
       .where(unfinished);
     return [];
@@ -440,7 +444,7 @@ async function replyEmailRows(tx: Transaction, base: DeliveryBase): Promise<Deli
     ...base,
     visitorId: target.id,
     channel: "email",
-    nextAttemptAt: new Date(Math.max(now + REPLY_EMAIL_DELAY_MS, last + REPLY_EMAIL_GAP_MS)),
+    nextAttemptAt: new Date(Math.max(now + delayMs, last + REPLY_EMAIL_GAP_MS)),
   };
   return [row];
 }
@@ -675,6 +679,7 @@ export function planDelivery(
         name: workspace.name,
         publicKey: workspace.publicKey,
         logoUpdatedAt: widgetSettings.logoUpdatedAt,
+        replyEmailDelayMinutes: workspace.replyEmailDelayMinutes,
       })
       .from(workspace)
       .leftJoin(widgetSettings, eq(widgetSettings.workspaceId, workspace.id))
@@ -696,6 +701,8 @@ export function planDelivery(
       logoUrl: imageUrls(options.uploadsOrigin).logo(place.publicKey, place.logoUpdatedAt),
     };
     if (row.visitorId !== null) {
+      // A workspace can turn off reminders while a send or retry waits.
+      if (row.channel === "email" && place.replyEmailDelayMinutes === 0) return null;
       // A reply email is not skipped when its own reply was deleted: it carries every unread one.
       const plan =
         row.channel === "transcript"

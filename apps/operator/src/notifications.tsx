@@ -1,6 +1,8 @@
 /** @jsxImportSource react */
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
+import { REPLY_EMAIL_DELAYS_MINUTES } from "../../../packages/widget/src/shared.ts";
 import {
+  type AlertChange,
   cancelTelegramPairing,
   connectTelegram,
   deleteDevice,
@@ -16,6 +18,7 @@ import {
 import { Icon } from "./icons.tsx";
 import { type Loaded, useLoad } from "./load.ts";
 import { navigate } from "./nav.ts";
+import { Select } from "./popup.tsx";
 import { previewSound, setSoundOn, soundOn } from "./sound.ts";
 import { type TextId, t } from "./text.ts";
 import { toast } from "./toast.tsx";
@@ -42,6 +45,11 @@ const CHANNELS = {
     missing: "telegramMissing",
     setup: "telegramSetup",
     guide: "self-hosting#telegram-alerts",
+  },
+  visitor: {
+    title: "visitorEmails",
+    scope: "visitorEmailScope",
+    help: "visitorEmailHelp",
   },
   email: {
     title: "email",
@@ -70,7 +78,7 @@ type Channel = keyof typeof CHANNELS;
 function ChannelIcon({ channel }: { channel: Channel }) {
   return (
     <span className={`notification-icon ${channel}`}>
-      {channel === "browser" || channel === "email" ? (
+      {channel === "browser" || channel === "email" || channel === "visitor" ? (
         <Icon name={channel === "browser" ? "monitor" : "envelope"} size={23} />
       ) : (
         <svg
@@ -126,7 +134,7 @@ function SetupRow({
   channel,
   browserIssue,
 }: {
-  channel: Exclude<Channel, "sound">;
+  channel: Exclude<Channel, "sound" | "visitor">;
   browserIssue?: "pushDenied" | "pushUnsupported";
 }) {
   const [open, setOpen] = useState(false);
@@ -562,20 +570,32 @@ function TelegramRow({ status }: { status: Loaded<TelegramStatus> }) {
   );
 }
 
-export function NotificationsPage({ api }: { api: WorkspaceApi }) {
+export function NotificationsPage({
+  api,
+  canManageWorkspace,
+}: {
+  api: WorkspaceApi;
+  canManageWorkspace: boolean;
+}) {
   const alerts = useLoad(() => api.alerts(), [api]);
-  const [failure, setFailure] = useState<TextId | null>(null);
+  const [failure, setFailure] = useState<{ channel: "email" | "visitor"; text: TextId } | null>(
+    null,
+  );
   const [sound, setSound] = useState(soundOn);
   const { isBusy, run } = useOneAtATime();
 
-  const setEmail = async (email: boolean) => {
-    setFailure(null);
-    try {
-      alerts.setData(await api.setAlerts({ email }));
-    } catch (error) {
-      setFailure(failureText(error, {}, "actionFailed"));
-    }
-  };
+  const save = (change: AlertChange) =>
+    run(async () => {
+      setFailure(null);
+      try {
+        alerts.setData(await api.setAlerts(change));
+      } catch (error) {
+        setFailure({
+          channel: "email" in change ? "email" : "visitor",
+          text: failureText(error, {}, "actionFailed"),
+        });
+      }
+    });
 
   const settings = alerts.data;
   const device = useLoad(currentDevice, []);
@@ -634,17 +654,17 @@ export function NotificationsPage({ api }: { api: WorkspaceApi }) {
               <SetupRow channel="telegram" />
             )}
             {settings.emailAvailable ? (
-              <ChannelRow channel="email" failure={failure}>
+              <ChannelRow
+                channel="email"
+                failure={failure?.channel === "email" ? failure.text : null}
+              >
                 <label className="check">
                   <input
                     aria-label={t("emailAlerts")}
                     type="checkbox"
                     disabled={isBusy}
                     checked={settings.email}
-                    onChange={(event) => {
-                      const email = event.target.checked;
-                      void run(() => setEmail(email));
-                    }}
+                    onChange={(event) => void save({ email: event.target.checked })}
                   />
                 </label>
               </ChannelRow>
@@ -652,6 +672,36 @@ export function NotificationsPage({ api }: { api: WorkspaceApi }) {
               <SetupRow channel="email" />
             )}
           </div>
+          {canManageWorkspace && settings.emailAvailable && (
+            <div className="notification-channels">
+              <ChannelRow
+                channel="visitor"
+                failure={failure?.channel === "visitor" ? failure.text : null}
+              >
+                <Select
+                  label={t("visitorEmailDelay")}
+                  side="end"
+                  disabled={isBusy}
+                  value={String(settings.replyEmailDelayMinutes)}
+                  choices={REPLY_EMAIL_DELAYS_MINUTES.map((minutes) => ({
+                    value: String(minutes),
+                    label:
+                      minutes === 0
+                        ? t("visitorEmailNever")
+                        : minutes === 1
+                          ? t("visitorEmailMinute")
+                          : t("visitorEmailMinutes", { minutes }),
+                  }))}
+                  onChange={(value) => {
+                    const minutes = REPLY_EMAIL_DELAYS_MINUTES.find(
+                      (delay) => String(delay) === value,
+                    );
+                    if (minutes !== undefined) void save({ replyEmailDelayMinutes: minutes });
+                  }}
+                />
+              </ChannelRow>
+            </div>
+          )}
           <DocLink path="operator-guide#get-alerts" text="notificationsDocsLink" />
         </div>
       )}

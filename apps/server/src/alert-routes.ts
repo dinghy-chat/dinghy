@@ -1,6 +1,7 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { and, asc, eq, notInArray } from "drizzle-orm";
 import type { Logger } from "pino";
+import { REPLY_EMAIL_DELAYS_MINUTES } from "../../../packages/widget/src/shared.ts";
 import { type Senders, sendToOperator, testPayload } from "./alerts.ts";
 import { SESSION } from "./api-security.ts";
 import type { App } from "./app.ts";
@@ -9,11 +10,13 @@ import {
   NATIVE_PUSH_PROVIDERS,
   nativePushDevice,
   pushSubscription,
+  workspace,
   workspaceMember,
 } from "./db/schema.ts";
 import { type Database, lockLiveOperator, withWorkspace } from "./db/tenant.ts";
 import {
   errorAnswer,
+  FORBIDDEN,
   failure,
   MEMBER_ERRORS,
   MEMBER_WRITE_ERRORS,
@@ -21,10 +24,12 @@ import {
   OPERATOR_POST_ERRORS,
   OPERATOR_WRITE_ERRORS,
   okContent,
+  ROLE_WRITE_ERRORS,
 } from "./errors.ts";
 import { conversationParams, workspaceParams } from "./member.ts";
 import { isPushEndpoint, isPushKeys } from "./push.ts";
 import { limitByIp, type RateLimit } from "./rate-limit.ts";
+import { allowed } from "./team.ts";
 import { queueTranscript } from "./transcripts.ts";
 import { verifyEmailStop } from "./visitor-email.ts";
 
@@ -42,9 +47,17 @@ const STOP_TEXT = {
   invalid: "This link does not work.",
 };
 
+const replyEmailDelayMinutes = z.literal(REPLY_EMAIL_DELAYS_MINUTES).openapi({
+  type: "integer",
+  enum: [...REPLY_EMAIL_DELAYS_MINUTES],
+  description:
+    "Minutes to wait after the latest reply before emailing the visitor. Zero turns off unread reply emails for this workspace.",
+});
+
 const Settings = z
   .object({
     email: z.boolean(),
+    replyEmailDelayMinutes,
     pushKey: z.string().nullable(),
     nativePushProviders: z.array(z.enum(NATIVE_PUSH_PROVIDERS)),
     telegramAvailable: z.boolean(),
@@ -56,7 +69,7 @@ const getSettings = createRoute({
   method: "get",
   path: "/v1/operator/workspaces/{workspaceId}/alerts",
   security: SESSION,
-  summary: "Get this operator's alert settings",
+  summary: "Get personal alerts and the workspace's visitor email delay",
   request: { params: workspaceParams },
   responses: {
     200: {
@@ -71,13 +84,17 @@ const patchSettings = createRoute({
   method: "patch",
   path: "/v1/operator/workspaces/{workspaceId}/alerts",
   security: SESSION,
-  summary: "Change this operator's alert settings",
+  summary:
+    "Change personal email alerts or set the workspace's visitor email delay (owners and admins only)",
   request: {
     params: workspaceParams,
     body: {
       content: {
         "application/json": {
-          schema: z.object({ email: z.boolean() }),
+          schema: z.union([
+            z.strictObject({ email: z.boolean() }),
+            z.strictObject({ replyEmailDelayMinutes }),
+          ]),
         },
       },
     },
@@ -87,7 +104,7 @@ const patchSettings = createRoute({
       description: "The settings",
       content: { "application/json": { schema: Settings } },
     },
-    ...MEMBER_WRITE_ERRORS,
+    ...ROLE_WRITE_ERRORS,
   },
 });
 
@@ -208,8 +225,12 @@ export function registerAlertRoutes(
   const read = async (workspaceId: string, operatorId: string) => {
     const [row] = await withWorkspace(db, workspaceId, (tx) =>
       tx
-        .select({ email: workspaceMember.alertEmail })
+        .select({
+          email: workspaceMember.alertEmail,
+          replyEmailDelayMinutes: workspace.replyEmailDelayMinutes,
+        })
         .from(workspaceMember)
+        .innerJoin(workspace, eq(workspace.id, workspaceMember.workspaceId))
         .where(
           and(
             eq(workspaceMember.workspaceId, workspaceId),
@@ -235,18 +256,25 @@ export function registerAlertRoutes(
   app.openapi(patchSettings, async (c) => {
     const workspaceId = c.get("memberWorkspaceId");
     const operatorId = c.get("operatorId");
-    const { email } = c.req.valid("json");
-    await withWorkspace(db, workspaceId, (tx) =>
-      tx
-        .update(workspaceMember)
-        .set({ alertEmail: email })
-        .where(
-          and(
-            eq(workspaceMember.workspaceId, workspaceId),
-            eq(workspaceMember.operatorId, operatorId),
+    const change = c.req.valid("json");
+    if ("replyEmailDelayMinutes" in change) {
+      if (!allowed.settings(c.get("memberRole"))) return c.json(FORBIDDEN, 403);
+      await withWorkspace(db, workspaceId, (tx) =>
+        tx.update(workspace).set(change).where(eq(workspace.id, workspaceId)),
+      );
+    } else {
+      await withWorkspace(db, workspaceId, (tx) =>
+        tx
+          .update(workspaceMember)
+          .set({ alertEmail: change.email })
+          .where(
+            and(
+              eq(workspaceMember.workspaceId, workspaceId),
+              eq(workspaceMember.operatorId, operatorId),
+            ),
           ),
-        ),
-    );
+      );
+    }
     const settings = await read(workspaceId, operatorId);
     return settings === null ? c.json(NOT_FOUND, 404) : c.json(settings, 200);
   });

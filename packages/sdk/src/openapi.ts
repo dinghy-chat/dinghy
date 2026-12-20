@@ -9617,6 +9617,11 @@ export interface components {
     } | null;
     AlertSettings: {
       email: boolean;
+      /**
+       * @description Minutes to wait after the latest reply before emailing the visitor. Zero turns off unread reply emails for this workspace.
+       * @enum {integer}
+       */
+      replyEmailDelayMinutes: 1 | 5 | 15 | 30 | 0;
       pushKey: string | null;
       nativePushProviders: ("apns" | "fcm")[];
       telegramAvailable: boolean;

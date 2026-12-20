@@ -17,7 +17,6 @@ import {
   MAX_ATTEMPTS,
   planDelivery,
   pruneOnce,
-  REPLY_EMAIL_DELAY_MS,
   sendToOperator,
   testPayload,
 } from "./alerts.ts";
@@ -38,6 +37,7 @@ import {
   session,
   visitor,
   widgetSettings,
+  workspace,
   workspaceMember,
 } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
@@ -56,11 +56,13 @@ import type { NativePush } from "./native-push.ts";
 import { materializeOutbound } from "./outbound-delivery.ts";
 import { createPush, isPushEndpoint } from "./push.ts";
 import { retryDelayMs } from "./retry.ts";
+import { MINUTE_MS } from "./time.ts";
 import { queueTranscript, TRANSCRIPT_DELAY_MS } from "./transcripts.ts";
 import { emailStopUrl, VISITOR_EMAILS_PER_DAY } from "./visitor-email.ts";
 import { startWorker, type Worker } from "./worker.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
+const REPLY_EMAIL_DELAY_MS = 5 * MINUTE_MS;
 const logger = pino({ level: "silent" });
 const keys = { ...generateVAPIDKeys(), subject: "mailto:hello@dinghy.chat" };
 const MAIN = fileURLToPath(new URL("./main.ts", import.meta.url));
@@ -1396,20 +1398,53 @@ describe("email", () => {
     expect(mails).toEqual([]);
   });
 
-  test("a reply that joins a waiting email gets its full wait", async () => {
+  test("a workspace can disable new and pending reminders without stopping transcripts", async () => {
+    const anna = await addOperator(`anna-${randomUUID()}@example.com`);
+    const first = await visitorWrites(await addVisitor("first@example.com"), "Help");
+    await operatorWrites(anna, first.message.conversationId, "First reply");
+    await fanOutAll();
+    expect(await replyRows()).toHaveLength(1);
+    await owner
+      .update(workspace)
+      .set({ replyEmailDelayMinutes: 0 })
+      .where(eq(workspace.id, space.id));
+    const second = await visitorWrites(await addVisitor("second@example.com"), "Help");
+    await operatorWrites(anna, second.message.conversationId, "Second reply");
+    await queueTranscript(app, space.id, second.message.conversationId);
+    await fanOutAll();
+    expect(await replyRows()).toHaveLength(1);
+    await makeDue();
+    runWorker({ mail: true });
+    await until(
+      async () => (await replyRows())[0]?.outcome === "skipped" && mails.length > 0,
+      "the skip and transcript",
+    );
+    expect(mails.map((mail) => mail.to)).toEqual(["second@example.com"]);
+  });
+
+  test.each([1, 30] as const)("new and grouped replies wait %i minutes", async (minutes) => {
+    await owner
+      .update(workspace)
+      .set({ replyEmailDelayMinutes: minutes })
+      .where(eq(workspace.id, space.id));
     const anna = await addOperator(`anna-${randomUUID()}@example.com`);
     const from = await addVisitor("v@example.com");
     const written = await visitorWrites(from, "Help");
     const conversationId = written.message.conversationId;
     await operatorWrites(anna, conversationId, "First");
     await fanOutAll();
+    const checkWait = async () => {
+      const rows = await replyRows();
+      expect(rows).toHaveLength(1);
+      const wait = (rows[0]?.nextAttemptAt.getTime() ?? 0) - Date.now();
+      expect(wait).toBeGreaterThan(minutes * MINUTE_MS - 5000);
+      expect(wait).toBeLessThanOrEqual(minutes * MINUTE_MS);
+    };
+    await checkWait();
     await owner.update(alertDelivery).set({ nextAttemptAt: new Date(Date.now() + 10_000) });
     await operatorWrites(anna, conversationId, "Second");
     await fanOutAll();
-    const [row] = await replyRows();
-    expect((row?.nextAttemptAt.getTime() ?? 0) - Date.now()).toBeGreaterThan(
-      REPLY_EMAIL_DELAY_MS - 5000,
-    );
+    await checkWait();
   });
 
   test("an email waiting for a retry stops when the operator turns email off", async () => {
@@ -1999,16 +2034,37 @@ describe("the routes", () => {
     const path = `/v1/operator/workspaces/${space.id}/alerts`;
     expect(await (await request("GET", path)).json()).toEqual({
       email: false,
+      replyEmailDelayMinutes: 5,
       pushKey: keys.publicKey,
       nativePushProviders: ["apns", "fcm"],
       telegramAvailable: false,
       emailAvailable: true,
     });
+    expect((await request("PATCH", path, { replyEmailDelayMinutes: 0 })).status).toBe(403);
     const changed = await request("PATCH", path, { email: true });
     expect(((await changed.json()) as { email: boolean }).email).toBe(true);
     const other = await createWorkspace(app, "Other", ["https://other.example.com"]);
     expect((await request("GET", `/v1/operator/workspaces/${other.id}/alerts`)).status).toBe(404);
     expect((await request("GET", path, undefined, "")).status).toBe(401);
+  });
+
+  test("an admin sets the visitor delay independently of personal alerts", async () => {
+    const path = `/v1/operator/workspaces/${space.id}/alerts`;
+    await owner
+      .update(workspaceMember)
+      .set({ role: "admin" })
+      .where(eq(workspaceMember.operatorId, operatorId));
+    for (const delay of [1, 5, 15, 30, 0]) {
+      const changed = await request("PATCH", path, { replyEmailDelayMinutes: delay });
+      expect(await changed.json()).toMatchObject({ email: false, replyEmailDelayMinutes: delay });
+    }
+    for (const delay of [2, -1, "5", null]) {
+      expect((await request("PATCH", path, { replyEmailDelayMinutes: delay })).status).toBe(400);
+    }
+    expect(await (await request("PATCH", path, { email: true })).json()).toMatchObject({
+      email: true,
+      replyEmailDelayMinutes: 0,
+    });
   });
 
   test("a device saves once per browser, and a private address is refused", async () => {

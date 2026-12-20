@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- In **Settings > Notifications > Visitor emails**, owners and admins can email visitors about unread replies after 1, 5, 15 or 30 minutes, or choose **Never**. The default stays at 5 minutes. Conversation transcripts keep their own setting.
+
 ### Changed
 
 - On iOS and Android, Dinghy Cloud asks before sharing screen views and session replays with PostHog. The app hides text and images. During replay, Android skips the fade between the inbox and a chat to keep messages hidden. Self-hosted sessions send no analytics.

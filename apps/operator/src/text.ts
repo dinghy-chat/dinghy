@@ -1151,8 +1151,15 @@ const en = {
   hoursFewer: "Fewer",
   hoursMore: "More",
   pageNotifications: "Notifications",
-  notificationsContext:
-    "Choose how you get alerts for new messages. These settings apply only to you.",
+  notificationsContext: "Choose how you get alerts for new messages.",
+  visitorEmails: "Visitor emails",
+  visitorEmailScope: "Everyone in this workspace",
+  visitorEmailDelay: "Email visitors about unread replies",
+  visitorEmailHelp:
+    "Email visitors if they haven’t read your reply. Each new reply restarts the wait. We send at most one reminder every 15 minutes per visitor.",
+  visitorEmailNever: "Never",
+  visitorEmailMinute: "After 1 minute",
+  visitorEmailMinutes: "After {minutes} minutes",
   pushMissing: "This server has no web push keys for browser notifications.",
   telegramMissing: "This server has no Telegram bot to send alerts.",
   emailMissing: "This server has no outgoing mail service.",
