@@ -1,13 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  Alert,
-  AppState,
-  KeyboardAvoidingView,
-  Linking,
-  Platform,
-  StyleSheet,
-  View,
-} from "react-native";
+import { Alert, KeyboardAvoidingView, Linking, Platform, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenStack, ScreenStackItem } from "react-native-screens";
 import { t } from "../../operator/src/text.ts";
@@ -18,11 +10,13 @@ import { BottomNav, ConnectionBanner, ErrorBanner, readableError, type TabPage }
 import { ContactsScreen } from "./contacts-screen";
 import { InboxScreen, SettingsScreen } from "./inbox-screens";
 import { useKeyboardVisible } from "./keyboard-motion";
+import { useReplayNotice } from "./replay-notice";
 import { TabBarInsetContext } from "./tab-bar-inset";
 import { type Palette, styles, type ThemePreference } from "./theme";
-import { conversationBackEdge } from "./thread-route";
+import { conversationBackEdge, threadAnimation } from "./thread-route";
 import { ThreadScreen } from "./thread-screen";
 import type { Me, Member, Session } from "./types";
+import { useForeground, useReconnect } from "./use-app-activity";
 import { useConversation } from "./use-conversation";
 import { useInbox, useInboxRefresh } from "./use-inbox";
 import { useLiveCount } from "./use-live-count";
@@ -31,9 +25,8 @@ import { usePush } from "./use-push";
 import { useReduceMotion } from "./use-reduce-motion";
 import { VisitorsScreen } from "./visitors-screen";
 
-const RECONNECT_INTERVAL_MS = 5_000;
 const RECONNECT_TIMEOUT_MS = 5_000;
-// Each screen draws its own header, so the native bar stays hidden.
+// Each screen draws its own header.
 const HIDDEN_HEADER = { hidden: true } as const;
 
 export function SignedInApp({
@@ -56,7 +49,6 @@ export function SignedInApp({
 }) {
   const insets = useSafeAreaInsets();
   const reduceMotion = useReduceMotion();
-  const iosThreadAnimation = reduceMotion ? "fade" : "simple_push";
   const [session, setSession] = useState(initialSession);
   const scopeKey = `${session.origin}\n${session.workspace.id}\n${session.operator.id}`;
   const scopeRef = useRef(scopeKey);
@@ -80,9 +72,7 @@ export function SignedInApp({
   const [error, setError] = useState<string | null>(null);
   const [isOffline, setOffline] = useState(false);
   const [isChecking, setChecking] = useState(false);
-  const [isForeground, setForeground] = useState(
-    () => AppState.currentState === null || AppState.currentState === "active",
-  );
+  const isForeground = useForeground();
   const checkingScope = useRef<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const handleFailure = useCallback(
@@ -113,13 +103,6 @@ export function SignedInApp({
   useEffect(() => {
     void loadMembers();
   }, [loadMembers]);
-
-  useEffect(() => {
-    const subscription = AppState.addEventListener("change", (state) => {
-      setForeground(state === "active");
-    });
-    return () => subscription.remove();
-  }, []);
 
   const {
     conversations,
@@ -172,6 +155,15 @@ export function SignedInApp({
     setOffline,
   });
   const isThreadOpen = opened !== null;
+  const { notice, replayEnabled } = useReplayNotice(
+    session.origin,
+    me?.id,
+    isForeground,
+    isOffline,
+    page === "contacts" && contactOpen ? "contact" : page,
+    opened?.key,
+    palette,
+  );
   const { liveCount, setLiveCount } = useLiveCount(api, page !== "visitors" && !isThreadOpen);
 
   useInboxRefresh(
@@ -210,12 +202,7 @@ export function SignedInApp({
     [api, handleFailure, isForeground, loadMembers, page, refreshInbox, scopeKey, threadTarget],
   );
 
-  useEffect(() => {
-    if (!isOffline || !isForeground) return;
-    void checkConnection();
-    const timer = setInterval(() => void checkConnection(), RECONNECT_INTERVAL_MS);
-    return () => clearInterval(timer);
-  }, [checkConnection, isForeground, isOffline]);
+  useReconnect(isOffline && isForeground, checkConnection);
 
   const { pushStatus, syncPush, disposePush } = usePush(api, scopeKey, scopeRef, handleFailure);
   const showWorkspace = useCallback(
@@ -311,6 +298,7 @@ export function SignedInApp({
 
   const banner = (
     <>
+      {notice}
       {isOffline && (
         <ConnectionBanner
           isChecking={isChecking}
@@ -516,7 +504,7 @@ export function SignedInApp({
           gestureEnabled={!editingMessage}
           fullScreenSwipeEnabled={Platform.OS === "ios"}
           gestureResponseDistance={{ end: conversationBackEdge }}
-          stackAnimation={Platform.OS === "ios" ? iosThreadAnimation : "default"}
+          stackAnimation={threadAnimation(Platform.OS, reduceMotion, replayEnabled)}
           headerConfig={HIDDEN_HEADER}
           hideKeyboardOnSwipe
           onDismissed={() => closeThread(opened.key)}

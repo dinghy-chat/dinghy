@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { closeThreadRoute, openThreadRoute } from "./src/thread-route";
+import { closeThreadRoute, openThreadRoute, threadAnimation } from "./src/thread-route";
 
 describe("the pushed conversation", () => {
   test("opens a new screen for a conversation", () => {
@@ -31,4 +31,12 @@ describe("the pushed conversation", () => {
     const replaced = openThreadRoute(openThreadRoute(null, "c1", 1), "c2", 2);
     expect(closeThreadRoute(replaced, "thread-1")).toBe(replaced);
   });
+});
+
+test("Android selects the none transition for chats only while replay is enabled", () => {
+  expect(threadAnimation("android", false, true)).toBe("none");
+  expect(threadAnimation("android", true, true)).toBe("none");
+  expect(threadAnimation("android", false, false)).toBe("default");
+  expect(threadAnimation("ios", false, true)).toBe("simple_push");
+  expect(threadAnimation("ios", true, false)).toBe("fade");
 });

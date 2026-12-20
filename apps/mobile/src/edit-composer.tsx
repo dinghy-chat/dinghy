@@ -1,3 +1,4 @@
+import { PostHogMaskView } from "posthog-react-native";
 import { type Ref, useImperativeHandle, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { EnrichedTextInput } from "react-native-enriched-html";
@@ -145,22 +146,24 @@ export function EditComposer({
           </Text>
         </Pressable>
       </View>
-      {html === null ? (
-        <TextInput
-          {...field}
-          value={draft}
-          multiline
-          textAlignVertical="top"
-          onChangeText={change}
-        />
-      ) : (
-        <EnrichedTextInput
-          {...field}
-          defaultValue={html}
-          linkRegex={null}
-          onChangeHtml={({ nativeEvent }) => change(draftMarkdown(nativeEvent.value).markdown)}
-        />
-      )}
+      <PostHogMaskView>
+        {html === null ? (
+          <TextInput
+            {...field}
+            value={draft}
+            multiline
+            textAlignVertical="top"
+            onChangeText={change}
+          />
+        ) : (
+          <EnrichedTextInput
+            {...field}
+            defaultValue={html}
+            linkRegex={null}
+            onChangeHtml={({ nativeEvent }) => change(draftMarkdown(nativeEvent.value).markdown)}
+          />
+        )}
+      </PostHogMaskView>
       {(conflict || error) !== "" && (
         <Text accessibilityRole="alert" style={[s.error, { color: palette.danger }]}>
           {conflict || error}
