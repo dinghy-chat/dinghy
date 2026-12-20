@@ -33,7 +33,7 @@ describe("the pushed conversation", () => {
   });
 });
 
-test("Android never blends an unmasked outgoing screen into a replay frame", () => {
+test("Android selects the none transition for chats only while replay is enabled", () => {
   expect(threadAnimation("android", false, true)).toBe("none");
   expect(threadAnimation("android", true, true)).toBe("none");
   expect(threadAnimation("android", false, false)).toBe("default");

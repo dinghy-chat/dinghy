@@ -6,7 +6,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Changed
 
-- On iOS and Android, Dinghy Cloud asks before sharing screen views and session replays with PostHog. The app hides text and images. Self-hosted sessions send no analytics.
+- On iOS and Android, Dinghy Cloud asks before sharing screen views and session replays with PostHog. The app hides text and images. During replay, Android skips the fade between the inbox and a chat to keep messages hidden. Self-hosted sessions send no analytics.
 
 ## [0.82.2] - 2026-12-20
 
