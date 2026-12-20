@@ -35,6 +35,15 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "visitor-reply-email-delay",
+    date: "2026-12-20",
+    kind: "feature",
+    title: "Choose when to email visitors about unread replies",
+    text: "In Notifications, owners and admins can set the wait for the whole workspace to 1, 5, 15 or 30 minutes, or choose Never. The default stays at 5 minutes.",
+    docs: "operator-guide#get-alerts",
+    opens: { settings: "notifications" },
+  },
+  {
     id: "mobile-masked-replay",
     date: "2026-12-20",
     kind: "feature",

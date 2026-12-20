@@ -1,0 +1,2 @@
+ALTER TABLE "workspace" ADD COLUMN "reply_email_delay_minutes" smallint DEFAULT 5 NOT NULL;--> statement-breakpoint
+ALTER TABLE "workspace" ADD CONSTRAINT "workspace_reply_email_delay_minutes" CHECK ("workspace"."reply_email_delay_minutes" in (1, 5, 15, 30, 0));

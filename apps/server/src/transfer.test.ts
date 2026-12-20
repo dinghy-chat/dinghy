@@ -265,6 +265,7 @@ async function makeSource(): Promise<Source> {
       { key: "b", weight: 1 },
     ],
   });
+  await write("PATCH", "/alerts", { replyEmailDelayMinutes: 0 });
   await write("PUT", "/campaign-settings", { paused: true, gapHours: 6 });
   const billing = (await (
     await write("POST", "/labels", { name: "Billing", color: "blue" })
@@ -730,6 +731,14 @@ describe("a round trip onto a fresh install", () => {
     expect(row).toEqual({ workspaceId: source.space.id, ...BUSINESS_HOURS });
   });
 
+  test("visitor reply emails stay off after import", async () => {
+    const [row] = await target.owner
+      .select()
+      .from(workspace)
+      .where(eq(workspace.id, source.space.id));
+    expect(row?.replyEmailDelayMinutes).toBe(0);
+  });
+
   test("the logo comes along, and the widget serves it", async () => {
     const logoOf = async (install: Install) =>
       (
@@ -758,6 +767,7 @@ describe("a round trip onto a fresh install", () => {
       const data =
         entry.name === "export.json" ? JSON.parse(Buffer.from(entry.bytes).toString()) : null;
       if (data !== null) {
+        delete data.workspace.replyEmailDelayMinutes;
         delete data.workspace.logo;
         delete data.workspace.businessHours;
         delete data.workspace.widget.language;
@@ -769,6 +779,7 @@ describe("a round trip onto a fresh install", () => {
     parts.push(tarEnd());
     const fresh = await freshInstall();
     await importArchive(fresh.db, fresh.store, once(Buffer.concat(parts)));
+    expect((await fresh.owner.select().from(workspace))[0]?.replyEmailDelayMinutes).toBe(5);
     expect(await fresh.owner.select().from(workspaceLogo)).toEqual([]);
     expect(await fresh.owner.select().from(businessHours)).toEqual([]);
     const [widget] = await fresh.owner.select().from(widgetSettings);

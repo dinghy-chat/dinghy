@@ -1544,6 +1544,11 @@ const ATTACKS: Record<string, Attack> = {
     expect((await as(anna, "PATCH", inWorkspace(b.id, "/alerts"), { email: true })).status).toBe(
       404,
     );
+    const delay = { replyEmailDelayMinutes: 1 };
+    expect((await as(anna, "PATCH", inWorkspace(b.id, "/alerts"), delay)).status).toBe(404);
+    expect((await as(anna, "PATCH", inWorkspace(a.id, "/alerts"), delay)).status).toBe(200);
+    const other = await as(bea, "GET", inWorkspace(b.id, "/alerts"));
+    expect(await other.json()).toMatchObject({ replyEmailDelayMinutes: 5 });
     await as(anna, "PATCH", inWorkspace(a.id, "/alerts"), { email: true });
     const [row] = await owner
       .select()

@@ -6,8 +6,10 @@ import { firstBareLink } from "../../../packages/widget/src/markdown.ts";
 import {
   CAMPAIGN_GAP_HOURS_DEFAULT,
   CAMPAIGN_GAP_HOURS_MAX,
+  DEFAULT_REPLY_EMAIL_DELAY_MINUTES,
   LABEL_NAME_MAX,
   LOCALES,
+  REPLY_EMAIL_DELAYS_MINUTES,
   SAVED_REPLY_BODY_MAX,
   SAVED_REPLY_SHORTCUT,
 } from "../../../packages/widget/src/shared.ts";
@@ -119,6 +121,9 @@ const ExportFile = z.strictObject({
     }),
     // A file from before business hours has none, and an install that never saved them has null.
     businessHours: BusinessHoursSchema.nullable().default(null),
+    replyEmailDelayMinutes: z
+      .literal(REPLY_EMAIL_DELAYS_MINUTES)
+      .default(DEFAULT_REPLY_EMAIL_DELAY_MINUTES),
     // A file from before campaigns has none of these: they run, with the default gap.
     campaignsPausedAt: nullableDate.default(null),
     campaignsPausedBy: z.string().max(200).nullable().default(null),
@@ -787,6 +792,7 @@ async function readWorkspace(
           businessHours: hours ?? null,
           campaignsPausedAt: isoOrNull(space.campaignsPausedAt),
           campaignsPausedBy: space.campaignsPausedBy,
+          replyEmailDelayMinutes: space.replyEmailDelayMinutes,
           campaignGapHours: space.campaignGapHours,
           logo: logo === undefined ? null : Buffer.from(logo.data).toString("base64"),
           createdAt: iso(space.createdAt),
@@ -1191,6 +1197,7 @@ async function insertWorkspace(
     feedGeneration: newGeneration(data.workspace.feedGeneration),
     campaignsPausedAt: dateOrNull(data.workspace.campaignsPausedAt),
     campaignsPausedBy: data.workspace.campaignsPausedBy,
+    replyEmailDelayMinutes: data.workspace.replyEmailDelayMinutes,
     campaignGapHours: data.workspace.campaignGapHours,
     createdAt: new Date(data.workspace.createdAt),
   });

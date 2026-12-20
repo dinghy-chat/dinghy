@@ -233,7 +233,7 @@ export function Settings({
           <ProfilePage me={me} onChanged={onProfileChanged} onAccountDeleted={onAccountDeleted} />
         );
       case "notifications":
-        return <NotificationsPage api={api} />;
+        return <NotificationsPage api={api} canManageWorkspace={role !== "member"} />;
       case "workspace":
         return (
           <WorkspacePage

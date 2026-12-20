@@ -5183,6 +5183,11 @@
           "email": {
             "type": "boolean"
           },
+          "replyEmailDelayMinutes": {
+            "type": "integer",
+            "enum": [1, 5, 15, 30, 0],
+            "description": "Minutes to wait after the latest reply before emailing the visitor. Zero turns off unread reply emails for this workspace."
+          },
           "pushKey": {
             "type": ["string", "null"]
           },
@@ -5202,6 +5207,7 @@
         },
         "required": [
           "email",
+          "replyEmailDelayMinutes",
           "pushKey",
           "nativePushProviders",
           "telegramAvailable",
@@ -29040,7 +29046,7 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Get this operator's alert settings",
+        "summary": "Get personal alerts and the workspace's visitor email delay",
         "parameters": [
           {
             "schema": {
@@ -29101,7 +29107,7 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Change this operator's alert settings",
+        "summary": "Change personal email alerts or set the workspace's visitor email delay (owners and admins only)",
         "parameters": [
           {
             "schema": {
@@ -29117,13 +29123,30 @@
           "content": {
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "email": {
-                    "type": "boolean"
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "email": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": ["email"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "replyEmailDelayMinutes": {
+                        "type": "integer",
+                        "enum": [1, 5, 15, 30, 0],
+                        "description": "Minutes to wait after the latest reply before emailing the visitor. Zero turns off unread reply emails for this workspace."
+                      }
+                    },
+                    "required": ["replyEmailDelayMinutes"],
+                    "additionalProperties": false
                   }
-                },
-                "required": ["email"]
+                ]
               }
             }
           }
@@ -29170,7 +29193,7 @@
             }
           },
           "403": {
-            "description": "suspended: the server's admin suspended the workspace. origin_not_allowed: the request did not come from this server's own pages",
+            "description": "forbidden: this role may not do this. suspended: the server's admin suspended the workspace. origin_not_allowed: the request did not come from this server's own pages",
             "content": {
               "application/json": {
                 "schema": {

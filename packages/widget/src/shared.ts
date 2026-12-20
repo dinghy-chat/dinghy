@@ -442,6 +442,11 @@ export const VARIANT_WEIGHT_MAX = 100;
 export const BUTTON_LABEL_MAX = 40;
 export const BUTTON_VALUE_MAX = 100;
 
+/** Minutes after the latest unread reply. Zero disables visitor reply emails. */
+export const REPLY_EMAIL_DELAYS_MINUTES = [1, 5, 15, 30, 0] as const;
+export type ReplyEmailDelayMinutes = (typeof REPLY_EMAIL_DELAYS_MINUTES)[number];
+export const DEFAULT_REPLY_EMAIL_DELAY_MINUTES = 5;
+
 /** The gap a workspace starts with between two campaign messages to one visitor, in hours. */
 export const CAMPAIGN_GAP_HOURS_DEFAULT = 24;
 /** The longest gap a workspace sets between two campaign messages to one visitor, in hours. */

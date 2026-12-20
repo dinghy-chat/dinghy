@@ -4,6 +4,7 @@ import type { Quote } from "../../../packages/widget/src/quote.ts";
 import type {
   BusinessHours,
   Locale,
+  ReplyEmailDelayMinutes,
   SavedAppearance,
   WidgetSettings,
 } from "../../../packages/widget/src/shared.ts";
@@ -809,7 +810,10 @@ export type WebhookTest =
   | { delivered: false; status: number; error: string | null }
   | { delivered: false; status: null; error: string };
 
+export type AlertChange = { email: boolean } | { replyEmailDelayMinutes: ReplyEmailDelayMinutes };
+
 export interface AlertSettings {
+  replyEmailDelayMinutes: ReplyEmailDelayMinutes;
   email: boolean;
   pushKey: string | null;
   telegramAvailable: boolean;
@@ -1406,7 +1410,7 @@ export function workspaceApi(workspaceId: string) {
         { ...change, conversationIds },
       ),
     alerts: () => call<AlertSettings>(`${base}/alerts`),
-    setAlerts: (change: { email: boolean }) =>
+    setAlerts: (change: AlertChange) =>
       call<AlertSettings>(`${base}/alerts`, { method: "PATCH", body: JSON.stringify(change) }),
     async list(
       status: "open" | "closed",

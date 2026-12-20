@@ -175,12 +175,20 @@ Every member can read campaigns and send a test to themselves. Only owners and a
 
 ## Get alerts
 
-Open **Settings > Notifications**. These settings affect only you. If a service is missing, select anywhere on its row to see what your server administrator needs to configure. Refresh this page after setup.
+Open **Settings > Notifications**. The first four settings control your own alerts. If a service is missing, select anywhere on its row to see what your server administrator needs to configure. Refresh this page after setup.
 
 - **Browser notifications** sends a push notification when a visitor writes, and when a teammate mentions you in a note. It is set per browser, and covers every workspace you are in. Turn it on in each browser you use. Select **Turn on**, then **Send a test** to see if it works. A private window usually cannot turn this on.
 - **Telegram** sends the same alerts to your own Telegram chat, for every workspace you are in. It needs a Telegram bot on your server. Select **Connect Telegram**, then **Open Telegram**, and press **Start** in the chat. The link works for 10 minutes. Select **Disconnect** to stop.
 - **Email** is set per workspace, so turn it on in each workspace where you want emails. It needs a mail server on your Dinghy install. A burst of messages in one conversation sends one email. A note that mentions you sends its own email each time.
 - **Sound** is set per browser. Select **Preview** to hear the chime without changing the setting. It plays a short chime when a visitor writes in a conversation you don't have open, or while the app's window is in the background. It is on unless you turn it off. The browser plays it only after your first click or key press in the app. A tab you are not on holds no live connection, so it stays silent: turn on notifications for that.
+
+### Visitor emails
+
+If your server sends email, owners and admins can choose when to email visitors about unread replies. In **Settings > Notifications > Visitor emails**, select **After 1 minute**, **After 5 minutes** (the default), **After 15 minutes**, **After 30 minutes** or **Never**. The choice applies to the whole workspace.
+
+Dinghy groups unread replies into one email. Each new reply gets the full wait. If the visitor reads all the replies first, Dinghy skips the email. It waits at least 15 minutes between reminders to the same visitor.
+
+A new delay applies to new replies. While **Never** is selected, Dinghy also skips reminders that come due. **Settings > Appearance** still controls transcripts when a conversation closes.
 
 ## Phone notifications
 

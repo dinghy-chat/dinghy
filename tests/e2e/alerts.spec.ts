@@ -14,6 +14,36 @@ test.afterAll(async () => {
   await server.stop();
 });
 
+test("an owner can change the visitor email delay and a member only sees personal alerts", async ({
+  page,
+}) => {
+  const mail = await startE2EServer({}, { emailAvailable: true });
+  try {
+    await mail.createOperator("owner@example.com");
+    await mail.createOperator("member@example.com", { role: "member" });
+    await signInOn(page, mail, "owner@example.com");
+    await openSettings(page, "Notifications");
+    const visitor = page.getByRole("region", { name: "Visitor emails" });
+    const delay = visitor.getByRole("button", { name: /Email visitors about unread replies/ });
+    await expect(delay).toHaveText("After 5 minutes");
+    await delay.click();
+    await page.getByRole("option", { name: "After 1 minute", exact: true }).click();
+    await expect(delay).toHaveText("After 1 minute");
+    await page.reload();
+    await expect(delay).toHaveText("After 1 minute");
+    await delay.click();
+    await page.getByRole("option", { name: "Never" }).click();
+    await expect(delay).toHaveText("Never");
+    await signOut(page);
+    await signInOn(page, mail, "member@example.com");
+    await openSettings(page, "Notifications");
+    await expect(page.getByRole("checkbox", { name: "Email me about new messages" })).toBeVisible();
+    await expect(visitor).toHaveCount(0);
+  } finally {
+    await mail.stop();
+  }
+});
+
 test("previewing the chime keeps alerts off and each channel explains its setup", async ({
   page,
 }) => {
