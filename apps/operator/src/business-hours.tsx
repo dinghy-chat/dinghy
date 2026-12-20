@@ -250,7 +250,7 @@ export function BusinessHoursPage({
           void save();
         }}
       >
-        <fieldset className="widget-sections" disabled={busy}>
+        <fieldset className="widget-sections business-hours" disabled={busy}>
           <div className="setting-rows">
             <div className="setting-row setting-switch">
               <Switch
