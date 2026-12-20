@@ -484,6 +484,7 @@ export function ContactsScreen({
   detailChange.current = onDetailChange;
   useEffect(() => {
     detailChange.current(contactId !== null);
+    return () => detailChange.current(false);
   }, [contactId]);
   if (contactId !== null) {
     return (

@@ -1,17 +1,7 @@
-import { fetch } from "expo/fetch";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  Alert,
-  AppState,
-  KeyboardAvoidingView,
-  Linking,
-  Platform,
-  StyleSheet,
-  View,
-} from "react-native";
+import { Alert, KeyboardAvoidingView, Linking, Platform, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenStack, ScreenStackItem } from "react-native-screens";
-import { mobileAnalytics } from "../../../ee/operator/mobile-analytics.ts";
 import { t } from "../../operator/src/text.ts";
 import { AnalyticsScreen } from "./analytics-screen";
 import { ApiError, ConnectionError, DinghyApi } from "./api";
@@ -25,15 +15,16 @@ import { type Palette, styles, type ThemePreference } from "./theme";
 import { conversationBackEdge } from "./thread-route";
 import { ThreadScreen } from "./thread-screen";
 import type { Me, Member, Session } from "./types";
+import { useForeground, useReconnect } from "./use-app-activity";
 import { useConversation } from "./use-conversation";
 import { useInbox, useInboxRefresh } from "./use-inbox";
 import { useLiveCount } from "./use-live-count";
 import { useNotificationRoutes } from "./use-notification-routes";
 import { usePush } from "./use-push";
 import { useReduceMotion } from "./use-reduce-motion";
+import { useScreenAnalytics } from "./use-screen-analytics";
 import { VisitorsScreen } from "./visitors-screen";
 
-const RECONNECT_INTERVAL_MS = 5_000;
 const RECONNECT_TIMEOUT_MS = 5_000;
 // Each screen draws its own header, so the native bar stays hidden.
 const HIDDEN_HEADER = { hidden: true } as const;
@@ -82,9 +73,7 @@ export function SignedInApp({
   const [error, setError] = useState<string | null>(null);
   const [isOffline, setOffline] = useState(false);
   const [isChecking, setChecking] = useState(false);
-  const [isForeground, setForeground] = useState(
-    () => AppState.currentState === null || AppState.currentState === "active",
-  );
+  const isForeground = useForeground();
   const checkingScope = useRef<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const handleFailure = useCallback(
@@ -115,13 +104,6 @@ export function SignedInApp({
   useEffect(() => {
     void loadMembers();
   }, [loadMembers]);
-
-  useEffect(() => {
-    const subscription = AppState.addEventListener("change", (state) => {
-      setForeground(state === "active");
-    });
-    return () => subscription.remove();
-  }, []);
 
   const {
     conversations,
@@ -174,27 +156,13 @@ export function SignedInApp({
     setOffline,
   });
   const isThreadOpen = opened !== null;
-  const analytics = useRef<ReturnType<typeof mobileAnalytics> | null>(null);
-  // Wait for the server to confirm the saved session before identifying the operator.
-  const operatorId = me?.id;
-  useEffect(() => {
-    if (!operatorId) return;
-    const tracker = mobileAnalytics(session.origin, operatorId, Platform.OS, fetch);
-    analytics.current = tracker;
-    return () => {
-      tracker.stop();
-      analytics.current = null;
-    };
-  }, [session.origin, operatorId]);
-  const screen = isThreadOpen
-    ? "conversation"
-    : page === "contacts" && contactOpen
-      ? "contact"
-      : page;
-  useEffect(() => {
-    if (operatorId && isForeground && !isOffline) void analytics.current?.screen(screen);
-  }, [operatorId, isForeground, isOffline, screen]);
-
+  useScreenAnalytics(
+    session.origin,
+    me?.id,
+    isForeground && !isOffline,
+    page === "contacts" && contactOpen ? "contact" : page,
+    opened?.key,
+  );
   const { liveCount, setLiveCount } = useLiveCount(api, page !== "visitors" && !isThreadOpen);
 
   useInboxRefresh(
@@ -233,12 +201,7 @@ export function SignedInApp({
     [api, handleFailure, isForeground, loadMembers, page, refreshInbox, scopeKey, threadTarget],
   );
 
-  useEffect(() => {
-    if (!isOffline || !isForeground) return;
-    void checkConnection();
-    const timer = setInterval(() => void checkConnection(), RECONNECT_INTERVAL_MS);
-    return () => clearInterval(timer);
-  }, [checkConnection, isForeground, isOffline]);
+  useReconnect(isOffline && isForeground, checkConnection);
 
   const { pushStatus, syncPush, disposePush } = usePush(api, scopeKey, scopeRef, handleFailure);
   const showWorkspace = useCallback(
