@@ -18,7 +18,18 @@ export function useReplayNotice(
 ) {
   const replay = useReplayChoice(origin, operatorId, isForeground);
   useScreenAnalytics(replay?.project ?? null, isForeground, isOffline, tab, threadKey);
-  if (!replay) return null;
+  return {
+    replayEnabled: Boolean(replay?.project),
+    notice: replay && replayNotice(replay, tab, threadKey, palette),
+  };
+}
+
+function replayNotice(
+  replay: NonNullable<ReturnType<typeof useReplayChoice>>,
+  tab: TabPage | "contact",
+  threadKey: string | undefined,
+  palette: Palette,
+) {
   const { choice, choose } = replay;
   if (choice === "allow") {
     return (

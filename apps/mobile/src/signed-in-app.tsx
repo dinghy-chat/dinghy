@@ -13,7 +13,7 @@ import { useKeyboardVisible } from "./keyboard-motion";
 import { useReplayNotice } from "./replay-notice";
 import { TabBarInsetContext } from "./tab-bar-inset";
 import { type Palette, styles, type ThemePreference } from "./theme";
-import { conversationBackEdge } from "./thread-route";
+import { conversationBackEdge, threadAnimation } from "./thread-route";
 import { ThreadScreen } from "./thread-screen";
 import type { Me, Member, Session } from "./types";
 import { useForeground, useReconnect } from "./use-app-activity";
@@ -49,7 +49,6 @@ export function SignedInApp({
 }) {
   const insets = useSafeAreaInsets();
   const reduceMotion = useReduceMotion();
-  const iosThreadAnimation = reduceMotion ? "fade" : "simple_push";
   const [session, setSession] = useState(initialSession);
   const scopeKey = `${session.origin}\n${session.workspace.id}\n${session.operator.id}`;
   const scopeRef = useRef(scopeKey);
@@ -156,7 +155,7 @@ export function SignedInApp({
     setOffline,
   });
   const isThreadOpen = opened !== null;
-  const notice = useReplayNotice(
+  const { notice, replayEnabled } = useReplayNotice(
     session.origin,
     me?.id,
     isForeground,
@@ -505,7 +504,7 @@ export function SignedInApp({
           gestureEnabled={!editingMessage}
           fullScreenSwipeEnabled={Platform.OS === "ios"}
           gestureResponseDistance={{ end: conversationBackEdge }}
-          stackAnimation={Platform.OS === "ios" ? iosThreadAnimation : "default"}
+          stackAnimation={threadAnimation(Platform.OS, reduceMotion, replayEnabled)}
           headerConfig={HIDDEN_HEADER}
           hideKeyboardOnSwipe
           onDismissed={() => closeThread(opened.key)}
