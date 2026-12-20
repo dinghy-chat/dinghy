@@ -16,7 +16,7 @@ Xcode signs the iOS build with the App Store Connect API key and creates the cer
 
 The listing, the screenshots and the store forms stay manual.
 
-Before the first release with replay, publish the privacy policy and update both store forms. Check whether the policy change requires an email to account owners before it takes effect. In PostHog, check recording, IP removal and retention settings. Test with a Cloud demo account on both platforms. Allow replay and open a chat, a photo and a private note. Check that the replay hides text and images. Tap Stop replay and check that recording stops. Sign out and check that sign-in and self-hosted screens never appear.
+Before the first release with replay, publish the privacy policy and update both store forms. Check whether the policy change requires an email to account owners before it takes effect. In PostHog, check recording, IP removal and retention settings. Confirm GeoIP enrichment is off for recordings or update the location disclosures before release. Test with a Cloud demo account on both platforms. Allow replay and open a chat, a photo and a private note. Check that the replay hides text and images. Tap Stop replay and check that recording stops. Sign out and check that sign-in and self-hosted screens never appear.
 
 # App Store release
 
@@ -84,20 +84,21 @@ fastlane run upload_app_privacy_details_to_app_store app_identifier:chat.dinghy.
 
 The answers change only when the app collects something new.
 
-The app shows no ads. All items below are linked to the user. None are used for tracking. Select App Functionality for all items except Product Interaction. Select Analytics for User ID and Product Interaction. On Dinghy Cloud, operators can allow PostHog to record masked sessions and count screen views. Self-hosted sessions send no analytics.
+The app shows no ads. All items below are linked to the user. None are used for tracking. Select App Functionality for all items except Usage Data. Select Analytics for User ID, Device ID, Product Interaction and Other Usage Data. On Dinghy Cloud, operators can allow PostHog to record masked sessions and count screen views. Self-hosted sessions send no analytics.
 
-| Data type                             | What the app collects                                                      |
-| ------------------------------------- | -------------------------------------------------------------------------- |
-| Contact info: name                    | The operator's name on their account                                       |
-| Contact info: email address           | The email address the operator signs in with                               |
-| User content: photos or videos        | The operator's profile picture, and images they send in a conversation     |
-| User content: emails or text messages | The replies and notes the operator writes in conversations                 |
-| User content: other user content      | Text the operator types, such as a workspace name or a contact note        |
-| Identifiers: user ID                  | The operator's account ID on the Dinghy server                             |
-| Identifiers: device ID                | The push notification token, so the server can send alerts about new chats |
-| Usage data: product interaction       | Screen names, platform, taps and masked screen layouts on Dinghy Cloud     |
+| Data type                             | What the app collects                                                    |
+| ------------------------------------- | ------------------------------------------------------------------------ |
+| Contact info: name                    | The operator's name on their account                                     |
+| Contact info: email address           | The email address the operator signs in with                             |
+| User content: photos or videos        | The operator's profile picture, and images they send in a conversation   |
+| User content: emails or text messages | The replies and notes the operator writes in conversations               |
+| User content: other user content      | Text the operator types, such as a workspace name or a contact note      |
+| Identifiers: user ID                  | The operator's account ID on the Dinghy server                           |
+| Identifiers: device ID                | Push token for alerts and a random SDK identifier for optional analytics |
+| Usage data: product interaction       | Screen names and taps on Dinghy Cloud                                    |
+| Usage data: other usage data          | Masked screen layouts and platform on Dinghy Cloud                       |
 
-Answer "No" for location, health, financial info, contacts, browsing history, search history, purchases, other usage data, diagnostics and sensitive info.
+Answer "No" for location, health, financial info, contacts, browsing history, search history, purchases, diagnostics and sensitive info.
 
 The messages that website visitors send belong to the workspace, which decides how they are used. The app shows them to the operator and does not collect them for itself, so they are not listed. See `site/public/privacy.html`.
 
@@ -178,17 +179,17 @@ The demo workspace has chats, contacts and analytics. The Visitors list is often
 The app creates no accounts. Delete the account in Settings, "Delete my account". It can sign in again 10 minutes later.
 ```
 
-The data safety answers match the App Privacy answers. PostHog processes optional screen views and masked replays for Dinghy Cloud as a service provider. All data is encrypted in transit. Users can delete their account in the app under Settings, and Play Console also asks for a web link, which is `https://dinghy.chat/privacy`. Mark all items below as collected, not shared and not processed ephemerally. Select App functionality for all items except App interactions. Select Analytics for User IDs and App interactions. Mark App interactions as optional.
+The data safety answers match the App Privacy answers. PostHog processes optional screen views and masked replays for Dinghy Cloud as a service provider. All data is encrypted in transit. Users can delete their account in the app under Settings, and Play Console also asks for a web link, which is `https://dinghy.chat/privacy`. Mark all items below as collected, not shared and not processed ephemerally. Select App functionality for all items except App interactions. Select Analytics for User IDs, Device or other IDs and App interactions. Mark App interactions as optional.
 
-| Data type                                  | What the app collects                                                      |
-| ------------------------------------------ | -------------------------------------------------------------------------- |
-| Personal info: name                        | The operator's name on their account                                       |
-| Personal info: email address               | The email address the operator signs in with                               |
-| Personal info: user IDs                    | The operator's account ID on the Dinghy server                             |
-| Photos and videos: photos                  | The operator's profile picture, and images they send in a conversation     |
-| Messages: other in-app messages            | The replies and notes the operator writes in conversations                 |
-| App activity: other user-generated content | Text the operator types, such as a workspace name or a contact note        |
-| App activity: app interactions             | Screen names, platform, taps and masked screen layouts on Dinghy Cloud     |
-| Device or other IDs                        | The push notification token, so the server can send alerts about new chats |
+| Data type                                  | What the app collects                                                    |
+| ------------------------------------------ | ------------------------------------------------------------------------ |
+| Personal info: name                        | The operator's name on their account                                     |
+| Personal info: email address               | The email address the operator signs in with                             |
+| Personal info: user IDs                    | The operator's account ID on the Dinghy server                           |
+| Photos and videos: photos                  | The operator's profile picture, and images they send in a conversation   |
+| Messages: other in-app messages            | The replies and notes the operator writes in conversations               |
+| App activity: other user-generated content | Text the operator types, such as a workspace name or a contact note      |
+| App activity: app interactions             | Screen names, platform, taps and masked screen layouts on Dinghy Cloud   |
+| Device or other IDs                        | Push token for alerts and a random SDK identifier for optional analytics |
 
 Answer "No" for location, financial info, health and fitness, contacts, calendar, audio, files and docs, web browsing, app info and performance, and the other app activity types.
