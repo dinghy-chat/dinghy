@@ -438,7 +438,13 @@ export function ThreadComposer({
             {t("mobileOfflinePhotoHint")}
           </Text>
         )}
-        <View style={styles.row}>
+        <View
+          accessible={false}
+          importantForAccessibility="no"
+          collapsable={false}
+          accessibilityLabel="ph-no-capture"
+          style={styles.row}
+        >
           <Pressable
             accessibilityLabel={t("mobileComposerTools")}
             accessibilityRole="button"

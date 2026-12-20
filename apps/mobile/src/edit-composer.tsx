@@ -103,6 +103,10 @@ export function EditComposer({
   };
   return (
     <View
+      accessible={false}
+      importantForAccessibility="no"
+      collapsable={false}
+      accessibilityLabel="ph-no-capture"
       style={[
         s.editor,
         {

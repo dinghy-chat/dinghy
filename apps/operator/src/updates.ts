@@ -35,6 +35,13 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "mobile-masked-replay",
+    date: "2026-12-20",
+    kind: "feature",
+    title: "Choose whether to share mobile session replays",
+    text: "On iOS and Android, Dinghy Cloud asks before sharing screen views and taps with PostHog. Replays hide text and images. Tap Stop replay at any time or change your choice in Settings. Self-hosted sessions send no analytics.",
+  },
+  {
     id: "business-hours-edit-time",
     date: "2026-12-19",
     kind: "fix",

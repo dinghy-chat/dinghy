@@ -10,6 +10,7 @@ import { BottomNav, ConnectionBanner, ErrorBanner, readableError, type TabPage }
 import { ContactsScreen } from "./contacts-screen";
 import { InboxScreen, SettingsScreen } from "./inbox-screens";
 import { useKeyboardVisible } from "./keyboard-motion";
+import { useReplayNotice } from "./replay-notice";
 import { TabBarInsetContext } from "./tab-bar-inset";
 import { type Palette, styles, type ThemePreference } from "./theme";
 import { conversationBackEdge } from "./thread-route";
@@ -22,11 +23,10 @@ import { useLiveCount } from "./use-live-count";
 import { useNotificationRoutes } from "./use-notification-routes";
 import { usePush } from "./use-push";
 import { useReduceMotion } from "./use-reduce-motion";
-import { useScreenAnalytics } from "./use-screen-analytics";
 import { VisitorsScreen } from "./visitors-screen";
 
 const RECONNECT_TIMEOUT_MS = 5_000;
-// Each screen draws its own header, so the native bar stays hidden.
+// Each screen draws its own header.
 const HIDDEN_HEADER = { hidden: true } as const;
 
 export function SignedInApp({
@@ -156,13 +156,14 @@ export function SignedInApp({
     setOffline,
   });
   const isThreadOpen = opened !== null;
-  useScreenAnalytics(
+  const notice = useReplayNotice(
     session.origin,
     me?.id,
     isForeground,
     isOffline,
     page === "contacts" && contactOpen ? "contact" : page,
     opened?.key,
+    palette,
   );
   const { liveCount, setLiveCount } = useLiveCount(api, page !== "visitors" && !isThreadOpen);
 
@@ -298,6 +299,7 @@ export function SignedInApp({
 
   const banner = (
     <>
+      {notice}
       {isOffline && (
         <ConnectionBanner
           isChecking={isChecking}
