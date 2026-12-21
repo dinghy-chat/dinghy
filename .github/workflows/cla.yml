@@ -10,6 +10,7 @@ on:
     types: [created]
 
 permissions:
+  # After a signature by comment, the action runs the failed check again.
   actions: write
   contents: write
   pull-requests: write
@@ -39,6 +40,6 @@ jobs:
           path-to-document: https://github.com/dinghy-chat/dinghy/blob/main/CLA.md
           path-to-signatures: signatures/cla.json
           branch: cla-signatures
-          # The repository's owner and bots never sign.
-          allowlist: ${{ github.repository_owner }},jcoulaud,*[bot]
+          # No allowlist: it would match the name that a commit gives its author, which anyone can
+          # write. The `if` above skips the owner's and bots' pull requests by their account.
           lock-pullrequest-aftermerge: false

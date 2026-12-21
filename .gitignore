@@ -10,6 +10,12 @@ dist/
 test-results/
 playwright-report/
 CLAUDE.local.md
+# Signing keys and app credentials, wherever they land.
+*.p8
+*.p12
+*.jks
+*.keystore
+GoogleService-Info.plist
 # Built from docs/*.md, site/content/, site/home/, site/styles/ and site/llms.md by `bun run docs:build`. The Site workflow
 # builds them before it tests and deploys.
 site/public/css/site.css
