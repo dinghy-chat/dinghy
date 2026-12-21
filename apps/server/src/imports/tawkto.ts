@@ -59,14 +59,14 @@ function ask(worker: Worker, question: ExportQuestion): Promise<ExportAnswer> {
  * Asks the thread that holds this export, or starts it. One export at a time in this process,
  * because each can take WORKER_HEAP_MB. A page of another import waits for the thread, or two
  * imports would each read their export again for every page. A check is a person waiting, so it
- * takes the thread, and the import that held it reads its export once more.
+ * takes the thread for a reading of its own, and an import that held it reads its export once
+ * more. Only a page keeps the thread, so checks cannot hold it from an import that waits.
  */
 async function answerFrom(
   credential: TawkCredential,
   question: ExportQuestion,
 ): Promise<ExportAnswer> {
-  const starts = reader?.exports !== credential.exports;
-  if (starts) {
+  if (question.kind === "check" || reader?.exports !== credential.exports) {
     if (reader !== null && question.kind === "page") {
       throw new RetryLater(new Date(Date.now() + BUSY_RETRY_MS));
     }
@@ -89,10 +89,10 @@ async function answerFrom(
   clearTimeout(held.idle);
   try {
     const answer = await ask(held.worker, question);
-    // An import with pages left asks again. A check leaves an import's thread as it found it.
-    const asksAgain = "page" in answer ? answer.page.next !== null : "preview" in answer && !starts;
-    if (asksAgain) held.idle = setTimeout(closeReader, HOLD_MS).unref();
-    else closeReader();
+    // Only an import with pages left asks again.
+    if ("page" in answer && answer.page.next !== null) {
+      held.idle = setTimeout(closeReader, HOLD_MS).unref();
+    } else closeReader();
     return answer;
   } catch (error) {
     closeReader();

@@ -296,7 +296,7 @@ async function stageFiles(
     let missing = files.slice(0, FILES_PER_LOOKUP).filter((ref) => !known.has(ref.sourceId));
     const wanted = FILES_PER_MESSAGE_MAX + SKIPPED_MAX - skipped.length;
     // A longer list is read on only while most of it is in already, which earlier imports brought.
-    // So a list of any length costs one lookup, plus one for each FILES_PER_LOOKUP files in.
+    // So a list of any length costs two lookups, plus one for each FILES_PER_LOOKUP files in.
     for (
       let at = FILES_PER_LOOKUP;
       missing.length < wanted && at < files.length;

@@ -338,6 +338,26 @@ describe("tawk.to", () => {
     expect(readers).toBe(4);
   });
 
+  test("a check of an import's own export does not keep the thread from an import that waits", async () => {
+    const pages = (id: string) =>
+      exportsOf(
+        zipOf({
+          "a.json": JSON.stringify([
+            chat(id, {
+              messages: Array.from({ length: 150 }, (_, index) =>
+                message({ msg: `Line ${index}` }),
+              ),
+            }),
+          ]),
+        }),
+      );
+    const [stopped, waiting] = [pages("chat-stopped"), pages("chat-waiting")];
+    // An import that was cancelled after its first page asks no more, and its thread still waits.
+    await tawktoSource.page({ cursor: null, credential: stopped, bring: new Set(), http });
+    await tawktoSource.check(stopped, http);
+    expect(await drain(waiting, ["conversations"])).toHaveLength(2);
+  });
+
   test("pages contacts 100 chats at a time and reads only what was asked", async () => {
     const many = Array.from({ length: 150 }, (_, index) => chat(`chat-${index}`));
     const pages = await drain(exportsOf(zipOf({ "a.json": JSON.stringify(many) })), ["contacts"]);
