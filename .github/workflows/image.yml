@@ -33,6 +33,13 @@ jobs:
         with:
           # The tags, for the latest release.
           fetch-depth: 0
+      # A tag can point at any commit. Only the version that main reached goes out, and publish needs this job.
+      - name: The release tag is on main and matches package.json
+        if: env.RELEASE == 'true'
+        run: |
+          version="$(jq -r .version package.json)"
+          [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "$GITHUB_REF_NAME is not v$version"; exit 1; }
+          git merge-base --is-ancestor HEAD origin/main || { echo "This commit is not on main"; exit 1; }
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - run: docker buildx build --platform "${{ matrix.platform }}" --load --tag dinghy:check .
