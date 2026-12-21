@@ -2769,6 +2769,8 @@ Ask me before you change anything outside the install. Never ask for a secret or
   importSkipFileUnavailable: "The tool could not send this file.",
   importSkipFileNotAllowed: "Dinghy does not take this type of file.",
   importSkipStorageFull: "The workspace’s storage is full.",
+  importSkipTooManyFiles:
+    "There were too many files at once. Import again to bring the ones left out.",
   importSkipHiddenByTool: "The tool hides them on your plan, so they stayed there.",
   importErrorWorkspaceClosed: "The workspace closed, so the import stopped.",
   importErrorKeyUnreadable: "Dinghy could not read the key. Import again and enter it again.",

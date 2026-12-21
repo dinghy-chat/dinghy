@@ -45,6 +45,7 @@ const SKIP_TEXT: Record<SkipReason, TextId> = {
   file_unavailable: "importSkipFileUnavailable",
   file_not_allowed: "importSkipFileNotAllowed",
   storage_full: "importSkipStorageFull",
+  too_many_files: "importSkipTooManyFiles",
   hidden_by_tool: "importSkipHiddenByTool",
 };
 

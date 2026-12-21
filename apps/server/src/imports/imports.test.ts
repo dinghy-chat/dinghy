@@ -183,6 +183,29 @@ function crisp(teammateEmail: string, websiteId = WEBSITE, extra: unknown[] = []
   }
 }
 
+/** A tawk.to export of one chat, whose one message has this many files, and the files' URLs. */
+function tawkExport(files: number): [string, string[]] {
+  const id = randomUUID();
+  const urls = Array.from({ length: files }, (_, index) => `https://tawk.test/${id}/${index}.pdf`);
+  const time = "2026-01-01T00:00:00Z";
+  const attchs = urls.map((url, index) => ({
+    type: "file",
+    content: { file: { url, name: `${index}.pdf` } },
+  }));
+  const chat = {
+    id,
+    createdOn: time,
+    messages: [{ sender: { t: "v" }, type: "msg", msg: "Hi", attchs, time }],
+  };
+  return [Buffer.from(JSON.stringify([chat])).toString("base64"), urls];
+}
+const tawkBody = (exports: string) => ({
+  source: "tawkto",
+  credential: { exports },
+  bring: ["conversations"],
+  appUserIdsConfirmed: false,
+});
+
 const ALL = ["contacts", "conversations", "labels"];
 
 const rowsOf = async (workspaceId: string) => {
@@ -465,23 +488,58 @@ describe("an import from Crisp", () => {
       status: "done",
       skipped: [{ name: "receipt.pdf", reason: "storage_full" }],
     });
-    expect(await queued(space.id)).toHaveLength(1);
+    // Refused before it was stored, so there is nothing to delete.
+    expect(await queued(space.id)).toHaveLength(0);
 
     await owner.delete(importedMessage).where(eq(importedMessage.workspaceId, space.id));
     const failing = await start(body);
+    let asked = 0;
     const broken = runner({
       limits: {
         ...NO_LIMITS,
+        // Yes before the file is stored, then a failure in the page's write.
         mayStore: async () => {
-          throw new Error("The database went away");
+          asked += 1;
+          if (asked === 2) throw new Error("The database went away");
+          return true;
         },
       },
     });
     await runAll(broken);
     const [row] = await owner.select().from(importJob).where(eq(importJob.id, failing.id));
     expect(row?.cursor.failures).toBe(1);
-    expect(await queued(space.id)).toHaveLength(2);
+    expect(await queued(space.id)).toHaveLength(1);
     expect((await rowsOf(space.id)).files).toBe(0);
+  });
+
+  test("a message with very many files brings 50, and lists the others", async () => {
+    const { space, start, job } = await team();
+    const [exports, urls] = tawkExport(60);
+    for (const url of urls) routes.set(url, { bytes: PDF });
+    const { id } = await start(tawkBody(exports));
+    await runAll();
+    const done = await job(id);
+    expect(done).toMatchObject({ status: "done", counts: { files: 50 } });
+    expect(done.skipped).toHaveLength(10);
+    expect(done.skipped[0]).toEqual({ name: "50.pdf", reason: "too_many_files" });
+    expect((await rowsOf(space.id)).files).toBe(50);
+  });
+
+  test("a cancel stops the downloads that are left on the page", async () => {
+    const { start, job, call } = await team();
+    const [exports, urls] = tawkExport(5);
+    let id = "";
+    for (const url of urls) routes.set(url, { bytes: PDF });
+    routes.set(urls[1] ?? "", async () => {
+      expect((await call("POST", `/imports/${id}/cancel`)).status).toBe(200);
+      return { bytes: PDF };
+    });
+    id = (await start(tawkBody(exports))).id;
+    await runAll();
+    expect((await job(id)).status).toBe("cancelled");
+    expect(tool.seen.filter((one) => urls.includes(one.url)).map((one) => one.url)).toEqual(
+      urls.slice(0, 2),
+    );
   });
 
   test("a suspended workspace ends its job and keeps nothing it fetched", async () => {

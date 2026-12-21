@@ -23,6 +23,12 @@ import { type JobScope, knownFiles, type StagedFile, skippedEntry, writePage } f
 
 /** A worker holds a job this long while it fetches a page, which may hold many files. */
 const CLAIM_MS = 10 * MINUTE_MS;
+/** What one page may bring, so one job cannot hold the loop that every workspace's imports share. */
+const FILES_PER_MESSAGE_MAX = 50;
+const FILES_PER_PAGE_MAX = 200;
+const FILE_BYTES_PER_PAGE_MAX = 200 * 1024 * 1024;
+/** Well under CLAIM_MS, as a download that started just before it still has to end. */
+const PAGE_FILES_MS = 4 * MINUTE_MS;
 /** Three failures in a row on one page end the job with the tool's message. */
 const MAX_FAILURES = 3;
 const RETRY_BASE_MS = 30_000;
@@ -238,9 +244,18 @@ const uniqueSkips = (rows: Skipped[]) => [
 
 type Download = (url: string, maxBytes: number) => Promise<Uint8Array>;
 
+/** Whether the job still runs, so a cancel stops a page between two files. */
+async function isRunning(runner: ImportRunner, job: Claimed): Promise<boolean> {
+  const [row] = await withWorkspace(runner.db, job.workspaceId, (tx) =>
+    tx.select({ status: importJob.status }).from(importJob).where(jobRow(job.workspaceId, job.id)),
+  );
+  return row?.status === "running";
+}
+
 /**
  * Downloads, checks and stores the page's files that are not in yet, before the write. A file that
- * cannot come is skipped and listed, and the next Import again tries it again. Each key is recorded
+ * cannot come, or that is past what one page may bring, is skipped and listed, and the next Import
+ * again tries it again. Each key is recorded
  * under the workspace and goes into `stored` before its upload, so a failed upload that stored the
  * object anyway is queued too, and a stopped worker's keys are swept later.
  */
@@ -257,43 +272,74 @@ async function stageFiles(
       item.kind === "message" && item.files.length > 0,
   );
   if (store === undefined || messages.length === 0) return [];
+  const skipped: Skipped[] = [];
+  const refs = messages.flatMap((message) => {
+    for (const ref of message.files.slice(FILES_PER_MESSAGE_MAX)) {
+      if (skipped.length === SKIPPED_MAX) break;
+      skipped.push(skippedEntry(ref.name, "too_many_files"));
+    }
+    return message.files
+      .slice(0, FILES_PER_MESSAGE_MAX)
+      .map((ref) => ({ ref, messageSourceId: message.sourceId }));
+  });
   const known = await withWorkspace(runner.db, job.workspaceId, (tx) =>
     knownFiles(
       tx,
       job,
-      messages.flatMap((item) => item.files.map((file) => file.sourceId)),
+      refs.map(({ ref }) => ref.sourceId),
     ),
   );
-  const skipped: Skipped[] = [];
-  for (const message of messages) {
-    for (const ref of message.files) {
-      if (known.has(ref.sourceId)) continue;
-      const bytes = await download(ref.url, MAX_FILE_BYTES).catch(() => null);
-      const checked = bytes === null ? null : await checkedFile(bytes, ref.name);
-      if (checked === null) {
-        skipped.push(
-          skippedEntry(ref.name, bytes === null ? "file_unavailable" : "file_not_allowed"),
-        );
-        continue;
-      }
-      const storageKey = `${job.workspaceId}/import-${randomUUID()}`;
-      await withWorkspace(runner.db, job.workspaceId, (tx) =>
-        tx
-          .insert(importStagedFile)
-          .values({ workspaceId: job.workspaceId, storageKey, jobId: job.id }),
-      );
-      stored.push({
-        ref,
-        messageSourceId: message.sourceId,
-        storageKey,
-        contentType: checked.contentType,
-        byteSize: checked.data.byteLength,
-        name: checked.name,
-      });
-      await store.put(storageKey, checked.data, checked.contentType);
-      // A sweep that took the key during a slow upload may have deleted the object before it existed.
-      if (await isSwept(runner, job.workspaceId, storageKey)) await store.delete(storageKey);
+  const deadline = Date.now() + PAGE_FILES_MS;
+  let tried = 0;
+  let storedBytes = 0;
+  for (const { ref, messageSourceId } of refs) {
+    if (known.has(ref.sourceId)) continue;
+    if (
+      tried === FILES_PER_PAGE_MAX ||
+      storedBytes >= FILE_BYTES_PER_PAGE_MAX ||
+      Date.now() > deadline
+    ) {
+      skipped.push(skippedEntry(ref.name, "too_many_files"));
+      continue;
     }
+    if (!(await isRunning(runner, job))) return skipped;
+    tried += 1;
+    const bytes = await download(ref.url, MAX_FILE_BYTES).catch(() => null);
+    const checked = bytes === null ? null : await checkedFile(bytes, ref.name);
+    if (checked === null) {
+      skipped.push(
+        skippedEntry(ref.name, bytes === null ? "file_unavailable" : "file_not_allowed"),
+      );
+      continue;
+    }
+    const byteSize = checked.data.byteLength;
+    const storageKey = `${job.workspaceId}/import-${randomUUID()}`;
+    const fits = await withWorkspace(runner.db, job.workspaceId, async (tx) => {
+      // The page's earlier files have no row yet, so they count here.
+      if (!(await runner.limits.mayStore(tx, job.workspaceId, storedBytes + byteSize))) {
+        return false;
+      }
+      await tx
+        .insert(importStagedFile)
+        .values({ workspaceId: job.workspaceId, storageKey, jobId: job.id });
+      return true;
+    });
+    if (!fits) {
+      skipped.push(skippedEntry(ref.name, "storage_full"));
+      continue;
+    }
+    storedBytes += byteSize;
+    stored.push({
+      ref,
+      messageSourceId,
+      storageKey,
+      contentType: checked.contentType,
+      byteSize,
+      name: checked.name,
+    });
+    await store.put(storageKey, checked.data, checked.contentType);
+    // A sweep that took the key during a slow upload may have deleted the object before it existed.
+    if (await isSwept(runner, job.workspaceId, storageKey)) await store.delete(storageKey);
   }
   return skipped;
 }

@@ -332,6 +332,16 @@ describe("tawk.to", () => {
     await expect(check(big, big)).rejects.toThrow("more than Dinghy reads");
   });
 
+  test("reads the export beside the server's other work, not in its way", async () => {
+    let ticks = 0;
+    const timer = setInterval(() => {
+      ticks += 1;
+    }, 1);
+    await tawktoSource.check(exportsOf(zipOf({ "a.json": JSON.stringify([refundChat]) })), http);
+    clearInterval(timer);
+    expect(ticks).toBeGreaterThan(0);
+  });
+
   test("stops unzipping past its limit", () => {
     const zip = zipOf({ "a.json": "x".repeat(10_000) });
     expect(unzip(zip, 10_000)[0]?.bytes.byteLength).toBe(10_000);
