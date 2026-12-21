@@ -1,6 +1,7 @@
 import "./globals.ts";
 import { LAUNCHER_CSS, LAUNCHER_ICONS, type LauncherKind, textOn } from "./launcher.ts";
 import { emit } from "./page-events.ts";
+import { matchesPattern } from "./page-pattern.ts";
 import {
   type Appearance,
   CONTEXT_VERSION,
@@ -35,15 +36,6 @@ interface PageCampaign {
   url: string;
   seconds: number;
 }
-
-/**
- * Whether the page matches a campaign's pattern, where `*` is any text. A path matches this page's
- * path and query on any site, and a full URL the whole address.
- */
-const onPage = (pattern: string) =>
-  new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replaceAll("*", ".*")}$`).test(
-    pattern[0] === "/" ? location.pathname + location.search : location.href,
-  );
 
 type Color = "primary" | "accent";
 
@@ -282,11 +274,11 @@ if (script && publicKey) {
     const timed = new Set<string>();
     const watch = (pages: PageCampaign[]) => {
       for (const { id, url, seconds } of pages) {
-        if (timed.has(id) || !onPage(url)) continue;
+        if (timed.has(id) || !matchesPattern(url, location)) continue;
         timed.add(id);
         setTimeout(() => {
           // The visitor left that page meanwhile, so the next beat may start the wait again.
-          if (!onPage(url)) return timed.delete(id);
+          if (!matchesPattern(url, location)) return timed.delete(id);
           // biome-ignore lint/suspicious/noAssignInExpressions: the shortest form, and this file has no bytes to spare.
           (context.pages ??= []).push(id);
           context.chat ? context.chat.outbound() : load();

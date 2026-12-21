@@ -7,9 +7,10 @@ import { buildWidget } from "../build.ts";
 // Campaigns added 200 bytes to the loader, which matches a page campaign's URL and waits its
 // seconds so the chat loads only then, and 750 to the chat, for the campaign's card. The chat's
 // check each minute while it holds no stream added 60, so a page left open counts every reply.
-// Resizing a large photo before its upload added 170 to the chat.
+// Matching a page campaign's URL part by part, so that no pattern can block a page, added 40 to the
+// loader. Resizing a large photo before its upload added 170 to the chat.
 const LIMITS: Record<string, number> = {
-  "loader.js": 3190,
+  "loader.js": 3230,
   "page.js": 1000,
   "widget.js": 30_700,
 };

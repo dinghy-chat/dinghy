@@ -913,7 +913,8 @@ describe("a page campaign", () => {
   test("stores nothing until the visitor answers, and counts shows, reads and clicks", async () => {
     const key = keyOf("pricing");
     const made = await live(key, {
-      trigger: { type: "page", url: "/pricing*", seconds: 20 },
+      // Two stars in a row mean the same as one, and are saved as one.
+      trigger: { type: "page", url: "/pricing**", seconds: 20 },
       presentation: { startConversation: "on_reply", show: "preview", ifConversationOpen: "skip" },
       message: {
         sender: { email: boss.email },

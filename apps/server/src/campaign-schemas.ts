@@ -78,10 +78,15 @@ const TriggerSchema = z
     }),
     z.strictObject({
       type: z.literal("page"),
-      url: z.string().min(1).max(URL_PATTERN_MAX).openapi({
-        description:
-          "A path or a full URL, where `*` matches any text, such as `/pricing*`. A path matches on any allowed site",
-      }),
+      url: z
+        .string()
+        .min(1)
+        .max(URL_PATTERN_MAX)
+        .overwrite((url) => url.replace(/\*+/g, "*"))
+        .openapi({
+          description:
+            "A path or a full URL, where `*` matches any text, such as `/pricing*`. A path matches on any allowed site",
+        }),
       seconds: z.number().int().min(0).max(PAGE_SECONDS_MAX),
     }),
     z.strictObject({ type: z.literal("api") }),
