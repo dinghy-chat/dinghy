@@ -353,7 +353,13 @@ describe("tawk.to", () => {
       );
     const [stopped, waiting] = [pages("chat-stopped"), pages("chat-waiting")];
     // An import that was cancelled after its first page asks no more, and its thread still waits.
-    await tawktoSource.page({ cursor: null, credential: stopped, bring: new Set(), http });
+    const first = await tawktoSource.page({
+      cursor: null,
+      credential: stopped,
+      bring: new Set(["conversations"]),
+      http,
+    });
+    expect(first.next).not.toBeNull();
     await tawktoSource.check(stopped, http);
     expect(await drain(waiting, ["conversations"])).toHaveLength(2);
   });

@@ -295,8 +295,8 @@ async function stageFiles(
     // The limit counts only the files that are not in yet, so Import again brings the next ones.
     let missing = files.slice(0, FILES_PER_LOOKUP).filter((ref) => !known.has(ref.sourceId));
     const wanted = FILES_PER_MESSAGE_MAX + SKIPPED_MAX - skipped.length;
-    // A longer list is read on only while most of it is in already, which earlier imports brought.
-    // So a list of any length costs two lookups, plus one for each FILES_PER_LOOKUP files in.
+    // A longer list is read on until it gave the files to bring and the rest of the skipped list.
+    // Only files that are in already make that take longer, and earlier imports stored those.
     for (
       let at = FILES_PER_LOOKUP;
       missing.length < wanted && at < files.length;
