@@ -11,7 +11,7 @@ import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { setReplyMode } from "../test/keys.ts";
 import { signedInOperator } from "../test/operators.ts";
-import { asOperator, withKey } from "../test/requests.ts";
+import { asOperator, fromOwnAddress, withKey } from "../test/requests.ts";
 import { SITE, visitorStarts } from "../test/visitors.ts";
 import { type App, createApp } from "./app.ts";
 import { type Auth, createAuth } from "./auth.ts";
@@ -441,14 +441,17 @@ test("an address that keeps sending unknown keys is refused before the key is lo
 
 test("each key has its own rate limit", async () => {
   // A scale that leaves 3 requests a minute, so the test does not send hundreds.
-  const limited = createApp({
-    db,
-    logger,
-    auth,
-    valkey,
-    limitScale: 0.01,
-    checks: { postgres: ok, valkey: ok },
-  });
+  const limited = fromOwnAddress(
+    createApp({
+      db,
+      logger,
+      auth,
+      valkey,
+      limitScale: 0.01,
+      trustedProxyHops: 1,
+      checks: { postgres: ok, valkey: ok },
+    }),
+  );
   const first = await makeKey("Fast bot");
   const second = await makeKey("Other bot");
   const statuses = [];

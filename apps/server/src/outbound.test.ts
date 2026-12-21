@@ -8,7 +8,7 @@ import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { hostToken } from "../test/host-tokens.ts";
 import { setReplyMode } from "../test/keys.ts";
 import { signedInOperator } from "../test/operators.ts";
-import { asOperator, callTool, withKey } from "../test/requests.ts";
+import { asOperator, callTool, fromOwnAddress, withKey } from "../test/requests.ts";
 import { readStream } from "../test/sse.ts";
 import { SITE, visitorStarts } from "../test/visitors.ts";
 import { type App, createApp } from "./app.ts";
@@ -1063,14 +1063,17 @@ describe("an AI agent through MCP", () => {
     const valkey = new Redis(VALKEY_URL);
     try {
       // A scale that leaves 2 sends a minute.
-      const limited = createApp({
-        db,
-        logger,
-        auth: createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL }),
-        valkey,
-        limitScale: 0.04,
-        checks: { postgres: async () => {}, valkey: async () => {} },
-      });
+      const limited = fromOwnAddress(
+        createApp({
+          db,
+          logger,
+          auth: createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL }),
+          valkey,
+          limitScale: 0.04,
+          trustedProxyHops: 1,
+          checks: { postgres: async () => {}, valkey: async () => {} },
+        }),
+      );
       const message = () => ({
         clientId: randomUUID(),
         visitor: { userId: userId() },
