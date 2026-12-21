@@ -108,8 +108,16 @@ async function moveVisitorRows(
       ) THEN 'merged:' || s.id ELSE s.client_id END
     WHERE s.workspace_id = ${workspaceId} AND s.author_visitor_id = ${sourceId}`);
   // Chat links stay with the anonymous visitor and go with its delete: a link reached an email that
-  // was never checked, so it must not open the signed-in visitor's chats.
-  for (const table of ["reply_address", "page_view", "alert_delivery"]) {
+  // was never checked, so it must not open the signed-in visitor's chats. A reply address moves only
+  // when both have the same email, or its mailbox could write as the signed-in visitor.
+  await tx.execute(sql`
+    UPDATE reply_address AS r SET visitor_id = ${targetId}
+    FROM visitor AS s, visitor AS t
+    WHERE r.workspace_id = ${workspaceId} AND r.visitor_id = ${sourceId}
+      AND s.workspace_id = r.workspace_id AND s.id = ${sourceId}
+      AND t.workspace_id = r.workspace_id AND t.id = ${targetId}
+      AND lower(s.email) = lower(t.email)`);
+  for (const table of ["page_view", "alert_delivery"]) {
     await tx.execute(
       sql`UPDATE ${sql.identifier(table)} SET visitor_id = ${targetId} WHERE ${scope}`,
     );

@@ -82,17 +82,18 @@ const held = (row: ClaimedDelivery) =>
   );
 
 /**
- * Records the first and last message an email carries, in the transaction that read them, which
- * receipts and edits read.
+ * Records the first and last message an email to a visitor carries, in the transaction that read
+ * them, which receipts and edits read, and its address for the daily limits.
  */
 export async function recordCoverage(
   tx: Transaction,
   row: ClaimedDelivery,
   carries: { fromSeq: bigint; toSeq: bigint },
+  recipientHash: string,
 ): Promise<void> {
   await tx
     .update(alertDelivery)
-    .set({ coveredFromSeq: carries.fromSeq, coveredToSeq: carries.toSeq })
+    .set({ coveredFromSeq: carries.fromSeq, coveredToSeq: carries.toSeq, recipientHash })
     .where(held(row));
 }
 

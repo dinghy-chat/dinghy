@@ -36,6 +36,7 @@ import {
   workspaceMember,
 } from "./db/schema.ts";
 import { type Database, enterWorkspace, type Transaction, withWorkspace } from "./db/tenant.ts";
+import { emailAddressHash } from "./identity.ts";
 import { createReplyAddress, pruneReplyAddresses } from "./inbound-email.ts";
 import { prunePageViews } from "./journey.ts";
 import { EMAIL_COLORS, letter, letterHtml, mailParagraphs } from "./letter.ts";
@@ -63,6 +64,7 @@ import type { TelegramBot } from "./telegram-bot.ts";
 import { MINUTE_MS } from "./time.ts";
 import { requestedTranscriptRows, transcriptPlan, transcriptRows } from "./transcripts.ts";
 import {
+  emailRoom,
   emailStopped,
   emailStopUrl,
   quotedHtml,
@@ -703,13 +705,22 @@ export function planDelivery(
     if (row.visitorId !== null) {
       // A workspace can turn off reminders while a send or retry waits.
       if (row.channel === "email" && place.replyEmailDelayMinutes === 0) return null;
+      const [target] = await tx
+        .select({ email: visitor.email })
+        .from(visitor)
+        .where(and(eq(visitor.workspaceId, workspaceId), eq(visitor.id, row.visitorId)));
+      if (target === undefined || target.email === null) return null;
+      const recipientHash = emailAddressHash(target.email);
+      const room = await emailRoom(tx, workspaceId, recipientHash);
+      if (room === "never") return null;
+      if (room !== null) return { channel: "later", until: room };
       // A reply email is not skipped when its own reply was deleted: it carries every unread one.
       const plan =
         row.channel === "transcript"
           ? await transcriptPlan(tx, row, row.visitorId, from, options)
           : await replyEmailPlan(tx, row, row.visitorId, from, options);
       if (plan?.channel === "email" && plan.carries !== undefined) {
-        await recordCoverage(tx, row, plan.carries);
+        await recordCoverage(tx, row, plan.carries, recipientHash);
       }
       return plan;
     }

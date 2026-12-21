@@ -723,17 +723,23 @@ async function setupCommand(
   console.log(`\nPut this on your site, before the closing body tag:`);
   console.log(widgetSnippet(config.PUBLIC_URL, created.publicKey));
   const backupKeys = generateBackupKeys();
-  await db
+  // The app's role can add the first key and never replace one. Only chat backup-key, with the
+  // administrator's connection, does.
+  const [saved] = await db
     .insert(schema.instanceSetting)
     .values({ key: BACKUP_KEY_SETTING, value: backupKeys.publicKey })
-    .onConflictDoUpdate({
-      target: schema.instanceSetting.key,
-      set: { value: backupKeys.publicKey },
-    });
-  console.log(`\nBackup private key, shown only now: ${backupKeys.privateKey}`);
-  console.log(
-    "Keep it away from this server. It opens the encrypted remote backups, and nothing else can.",
-  );
+    .onConflictDoNothing()
+    .returning({ key: schema.instanceSetting.key });
+  if (saved === undefined) {
+    console.log(
+      "\nThis server has a backup key already, so its private key still opens the backups.",
+    );
+  } else {
+    console.log(`\nBackup private key, shown only now: ${backupKeys.privateKey}`);
+    console.log(
+      "Keep it away from this server. It opens the encrypted remote backups, and nothing else can.",
+    );
+  }
   console.log(
     "A backup on this disk does not survive the loss of this disk. See docs/self-hosting.md.",
   );

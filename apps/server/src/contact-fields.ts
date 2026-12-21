@@ -1,7 +1,8 @@
 import { and, eq } from "drizzle-orm";
-import { type FieldTimes, visitor } from "./db/schema.ts";
+import { chatLink, type FieldTimes, replyAddress, visitor } from "./db/schema.ts";
 import type { Transaction } from "./db/tenant.ts";
 import { failure } from "./errors.ts";
+import { emailAddressHash } from "./identity.ts";
 import {
   CONTACT_ATTRIBUTES_MAX,
   CONTACT_ATTRIBUTES_MAX_BYTES,
@@ -123,6 +124,26 @@ function changedFields(before: ContactState, after: ContactChange): string[] {
 }
 
 /**
+ * Ends the chat links and the reply addresses that went to a visitor's earlier email address, once
+ * the visitor has another one: whoever reads the old mailbox may be someone else.
+ */
+export async function revokeEmailedAccess(
+  tx: Transaction,
+  workspaceId: string,
+  visitorId: string,
+  before: string | null,
+  after: string | null,
+): Promise<void> {
+  if (before === null) return;
+  if (after !== null && emailAddressHash(before) === emailAddressHash(after)) return;
+  for (const table of [chatLink, replyAddress]) {
+    await tx
+      .delete(table)
+      .where(and(eq(table.workspaceId, workspaceId), eq(table.visitorId, visitorId)));
+  }
+}
+
+/**
  * Writes a server's or a host token's fields at `at`, in milliseconds. A read with no lock comes
  * first, so a write that changes nothing, such as the same host token on every request, takes no
  * lock. Answers the fields whose value changed.
@@ -141,6 +162,7 @@ async function writeContact(
   const change = current === undefined ? null : mergeContact(current, fields, at);
   if (current === undefined || change === null) return [];
   await tx.update(visitor).set(change).where(one);
+  await revokeEmailedAccess(tx, workspaceId, visitorId, current.email, change.email);
   return changedFields(current, change);
 }
 

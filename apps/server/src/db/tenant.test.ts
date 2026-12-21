@@ -280,6 +280,18 @@ describe("migrations", () => {
     ).toEqual([]);
   });
 
+  test("the app's role adds the first backup key and never replaces it", async () => {
+    const save = (value: string) =>
+      sql`insert into instance_setting (key, value) values ('tenant-test-key', ${value})
+          on conflict (key) do update set value = excluded.value`;
+    const app = database.connect("app").db;
+    await app.execute(
+      sql`insert into instance_setting (key, value) values ('tenant-test-key', 'first')`,
+    );
+    await expect(app.execute(save("second"))).rejects.toMatchObject({ cause: { code: "42501" } });
+    await owner.execute(sql`delete from instance_setting where key = 'tenant-test-key'`);
+  });
+
   test("every public table except the global auth tables has a policy", async () => {
     const result = await owner.execute<{ tablename: string }>(
       sql`select tablename from pg_tables

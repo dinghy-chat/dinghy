@@ -27,7 +27,7 @@ import {
   recheckCampaigns,
   upsertContactAndRecheck,
 } from "./contact-checks.ts";
-import { AttributesFullError } from "./contact-fields.ts";
+import { AttributesFullError, revokeEmailedAccess } from "./contact-fields.ts";
 import {
   conversation,
   OUTBOUND_SHOWS,
@@ -1781,10 +1781,15 @@ export function registerWidgetRoutes(
     }
     const { email } = c.req.valid("json");
     await withWorkspace(db, found.id, async (tx) => {
-      await tx
-        .update(visitor)
-        .set({ email })
-        .where(and(eq(visitor.workspaceId, found.id), eq(visitor.id, identified.visitorId)));
+      const one = and(eq(visitor.workspaceId, found.id), eq(visitor.id, identified.visitorId));
+      const [before] = await tx
+        .select({ email: visitor.email })
+        .from(visitor)
+        .where(one)
+        .for("no key update");
+      if (before === undefined) return;
+      await tx.update(visitor).set({ email }).where(one);
+      await revokeEmailedAccess(tx, found.id, identified.visitorId, before.email, email);
       await contactChanged(tx, found.id, identified.visitorId, ["email"]);
     });
     return c.json(await visitorView(db, found.id, identified), 200);
