@@ -8,7 +8,7 @@ import { pino } from "pino";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { generateVAPIDKeys } from "web-push";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
-import { AUTH_SECRET, DATABASE_URL, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
+import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { lockWaiters, untilWaiting } from "../test/locks.ts";
 import { deletedDuring, signedInOperator } from "../test/operators.ts";
 import { claimDeliveries, finishDelivery } from "./alert-queue.ts";
@@ -803,7 +803,7 @@ describe("crashes of the real worker process", () => {
     const child = spawn(process.execPath, [MAIN, "worker"], {
       env: {
         ...process.env,
-        DATABASE_URL,
+        DATABASE_URL: database.url("app"),
         WORKER_DATABASE_URL: database.url("worker"),
         VALKEY_URL,
         AUTH_SECRET,

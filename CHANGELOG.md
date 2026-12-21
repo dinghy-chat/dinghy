@@ -15,7 +15,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - An import leaves out the files past 50 for one message or 200 for one page of the old tool, and lists them in its summary. Importing again brings them.
 - An invite to an account with two-step sign-in adds the account to the workspace after the code, not before it. `POST /v1/invites/open` then answers `workspaceId: null`.
 - `chat restore` refuses a file that is not encrypted when you pass `BACKUP_PRIVATE_KEY`.
-- Dinghy sends one address at most 10 emails a day from a workspace, and one workspace's visitors at most 5,000 a day. Emails past a limit wait until the next day.
+- Dinghy sends one address at most 10 emails a day from a workspace, and skips the ones past that. One workspace's visitors get at most 5,000 a day, and the ones past that wait.
 - The links and reply addresses in a visitor's emails stop working when the visitor's email address changes.
 - The page that connects an app names the site the app returns to when that differs from the app's own site or is not this computer. A request that is not valid shows a button instead of returning to the app's site at once.
 - The limit of 60 sends a minute for an API key now counts sends through MCP too. On Dinghy Cloud, a key holds up to 10 event streams or `wait_for_events` calls at once, and they no longer count toward the operators' streams.

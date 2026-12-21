@@ -35,6 +35,22 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "connect-app-address",
+    date: "2026-12-21",
+    kind: "improvement",
+    title: "See where an app returns to before you connect it",
+    text: "When you connect an AI app, the page now names the site the app returns to if it differs from the app's own. A request that is not valid shows a button and no longer opens the app's site on its own.",
+    docs: "agents",
+  },
+  {
+    id: "join-after-second-step",
+    date: "2026-12-21",
+    kind: "improvement",
+    title: "Join a workspace after your second step",
+    text: "If your account has two-step sign-in, an invite's link now adds you to the workspace after you enter your code. Accounts without it join as before.",
+    docs: "operator-guide#set-up-your-team",
+  },
+  {
     id: "iphone-app-store",
     date: "2026-12-21",
     kind: "feature",
