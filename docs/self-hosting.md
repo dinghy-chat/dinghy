@@ -323,8 +323,8 @@ A suspended workspace cannot send messages or images, its widget answers as if i
 An export holds a workspace's conversations, visitors, outbound messages, team, settings and images. It moves a workspace from one Dinghy server to another, such as from the cloud to your own server.
 
 1. On the old server, an owner selects **Download an export** in **Settings > Workspace**. Or run the export command from the table above.
-2. Install the new server. If you sign up there with the same email as on the old one, your account joins the imported workspace.
-3. Import the file with the import command above. It refuses a workspace that is already on this server.
+2. Install the new server. If you sign up there with the same email as on the old one, your account can join the imported workspace.
+3. Import the file with the import command above. It refuses a workspace that is already on this server. If members of the workspace have an account on this server, the command names them with their roles and stops. Check the list, then run it again with `--link-members` at the end. Email alerts come in off, and each member can turn them on in **Settings > Notifications**.
 4. The import names the operators who had no account on this server. They sign in with a link sent to their email, or, with no mail server, one from `docker compose exec app chat sign-in-link <email>`.
 5. Change the widget tag on your site to load from the new server's address. The public key and the allowed sites stay the same.
 6. The workspace gets a new signing secret. If your site signs users in with a host token, copy the new secret from **Settings > Install** to your site's server, because tokens signed with the old one fail.

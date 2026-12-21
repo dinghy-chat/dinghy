@@ -25,7 +25,7 @@ A workspace owner can export conversations, contacts, outbound messages, team se
 
 Install Dinghy on a Linux server with the install script. It asks for your domain and email, gets an HTTPS certificate and prints a sign-in link. [The self-hosting walkthrough](/blog/self-host-live-chat) goes through it.
 
-Sign up there with the same email you use on the cloud. When the workspace arrives, your account joins it.
+Sign up there with the same email you use on the cloud. When the workspace arrives, your account can join it.
 
 ## Export, then import
 
@@ -39,6 +39,8 @@ Copy the file to your server and run these from the folder with `compose.yaml`:
 docker compose cp -a export.tar app:/tmp/export.tar
 docker compose exec app chat import /tmp/export.tar
 ```
+
+If you already signed up on the new server, the import names your account and stops. Check the list, then run the command again with `--link-members` at the end.
 
 If you run the import twice, it refuses the second one.
 

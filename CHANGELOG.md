@@ -16,6 +16,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - The page that connects an app names the site the app returns to when that differs from the app's own site or is not this computer. A request that is not valid shows a button instead of returning to the app's site at once.
 - The limit of 60 sends a minute for an API key now counts sends through MCP too. On Dinghy Cloud, a key holds up to 10 event streams or `wait_for_events` calls at once, and they no longer count toward the operators' streams.
 - MCP marks the tools that change the widget, add a webhook, start a campaign or write to visitors, so an AI client can ask you first.
+- `chat import` names the members who already have an account on the server and stops, until you pass `--link-members`. Members come in with email alerts off.
+- The install check, `verify_install` in MCP, says that a page tried to load the widget from a site that is not allowed, and to add it only if the site is yours.
 - `chat setup` never replaces a backup key that is already saved.
 
 ### Removed
@@ -31,6 +33,9 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 - A long line of dashes in an email from a visitor can no longer keep the server busy.
 - Entering wrong codes from sign-in emails locks the code entry for longer each time, up to 4 hours.
+- One address gets 3,000 widget requests a minute, refused ones included, and shows up to 200 tabs in a workspace's live view.
+- A workspace whose webhook receivers or linked pages are slow no longer takes every slot from the others.
+- `chat import` reads a large file faster, and refuses one past its size limits.
 - An address that keeps sending unknown API keys gets a 429 for a minute, before the database is asked.
 - A campaign's page address with many `*` can no longer slow a visitor's browser.
 - `chat restore` and the other `chat` commands read a workspace's tables as the role that owns them, never as the Postgres administrator.

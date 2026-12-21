@@ -56,6 +56,8 @@ import { createWorkspace, insertWorkspace, workspaceKeys, workspacesTable } from
 // Update this when a release stops supporting a direct upgrade from older data. Zero means any.
 const OLDEST_SUPPORTED_MIGRATION = 0;
 
+const LINK_MEMBERS = "--link-members";
+
 const USAGE = `Usage:
   chat sign-in-link <email>
       Prints a sign-in link for an operator. It works once, for 15 minutes. This works with no
@@ -65,8 +67,9 @@ const USAGE = `Usage:
       recovery codes, and ends their sessions. Check first that the request comes from them.
   chat export <workspace-id> <file.tar>
       Writes a workspace's data and images to one file. The signing secret stays out of it.
-  chat import <file.tar>
-      Adds an exported workspace to this server. It refuses a workspace that is already here.
+  chat import <file.tar> [--link-members]
+      Adds an exported workspace to this server. It refuses a workspace that is already here. When
+      its members have accounts here, it names them and stops, until you pass --link-members.
       The workspace gets a new signing secret, which an owner sees in Settings.
   chat migrate
       Creates the database roles and runs pending migrations under a lock. On an install that holds
@@ -649,13 +652,14 @@ async function transfer(
     console.log(`Wrote ${file}. It holds personal data, so keep it private.`);
     return 0;
   }
-  const [file] = args;
+  const linkMembers = args.includes(LINK_MEMBERS);
+  const [file] = args.filter((arg) => arg !== LINK_MEMBERS);
   if (file === undefined) {
     console.error(USAGE);
     return 2;
   }
   try {
-    const result = await importArchive(db, store, createReadStream(file));
+    const result = await importArchive(db, store, createReadStream(file), { linkMembers });
     console.log(
       `Imported ${result.name} (${result.workspaceId}): ${result.conversations} conversations, ${result.messages} messages, ${result.uploads} images and files.`,
     );
@@ -665,6 +669,7 @@ async function transfer(
       );
     }
     console.log("It has a new signing secret. An owner can copy it from Settings.");
+    console.log("Email alerts are off. Each member can turn them on in Settings.");
     if (result.newOperators.length > 0) {
       console.log(
         `These operators are new here. They sign in with a link sent to their email, or, with no mail server, one from chat sign-in-link: ${result.newOperators.join(", ")}`,

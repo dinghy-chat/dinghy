@@ -1004,7 +1004,19 @@ describe("an operator on the new install", () => {
     const target = await freshInstall();
     const here = await createWorkspace(target.db, "Already here", [SITE]);
     const existing = await addPerson(target, here.id, "owner", source.agentEmail);
-    const result = await importArchive(target.db, target.store, once(archive));
+    // The file gives them a role, so the person who imports it has to say yes first.
+    await expect(importArchive(target.db, target.store, once(archive))).rejects.toThrow(
+      `${source.agentEmail} (member)`,
+    );
+    expect(await target.owner.select().from(workspace)).toHaveLength(1);
+    const result = await importArchive(target.db, target.store, once(archive), {
+      linkMembers: true,
+    });
+    const members = await target.owner
+      .select({ alertEmail: workspaceMember.alertEmail })
+      .from(workspaceMember)
+      .where(eq(workspaceMember.workspaceId, source.space.id));
+    expect(members.every((member) => !member.alertEmail)).toBe(true);
     expect(result.newOperators).not.toContain(source.agentEmail);
     const accounts = await target.owner
       .select()
@@ -1072,6 +1084,22 @@ describe("a bad file changes nothing", () => {
         }
       }),
     );
+  }, 30_000);
+
+  test("a contact or a message with more JSON than a row may hold", async () => {
+    const large = { text: "x".repeat(65 * 1024) };
+    for (const [table, column] of [
+      ["visitors", "attributes"],
+      ["messages", "metadata"],
+    ] as const) {
+      await refuses(
+        await edited((data) => {
+          const [row] = data[table] as Record<string, unknown>[];
+          if (row !== undefined) row[column] = large;
+        }),
+        "does not match",
+      );
+    }
   }, 30_000);
 
   test("a logo that is not an image", async () => {

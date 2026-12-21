@@ -7,8 +7,10 @@ import { finished } from "node:stream/promises";
 // A small USTAR writer and reader, so an export is one file that standard tools can open too.
 
 const BLOCK = 512;
-/** Larger than any export's JSON or image should be, so a bad file cannot fill the memory. */
-const MAX_ENTRY_BYTES = 1024 * 1024 * 1024;
+/** The largest entry, about the longest text Node can parse, so a bad file cannot fill the memory. */
+const MAX_ENTRY_BYTES = 500 * 1024 * 1024;
+/** The largest archive, above the files one server's workspace is likely to hold. */
+const MAX_ARCHIVE_BYTES = 200 * 1024 * 1024 * 1024;
 
 /** USTAR holds 100 bytes of name and 155 of directory. A name that fits neither is an error, not a cut. */
 function splitName(name: string): { prefix: string; rest: string } {
@@ -73,19 +75,28 @@ export class BadArchiveError extends Error {}
 export async function* readTar(
   chunks: AsyncIterable<Uint8Array>,
 ): AsyncGenerator<{ name: string; bytes: Uint8Array }> {
-  let pending = Buffer.alloc(0);
   const source = chunks[Symbol.asyncIterator]();
-  const need = async (count: number): Promise<boolean> => {
-    while (pending.length < count) {
+  let rest = Buffer.alloc(0);
+  let readBytes = 0;
+  /** The next `count` bytes, or null at the end. The pieces are joined once, however many come. */
+  const take = async (count: number): Promise<Buffer | null> => {
+    const pieces: Uint8Array[] = [rest];
+    let length = rest.length;
+    while (length < count) {
       const next = await source.next();
-      if (next.done) return false;
-      pending = Buffer.concat([pending, next.value]);
+      if (next.done) return null;
+      readBytes += next.value.length;
+      if (readBytes > MAX_ARCHIVE_BYTES) throw new BadArchiveError("The archive is too large.");
+      pieces.push(next.value);
+      length += next.value.length;
     }
-    return true;
+    const joined = pieces.length === 1 ? rest : Buffer.concat(pieces, length);
+    rest = joined.subarray(count);
+    return joined.subarray(0, count);
   };
   for (;;) {
-    if (!(await need(BLOCK))) throw new BadArchiveError("The archive is cut off.");
-    const block = pending.subarray(0, BLOCK);
+    const block = await take(BLOCK);
+    if (block === null) throw new BadArchiveError("The archive is cut off.");
     if (block.every((byte) => byte === 0)) return;
     const stored = Number.parseInt(block.subarray(148, 156).toString("ascii").trim(), 8);
     let sum = 0;
@@ -98,10 +109,9 @@ export async function* readTar(
       throw new BadArchiveError("An archive entry has an impossible size.");
     }
     const name = entryName(block);
-    const total = BLOCK + size + ((BLOCK - (size % BLOCK)) % BLOCK);
-    if (!(await need(total))) throw new BadArchiveError("The archive is cut off.");
-    yield { name, bytes: Uint8Array.from(pending.subarray(BLOCK, BLOCK + size)) };
-    pending = pending.subarray(total);
+    const contents = await take(size + tarPadding(size).length);
+    if (contents === null) throw new BadArchiveError("The archive is cut off.");
+    yield { name, bytes: Uint8Array.from(contents.subarray(0, size)) };
   }
 }
 
