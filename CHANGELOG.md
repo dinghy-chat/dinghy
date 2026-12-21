@@ -37,6 +37,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - A workspace whose webhook receivers or linked pages are slow no longer takes every slot from the others.
 - `chat import` reads a large file faster, and refuses one past its size limits.
 - An address that keeps sending unknown API keys gets a 429 for a minute, before the database is asked.
+- On Dinghy Cloud, the app loads PostHog from Dinghy's own server and takes no script from another host. Session replays no longer show the workspace's and the operator's name or picture in the sidebar and the tab's title.
 - A campaign's page address with many `*` can no longer slow a visitor's browser.
 - `chat restore` and the other `chat` commands read a workspace's tables as the role that owns them, never as the Postgres administrator.
 
