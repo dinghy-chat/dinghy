@@ -45,25 +45,28 @@ interface MigrateOptions {
 
 export class UnsupportedVersionError extends Error {}
 
+/** The time of the newest migration this database has run, or null before the first one. */
+async function lastMigrationTime(client: pg.ClientBase | pg.Pool): Promise<number | null> {
+  const history = await client.query<{ exists: boolean }>(
+    "SELECT to_regclass('drizzle.__drizzle_migrations') IS NOT NULL AS exists",
+  );
+  if (!history.rows[0]?.exists) return null;
+  const { rows } = await client.query<{ created_at: string }>(
+    "SELECT created_at FROM drizzle.__drizzle_migrations ORDER BY created_at DESC LIMIT 1",
+  );
+  return rows[0] === undefined ? null : Number(rows[0].created_at);
+}
+
 /** The name of the newest migration this database has run. */
 export async function lastMigrationTag(
   client: pg.ClientBase,
   migrationsFolder: string,
 ): Promise<string | null> {
-  const history = await client.query<{ exists: boolean }>(
-    "SELECT to_regclass('drizzle.__drizzle_migrations') IS NOT NULL AS exists",
-  );
-  if (!history.rows[0]?.exists) return null;
-  const [row] = (
-    await client.query<{ created_at: string }>(
-      "SELECT created_at FROM drizzle.__drizzle_migrations ORDER BY created_at DESC LIMIT 1",
-    )
-  ).rows;
-  if (row === undefined) return null;
+  const when = await lastMigrationTime(client);
+  if (when === null) return null;
   const journal = JSON.parse(
     await readFile(join(migrationsFolder, "meta", "_journal.json"), "utf8"),
   ) as { entries: { when: number; tag: string }[] };
-  const when = Number(row.created_at);
   return journal.entries.find((entry) => entry.when === when)?.tag ?? String(when);
 }
 
@@ -76,6 +79,10 @@ interface MigrateResult {
  * Creates the roles, and runs pending migrations as the role that owns the tables. A session lock
  * covers the whole run, so instances that start together take turns, and the later ones find
  * nothing to do. A failed backup stops the run before anything changes.
+ *
+ * The database may come from a restored dump, whose functions, views and settings must not run as
+ * the superuser. So the admin's session reads only Postgres's own catalog, and the migrator, who
+ * owns the tables, reads and writes everything else.
  */
 export async function runMigrations({
   adminUrl,
@@ -86,24 +93,21 @@ export async function runMigrations({
 }: MigrateOptions): Promise<MigrateResult> {
   const admin = new pg.Client({ connectionString: adminUrl });
   await admin.connect();
+  let pool: pg.Pool | undefined;
   try {
+    // A database can carry its own search_path, which could put its functions before the built-in ones.
+    await admin.query("SET search_path = pg_catalog");
     await admin.query("SELECT pg_advisory_lock(hashtext('dinghy_migrate'))");
     await ensureRoles(admin, passwords);
     const current = await admin.query<{ name: string }>("SELECT current_database() AS name");
     const database = admin.escapeIdentifier(current.rows[0]?.name ?? "");
     await admin.query(`ALTER DATABASE ${database} OWNER TO ${ROLES.migrator}`);
 
-    const history = await admin.query<{ exists: boolean }>(
-      "SELECT to_regclass('drizzle.__drizzle_migrations') IS NOT NULL AS exists",
-    );
-    const lastApplied = history.rows[0]?.exists
-      ? (
-          await admin.query<{ created_at: string }>(
-            "SELECT created_at FROM drizzle.__drizzle_migrations ORDER BY created_at DESC LIMIT 1",
-          )
-        ).rows[0]
-      : undefined;
-    const last = lastApplied === undefined ? null : Number(lastApplied.created_at);
+    pool = new pg.Pool({
+      connectionString: roleUrl(adminUrl, "migrator", passwords.migrator),
+      max: 1,
+    });
+    const last = await lastMigrationTime(pool);
     const files = readMigrationFiles({ migrationsFolder });
     const newest = files.at(-1)?.folderMillis ?? 0;
     if (last !== null && last > newest) {
@@ -122,18 +126,10 @@ export async function runMigrations({
     // A first install holds nothing worth saving yet.
     const hasData = last !== null;
     if (hasData) await backup();
-
-    const pool = new pg.Pool({
-      connectionString: roleUrl(adminUrl, "migrator", passwords.migrator),
-      max: 1,
-    });
-    try {
-      await applyMigrations(drizzle(pool), { migrationsFolder });
-    } finally {
-      await pool.end();
-    }
+    await applyMigrations(drizzle(pool), { migrationsFolder });
     return { applied: pending.length, backedUp: hasData };
   } finally {
+    await pool?.end();
     // Ending the session also releases the lock, even after a failure above.
     await admin.end();
   }
@@ -179,7 +175,10 @@ interface RestoreDatabaseOptions {
   dumpFile: string;
   passwords?: Partial<Record<RoleName, string>>;
   command?: string;
-  /** Runs on the new database before the swap, so a failure here also leaves the old data in place. */
+  /**
+   * Runs on the new database before the swap, so a failure here also leaves the old data in place.
+   * It gets the admin's URL, and must touch the dump's tables only as a role of `ROLES`.
+   */
   prepare?(restoredUrl: string): Promise<void>;
   /** Runs after the swap and before the old database goes, and a failure here swaps it back. */
   commit?(): Promise<void>;
@@ -241,7 +240,8 @@ export async function restoreDatabase({
       // Signed in as the role that owns the tables, not the superuser: a dump is SQL, and a crafted
       // one could otherwise run programs on the database server (COPY ... TO PROGRAM). A
       // `--role` switch is not enough, because the dump's SQL could switch back with RESET ROLE.
-      const url = new URL(roleUrl(restoredUrl, "migrator", passwords.migrator));
+      const ownerUrl = roleUrl(restoredUrl, "migrator", passwords.migrator);
+      const url = new URL(ownerUrl);
       const password = decodeURIComponent(url.password);
       url.password = "";
       await new Promise<void>((resolve, reject) => {
@@ -264,7 +264,8 @@ export async function restoreDatabase({
         });
       });
 
-      const restored = new pg.Client({ connectionString: restoredUrl });
+      // The same role again, because the dump may hold triggers and views on these tables.
+      const restored = new pg.Client({ connectionString: ownerUrl });
       await restored.connect();
       try {
         const spaces = await restored.query<{ id: string; feed_generation: number }>(

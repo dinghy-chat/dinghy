@@ -365,7 +365,7 @@ Images in S3 are not in a backup. That bucket's own durability protects them.
 
 ### Restore
 
-This replaces the server's data. Restore only a backup you made. The database dump loads as the role that owns the tables, not as the Postgres administrator, so a dump that holds something only an administrator can make, such as an event trigger, is refused. Of the secrets in the file, only the auth secret and the web push keys are restored. If it fails, the old data stays, and so do the secrets, unless you bind-mounted some of them one by one. Have free space for about three times the backup, plus a second copy of the database, because it unpacks and loads everything before the swap. A backup from a newer release than the image is refused. This server's backup key stays as it is, so a restore cannot bring back a key you replaced.
+This replaces the server's data. Restore only a backup you made. The database dump loads as the role that owns the tables, not as the Postgres administrator, so a dump that holds something only an administrator can make, such as an event trigger, is refused. The steps after the load, and every later `chat` command, use that role too. Of the secrets in the file, only the auth secret and the web push keys are restored. If it fails, the old data stays, and so do the secrets, unless you bind-mounted some of them one by one. Have free space for about three times the backup, plus a second copy of the database, because it unpacks and loads everything before the swap. A backup from a newer release than the image is refused. This server's backup key stays as it is, so a restore cannot bring back a key you replaced.
 
 For a backup that is still on this server, use the name that `chat backup` printed. To list them, run `docker compose run --rm --entrypoint ls migrate /data/backups`.
 
@@ -384,7 +384,7 @@ docker compose run --rm -v "$PWD/<file>:/restore/backup:ro" migrate chat restore
 docker compose up -d --wait
 ```
 
-For an encrypted copy, pass the private key without putting it in your shell history. Run `read -rs BACKUP_PRIVATE_KEY && export BACKUP_PRIVATE_KEY`, paste the key, and add `-e BACKUP_PRIVATE_KEY` to the `run` command. Open clients catch up by themselves after a restore.
+For an encrypted copy, pass the private key without putting it in your shell history. Run `read -rs BACKUP_PRIVATE_KEY && export BACKUP_PRIVATE_KEY`, paste the key, and add `-e BACKUP_PRIVATE_KEY` to the `run` command. With the key set, a file that is not encrypted is refused. Open clients catch up by themselves after a restore.
 
 ## Upgrading
 

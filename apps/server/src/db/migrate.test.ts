@@ -944,6 +944,51 @@ describe("a dump and a restore", () => {
     },
   );
 
+  dumpTest("the steps after the load run nothing from the dump as the superuser", async () => {
+    await run();
+    await query(
+      `insert into workspace (id, name, public_key, signing_secret, feed_generation)
+       values ('00000000-0000-4000-8000-000000000001', 'Before', 'wk_before', 'secret', 5)`,
+    );
+    const file = join(await mkdtemp(join(tmpdir(), "dinghy-restore-")), "dump");
+    // A trigger on the table the restore updates, and a view in place of the migrations' history.
+    await query(
+      `create table seen (what text, superuser text);
+       create function see(what text) returns boolean language plpgsql as $$
+       begin
+         insert into public.seen values (what, current_setting('is_superuser'));
+         return true;
+       end $$;
+       create function on_workspace() returns trigger language plpgsql as $$
+       begin
+         perform public.see('workspace');
+         return new;
+       end $$;
+       create trigger probe before update on workspace
+         for each row execute function on_workspace();
+       alter table drizzle.__drizzle_migrations rename to history;
+       create view drizzle.__drizzle_migrations as
+         select * from drizzle.history where public.see('history');`,
+      database.url("migrator"),
+    );
+    await runDump({ url: database.adminUrl(), file });
+    await restoreDatabase({
+      adminUrl: database.adminUrl(),
+      dumpFile: file,
+      prepare: async (restoredUrl) => {
+        await runMigrations({ adminUrl: restoredUrl, migrationsFolder: MIGRATIONS, backup });
+      },
+    });
+    const seen = await query<{ what: string; superuser: string }>(
+      "select distinct what, superuser from seen order by what",
+      database.url("migrator"),
+    );
+    expect(seen).toEqual([
+      { what: "history", superuser: "off" },
+      { what: "workspace", superuser: "off" },
+    ]);
+  });
+
   dumpTest("a database whose name needs encoding also gets a new generation", async () => {
     await run();
     await query(

@@ -336,6 +336,10 @@ describe("the archive", () => {
     await mkdir(second);
     const unpacked = await unpackBackup(sealed, second, keys.privateKey);
     expect(await readFile(unpacked.dumpPath, "utf8")).toBe("the database");
+    // With a key, a plain file in the encrypted one's place is refused.
+    const third = join(root, "third");
+    await mkdir(third);
+    await expect(unpackBackup(file, third, keys.privateKey)).rejects.toThrow("not encrypted");
   });
 });
 

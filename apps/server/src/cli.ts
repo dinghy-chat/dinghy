@@ -130,7 +130,8 @@ interface AdminSettings {
   backupDirectory: string;
   /** Undefined when images are in a bucket, whose own durability protects them. */
   imagesDirectory: string | undefined;
-  withAdmin<T>(work: (client: pg.Client) => Promise<T>): Promise<T>;
+  /** As the role that owns the tables, not the superuser, since a restored dump can hold triggers. */
+  withOwner<T>(work: (client: pg.Client) => Promise<T>): Promise<T>;
   /** Writes a local backup and returns its path. */
   backup(): Promise<string>;
 }
@@ -165,14 +166,15 @@ async function adminSettings(): Promise<AdminSettings | null> {
   const imagesDirectory = process.env.S3_BUCKET
     ? undefined
     : (process.env.STORAGE_DIR ?? "/data/images");
-  const withAdmin = <T>(work: (client: pg.Client) => Promise<T>) => withDatabase(adminUrl, work);
+  const withOwner = <T>(work: (client: pg.Client) => Promise<T>) =>
+    withDatabase(roleUrl(adminUrl, "migrator", passwords.migrator), work);
   const backup = async () =>
     createBackup({
       dump: (file) => runDump({ url: roleUrl(adminUrl, "backup", passwords.backup), file }),
       directory: backupDirectory,
       secretsDirectory: appSecrets,
       imagesDirectory,
-      lastMigration: await withAdmin((client) => lastMigrationTag(client, migrationsFolder)),
+      lastMigration: await withOwner((client) => lastMigrationTag(client, migrationsFolder)),
     });
   return {
     adminUrl,
@@ -181,7 +183,7 @@ async function adminSettings(): Promise<AdminSettings | null> {
     appSecrets,
     backupDirectory,
     imagesDirectory,
-    withAdmin,
+    withOwner,
     backup,
   };
 }
@@ -207,10 +209,10 @@ async function operate(
   }
   switch (command) {
     case "signups":
-      process.stdout.write(await admin.withAdmin(signupsCsv));
+      process.stdout.write(await admin.withOwner(signupsCsv));
       return 0;
     case "workspaces":
-      process.stdout.write(await admin.withAdmin(workspacesTable));
+      process.stdout.write(await admin.withOwner(workspacesTable));
       return 0;
     case "suspend":
     case "unsuspend":
@@ -231,7 +233,7 @@ async function operate(
 }
 
 async function suspendCommand(
-  { withAdmin, appSecrets }: AdminSettings,
+  { withOwner, appSecrets }: AdminSettings,
   args: string[],
   suspend: boolean,
 ): Promise<number> {
@@ -241,7 +243,7 @@ async function suspendCommand(
     return 2;
   }
   const reason = words.join(" ").trim() || null;
-  const found = await withAdmin((client) =>
+  const found = await withOwner((client) =>
     setSuspended(client, workspaceId, suspend, suspend ? reason : null),
   );
   if (!found) {
@@ -278,13 +280,13 @@ async function suspendCommand(
   return 0;
 }
 
-async function freeCommand({ withAdmin }: AdminSettings, args: string[]): Promise<number> {
+async function freeCommand({ withOwner }: AdminSettings, args: string[]): Promise<number> {
   const [workspaceId] = args;
   if (workspaceId === undefined || args.length > 1 || !z.uuid().safeParse(workspaceId).success) {
     console.error(USAGE);
     return 2;
   }
-  const result = await withAdmin((client) => freeWorkspace(client, workspaceId));
+  const result = await withOwner((client) => freeWorkspace(client, workspaceId));
   if (result === "missing") {
     console.error(`No workspace has the ID ${workspaceId}.`);
     return 1;
@@ -319,9 +321,9 @@ async function demoCliCommand(
   }
 }
 
-async function backupKeyCommand({ withAdmin }: AdminSettings): Promise<number> {
+async function backupKeyCommand({ withOwner }: AdminSettings): Promise<number> {
   const keys = generateBackupKeys();
-  await withAdmin((client) => saveBackupKey(client, keys.publicKey));
+  await withOwner((client) => saveBackupKey(client, keys.publicKey));
   console.log(`Backup private key, shown only now: ${keys.privateKey}`);
   console.log("Keep it away from this server. Nothing can open a remote backup without it.");
   return 0;
@@ -348,13 +350,13 @@ async function pingHeartbeat(): Promise<void> {
   else console.error(`The backup heartbeat did not answer (${failed}). The backup itself worked.`);
 }
 
-async function writeBackup({ withAdmin, backup }: AdminSettings): Promise<number> {
+async function writeBackup({ withOwner, backup }: AdminSettings): Promise<number> {
   const file = await backup();
   console.log(`Wrote ${file}.`);
   console.log("A backup on this disk does not survive the loss of this disk.");
   const bucket = process.env.BACKUP_S3_BUCKET;
   if (bucket === undefined || bucket === "") return 0;
-  const publicKey = await withAdmin(readBackupKey);
+  const publicKey = await withOwner(readBackupKey);
   if (publicKey === null) {
     console.error("There is no backup key. Run chat backup-key, then run this again.");
     return 1;
@@ -385,7 +387,7 @@ async function restoreCommand(
     appSecrets,
     backupDirectory,
     imagesDirectory,
-    withAdmin,
+    withOwner,
   }: AdminSettings,
   args: string[],
 ): Promise<number> {
@@ -424,7 +426,7 @@ async function restoreCommand(
         passwords,
         prepare: async (restoredUrl) => {
           // This server's key wins, because it may have replaced a lost or leaked one.
-          const currentKey = await withAdmin(readBackupKey);
+          const currentKey = await withOwner(readBackupKey);
           // A backup from an older release catches up here. It needs no second backup.
           const result = await runMigrations({
             adminUrl: restoredUrl,
@@ -435,7 +437,9 @@ async function restoreCommand(
           });
           applied = result.applied;
           if (currentKey !== null) {
-            await withDatabase(restoredUrl, (client) => saveBackupKey(client, currentKey));
+            await withDatabase(roleUrl(restoredUrl, "migrator", passwords.migrator), (client) =>
+              saveBackupKey(client, currentKey),
+            );
           }
         },
         commit: async () => {
