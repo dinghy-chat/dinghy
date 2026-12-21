@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Upgrading
+
+- The server no longer starts when `DATABASE_URL` or `WORKER_DATABASE_URL` names a superuser, a role with BYPASSRLS or the role that owns the tables. The install files use the right roles already. With a database of your own, use the `dinghy_app` and `dinghy_worker` roles that `chat migrate` creates.
+
 ### Changed
 
 - A visitor can send up to 10 images or files a minute and 100 MB a day. One address can send 500 MB a day, and one workspace's visitors 5 GB a day. An email's attachments count too.
@@ -37,6 +41,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - A workspace whose webhook receivers or linked pages are slow no longer takes every slot from the others.
 - `chat import` reads a large file faster, and refuses one past its size limits.
 - An address that keeps sending unknown API keys gets a 429 for a minute, before the database is asked.
+- Webhooks and link previews refuse four more ranges of IPv6 addresses that can lead to a private network.
+- On Dinghy Cloud, a subscription whose payments are paused in Stripe counts as unpaid.
 - On Dinghy Cloud, the app loads PostHog from Dinghy's own server and takes no script from another host. Session replays no longer show the workspace's and the operator's name or picture in the sidebar and the tab's title.
 - A campaign's page address with many `*` can no longer slow a visitor's browser.
 - `chat restore` and the other `chat` commands read a workspace's tables as the role that owns them, never as the Postgres administrator.

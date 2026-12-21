@@ -96,9 +96,14 @@ for (const [network, prefix] of [
   PRIVATE_RANGES.addSubnet(network, prefix, "ipv4");
 }
 for (const [network, prefix] of [
-  ["::", 127],
+  // With the old IPv4-compatible form, such as ::10.0.0.1.
+  ["::", 96],
   ["64:ff9b::", 96],
+  ["64:ff9b:1::", 48],
   ["100::", 64],
+  // Teredo and 6to4 hold an IPv4 address that a relay would reach.
+  ["2001::", 32],
+  ["2002::", 16],
   ["2001:db8::", 32],
   ["fc00::", 7],
   ["fe80::", 10],

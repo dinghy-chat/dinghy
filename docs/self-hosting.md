@@ -261,7 +261,7 @@ Then set `TRUSTED_PROXY_HOPS` to the number of proxies that add to `X-Forwarded-
 | One proxy of your own, such as nginx | 1, which is the default when `CHAT_DOMAIN` is set |
 | Cloudflare's proxy, then your own proxy | 2 |
 
-Too low, and all visitors share one address, so one abuser limits everyone. Too high, and a visitor can choose their own address.
+Too low, and all visitors share one address, so one abuser limits everyone. Too high, and a visitor can choose their own address. With 2, let your server accept web traffic only from the CDN, such as with a firewall rule for [Cloudflare's addresses](https://www.cloudflare.com/ips/). Anyone who reaches your server directly could otherwise choose their address too.
 
 To run on Coolify or Dokploy, read [Coolify and Dokploy](deploy-coolify-dokploy.md).
 
