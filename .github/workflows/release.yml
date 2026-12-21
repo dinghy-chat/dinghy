@@ -5,7 +5,8 @@ name: Release
 # request is the release. See RELEASING.md.
 #
 # Both jobs use the dinghy-chat-release GitHub App's token: a tag or a pull request made with the
-# workflow's own GITHUB_TOKEN starts no other workflow.
+# workflow's own GITHUB_TOKEN starts no other workflow. The app's key is a secret of the release
+# environment, which only main and the version tags may use, so a workflow on a branch cannot read it.
 on:
   push:
     branches: [main]
@@ -17,6 +18,7 @@ permissions:
 jobs:
   tag:
     runs-on: ${{ vars.RUNNER_PR || 'ubuntu-24.04' }}
+    environment: release
     timeout-minutes: 5
     steps:
       - id: app
@@ -50,6 +52,7 @@ jobs:
   pull-request:
     needs: tag
     runs-on: ${{ vars.RUNNER_PR || 'ubuntu-24.04' }}
+    environment: release
     timeout-minutes: 5
     # A burst of merges rebuilds the pull request once, from the newest main.
     concurrency:

@@ -104,11 +104,13 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --verify-tag --title "Dinghy $version" --notes-file notes.md
 
   # Starts the Deploy workflow of the private dinghy-internal repository, which puts the release on
-  # Dinghy Cloud. It needs the dinghy-chat-release GitHub App, which a fork does not have.
+  # Dinghy Cloud. It needs the dinghy-chat-release GitHub App, which a fork does not have. The app's
+  # key is a secret of the release environment, which only main and the version tags may use.
   deploy-cloud:
     needs: publish
     if: github.repository == 'dinghy-chat/dinghy'
     runs-on: ${{ vars.RUNNER_PR || 'ubuntu-24.04' }}
+    environment: release
     timeout-minutes: 5
     steps:
       - id: app
