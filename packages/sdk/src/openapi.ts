@@ -3494,7 +3494,7 @@ export interface paths {
             name?: string;
             /** Format: email */
             email?: string;
-            /** @description Merged key by key into the contact's attributes. A null value removes the key. */
+            /** @description Merged key by key into the contact's attributes. A null value removes the key. A contact holds up to 200 attributes and 16 KB of JSON, and a write past that answers `attributes_full`. */
             attributes?: {
               [key: string]: unknown;
             };
@@ -7727,6 +7727,7 @@ export interface components {
         code:
           | "already_active"
           | "already_member"
+          | "attributes_full"
           | "bad_endpoint"
           | "bad_origin"
           | "bad_signature"
@@ -8660,6 +8661,7 @@ export interface components {
           | "file_unavailable"
           | "file_not_allowed"
           | "storage_full"
+          | "too_many_files"
           | "hidden_by_tool";
       }[];
       /** @description Why it failed: `workspace_closed`, `key_unreadable`, `write_failed`, or the tool's own message. */
@@ -8804,7 +8806,7 @@ export interface components {
           name?: string;
           /** Format: email */
           email?: string;
-          /** @description Merged key by key into the contact's attributes. A null value removes the key. */
+          /** @description Merged key by key into the contact's attributes. A null value removes the key. A contact holds up to 200 attributes and 16 KB of JSON, and a write past that answers `attributes_full`. */
           attributes?: {
             [key: string]: unknown;
           };

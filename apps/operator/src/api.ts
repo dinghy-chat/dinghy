@@ -977,9 +977,12 @@ export const authorizeNativeSignIn = (request: {
   redirectUri: string;
   state: string;
 }) => post<{ redirectTo: string }>("/v1/auth/native/authorize", request);
-/** Uses a join link's token: joins the workspace and signs in. */
+/**
+ * Uses a join link's token: joins the workspace and signs in. `workspaceId` is null for an account
+ * with two-step sign-in, which joins after its check.
+ */
 export const redeemJoinLink = (token: string) =>
-  post<{ workspaceId: string }>("/v1/invites/open", { token });
+  post<{ workspaceId: string | null }>("/v1/invites/open", { token });
 export const signOut = () => post<unknown>("/v1/auth/sign-out", {});
 export const updateName = (name: string) => post<unknown>("/v1/auth/update-user", { name });
 export const getMe = () => call<Me>("/v1/operator/me");

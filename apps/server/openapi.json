@@ -41,6 +41,7 @@
                 "enum": [
                   "already_active",
                   "already_member",
+                  "attributes_full",
                   "bad_endpoint",
                   "bad_origin",
                   "bad_signature",
@@ -2826,6 +2827,7 @@
                     "file_unavailable",
                     "file_not_allowed",
                     "storage_full",
+                    "too_many_files",
                     "hidden_by_tool"
                   ]
                 }
@@ -3220,7 +3222,7 @@
               "attributes": {
                 "type": "object",
                 "additionalProperties": {},
-                "description": "Merged key by key into the contact's attributes. A null value removes the key."
+                "description": "Merged key by key into the contact's attributes. A null value removes the key. A contact holds up to 200 attributes and 16 KB of JSON, and a write past that answers `attributes_full`."
               },
               "userId": {
                 "type": "string",
@@ -19022,7 +19024,7 @@
                   "attributes": {
                     "type": "object",
                     "additionalProperties": {},
-                    "description": "Merged key by key into the contact's attributes. A null value removes the key."
+                    "description": "Merged key by key into the contact's attributes. A null value removes the key. A contact holds up to 200 attributes and 16 KB of JSON, and a write past that answers `attributes_full`."
                   }
                 }
               }
@@ -28112,7 +28114,7 @@
     },
     "/v1/invites/open": {
       "post": {
-        "summary": "Use a join link's token, from the button on the page the link opens: join with the account, and sign in",
+        "summary": "Use a join link's token, from the button on the page the link opens: join with the account, and sign in. An account with two-step sign-in only signs in, and accepts the invite after the check",
         "requestBody": {
           "required": true,
           "content": {
@@ -28132,14 +28134,14 @@
         },
         "responses": {
           "200": {
-            "description": "Signed in, with the session cookie set. Open the workspace",
+            "description": "Signed in, with the session cookie set. Open the workspace. Null means the account did not join yet, because it has two-step sign-in: pass the check, then accept the invite",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
                     "workspaceId": {
-                      "type": "string",
+                      "type": ["string", "null"],
                       "format": "uuid"
                     }
                   },
