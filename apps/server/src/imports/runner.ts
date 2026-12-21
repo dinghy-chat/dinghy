@@ -16,7 +16,13 @@ import { MINUTE_MS } from "../time.ts";
 import { imageFormat, MAX_BYTES, MAX_FILE_BYTES, processImage } from "../uploads.ts";
 import { sourceHttp, type Transport } from "./http.ts";
 import { openCredential } from "./secret.ts";
-import { type Imported, RetryLater, SourceError, type SourcePage } from "./source.ts";
+import {
+  type Imported,
+  type ImportedFileRef,
+  RetryLater,
+  SourceError,
+  type SourcePage,
+} from "./source.ts";
 import { sourceOf } from "./sources.ts";
 import type { ImportCounts, ImportCursor, Skipped, SourceCursor } from "./types.ts";
 import { type JobScope, knownFiles, type StagedFile, skippedEntry, writePage } from "./writer.ts";
@@ -25,8 +31,8 @@ import { type JobScope, knownFiles, type StagedFile, skippedEntry, writePage } f
 const CLAIM_MS = 10 * MINUTE_MS;
 /** What one page may bring, so one job cannot hold the loop that every workspace's imports share. */
 const FILES_PER_MESSAGE_MAX = 50;
-/** The files of one message that a page looks at. More than any tool's message holds. */
-const FILES_PER_MESSAGE_READ_MAX = 500;
+/** How many of one message's files a lookup asks about at once. */
+const FILES_PER_LOOKUP = 200;
 const FILES_PER_PAGE_MAX = 200;
 const FILE_BYTES_PER_PAGE_MAX = 200 * 1024 * 1024;
 /** Well under CLAIM_MS, as a download that started just before it still has to end. */
@@ -274,27 +280,38 @@ async function stageFiles(
       item.kind === "message" && item.files.length > 0,
   );
   if (store === undefined || messages.length === 0) return [];
-  const read = messages.map((message) => ({
-    messageSourceId: message.sourceId,
-    files: message.files.slice(0, FILES_PER_MESSAGE_READ_MAX),
-  }));
-  const known = await withWorkspace(runner.db, job.workspaceId, (tx) =>
-    knownFiles(
-      tx,
-      job,
-      read.flatMap(({ files }) => files.map((ref) => ref.sourceId)),
-    ),
-  );
+  const lookup = (files: ImportedFileRef[]) =>
+    withWorkspace(runner.db, job.workspaceId, (tx) =>
+      knownFiles(
+        tx,
+        job,
+        files.map((ref) => ref.sourceId),
+      ),
+    );
+  const known = await lookup(messages.flatMap(({ files }) => files.slice(0, FILES_PER_LOOKUP)));
   const skipped: Skipped[] = [];
-  const refs = read.flatMap(({ messageSourceId, files }) => {
+  const refs: { ref: ImportedFileRef; messageSourceId: string }[] = [];
+  for (const { files, sourceId: messageSourceId } of messages) {
     // The limit counts only the files that are not in yet, so Import again brings the next ones.
-    const missing = files.filter((ref) => !known.has(ref.sourceId));
+    let missing = files.slice(0, FILES_PER_LOOKUP).filter((ref) => !known.has(ref.sourceId));
+    const wanted = FILES_PER_MESSAGE_MAX + SKIPPED_MAX - skipped.length;
+    // A longer list is read on only while most of it is in already, which earlier imports brought.
+    // So a list of any length costs one lookup, plus one for each FILES_PER_LOOKUP files in.
+    for (
+      let at = FILES_PER_LOOKUP;
+      missing.length < wanted && at < files.length;
+      at += FILES_PER_LOOKUP
+    ) {
+      const more = files.slice(at, at + FILES_PER_LOOKUP);
+      const alsoKnown = await lookup(more);
+      missing = missing.concat(more.filter((ref) => !alsoKnown.has(ref.sourceId)));
+    }
     for (const ref of missing.slice(FILES_PER_MESSAGE_MAX)) {
       if (skipped.length === SKIPPED_MAX) break;
       skipped.push(skippedEntry(ref.name, "too_many_files"));
     }
-    return missing.slice(0, FILES_PER_MESSAGE_MAX).map((ref) => ({ ref, messageSourceId }));
-  });
+    for (const ref of missing.slice(0, FILES_PER_MESSAGE_MAX)) refs.push({ ref, messageSourceId });
+  }
   const deadline = Date.now() + PAGE_FILES_MS;
   let tried = 0;
   let storedBytes = 0;

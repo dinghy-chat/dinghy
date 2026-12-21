@@ -1,6 +1,12 @@
 import { Worker } from "node:worker_threads";
 import { MINUTE_MS } from "../time.ts";
-import { type ImportSource, type Preview, SourceError, type SourcePage } from "./source.ts";
+import {
+  type ImportSource,
+  type Preview,
+  RetryLater,
+  SourceError,
+  type SourcePage,
+} from "./source.ts";
 import { TawkCredential } from "./tawkto-export.ts";
 import type { ImportKind, SourceCursor } from "./types.ts";
 import { tooMuch } from "./zip.ts";
@@ -13,6 +19,8 @@ const WORKER_TIMEOUT_MS = MINUTE_MS;
  * many files takes longer, and its next page reads the export again, once.
  */
 const HOLD_MS = MINUTE_MS;
+/** When a page asks again after it found another import's export in the thread. */
+const BUSY_RETRY_MS = 30_000;
 
 export type ExportQuestion =
   | { kind: "check" }
@@ -49,13 +57,19 @@ function ask(worker: Worker, question: ExportQuestion): Promise<ExportAnswer> {
 
 /**
  * Asks the thread that holds this export, or starts it. One export at a time in this process,
- * because each can take WORKER_HEAP_MB: another import's export takes the place of this one.
+ * because each can take WORKER_HEAP_MB. A page of another import waits for the thread, or two
+ * imports would each read their export again for every page. A check is a person waiting, so it
+ * takes the thread, and the import that held it reads its export once more.
  */
 async function answerFrom(
   credential: TawkCredential,
   question: ExportQuestion,
 ): Promise<ExportAnswer> {
-  if (reader?.exports !== credential.exports) {
+  const starts = reader?.exports !== credential.exports;
+  if (starts) {
+    if (reader !== null && question.kind === "page") {
+      throw new RetryLater(new Date(Date.now() + BUSY_RETRY_MS));
+    }
     closeReader();
     const worker = new Worker(new URL("./tawkto-worker.ts", import.meta.url), {
       workerData: credential,
@@ -71,12 +85,14 @@ async function answerFrom(
     reader = { exports: credential.exports, worker };
   }
   const held = reader;
+  if (held === null) throw new Error("The export has no reader");
   clearTimeout(held.idle);
   try {
     const answer = await ask(held.worker, question);
-    // After the last page or a refusal, no question follows.
-    if ("refused" in answer || ("page" in answer && answer.page.next === null)) closeReader();
-    else held.idle = setTimeout(closeReader, HOLD_MS).unref();
+    // An import with pages left asks again. A check leaves an import's thread as it found it.
+    const asksAgain = "page" in answer ? answer.page.next !== null : "preview" in answer && !starts;
+    if (asksAgain) held.idle = setTimeout(closeReader, HOLD_MS).unref();
+    else closeReader();
     return answer;
   } catch (error) {
     closeReader();

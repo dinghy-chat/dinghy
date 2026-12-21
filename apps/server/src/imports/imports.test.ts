@@ -534,6 +534,25 @@ describe("an import from Crisp", () => {
     expect((await rowsOf(space.id)).files).toBe(60);
   });
 
+  test("Import again brings the files far down a long list, 50 at a time", async () => {
+    const { space, start, job } = await team();
+    const [exports, urls] = tawkExport(260);
+    for (const url of urls) routes.set(url, { bytes: PDF });
+    for (let run = 0; run < 5; run += 1) {
+      await start(tawkBody(exports));
+      await runAll();
+    }
+    expect((await rowsOf(space.id)).files).toBe(250);
+    const last = await start(tawkBody(exports));
+    await runAll();
+    expect(await job(last.id)).toMatchObject({
+      status: "done",
+      counts: { files: 10 },
+      skipped: [],
+    });
+    expect((await rowsOf(space.id)).files).toBe(260);
+  }, 60_000);
+
   test("a cancel stops the downloads that are left on the page", async () => {
     const { start, job, call } = await team();
     const [exports, urls] = tawkExport(5);

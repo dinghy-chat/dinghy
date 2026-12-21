@@ -1,7 +1,7 @@
 import { deflateRawSync } from "node:zlib";
 import { describe, expect, test } from "vitest";
 import { createImportHttp } from "./http.ts";
-import { type Imported, PAGE_MESSAGES_MAX, SourceError } from "./source.ts";
+import { type Imported, PAGE_MESSAGES_MAX, RetryLater, SourceError } from "./source.ts";
 import { tawktoSource } from "./tawkto.ts";
 import type { ImportKind, SourceCursor } from "./types.ts";
 import { unzip } from "./zip.ts";
@@ -304,6 +304,38 @@ describe("tawk.to", () => {
     process.off("worker", count);
     expect(pages).toHaveLength(3);
     expect(readers).toBe(1);
+  });
+
+  test("a second import waits for the first one's export, so neither reads its own again", async () => {
+    const long = (id: string) =>
+      exportsOf(
+        zipOf({
+          "a.json": JSON.stringify([
+            chat(id, {
+              messages: Array.from({ length: 250 }, (_, index) =>
+                message({ msg: `Line ${index}` }),
+              ),
+            }),
+          ]),
+        }),
+      );
+    const [first, second] = [long("chat-first"), long("chat-second")];
+    const page = (credential: { exports: string }, cursor: SourceCursor | null) =>
+      tawktoSource.page({ cursor, credential, bring: new Set(["conversations"]), http });
+    let readers = 0;
+    const count = () => {
+      readers += 1;
+    };
+    process.on("worker", count);
+    let { next } = await page(first, null);
+    await expect(page(second, null)).rejects.toBeInstanceOf(RetryLater);
+    // A check does not wait, and the first import carries on after it.
+    await tawktoSource.check(second, http);
+    while (next !== null) ({ next } = await page(first, next));
+    expect(await drain(second, ["conversations"])).toHaveLength(3);
+    process.off("worker", count);
+    // The first import's, the check's, the first import's again, and the second import's.
+    expect(readers).toBe(4);
   });
 
   test("pages contacts 100 chats at a time and reads only what was asked", async () => {

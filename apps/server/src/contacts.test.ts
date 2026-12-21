@@ -642,6 +642,8 @@ describe("upsertContact", () => {
     expect(Object.keys(row?.fieldTimes ?? {})).toHaveLength(102);
     // An older write cannot bring back an attribute removed lately, nor one whose own time is gone.
     await write({ k148: "old" }, 1000);
+    // k10 went at 1011. One write is older than that, and one is older only than the shared time.
+    await write({ k10: "older" }, 1009);
     await write({ k10: "old" }, 1040);
     const [after] = await owner.select().from(visitor).where(eq(visitor.userId, userId));
     expect(after?.attributes).toEqual({ k149: 1 });
