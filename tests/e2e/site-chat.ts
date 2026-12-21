@@ -28,6 +28,8 @@ export function siteChatTests(site: string) {
     await invitation.press("Enter");
     await page.keyboard.press("Tab");
     await expect(features.getByRole("link", { name: "Get it on Google Play" })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(features.getByRole("link", { name: "Download on the App Store" })).toBeFocused();
     bundle.resolve();
     const message = page.getByRole("textbox", { name: "Your message" });
     await expect(message).toBeVisible();

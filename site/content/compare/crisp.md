@@ -3,7 +3,7 @@ title: Crisp alternative with flat pricing: Dinghy vs Crisp
 nav: Dinghy vs Crisp
 description: Crisp has a free plan and a $45 Mini plan. Dinghy is open source and free to self-host, and Dinghy Cloud is $9 a month for up to 5 people.
 date: 2026-11-08
-updated: 2026-12-12
+updated: 2026-12-21
 priceChecked: 2026-11-24
 order: 3
 card: Both priced per workspace. Crisp Mini is $45, Dinghy Cloud from $9
@@ -44,7 +44,7 @@ Crisp prices are from [Crisp’s pricing page](https://crisp.chat/en/pricing/). 
 
 ## What Dinghy does differently
 
-You can answer on your phone with the [Dinghy Android app](https://play.google.com/store/apps/details?id=chat.dinghy.operator) or install the web app with push alerts.
+Answer chats with the [iPhone app](https://apps.apple.com/app/id6836451908), the [Android app](https://play.google.com/store/apps/details?id=chat.dinghy.operator) or the [web app with push alerts](/docs/operator-guide#phone-notifications).
 
 On Crisp Free, visitors can't send a screenshot or a file, and webhooks start at Essentials. Dinghy includes both, on the cloud and on your own server.
 

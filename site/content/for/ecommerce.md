@@ -3,7 +3,7 @@ title: Live chat for small online stores | Dinghy
 nav: Online stores
 description: Live chat for small Shopify and WooCommerce stores. Answer pre-sale questions from your phone, send photos both ways, and pay from $9 a month.
 date: 2026-11-09
-updated: 2026-12-12
+updated: 2026-12-21
 order: 2
 card: Answer a product question with a photo and follow up by email.
 ---
@@ -16,7 +16,7 @@ card: Answer a product question with a photo and follow up by email.
 
 ## Answer before they leave
 
-[Set up phone alerts](/docs/operator-guide#phone-notifications) on Android or in the web app. Send a test message from a product page. Tap the alert and check that it opens the right conversation.
+[Set up phone alerts](/docs/operator-guide#phone-notifications) in the [iPhone app](https://apps.apple.com/app/id6836451908), the [Android app](https://play.google.com/store/apps/details?id=chat.dinghy.operator) or the web app. Send a test message from a product page. Tap the alert and check that it opens the right conversation.
 
 Phones sometimes delay or drop notifications, so don't rely on them alone. If a customer leaves before you answer, they can leave an email, and your reply goes to their inbox. They answer from their mail app and it comes back into the same conversation. On Dinghy Cloud, it's already set up. Self-hosted, you need a mail server, plus an inbound address for [replies by email](/docs/self-hosting#replies-by-email). The [operator guide](/docs/operator-guide#get-alerts) has the details.
 

@@ -121,15 +121,6 @@
   width: auto;
 }
 
-/* The App Store badge is a button until Apple approves the app. A click says it is coming. */
-.store-soon {
-  position: relative;
-  padding: 0;
-  border: 0;
-  background: none;
-  cursor: pointer;
-}
-
 .tile-blue {
   background: var(--tile-blue);
 }

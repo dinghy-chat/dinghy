@@ -131,8 +131,7 @@
 
 /* One bubble for a copy, and another when the browser refused it. */
 .hero-agent-copy.is-done .tip:not(.tip-selected),
-.hero-agent-copy.is-selected .tip-selected,
-.store-soon.is-done .tip {
+.hero-agent-copy.is-selected .tip-selected {
   opacity: 1;
   transform: translate(-50%, 0);
 }

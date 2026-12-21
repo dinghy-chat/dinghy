@@ -6,6 +6,7 @@ Install the chat on a website, reply to your first visitor or run Dinghy on your
 
 - [Add the chat to your site](add-to-your-site.md#add-the-tag). Copy the tag from **Settings > Install**, or [pick a guide for your platform](https://dinghy.chat/guides/).
 - [Answer your first chat](operator-guide.md#answer-a-chat). Send a test message as a visitor and reply from the inbox.
+- [Set up Dinghy Chat on iPhone or Android](operator-guide.md#phone-notifications). Download the app, sign in and test alerts.
 - [Run the server](self-hosting.md#what-you-need). Check the requirements, then choose the installer or the manual steps.
 
 If something goes wrong, [find the symptom](troubleshooting.md) or [contact Support](https://dinghy.chat/support).
