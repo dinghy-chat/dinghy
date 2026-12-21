@@ -27,6 +27,7 @@ import {
 } from "../../apps/server/src/db/schema.ts";
 import { type Database, withWorkspace } from "../../apps/server/src/db/tenant.ts";
 import { appendMessage } from "../../apps/server/src/messages.ts";
+import { createRateLimit } from "../../apps/server/src/rate-limit.ts";
 import { localStore, type ObjectStore } from "../../apps/server/src/storage.ts";
 import { exportArchive, importArchive } from "../../apps/server/src/transfer.ts";
 import { createUploads } from "../../apps/server/src/uploads.ts";
@@ -679,6 +680,37 @@ describe("copies between the two sides", () => {
     );
   });
 
+  test("past the limits a reply still goes, without its copy or without the copy's file", async () => {
+    const acme = await signUp(early);
+    const { customerConversationId, founderConversationId } = await linkOf(acme.workspaceId);
+    const copies = async () => (await messagesIn(dinghy.id, founderConversationId)).length;
+    const before = await copies();
+    // 60 copies a minute become 3.
+    const limited = createApp({
+      ...shared,
+      limitScale: 0.05,
+      cloud: { signup: "early", welcome: settings },
+    });
+    // A day's bytes are spent, so an image goes and its copy does not. It counts as a copy.
+    await createRateLimit(valkey, logger).hit(
+      "welcome-copy-bytes",
+      customerConversationId,
+      Number.MAX_SAFE_INTEGER,
+      60,
+      100 * 1024 * 1024,
+    );
+    expect(
+      (await replyImage(limited, acme.cookie, acme.workspaceId, customerConversationId)).status,
+    ).toBe(201);
+    expect(await copies()).toBe(before);
+    for (const body of ["One", "Two", "Three"]) {
+      expect(
+        (await reply(limited, acme.cookie, acme.workspaceId, customerConversationId, body)).status,
+      ).toBe(201);
+    }
+    expect(await copies()).toBe(before + 2);
+  });
+
   test("a closed chat reopens with the copy", async () => {
     const acme = await signUp(early);
     const link = await linkOf(acme.workspaceId);
@@ -935,6 +967,7 @@ describe("when the new workspace stops taking messages", () => {
       (async function* () {
         yield archive;
       })(),
+      { linkMembers: true },
     );
     const chats = await owner
       .select({ welcome: conversation.welcome })

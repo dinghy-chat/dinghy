@@ -196,6 +196,18 @@ function boundedMailer(mailer: Mailer, stopping: AbortSignal, timeoutMs: number)
   };
 }
 
+/**
+ * How many rows to claim for `free` slots, and the workspace to leave out. The last slot is claimed
+ * apart, so one workspace, whose receivers may all be slow, cannot hold every slot.
+ */
+function fairClaim(free: number, inFlight: Map<Promise<void>, string>) {
+  const active = free === 1 ? new Set(inFlight.values()) : null;
+  return {
+    limit: Math.max(1, free - 1),
+    skip: active?.size === 1 ? active.values().next().value : undefined,
+  };
+}
+
 export function startWorker({
   db,
   appDb,
@@ -341,10 +353,7 @@ export function startWorker({
   const startDeliveries = async () => {
     const free = IN_FLIGHT - inFlight.size;
     if (free <= 0) return false;
-    // Claim the last slot separately so a single workspace cannot take all of them.
-    const active = free === 1 ? new Set(inFlight.values()) : null;
-    const skip = active?.size === 1 ? active.values().next().value : undefined;
-    const limit = Math.max(1, free - 1);
+    const { limit, skip } = fairClaim(free, inFlight);
     const rows = await claimDeliveries(db, limit, CLAIM_MS, skip);
     for (const row of rows) {
       const job: Promise<void> = deliver(row)
@@ -396,11 +405,12 @@ export function startWorker({
   };
 
   // Webhooks get their own slots, so a slow receiver never holds an alert back.
-  const hooksInFlight = new Set<Promise<void>>();
+  const hooksInFlight = new Map<Promise<void>, string>();
   const startWebhooks = async () => {
     const free = IN_FLIGHT - hooksInFlight.size;
     if (free <= 0) return false;
-    const rows = await claimWebhookDeliveries(db, free, CLAIM_MS);
+    const { limit, skip } = fairClaim(free, hooksInFlight);
+    const rows = await claimWebhookDeliveries(db, limit, CLAIM_MS, skip);
     for (const row of rows) {
       const work =
         row.attempts > WEBHOOK_MAX_ATTEMPTS
@@ -414,12 +424,12 @@ export function startWorker({
       const job: Promise<void> = work
         .catch((err) => logger.error({ err, deliveryId: row.id }, "webhook could not finish"))
         .finally(() => {
-          if (hooksInFlight.size === IN_FLIGHT) hooksIdle.wake();
+          if (hooksInFlight.size >= IN_FLIGHT - 1) hooksIdle.wake();
           hooksInFlight.delete(job);
         });
-      hooksInFlight.add(job);
+      hooksInFlight.set(job, row.workspaceId);
     }
-    return rows.length === free;
+    return rows.length === limit;
   };
 
   // Its Shipmail calls can take minutes, so the sweep goes beside the pass and never holds it.

@@ -157,11 +157,18 @@ describe("who may set up", () => {
     expect(destructive.map((one) => one.name).sort()).toEqual([
       "cancel_outbound_message",
       "close_conversation",
+      "create_webhook",
       "delete_campaign",
       "delete_test_visitors",
       "delete_webhook",
       "end_campaign",
       "remove_allowed_site",
+      "resume_campaign",
+      "send_campaign",
+      "send_outbound_message",
+      "update_appearance",
+      "upsert_campaign",
+      "upsert_contact",
     ]);
     const chatTools = await list(chatKey);
     const chatNames = chatTools.map((one) => one.name);
@@ -342,7 +349,7 @@ describe("verify_install", () => {
     const state = await check();
     expect(state.refused.map((one) => one.origin)).toEqual([elsewhere]);
     expect(state.nextStep).toBe(
-      `The widget was refused on ${elsewhere}. If that site is yours, add it to the allowed sites.`,
+      `A page at ${elsewhere} tried to load the widget. Add it to the allowed sites only if that site is yours.`,
     );
     await callTool(app, setupKey, "add_allowed_site", { origin: elsewhere });
     expect((await check()).refused).toEqual([]);
@@ -354,7 +361,7 @@ describe("verify_install", () => {
       "Add the site's origin, such as https://www.example.com, to the allowed sites.",
     );
     expect(nextStep({ ...empty, refused: [{ origin: "https://a.example" }] })).toBe(
-      "Add https://a.example to the allowed sites: the widget tried to load there and was refused.",
+      "A page at https://a.example tried to load the widget. If that site is yours, add it to the allowed sites. If not, add your own site's origin.",
     );
   });
 });

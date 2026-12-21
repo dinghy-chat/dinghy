@@ -70,7 +70,7 @@ import {
 import { type Limits, STREAM_LIMIT, STREAM_RETRY_SECONDS } from "./limits.ts";
 import { LinkSchema, linkView } from "./link-preview.ts";
 import { type Live, OPERATORS, wakeConversation } from "./live.ts";
-import type { LiveVisitors } from "./live-visitors.ts";
+import { LIVE_TTL_MS, type LiveVisitors } from "./live-visitors.ts";
 import {
   CURSOR_PATTERN,
   type Cursor,
@@ -97,10 +97,10 @@ import { readInConversation, type WidgetOutbound } from "./outbound-delivery.ts"
 import { ButtonIndex, ButtonSchema, ChosenButtonSchema } from "./outbound-schemas.ts";
 import type { VisitorPresence } from "./presence.ts";
 import type { ImageUrls } from "./public-images.ts";
-import { type RateLimit, type Slots, tooManyRequests } from "./rate-limit.ts";
+import { limitByIp, type RateLimit, type Slots, tooManyRequests } from "./rate-limit.ts";
 import type { SiteSignals } from "./setup.ts";
 import { CLOSE_REASONS_TEXT, openLiveStream, type StreamOptions, streamLeaseMs } from "./stream.ts";
-import { canonicalTimeZone, isTimeZone } from "./time.ts";
+import { canonicalTimeZone, isTimeZone, MINUTE_SECONDS } from "./time.ts";
 import { AttachmentSchema, attachmentView, refuseUpload, type Uploads } from "./uploads.ts";
 import { mergeBrowserVisitor } from "./visitor-merge.ts";
 import { spendVisitorUpload } from "./visitor-uploads.ts";
@@ -1146,6 +1146,11 @@ async function typingConversation(
   return row?.id ?? null;
 }
 
+/** Requests a minute from one address to every workspace's widget, refused ones included. */
+const REQUESTS_PER_ADDRESS = 3000;
+/** Tabs that one address shows in a workspace's live view: a large office, and far under its cap. */
+const LIVE_TABS_PER_ADDRESS = 200;
+
 // name, largest count and window in seconds. Each is per workspace and client address, so a busy
 // office shares one count and another site's visitors never share it.
 function limitFor(method: string, path: string): [string, number, number] {
@@ -1404,6 +1409,11 @@ export function registerWidgetRoutes(
     return withWorkspace(db, found.id, (tx) => authenticate(tx, found, checked));
   };
 
+  // Before the access check, which reads the workspace, so refused requests stay bounded too.
+  app.use(
+    "/v1/widget/:key/*",
+    limitByIp(rateLimit, "widget-address", REQUESTS_PER_ADDRESS, MINUTE_SECONDS),
+  );
   app.use("/v1/widget/:key/*", widgetAccess(db, ownOrigin, sites));
   // After the access check, so a refusal here also carries the CORS headers the browser needs.
   app.use("/v1/widget/:key/*", async (c, next) => {
@@ -1873,19 +1883,28 @@ export function registerWidgetRoutes(
       }
       return { conversationId: open, pages: await pageCampaigns(tx, found.id, known) };
     });
-    await liveVisitors.beat(found.id, {
+    const address = hashIp(ipSecret, found.id, c.get("clientIp"));
+    const place = await slots.take(
+      `dinghy:live-tabs:${address}`,
+      LIVE_TABS_PER_ADDRESS,
+      LIVE_TTL_MS,
       tab,
-      page: path,
-      title: pageTitle(title),
-      referrer: referrerOrigin(referrer, path),
-      // Only a tab's first beat sends the referrer, "" for none.
-      arrival: referrer === undefined ? null : isEntrance(referrer, path) ? "entrance" : "inside",
-      country,
-      timeZone: zone,
-      device: deviceLine(c.req.header("user-agent")),
-      visitorId: visitorId ?? null,
-      conversationId,
-    });
+    );
+    if (place !== null) {
+      await liveVisitors.beat(found.id, {
+        tab,
+        page: path,
+        title: pageTitle(title),
+        referrer: referrerOrigin(referrer, path),
+        // Only a tab's first beat sends the referrer, "" for none.
+        arrival: referrer === undefined ? null : isEntrance(referrer, path) ? "entrance" : "inside",
+        country,
+        timeZone: zone,
+        device: deviceLine(c.req.header("user-agent")),
+        visitorId: visitorId ?? null,
+        conversationId,
+      });
+    }
     if (known === null) return c.json({ ...nothing, pages }, 200);
     return c.json(
       { ok: true as const, waiting: await outbound.shownCount(found.id, known), pages },

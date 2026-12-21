@@ -12007,7 +12007,7 @@
           }
         ],
         "summary": "Preview a link for a reply: the page's title and a thumbnail",
-        "description": "The server fetches the page. `preview` is null when the page has no title or cannot be read. Past 30 previews a minute in the workspace, or 4 fetches at once on the server, it answers 429 or 503: ask again later. Send `token` and `image.data` back with the reply as `linkPreview` to show the card under it.",
+        "description": "The server fetches the page. `preview` is null when the page has no title or cannot be read. Past 30 previews a minute in the workspace, or at 2 fetches at once for the workspace or 4 on the server, it answers 429 or 503: ask again later. Send `token` and `image.data` back with the reply as `linkPreview` to show the card under it.",
         "parameters": [
           {
             "schema": {

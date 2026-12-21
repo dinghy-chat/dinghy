@@ -55,7 +55,7 @@ const PREFIX = "/v1/operator/workspaces/{workspaceId}";
 /** Requests a minute for one API key, across every instance, the operator API and MCP together. */
 export const KEY_REQUESTS_PER_MINUTE = 300;
 /** Requests a minute from one address with a token that is no valid key. */
-export const KEY_FAILURES_PER_MINUTE = 120;
+const KEY_FAILURES_PER_MINUTE = 120;
 const KEY_RATE_WINDOW_SECONDS = MINUTE_SECONDS;
 /** A key's last use is noted to the minute, so a busy key does not write on every request. */
 const LAST_USED_STEP_MS = MINUTE_MS;

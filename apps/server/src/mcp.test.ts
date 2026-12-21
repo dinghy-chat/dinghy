@@ -801,26 +801,6 @@ describe("prompts, and a Full access key", () => {
     expect(names.at(-1)).toBe("delete_campaign");
   });
 
-  test("a client asks first before a tool that ends, replaces, sends out or writes to visitors", async () => {
-    const { result } = await asSetup("tools/list");
-    const tools = result?.tools as { name: string; annotations: { destructiveHint: boolean } }[];
-    const hint = new Map(tools.map((one) => [one.name, one.annotations.destructiveHint]));
-    for (const name of [
-      "create_webhook",
-      "update_appearance",
-      "upsert_campaign",
-      "resume_campaign",
-      "send_campaign",
-      "upsert_contact",
-      "send_outbound_message",
-      "delete_campaign",
-    ]) {
-      expect([name, hint.get(name)]).toEqual([name, true]);
-    }
-    expect(hint.get("pause_campaign")).toBe(false);
-    expect(hint.get("reply")).toBe(false);
-  });
-
   test("the conversation lists warn that a visitor wrote their text", async () => {
     const { result } = await rpc("tools/list");
     const tools = result?.tools as { name: string; description: string }[];

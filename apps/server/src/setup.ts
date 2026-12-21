@@ -102,7 +102,7 @@ export function nextStep(state: {
   if (allowedOrigins.length === 0) {
     return firstRefused === undefined
       ? "Add the site's origin, such as https://www.example.com, to the allowed sites."
-      : `Add ${firstRefused} to the allowed sites: the widget tried to load there and was refused.`;
+      : `A page at ${firstRefused} tried to load the widget. If that site is yours, add it to the allowed sites. If not, add your own site's origin.`;
   }
   const loaded = sites.find(
     (site) =>
@@ -112,7 +112,7 @@ export function nextStep(state: {
     return `Installed: the widget loaded from ${loaded.origin} at ${loaded.lastSeenAt}.`;
   }
   if (origin === undefined && firstRefused !== undefined) {
-    return `The widget was refused on ${firstRefused}. If that site is yours, add it to the allowed sites.`;
+    return `A page at ${firstRefused} tried to load the widget. Add it to the allowed sites only if that site is yours.`;
   }
   return `Deploy the snippet and open ${origin ?? "the site"} once in a browser, then check again.`;
 }

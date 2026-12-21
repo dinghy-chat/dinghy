@@ -169,7 +169,9 @@ export function createCloud(
     limits,
     contact: CLOUD_CONTACT,
     copyReply:
-      welcome === undefined ? undefined : createCopyReply({ db, limits, live, logger, store }),
+      welcome === undefined
+        ? undefined
+        : createCopyReply({ db, limits, live, logger, rateLimit, store }),
     copyChange: welcome === undefined ? undefined : createCopyChange({ db, live }),
     welcomeFace: welcome === undefined ? undefined : welcomeFace(welcome),
     notice:

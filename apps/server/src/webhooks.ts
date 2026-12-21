@@ -1212,12 +1212,14 @@ export async function claimWebhookDeliveries(
   db: Database,
   limit: number,
   claimMs: number,
+  skipWorkspace?: string,
 ): Promise<ClaimedWebhook[]> {
   const result = await db.execute<{ workspace_id: string; id: string; attempts: number }>(sql`
     WITH due AS MATERIALIZED (
       SELECT workspace_id, id FROM webhook_delivery
       WHERE finished_at IS NULL
         AND next_attempt_at <= now()
+        ${skipWorkspace === undefined ? sql`` : sql`AND workspace_id <> ${skipWorkspace}`}
         AND (claimed_until IS NULL OR claimed_until < now())
       ORDER BY next_attempt_at, created_at
       LIMIT ${limit}
