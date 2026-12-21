@@ -27,6 +27,8 @@ type ContactChange = Pick<ContactState, "name" | "email" | "fieldTimes"> & {
 const ATTRIBUTE_TIME = "attributes.";
 /** How many removed attributes keep their time, so an older write does not bring one back. */
 const REMOVED_TIMES_MAX = 100;
+/** The newest time among the removed attributes that lost theirs, which stands for them all. */
+const REMOVED_BEFORE = "removedBefore";
 
 /** The write would leave the contact with more attributes than it may hold. Nothing was written. */
 export class AttributesFullError extends Error {
@@ -60,7 +62,12 @@ function boundedTimes(times: FieldTimes, attributes: Record<string, unknown>): F
   if (removed.length <= REMOVED_TIMES_MAX) return times;
   const oldest = removed.sort(([, a], [, b]) => b - a).slice(REMOVED_TIMES_MAX);
   const dropped = new Set(oldest.map(([field]) => field));
-  return Object.fromEntries(Object.entries(times).filter(([field]) => !dropped.has(field)));
+  const kept = Object.fromEntries(Object.entries(times).filter(([field]) => !dropped.has(field)));
+  const newestDropped = oldest[0]?.[1] ?? Number.NEGATIVE_INFINITY;
+  return {
+    ...kept,
+    [REMOVED_BEFORE]: Math.max(times[REMOVED_BEFORE] ?? newestDropped, newestDropped),
+  };
 }
 
 /**
@@ -80,7 +87,9 @@ function mergeContact(
   let changed = false;
   /** Writes one field when this write is not older than the last one, and says whether it did. */
   const take = (field: string, value: unknown, previous: unknown) => {
-    const time = times[field] ?? Number.NEGATIVE_INFINITY;
+    // An attribute with no time may be a removed one that lost it, so their shared time counts.
+    const shared = field.startsWith(ATTRIBUTE_TIME) ? times[REMOVED_BEFORE] : undefined;
+    const time = times[field] ?? shared ?? Number.NEGATIVE_INFINITY;
     if (at < time || (at === time && value === previous)) return false;
     times[field] = at;
     changed = true;

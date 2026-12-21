@@ -56,7 +56,7 @@ const Chat = z.object({
   tags: z.array(z.string()).nullish(),
   messages: z.array(Message),
 });
-type TawkChat = z.infer<typeof Chat>;
+export type TawkChat = z.infer<typeof Chat>;
 
 const MESSAGE_TYPES = new Set(["msg", "whisper", "file"]);
 /** The message types the visitor saw. A whisper stays a note. */
@@ -88,7 +88,7 @@ function jsonFiles(exports: string): Uint8Array[] {
 }
 
 /** Every chat in the exports, once each. A chat in two exports keeps its longer copy. */
-function readChats(credential: TawkCredential): TawkChat[] {
+export function readChats(credential: TawkCredential): TawkChat[] {
   const byId = new Map<string, TawkChat>();
   for (const file of jsonFiles(credential.exports)) {
     let parsed: unknown;
@@ -187,9 +187,8 @@ function teammatesIn(chats: TawkChat[]): Teammate[] {
 
 const TawkAt = z.object({ chat: z.number().int().min(0), message: z.number().int().min(0) });
 
-/** What Check shows for these exports. */
-export function checkExport(credential: TawkCredential): Preview {
-  const chats = readChats(credential);
+/** What Check shows for these chats. */
+export function checkExport(chats: TawkChat[]): Preview {
   return {
     counts: {
       contacts: new Set(chats.map(contactId)).size,
@@ -201,17 +200,11 @@ export function checkExport(credential: TawkCredential): Preview {
   };
 }
 
-/** The page at `cursor`. The whole export is read each time, because a job keeps only its position. */
-export function exportPage({
-  cursor,
-  credential,
-  bring,
-}: {
-  cursor: SourceCursor | null;
-  credential: TawkCredential;
-  bring: ReadonlySet<ImportKind>;
-}): SourcePage {
-  const chats = readChats(credential);
+/** The page of these chats at `cursor`. */
+export function exportPage(
+  chats: TawkChat[],
+  { cursor, bring }: { cursor: SourceCursor | null; bring: ReadonlySet<ImportKind> },
+): SourcePage {
   const at = cursor === null ? { chat: 0, message: 0 } : TawkAt.parse(cursor);
   const withMessages = bring.has("conversations");
   const items: Imported[] = [];

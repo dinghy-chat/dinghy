@@ -17,9 +17,11 @@ import { type Database, withWorkspace } from "./db/tenant.ts";
 import { createReplyAddress, pruneReplyAddresses, replyText, textParts } from "./inbound-email.ts";
 import { listConversationMessages } from "./message-history.ts";
 import { appendMessage, setConversationStatus } from "./messages.ts";
+import { createRateLimit } from "./rate-limit.ts";
 import { localStore } from "./storage.ts";
 import { DAY_MS } from "./time.ts";
 import { createUploads } from "./uploads.ts";
+import { spendVisitorUpload } from "./visitor-uploads.ts";
 import { signature } from "./webhooks.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
@@ -387,6 +389,22 @@ describe("a reply", () => {
     expect(lines.map((line) => line.kind)).toEqual(["image", "text", "image", "text"]);
     expect(lines[0]?.clientId).toMatch(/^email:[0-9a-f]{64}:1$/);
     expect(lines[1]?.clientId).toMatch(/^email:[0-9a-f]{64}:text1$/);
+  });
+
+  test("sent again after the visitor's bytes for the day are spent, it adds no note about its attachment", async () => {
+    const chat = await newChat();
+    const to = await addressFor(a, chat);
+    const image = { filename: "shot.png", type: "image/png", content: await png() };
+    const raw = mime({ to, text: "", attachments: [image] });
+    expect((await post(raw)).status).toBe(200);
+    await spendVisitorUpload(
+      createRateLimit(valkey, logger),
+      { workspaceId: a.id, visitorId: chat.visitorId, clientAddress: null },
+      100 * 1024 * 1024,
+    );
+    expect((await post(raw)).status).toBe(200);
+    const lines = await messagesOf(chat.conversationId);
+    expect(lines.map((line) => line.kind)).toEqual(["image"]);
   });
 
   test("from another address is taken, and the team sees it", async () => {

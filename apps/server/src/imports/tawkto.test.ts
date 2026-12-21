@@ -289,6 +289,23 @@ describe("tawk.to", () => {
     expect(pages[2]?.filter((item) => item.kind === "conversation")).toHaveLength(1);
   });
 
+  test("an import's pages read the export once", async () => {
+    const long = chat("chat-long", {
+      messages: Array.from({ length: 250 }, (_, index) => message({ msg: `Line ${index}` })),
+    });
+    let readers = 0;
+    const count = () => {
+      readers += 1;
+    };
+    process.on("worker", count);
+    const pages = await drain(exportsOf(zipOf({ "a.json": JSON.stringify([long]) })), [
+      "conversations",
+    ]);
+    process.off("worker", count);
+    expect(pages).toHaveLength(3);
+    expect(readers).toBe(1);
+  });
+
   test("pages contacts 100 chats at a time and reads only what was asked", async () => {
     const many = Array.from({ length: 150 }, (_, index) => chat(`chat-${index}`));
     const pages = await drain(exportsOf(zipOf({ "a.json": JSON.stringify(many) })), ["contacts"]);

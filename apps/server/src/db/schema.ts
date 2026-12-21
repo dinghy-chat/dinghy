@@ -58,7 +58,10 @@ const ownedByWorkspace = () =>
 const enumCheck = (name: string, column: AnyPgColumn, values: readonly string[]) =>
   check(name, sql`${column} in (${sql.raw(values.map((one) => `'${one}'`).join(", "))})`);
 
-/** When each contact field was written, in milliseconds: `name`, `email` and `attributes.<key>`. */
+/**
+ * When each contact field was written, in milliseconds: `name`, `email` and `attributes.<key>`.
+ * `removedBefore` is the one time of the removed attributes whose own time was dropped.
+ */
 export type FieldTimes = Record<string, number>;
 
 export const memberRole = pgEnum("member_role", ["owner", "admin", "member"]);

@@ -31,7 +31,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 ### Fixed
 
 - Canceling an import stops the file downloads that are still waiting.
-- A large tawk.to export no longer slows live chat while it is imported.
+- A large tawk.to export no longer slows live chat while it is imported, and an import reads it once, not once for each page.
 
 ### Security
 

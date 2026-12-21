@@ -58,8 +58,8 @@ async function newVisitor() {
   return (await response.json()) as { visitorId: string; token: string };
 }
 
-const upload = async (token: string) =>
-  app.request(`/v1/widget/${space.publicKey}/uploads?clientId=${randomUUID()}`, {
+const upload = async (token: string, clientId = randomUUID()) =>
+  app.request(`/v1/widget/${space.publicKey}/uploads?clientId=${clientId}`, {
     method: "POST",
     headers: { origin: SITE, authorization: `Bearer ${token}` },
     body: (await png()) as Uint8Array<ArrayBuffer>,
@@ -75,6 +75,23 @@ test("a visitor who stored a day's bytes waits, and nothing more is kept", async
   expect(Number(refused.headers.get("retry-after"))).toBeGreaterThan(3600);
   expect(await readdir(join(directory, space.id)).catch(() => [])).toEqual([]);
   expect((await upload(other.token)).status).toBe(201);
+});
+
+test("a retry of a stored upload answers with its message, also after the day's bytes are spent", async () => {
+  const { visitorId, token } = await newVisitor();
+  const clientId = randomUUID();
+  const first = await upload(token, clientId);
+  expect(first.status).toBe(201);
+  await spendVisitorUpload(
+    rateLimit,
+    { workspaceId: space.id, visitorId, clientAddress: null },
+    100 * MB,
+  );
+  expect((await upload(token)).status).toBe(429);
+  const retry = await upload(token, clientId);
+  expect(retry.status).toBe(200);
+  const idOf = async (response: Response) => ((await response.json()) as { id: string }).id;
+  expect(await idOf(retry)).toBe(await idOf(first));
 });
 
 test("one address has a budget across its visitors, and a workspace across its addresses", async () => {

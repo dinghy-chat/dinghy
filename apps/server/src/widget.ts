@@ -103,7 +103,7 @@ import { CLOSE_REASONS_TEXT, openLiveStream, type StreamOptions, streamLeaseMs }
 import { canonicalTimeZone, isTimeZone, MINUTE_SECONDS } from "./time.ts";
 import { AttachmentSchema, attachmentView, refuseUpload, type Uploads } from "./uploads.ts";
 import { mergeBrowserVisitor } from "./visitor-merge.ts";
-import { spendVisitorUpload } from "./visitor-uploads.ts";
+import { sentClientIds, spendVisitorUpload } from "./visitor-uploads.ts";
 import {
   PUBLIC_KEY,
   readWorkspaceFace,
@@ -1628,7 +1628,12 @@ export function registerWidgetRoutes(
       const checked = await withWorkspace(db, found.id, async (tx) => {
         const blocked = await isBlocked(tx, found.id, identified, ipHash);
         if (!blocked) await noteVisitorAddress(tx, found.id, identified.visitorId, ipHash);
-        return { blocked, filesAllowed: await visitorFilesAllowed(tx, found.id) };
+        const sent = await sentClientIds(tx, found.id, identified.visitorId, [clientId]);
+        return {
+          blocked,
+          filesAllowed: await visitorFilesAllowed(tx, found.id),
+          isRetry: sent.has(clientId),
+        };
       });
       if (checked.blocked) return c.json(BLOCKED, 403);
       const outcome = await catchInvalidQuote(
@@ -1638,11 +1643,13 @@ export function registerWidgetRoutes(
             found.id,
             async (attachment) => {
               const from = { visitorId: identified.visitorId, clientAddress: c.get("clientIp") };
-              const wait = await spendVisitorUpload(
-                rateLimit,
-                { workspaceId: found.id, ...from },
-                attachment.byteSize,
-              );
+              const wait = checked.isRetry
+                ? null
+                : await spendVisitorUpload(
+                    rateLimit,
+                    { workspaceId: found.id, ...from },
+                    attachment.byteSize,
+                  );
               // Not created, so the stored object goes.
               if (wait !== null) return { created: false as const, wait };
               return withWorkspace(db, found.id, (tx) =>

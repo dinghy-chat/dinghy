@@ -26,7 +26,7 @@ import { SIGNATURE_TOLERANCE_MINUTES, SIGNATURE_TOLERANCE_SECONDS } from "./setu
 import type { ShipmailInbound } from "./shipmail-inbound.ts";
 import { HOUR_SECONDS } from "./time.ts";
 import type { Uploads } from "./uploads.ts";
-import { spendVisitorUpload } from "./visitor-uploads.ts";
+import { sentClientIds, spendVisitorUpload } from "./visitor-uploads.ts";
 import { REPLY_MARKERS, visitorWords } from "./visitor-words.ts";
 import { signatureDigest } from "./webhooks.ts";
 
@@ -519,14 +519,28 @@ async function addMessages(
     );
   const clientId = `email:${sha256Hex(email.messageId ?? body)}`;
   const from = { workspaceId, visitorId, clientAddress: null };
+  const fileClientId = (index: number) => `${clientId}:${index + 1}`;
+  // An email that arrives again must not spend its attachments' bytes again.
+  const sent =
+    email.attachments.length === 0
+      ? new Set<string>()
+      : await withWorkspace(db, workspaceId, (tx) =>
+          sentClientIds(
+            tx,
+            workspaceId,
+            visitorId,
+            Array.from({ length: ATTACHMENTS_MAX }, (_, index) => fileClientId(index)),
+          ),
+        );
   const files = await addAttachments(
     uploads,
     workspaceId,
     address,
     email,
     async (index, attachment) =>
+      sent.has(fileClientId(index)) ||
       (await spendVisitorUpload(rateLimit, from, attachment.byteSize)) === null
-        ? append(`${clientId}:${index + 1}`, { attachment })
+        ? append(fileClientId(index), { attachment })
         : { created: false, isOverBudget: true },
   );
   if (files === "busy") return files;

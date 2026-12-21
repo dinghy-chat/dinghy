@@ -1,3 +1,6 @@
+import { and, eq, inArray } from "drizzle-orm";
+import { message } from "./db/schema.ts";
+import type { Transaction } from "./db/tenant.ts";
 import type { RateLimit } from "./rate-limit.ts";
 import { DAY_MS } from "./time.ts";
 
@@ -31,4 +34,27 @@ export async function spendVisitorUpload(
       : await spend("address-bytes", `${workspaceId}|${clientAddress}`, ADDRESS_BYTES_PER_DAY)) ??
     (await spend("workspace-bytes", workspaceId, WORKSPACE_BYTES_PER_DAY))
   );
+}
+
+/**
+ * The client IDs among these that the visitor's messages hold already. A retry of one of them
+ * stores nothing new, so it spends nothing and gets its first message back at a full budget too.
+ */
+export async function sentClientIds(
+  tx: Transaction,
+  workspaceId: string,
+  visitorId: string,
+  clientIds: string[],
+): Promise<Set<string>> {
+  const rows = await tx
+    .select({ clientId: message.clientId })
+    .from(message)
+    .where(
+      and(
+        eq(message.workspaceId, workspaceId),
+        eq(message.authorVisitorId, visitorId),
+        inArray(message.clientId, clientIds),
+      ),
+    );
+  return new Set(rows.map((row) => row.clientId));
 }

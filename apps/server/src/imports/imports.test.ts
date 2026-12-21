@@ -512,7 +512,7 @@ describe("an import from Crisp", () => {
     expect((await rowsOf(space.id)).files).toBe(0);
   });
 
-  test("a message with very many files brings 50, and lists the others", async () => {
+  test("a message with very many files brings 50, lists the others, and Import again brings them", async () => {
     const { space, start, job } = await team();
     const [exports, urls] = tawkExport(60);
     for (const url of urls) routes.set(url, { bytes: PDF });
@@ -523,6 +523,15 @@ describe("an import from Crisp", () => {
     expect(done.skipped).toHaveLength(10);
     expect(done.skipped[0]).toEqual({ name: "50.pdf", reason: "too_many_files" });
     expect((await rowsOf(space.id)).files).toBe(50);
+
+    const again = await start(tawkBody(exports));
+    await runAll();
+    expect(await job(again.id)).toMatchObject({
+      status: "done",
+      counts: { files: 10 },
+      skipped: [],
+    });
+    expect((await rowsOf(space.id)).files).toBe(60);
   });
 
   test("a cancel stops the downloads that are left on the page", async () => {

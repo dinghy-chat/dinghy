@@ -25,6 +25,8 @@ import { type JobScope, knownFiles, type StagedFile, skippedEntry, writePage } f
 const CLAIM_MS = 10 * MINUTE_MS;
 /** What one page may bring, so one job cannot hold the loop that every workspace's imports share. */
 const FILES_PER_MESSAGE_MAX = 50;
+/** The files of one message that a page looks at. More than any tool's message holds. */
+const FILES_PER_MESSAGE_READ_MAX = 500;
 const FILES_PER_PAGE_MAX = 200;
 const FILE_BYTES_PER_PAGE_MAX = 200 * 1024 * 1024;
 /** Well under CLAIM_MS, as a download that started just before it still has to end. */
@@ -272,28 +274,31 @@ async function stageFiles(
       item.kind === "message" && item.files.length > 0,
   );
   if (store === undefined || messages.length === 0) return [];
-  const skipped: Skipped[] = [];
-  const refs = messages.flatMap((message) => {
-    for (const ref of message.files.slice(FILES_PER_MESSAGE_MAX)) {
-      if (skipped.length === SKIPPED_MAX) break;
-      skipped.push(skippedEntry(ref.name, "too_many_files"));
-    }
-    return message.files
-      .slice(0, FILES_PER_MESSAGE_MAX)
-      .map((ref) => ({ ref, messageSourceId: message.sourceId }));
-  });
+  const read = messages.map((message) => ({
+    messageSourceId: message.sourceId,
+    files: message.files.slice(0, FILES_PER_MESSAGE_READ_MAX),
+  }));
   const known = await withWorkspace(runner.db, job.workspaceId, (tx) =>
     knownFiles(
       tx,
       job,
-      refs.map(({ ref }) => ref.sourceId),
+      read.flatMap(({ files }) => files.map((ref) => ref.sourceId)),
     ),
   );
+  const skipped: Skipped[] = [];
+  const refs = read.flatMap(({ messageSourceId, files }) => {
+    // The limit counts only the files that are not in yet, so Import again brings the next ones.
+    const missing = files.filter((ref) => !known.has(ref.sourceId));
+    for (const ref of missing.slice(FILES_PER_MESSAGE_MAX)) {
+      if (skipped.length === SKIPPED_MAX) break;
+      skipped.push(skippedEntry(ref.name, "too_many_files"));
+    }
+    return missing.slice(0, FILES_PER_MESSAGE_MAX).map((ref) => ({ ref, messageSourceId }));
+  });
   const deadline = Date.now() + PAGE_FILES_MS;
   let tried = 0;
   let storedBytes = 0;
   for (const { ref, messageSourceId } of refs) {
-    if (known.has(ref.sourceId)) continue;
     if (
       tried === FILES_PER_PAGE_MAX ||
       storedBytes >= FILE_BYTES_PER_PAGE_MAX ||
