@@ -971,12 +971,6 @@ export const askSignInLink = (email: string) =>
 /** Uses a sign-in link's token, from the button on the page the link opens. */
 export const redeemSignInLink = (token: string) =>
   post<{ ok: true }>("/v1/auth/magic-link/verify", { token });
-export const authorizeNativeSignIn = (request: {
-  codeChallenge: string;
-  codeChallengeMethod: string;
-  redirectUri: string;
-  state: string;
-}) => post<{ redirectTo: string }>("/v1/auth/native/authorize", request);
 /**
  * Uses a join link's token: joins the workspace and signs in. `workspaceId` is null for an account
  * with two-step sign-in, which joins after its check.
@@ -1097,12 +1091,13 @@ export interface ClientOrigin {
 export type AuthorizeInfo =
   | {
       kind: "consent";
-      client: ClientOrigin & { name: string };
+      /** `returnsTo` is the host the code goes to, or null when it stays on this computer. */
+      client: ClientOrigin & { name: string; returnsTo: string | null };
       level: ApiKeyLevel;
       /** Where this operator is an owner or admin. */
       workspaces: { id: string; name: string }[];
     }
-  | { kind: "redirect"; redirectTo: string };
+  | { kind: "redirect"; redirectTo: string; host: string; local: boolean };
 
 /** `request` is the consent page's query string, as the app sent it. */
 export const authorizeInfo = (request: string) =>

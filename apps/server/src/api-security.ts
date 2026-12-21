@@ -31,7 +31,7 @@ export function registerSecuritySchemes(registry: OpenAPIHono["openAPIRegistry"]
     // BetterAuth adds the __Secure- prefix on an https server.
     name: "better-auth.session_token",
     description:
-      "The BetterAuth session cookie. POST /v1/auth/magic-link/verify sets it for a browser. POST /v1/auth/native/exchange returns its complete Cookie pair to the native app. Its name is `__Secure-better-auth.session_token` on https. A write must also send the server's own Origin.",
+      "The BetterAuth session cookie. POST /v1/auth/magic-link/verify sets it for a browser. The native sign-in routes under /v1/auth/native return its complete Cookie pair to the app. Its name is `__Secure-better-auth.session_token` on https. A write must also send the server's own Origin.",
   });
   registry.registerComponent("securitySchemes", "apiKey", {
     type: "http",

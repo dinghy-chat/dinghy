@@ -95,11 +95,16 @@ export const TWO_FACTOR_WINDOW_SECONDS = 15 * 60;
 /** Wrong native email codes an address may send, even after asking for a new code. */
 export const NATIVE_EMAIL_CODE_MAX_FAILURES = 5;
 const NATIVE_EMAIL_CODE_WINDOW_SECONDS = 15 * 60;
+/** Each lock within a day lasts twice as long as the one before it, up to this. */
+const NATIVE_EMAIL_CODE_LOCK_MAX_SECONDS = 4 * 60 * 60;
+const NATIVE_EMAIL_CODE_LOCKS_KEPT_SECONDS = 24 * 60 * 60;
 
 export interface NativeEmailCodeLimit {
-  windowSeconds: number;
-  /** Counts a check before it runs, or returns null when the counter cannot be enforced. */
-  attempt(email: string): Promise<number | null>;
+  /**
+   * Counts a check before it runs, with the seconds until the count starts again. Null when the
+   * counter cannot be enforced.
+   */
+  attempt(email: string): Promise<{ count: number; windowSeconds: number } | null>;
   /** A correct code clears earlier failures. */
   clear(email: string): Promise<void>;
 }
@@ -114,26 +119,50 @@ export function createNativeEmailCodeLimit(
   logger: Logger,
 ): NativeEmailCodeLimit {
   const keyFor = (email: string) => `dinghy:native-email-code:${emailAddressHash(email)}`;
+  const locksKeyFor = (email: string) => `${keyFor(email)}:locks`;
+
+  /** Starts the lock of the last allowed check, and returns how long it lasts. */
+  async function lock(redis: Redis, email: string): Promise<number> {
+    const results = await redis
+      .multi()
+      .incr(locksKeyFor(email))
+      .expire(locksKeyFor(email), NATIVE_EMAIL_CODE_LOCKS_KEPT_SECONDS)
+      .exec();
+    const locks = Number(results?.[0]?.[1] ?? 1);
+    const seconds = Math.min(
+      NATIVE_EMAIL_CODE_WINDOW_SECONDS * 2 ** (locks - 1),
+      NATIVE_EMAIL_CODE_LOCK_MAX_SECONDS,
+    );
+    await redis.expire(keyFor(email), seconds);
+    return seconds;
+  }
+
   return {
-    windowSeconds: NATIVE_EMAIL_CODE_WINDOW_SECONDS,
     async attempt(email) {
-      if (valkey === null) return 0;
+      if (valkey === null) return { count: 0, windowSeconds: NATIVE_EMAIL_CODE_WINDOW_SECONDS };
       const key = keyFor(email);
       try {
         const results = await valkey
           .multi()
           .incr(key)
           .expire(key, NATIVE_EMAIL_CODE_WINDOW_SECONDS, "NX")
+          .ttl(key)
           .exec();
         const count = results?.[0]?.[1];
-        if (typeof count === "number") return count;
+        if (typeof count === "number") {
+          const windowSeconds =
+            count === NATIVE_EMAIL_CODE_MAX_FAILURES
+              ? await lock(valkey, email)
+              : Number(results?.[2]?.[1]);
+          return { count, windowSeconds };
+        }
       } catch (err) {
         logger.warn({ err }, "native email-code limit unavailable");
       }
       return null;
     },
     async clear(email) {
-      await valkey?.del(keyFor(email)).catch((err: unknown) => {
+      await valkey?.del(keyFor(email), locksKeyFor(email)).catch((err: unknown) => {
         logger.warn({ err }, "native email-code limit unavailable");
       });
     },

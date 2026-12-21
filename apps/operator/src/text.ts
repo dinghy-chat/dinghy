@@ -1025,14 +1025,7 @@ const en = {
   consentSignedIn: "Signed in as",
   consentWorkspace: "Workspace",
   consentSignIn: "Sign in to connect {app}.",
-  nativeSignInReason: "Sign in to continue in the Dinghy mobile app.",
   nativeMobileSignInHostLabel: "Workspace",
-  nativeSignInTitle: "Continue in Dinghy mobile?",
-  nativeSignInHelp:
-    "This signs the mobile app in as {name}. It will have your operator access on this server.",
-  nativeSignInApprove: "Allow mobile access",
-  nativeSignInInvalidTitle: "This app request is not valid",
-  nativeSignInInvalid: "Start sign-in again from the Dinghy mobile app.",
   consentAppHost: "an app at {host}",
   consentAppUnknown: "an app",
   recommended: "Recommended",
@@ -1060,6 +1053,8 @@ const en = {
     "Dinghy does not know this app, or its ID is not valid. Start again from the app.",
   consentInvalidRedirect:
     "This app asked to return to an address it did not register, so Dinghy stopped here.",
+  consentInvalidRequest: "The app sent a request that Dinghy can't use. Start again from the app.",
+  consentReturnTo: "Go to {host}",
   consentExpired: "This request is no longer valid. Start again from the app.",
   consentNotAdmin: "Only owners and admins can connect apps to this workspace.",
   grantLimit:

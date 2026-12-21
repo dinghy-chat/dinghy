@@ -41,7 +41,7 @@ export function requestingApp(query: URLSearchParams): string {
 
 /**
  * The one fact Dinghy checked about an app, when it tells the person something: the host that
- * published its metadata, or the website a registered app returns to. Null for an app on this
+ * published its metadata, or the host a registered app returns to. Null for an app on this
  * computer, whose loopback address or own scheme names nobody.
  */
 export function originLine(origin: ClientOrigin): string | null {
@@ -189,6 +189,11 @@ function ConsentForm({ request, consent, me }: { request: string; consent: Conse
   }
   const canApprove = workspaces.length > 0;
   const origin = originLine(client);
+  // An app's document may live on one site and send the code to another.
+  const elsewhere =
+    client.kind === "cimd" && client.returnsTo !== null && client.returnsTo !== client.host
+      ? t("appReturnsTo", { host: client.returnsTo })
+      : null;
   return (
     <main className="signin consent-main">
       <div className="consent">
@@ -213,6 +218,7 @@ function ConsentForm({ request, consent, me }: { request: string; consent: Conse
             {/* The app's name stays on one line, so "Claude Code" never breaks in two. */}
             <h1>{t("consentTitle", { name: client.name.replaceAll(" ", "\u00a0") })}</h1>
             {origin !== null && <p className="consent-origin">{origin}</p>}
+            {elsewhere !== null && <p className="consent-origin">{elsewhere}</p>}
             <p className="lede">{t("consentLede")}</p>
           </div>
           <p className="signed-in">
@@ -337,13 +343,34 @@ function ConsentChoices({
   );
 }
 
-/** A request that is not valid, but names a safe address: the browser goes back with the error. */
-function Returning({ to }: { to: string }) {
+type InvalidRequest = Extract<AuthorizeInfo, { kind: "redirect" }>;
+
+/**
+ * A request that is not valid, but names the app's own address. The browser goes back with the error
+ * by itself only to an app on this computer. Any site can register an address, so another host
+ * needs a click.
+ */
+function Returning({ to }: { to: InvalidRequest }) {
   const [done, leave] = useLeave();
   // biome-ignore lint/correctness/useExhaustiveDependencies: it leaves once, for this address.
-  useEffect(() => leave(to, "consentReturned"), [to]);
-  if (done === null) return <SceneLoading />;
-  return <DoneCard title={done} note={t("consentCloseTab")} />;
+  useEffect(() => {
+    if (to.local) leave(to.redirectTo, "consentReturned");
+  }, [to]);
+  if (done !== null) return <DoneCard title={done} note={t("consentCloseTab")} />;
+  if (to.local) return <SceneLoading />;
+  return (
+    <AuthPage>
+      <h1>{t("consentRefusedTitle")}</h1>
+      <p className="note">{t("consentInvalidRequest")}</p>
+      <button
+        type="button"
+        className="btn primary large"
+        onClick={() => leave(to.redirectTo, "consentReturned")}
+      >
+        {t("consentReturnTo", { host: to.host })}
+      </button>
+    </AuthPage>
+  );
 }
 
 /** The page an app sends an owner or admin to, at /oauth/authorize, to connect it to a workspace. */
@@ -352,6 +379,6 @@ export function ConsentPage({ request, me }: { request: string; me: Me }) {
   // An unknown app or return address: the browser must never go back to it.
   if (info.failure !== null) return <Refused text={info.failure} />;
   if (info.data === null) return <SceneLoading />;
-  if (info.data.kind === "redirect") return <Returning to={info.data.redirectTo} />;
+  if (info.data.kind === "redirect") return <Returning to={info.data} />;
   return <ConsentForm request={request} consent={info.data} me={me} />;
 }
