@@ -100,6 +100,8 @@ export const QuoteSchema = z
     // Its whole text, with its line breaks and without Markdown marks.
     text: z.string(),
     hasImage: z.boolean(),
+    // The quoted image, with a signed URL as on an attachment. Null once it was removed.
+    image: z.object({ url: z.string(), width: z.number(), height: z.number() }).nullable(),
   })
   .openapi("Quote");
 
@@ -113,6 +115,8 @@ export interface QuoteRow {
   authorName: string | null;
   body: string | null;
   hasImage: boolean;
+  /** Null for any other message, and once the image was removed. */
+  image: StoredImage | null;
 }
 
 /** A file message's name. Null for any other message, and once the file was removed. */
@@ -135,30 +139,46 @@ const quoteColumn = sql<QuoteRow | null>`(
     'byOperator', o.id is not null and o.deleted_at is null,
     'authorName', coalesce(o.name, k.name, v.name),
     'body', ${previewBody(sql`q.body`, sql`q.metadata`)},
-    'hasImage', q.kind = 'image')
+    'hasImage', q.kind = 'image',
+    'image', q.metadata -> 'image')
   from message as q
   left join operator as o on o.id = q.author_operator_id
   left join api_key as k on k.workspace_id = q.workspace_id and k.id = q.author_api_key_id
   left join visitor as v on v.workspace_id = q.workspace_id and v.id = q.author_visitor_id
   where q.workspace_id = "message"."workspace_id" and q.id = "message"."reply_to_message_id")`;
 
+/** An image's signed URL, or undefined where none can be made, as in an email that outlives it. */
+type ImageUrl = (attachmentId: string) => string | undefined;
+const noImageUrl: ImageUrl = () => undefined;
+
 /** The quote a client shows. `name` turns the author's name into the one this client uses. */
 export function quoteView(
   row: QuoteRow | null,
+  imageUrl: ImageUrl,
   name: (row: QuoteRow) => string | null = (one) => one.authorName,
 ): Quote | null {
   if (row === null) return null;
   const shown = { authorName: name(row), fromVisitor: row.fromVisitor };
-  if (row.deleted) return { id: null, ...shown, text: "", hasImage: false };
-  return { id: row.id, ...shown, text: plainText(row.body ?? ""), hasImage: row.hasImage };
+  if (row.deleted) return { id: null, ...shown, text: "", hasImage: false, image: null };
+  const url = row.image === null ? undefined : imageUrl(row.image.attachmentId);
+  return {
+    id: row.id,
+    ...shown,
+    text: plainText(row.body ?? ""),
+    hasImage: row.hasImage,
+    image:
+      row.image === null || url === undefined
+        ? null
+        : { url, width: row.image.width, height: row.image.height },
+  };
 }
 
 /**
  * The quote as the visitor reads it: an operator by first name, as on replies, and no name for the
  * visitor's own message, which a client calls "You".
  */
-export const visitorQuote = (row: QuoteRow | null) =>
-  quoteView(row, (quoted) =>
+export const visitorQuote = (row: QuoteRow | null, imageUrl = noImageUrl) =>
+  quoteView(row, imageUrl, (quoted) =>
     quoted.fromVisitor
       ? null
       : quoted.byOperator

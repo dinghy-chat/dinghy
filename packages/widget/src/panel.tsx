@@ -95,6 +95,7 @@ textarea{flex:1;min-width:0;max-height:117px;margin:0 2px;padding:5px 0;font:inh
 .panel ::selection{background:var(--primary);color:var(--d-primary-text,#fff)}
 .mine::selection,.mine ::selection{background:var(--d-primary-text,#fff);color:var(--primary)}
 .quote b{display:block;font-size:12px}
+.quote img{display:block;margin-top:4px;max-width:100%;max-height:120px;width:auto;height:auto;border-radius:6px}
 .lp{display:flex;align-items:center;gap:10px;min-height:40px;padding:6px 10px 6px 6px;border-radius:10px;background:var(--fog);text-decoration:none;white-space:normal}
 .lp img{flex:none;width:44px;height:44px;border-radius:8px;object-fit:cover}
 .lp span{display:grid;min-width:0;font-size:13px;line-height:18px}
@@ -418,13 +419,26 @@ function LinkPreview({ link, onImageError }: { link: LinkCard; onImageError(): v
   );
 }
 
-/** A quoted message: who wrote it, and its whole text. */
-function Quoted({ quote }: { quote: Quote }) {
+/** A quoted message: who wrote it, and its whole text or its image. */
+function Quoted({ quote, onImageError }: { quote: Quote; onImageError?: () => void }) {
   const standIn = quoteStandIn(quote);
   return (
     <span class="quote">
       <b>{quote.fromVisitor ? t("you") : quote.authorName}</b>
-      {standIn ? t(standIn) : quote.text}
+      {quote.image ? (
+        <img
+          src={quote.image.url}
+          width={quote.image.width}
+          height={quote.image.height}
+          alt={t("imageAlt")}
+          loading="lazy"
+          onError={onImageError}
+        />
+      ) : standIn ? (
+        t(standIn)
+      ) : (
+        quote.text
+      )}
     </span>
   );
 }
@@ -513,7 +527,7 @@ export function ChatLine({
         <FileLink download={line.attachment} mine={line.fromVisitor} onExpired={onUploadError} />
       ) : (
         <div class={line.fromVisitor ? "msg mine" : "msg"}>
-          {line.quote && <Quoted quote={line.quote} />}
+          {line.quote && <Quoted quote={line.quote} onImageError={onUploadError} />}
           {body}
           {line.link && <LinkPreview link={line.link} onImageError={onUploadError} />}
           {onReply && (

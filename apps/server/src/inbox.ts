@@ -246,6 +246,7 @@ export const InboxMessage = z
         fromVisitor: true,
         text: "Do you have a yearly plan?",
         hasImage: false,
+        image: null,
       },
       editedAt: null,
       deleted: false,
@@ -935,7 +936,7 @@ export function messageView(
     editedAt: editedAt?.toISOString() ?? null,
     readAt: readAt?.toISOString() ?? null,
     attachment: attachmentView(uploads, workspaceId, attachment),
-    replyTo: quoteView(replyTo),
+    replyTo: quoteView(replyTo, (id) => uploads?.url(workspaceId, id)),
   };
 }
 

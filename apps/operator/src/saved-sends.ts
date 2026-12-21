@@ -89,6 +89,12 @@ async function write(change: (store: IDBObjectStore) => void) {
   });
 }
 
+/** A send saved before quotes had an image has none in its quote. */
+const withQuoteImage = (line: Line): Line =>
+  line.replyTo === null
+    ? line
+    : { ...line, replyTo: { ...line.replyTo, image: line.replyTo.image ?? null } };
+
 export async function savedSends(operatorId: string, workspaceId: string) {
   const cutoff = Date.now() - KEEP_MS;
   let rows: SavedSend[] = [];
@@ -110,7 +116,8 @@ export async function savedSends(operatorId: string, workspaceId: string) {
       ({ savedAt, line }) =>
         savedAt > cutoff && line.authorOperatorId === operatorId && line.seq === null,
     )
-    .sort((a, b) => a.savedAt - b.savedAt || a.position - b.position);
+    .sort((a, b) => a.savedAt - b.savedAt || a.position - b.position)
+    .map(({ line, conversationId }) => ({ line: withQuoteImage(line), conversationId }));
 }
 
 export function saveSends(

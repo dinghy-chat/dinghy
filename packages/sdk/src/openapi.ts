@@ -7935,6 +7935,11 @@ export interface components {
       fromVisitor: boolean;
       text: string;
       hasImage: boolean;
+      image: {
+        url: string;
+        width: number;
+        height: number;
+      } | null;
     } | null;
     LinkCard: {
       url: string;
@@ -8180,7 +8185,8 @@ export interface components {
      *         "authorName": "Ada",
      *         "fromVisitor": true,
      *         "text": "Do you have a yearly plan?",
-     *         "hasImage": false
+     *         "hasImage": false,
+     *         "image": null
      *       },
      *       "editedAt": null,
      *       "deleted": false,

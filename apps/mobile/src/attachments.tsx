@@ -218,6 +218,12 @@ async function shareImage(url: string): Promise<boolean> {
   }
 }
 
+/** The shape an image shows in: its own, unless it is very wide or very tall. */
+export function imageRatio({ width, height }: { width: number; height: number }): number {
+  const ratio = width > 0 && height > 0 ? width / height : 1;
+  return Math.min(1.8, Math.max(0.65, ratio));
+}
+
 export function MessageAttachmentView({
   attachment,
   fromVisitor,
@@ -304,9 +310,6 @@ export function MessageAttachmentView({
     );
   }
 
-  const sourceRatio =
-    attachment.width > 0 && attachment.height > 0 ? attachment.width / attachment.height : 1;
-  const ratio = Math.min(1.8, Math.max(0.65, sourceRatio));
   return (
     <>
       <Pressable
@@ -322,7 +325,7 @@ export function MessageAttachmentView({
           onError={() => setFailedUrl(attachment.url)}
           resizeMode="cover"
           source={{ uri: attachment.url }}
-          style={[attachmentStyles.messageImage, { aspectRatio: ratio }]}
+          style={[attachmentStyles.messageImage, { aspectRatio: imageRatio(attachment) }]}
         />
       </Pressable>
       <Modal

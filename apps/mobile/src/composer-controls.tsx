@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 import type { EnrichedTextInputInstance, OnChangeStateEvent } from "react-native-enriched-html";
 import { markdownText } from "../../../packages/widget/src/markdown.ts";
 import { t } from "../../operator/src/text.ts";
@@ -82,6 +82,13 @@ export function ReplyChip({
             : t(replyingTo.kind === "image" ? "quoteImage" : "mobileAttachment")}
         </Text>
       </View>
+      {replyingTo.attachment?.type === "image" && !replyingTo.attachment.removed && (
+        <Image
+          accessibilityIgnoresInvertColors
+          source={{ uri: replyingTo.attachment.url }}
+          style={styles.replyImage}
+        />
+      )}
       <Pressable
         accessibilityLabel={t("cancelReply")}
         accessibilityRole="button"
@@ -346,6 +353,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   replyQuote: { flex: 1, minWidth: 0, paddingVertical: 3 },
+  replyImage: { width: 34, height: 34, borderRadius: 7 },
   replyTitle: { fontSize: 12.5, lineHeight: 16 },
   replyText: { fontSize: 13, lineHeight: 17 },
   replyClose: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },

@@ -92,6 +92,43 @@ test("reopening a tab after a lost response confirms the send from history", asy
   await customer.context().close();
 });
 
+test("a quoted reply saved before quotes had images still opens", async ({ browser }) => {
+  const customer = await visitor(browser, server, "/plain", "Is the crane loose?");
+  const page = await signedIn(browser, server, email);
+  await page.locator(".row", { hasText: "Is the crane loose?" }).click();
+  await page.locator(".bubble-row", { hasText: "Is the crane loose?" }).hover();
+  await page.getByRole("button", { name: "Message actions" }).click();
+  await page.getByRole("menuitem", { name: "Reply", exact: true }).click();
+  await failReply(page, "Bolted down now.");
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        const opened = indexedDB.open("dinghy-outbox");
+        opened.onsuccess = () => {
+          const tx = opened.result.transaction("sends", "readwrite");
+          const store = tx.objectStore("sends");
+          const rows = store.getAll();
+          rows.onsuccess = () => {
+            for (const row of rows.result) {
+              delete row.line.replyTo.image;
+              store.put(row);
+            }
+          };
+          tx.oncomplete = () => {
+            opened.result.close();
+            resolve();
+          };
+          tx.onabort = () => reject(tx.error);
+        };
+      }),
+  );
+  await page.reload();
+  const saved = page.locator(".msg", { hasText: "Bolted down now." });
+  await expect(saved.locator(".quote")).toContainText("Is the crane loose?");
+  await page.context().close();
+  await customer.context().close();
+});
+
 test("a recovered internal note stays private and discard reaches another tab", async ({
   browser,
 }) => {

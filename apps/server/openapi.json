@@ -592,9 +592,24 @@
           },
           "hasImage": {
             "type": "boolean"
+          },
+          "image": {
+            "type": ["object", "null"],
+            "properties": {
+              "url": {
+                "type": "string"
+              },
+              "width": {
+                "type": "number"
+              },
+              "height": {
+                "type": "number"
+              }
+            },
+            "required": ["url", "width", "height"]
           }
         },
-        "required": ["id", "authorName", "fromVisitor", "text", "hasImage"]
+        "required": ["id", "authorName", "fromVisitor", "text", "hasImage", "image"]
       },
       "LinkCard": {
         "type": ["object", "null"],
@@ -1505,7 +1520,8 @@
             "authorName": "Ada",
             "fromVisitor": true,
             "text": "Do you have a yearly plan?",
-            "hasImage": false
+            "hasImage": false,
+            "image": null
           },
           "editedAt": null,
           "deleted": false,
