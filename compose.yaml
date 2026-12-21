@@ -51,7 +51,7 @@ services:
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID]
     # Pinned, because a new major version needs scripts/upgrade-postgres.sh, which sets the two variables
     # here. A release that moves this also moves the number in PGDATA and postgresql-client-18 in the
-    # Dockerfile, because pg_restore refuses a newer server.
+    # Dockerfile, because pg_restore refuses a newer server, and the images in that script.
     image: ${DINGHY_POSTGRES_IMAGE:-postgres:18-alpine@sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395}
     # Sized for the 4 GB server the docs name, where the whole install peaked under 600 MB. The image's
     # default is 128 MB of shared buffers. On a smaller server, lower both.

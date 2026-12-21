@@ -35,7 +35,17 @@ if in_volume "test -s $data/$target/docker/PG_VERSION"; then
 fi
 old="$newest"
 
-with_old() { DINGHY_POSTGRES_IMAGE="postgres:$old-alpine" DINGHY_POSTGRES_DATA="$data/$old/docker" docker compose "$@"; }
+# The image of each major version that compose.yaml pinned, by digest as compose.yaml pins it. A release
+# that moves compose.yaml's pin writes here the last image of the version it leaves, and adds the new
+# one. A version that no release pinned comes by its tag.
+old_image() {
+  case "$1" in
+    18) echo "postgres:18-alpine@sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395" ;;
+    *) echo "postgres:$1-alpine" ;;
+  esac
+}
+
+with_old() { DINGHY_POSTGRES_IMAGE="$(old_image "$old")" DINGHY_POSTGRES_DATA="$data/$old/docker" docker compose "$@"; }
 with_new() { DINGHY_POSTGRES_DATA="$loading" docker compose "$@"; }
 
 finished=0

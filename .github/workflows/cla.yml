@@ -4,6 +4,8 @@ name: CLA
 # signatures in the cla-signatures branch. A tiny job: it checks out no code, and a comment that is
 # not a signature skips it, which uses no minutes.
 on:
+  # GitHub blocks this event in a public repository. An Actions policy in the repository's settings
+  # allows it for this file alone.
   pull_request_target:
     types: [opened, synchronize, reopened]
   issue_comment:

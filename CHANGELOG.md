@@ -46,6 +46,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - On Dinghy Cloud, the app loads PostHog from Dinghy's own server and takes no script from another host. Session replays no longer show the workspace's and the operator's name or picture in the sidebar and the tab's title.
 - A campaign's page address with many `*` can no longer slow a visitor's browser.
 - `chat restore` and the other `chat` commands read a workspace's tables as the role that owns them, never as the Postgres administrator.
+- `scripts/upgrade-postgres.sh` starts the Postgres version it leaves from the image that `compose.yaml` pinned, by digest.
 
 ## [0.84.0] - 2026-12-21
 

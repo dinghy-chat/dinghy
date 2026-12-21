@@ -94,6 +94,7 @@ curl -s -o /dev/null -H "Origin: $site" -H "Authorization: Bearer $token" -H 'co
 path="$(messages | sed -n 's#.*"url":"http://localhost:[0-9]*\(/v1/files/[^"]*\)".*#\1#p' | tail -1)"
 curl -sf -o "$work/reencoded.png" "$base$path"
 [ "$(major "${current[@]}")" = "$old_major" ] && pass "the install runs on Postgres $old_major" || fail "the install runs on another version"
+grep -q "^ *$old_major) echo \"postgres:$old_major-alpine@sha256:[0-9a-f]\{64\}\" ;;" "$root/scripts/upgrade-postgres.sh" && pass "the upgrade script pins the Postgres $old_major image by digest" || fail "scripts/upgrade-postgres.sh has no digest for Postgres $old_major"
 
 # ---- With no override and no .env, as the first install in the docs has.
 "$root/scripts/upgrade-postgres.sh" >"$work/plain.log" 2>&1 && grep -q "already on Postgres $old_major" "$work/plain.log" && pass "the script runs on a plain install" || fail "the script failed on a plain install: $(tail -1 "$work/plain.log" | cut -c1-120)"
