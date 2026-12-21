@@ -249,6 +249,15 @@ test("llms.txt links to each content page at its canonical address", () => {
   }
 });
 
+test.each(["index.html", "docs/operator-guide.html", "support.html", "pricing.html"])(
+  "%s links to Dinghy Chat in both stores",
+  (page) => {
+    const links = attributeValues(readPage(page), "href");
+    expect(links).toContain("https://apps.apple.com/app/id6836451908");
+    expect(links).toContain("https://play.google.com/store/apps/details?id=chat.dinghy.operator");
+  },
+);
+
 const cloudPlans = [
   ["cloud", "Cloud", 9, 5, 5],
   ["plus", "Cloud Plus", 19, 15, 25],

@@ -35,6 +35,14 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "iphone-app-store",
+    date: "2026-12-21",
+    kind: "feature",
+    title: "Answer chats on your iPhone",
+    text: "Dinghy Chat is now on the App Store. Use your existing account on Dinghy Cloud or your own server. The guide links to both the iPhone and Android apps.",
+    docs: "operator-guide#phone-notifications",
+  },
+  {
     id: "visitor-reply-email-delay",
     date: "2026-12-20",
     kind: "feature",

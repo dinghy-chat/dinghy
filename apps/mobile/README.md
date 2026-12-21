@@ -1,6 +1,8 @@
 # Dinghy for iOS and Android
 
-This development app signs operators in with an emailed code entered in the app. Operators with two-step verification then enter an authenticator or recovery code. Sign-in does not open a browser or WebView.
+Download Dinghy Chat for [iPhone](https://apps.apple.com/app/id6836451908) or [Android](https://play.google.com/store/apps/details?id=chat.dinghy.operator). See the [operator guide](../../docs/operator-guide.md#phone-notifications) for setup.
+
+Operators sign in with a code sent by email. Operators with two-step verification then enter an authenticator or recovery code. Sign-in does not open a browser or WebView.
 
 The app opens the inbox, receives conversation alerts and keeps an unsent reply for each conversation on the phone. Sending moves the text into the local outbox until the server accepts it.
 

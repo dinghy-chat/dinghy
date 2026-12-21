@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- The website and operator guide now link to [Dinghy Chat on the App Store](https://apps.apple.com/app/id6836451908) alongside Google Play.
+
 ## [0.83.0] - 2026-12-20
 
 ### Added

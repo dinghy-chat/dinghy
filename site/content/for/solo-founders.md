@@ -3,7 +3,7 @@ title: Live chat for solo founders | Dinghy
 nav: Solo founders
 description: A visitor writes at 2 a.m. You reply in the morning. Set business hours, collect an email address and answer from your phone.
 date: 2026-11-09
-updated: 2026-12-12
+updated: 2026-12-21
 order: 3
 card: Handle support alone, including questions that arrive after hours.
 ---
@@ -16,7 +16,9 @@ card: Handle support alone, including questions that arrive after hours.
 
 ## Your inbox is on your phone
 
-On Android, follow the [Google Play and sign-in instructions](/docs/operator-guide#android). To use the web app, follow these steps.
+Download Dinghy Chat for [iPhone](https://apps.apple.com/app/id6836451908) or [Android](https://play.google.com/store/apps/details?id=chat.dinghy.operator), then [sign in and test alerts](/docs/operator-guide#sign-in-and-test-alerts).
+
+To use the web app, follow these steps.
 
 1. Sign up, and add the tag to your site. The [install guides](/guides/) cover WordPress, Shopify, Webflow, Next.js and more, or let [Claude Code](/guides/claude-code) add it for you.
 2. Open your Dinghy address on your phone. On an iPhone, open it in Safari, select Share, then Add to Home Screen, and open Dinghy from the Home Screen.

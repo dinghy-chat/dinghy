@@ -192,23 +192,32 @@ A new delay applies to new replies. While **Never** is selected, Dinghy also ski
 
 ## Phone notifications
 
+### iPhone
+
+[Download Dinghy Chat on the App Store](https://apps.apple.com/app/id6836451908). To use Safari instead, [add the web app to your Home Screen](#iphone-web-app).
+
 ### Android
 
-If you host Dinghy yourself, use [browser notifications](#get-alerts) for alerts without Firebase. Native alerts require an Android build and [server settings](self-hosting.md#settings) that use the same Firebase project.
+[Get Dinghy Chat on Google Play](https://play.google.com/store/apps/details?id=chat.dinghy.operator). To use your browser instead, [turn on browser notifications](#get-alerts). Installing the web app is optional on Android.
 
-1. [Install Dinghy from Google Play](https://play.google.com/store/apps/details?id=chat.dinghy.operator).
-2. Leave **Dinghy Cloud** selected for a Cloud account. For your own server, select **Self-hosted** and enter its HTTPS address.
-3. Enter your email and sign in with the code from your email. If you use two-step sign-in, enter your authenticator or recovery code next.
-4. Allow notifications and enable alerts for incoming conversations.
-5. Lock the phone and send a message from the widget. Tap the alert to check that it opens the right conversation.
+### Sign in and test alerts
 
-If you use the web app on Android, follow the [browser notification steps](#get-alerts). Installing it from the browser menu is optional.
+1. Open Dinghy Chat. Leave **Dinghy Cloud** selected for a Cloud account. For your own server, select **Self-hosted** and enter its HTTPS address.
+2. Enter your email address and tap **Email me a code**.
+3. Enter the code from your email. If you use two-step sign-in, enter your authenticator or recovery code next.
+4. Allow notifications when your phone asks.
+5. Lock your phone and send a message from the widget. Tap the alert to check that it opens the right conversation.
+
+Dinghy Cloud handles push notifications for both apps. If you host Dinghy yourself, [browser notifications](#get-alerts) work without a custom app build. For native alerts, match your [server settings](self-hosting.md#settings) to your build.
+
+- **iPhone**. Use Apple Push Notification service (APNs) credentials for your app's bundle ID.
+- **Android**. Use the same Firebase project for the app and the server.
 
 ### iPhone web app
 
 1. Open your Dinghy address in Safari.
 2. Select Share, then **Add to Home Screen**.
-3. Open Dinghy from the Home Screen. Only the installed web app can show notifications on an iPhone.
+3. Open Dinghy from the Home Screen. Safari sends alerts only for web apps you add to the Home Screen.
 4. In **Settings > Notifications**, turn on **Browser notifications** and select **Send a test**.
 
 A phone can delay or drop a notification. Check the inbox directly for urgent work.

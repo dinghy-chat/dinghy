@@ -3,7 +3,7 @@ title: A lightweight self-hosted Chatwoot alternative | Dinghy
 nav: Dinghy vs Chatwoot
 description: Compare Dinghy and Chatwoot for self-hosted website chat. See what each runs, which channels it supports, and how to try Dinghy.
 date: 2026-11-08
-updated: 2026-12-12
+updated: 2026-12-21
 priceChecked: 2026-11-22
 order: 6
 card: Website chat, self-hosting and other support channels
@@ -37,7 +37,7 @@ Chatwoot publishes its [server requirements](https://www.chatwoot.com/docs/self-
 | Free plan | No | Hacker, 2 agents, 500 conversations a month, 30 days of history |
 | 3 people | $9 a month | $57 a month on Startups |
 | 5 people | $9 a month | $95 a month on Startups |
-| On a phone | [Android app](https://play.google.com/store/apps/details?id=chat.dinghy.operator) or the installable web app with [browser alerts](/docs/operator-guide#get-alerts) | Native mobile apps |
+| On a phone | [iPhone](https://apps.apple.com/app/id6836451908), [Android](https://play.google.com/store/apps/details?id=chat.dinghy.operator) or the [web app with alerts](/docs/operator-guide#phone-notifications) | Native mobile apps |
 | Channels | Website chat, and replies by email to visitors who left | Website chat, email, WhatsApp and more |
 | AI | None built in. Your own agent connects through MCP or the API, and its replies wait as drafts | Captain, its AI assistant |
 
