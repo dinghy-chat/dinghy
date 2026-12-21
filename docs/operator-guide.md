@@ -188,6 +188,8 @@ If your server sends email, owners and admins can choose when to email visitors 
 
 Dinghy groups unread replies into one email. Each new reply gets the full wait. If the visitor reads all the replies first, Dinghy skips the email. It waits at least 15 minutes between reminders to the same visitor.
 
+One email address gets at most 10 emails a day from a workspace, with transcripts and messages you send counted too. Dinghy skips the ones past that. All of a workspace's visitors get at most 5,000 a day, and the ones past that wait until there is room.
+
 A new delay applies to new replies. While **Never** is selected, Dinghy also skips reminders that come due. **Settings > Appearance** still controls transcripts when a conversation closes.
 
 ## Phone notifications
@@ -306,7 +308,7 @@ Each page has its own address, such as `/settings/team?workspace=<id>`, so a rel
 
 To invite someone, open **Settings > Team**, select **Invite someone** at the top of the page, enter their email, pick a role, and select **Send invite**. Dinghy emails them a link to join. Without a mail server, select **Create invite link** instead, and send the link to that one person. Pending invites show in the team list with their email and the days they have left. Select the trash icon, then **Cancel invite**, to cancel one. To send an invite again, invite the same email again: the old link stops working. A link works once and lasts 7 days, and only that email can use it.
 
-Someone new opens the link, enters a name and selects **Join**. That creates their account, joins the workspace and signs them in. Someone who already has an account with that email selects **Join**, and Dinghy emails them a link that joins the workspace and signs them in. Someone already signed in with that email selects **Join** at once. Without a mail server, nothing checks the email, so send the link only to the person it is for. Someone who already has an account there signs in first, then opens the invite.
+Someone new opens the link, enters a name and selects **Join**. That creates their account, joins the workspace and signs them in. Someone who already has an account with that email selects **Join**, and Dinghy emails them a link that joins the workspace and signs them in. With [two-step sign-in](#two-step-sign-in) on, they join after they enter their code. Someone already signed in with that email selects **Join** at once. Without a mail server, nothing checks the email, so send the link only to the person it is for. Someone who already has an account there signs in first, then opens the invite.
 
 | Role | Can do |
 |---|---|

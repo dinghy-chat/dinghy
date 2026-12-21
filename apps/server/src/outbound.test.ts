@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
+import { Redis } from "iovalkey";
 import { pino } from "pino";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
-import { AUTH_SECRET, PUBLIC_URL } from "../test/env.ts";
+import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { hostToken } from "../test/host-tokens.ts";
 import { setReplyMode } from "../test/keys.ts";
 import { signedInOperator } from "../test/operators.ts";
-import { asOperator, callTool, withKey } from "../test/requests.ts";
+import { asOperator, callTool, fromOwnAddress, withKey } from "../test/requests.ts";
 import { readStream } from "../test/sse.ts";
 import { SITE, visitorStarts } from "../test/visitors.ts";
 import { type App, createApp } from "./app.ts";
@@ -1056,6 +1057,47 @@ describe("an AI agent through MCP", () => {
     expect((listed.structuredContent.outboundMessages as View[]).map((one) => one.status)).toEqual([
       "replied",
     ]);
+  });
+
+  test("has the same send limit as the REST API", async () => {
+    const valkey = new Redis(VALKEY_URL);
+    try {
+      // A scale that leaves 2 sends a minute.
+      const limited = fromOwnAddress(
+        createApp({
+          db,
+          logger,
+          auth: createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL }),
+          valkey,
+          limitScale: 0.04,
+          trustedProxyHops: 1,
+          checks: { postgres: async () => {}, valkey: async () => {} },
+        }),
+      );
+      const message = () => ({
+        clientId: randomUUID(),
+        visitor: { userId: userId() },
+        body: "Hello",
+      });
+      const rest = () =>
+        withKey(limited, bot.token, "POST", inSpace("/outbound-messages"), message());
+      expect((await rest()).status).toBe(201);
+      const second = await callTool(limited, bot.token, "send_outbound_message", message());
+      expect(second.isError).toBe(false);
+      const third = await callTool(limited, bot.token, "send_outbound_message", message());
+      expect(third.isError).toBe(true);
+      expect(JSON.stringify(third.content)).toContain("too_many_requests");
+      const refused = await rest();
+      expect(refused.status).toBe(429);
+      expect(refused.headers.get("retry-after")).not.toBeNull();
+      const campaign = await callTool(limited, bot.token, "send_campaign", {
+        key: "any",
+        ...message(),
+      });
+      expect(JSON.stringify(campaign.content)).toContain("too_many_requests");
+    } finally {
+      valkey.disconnect();
+    }
   });
 
   test("upserts a contact and cancels by `dedupeKey`", async () => {

@@ -50,7 +50,7 @@ const eventsRoute = createRoute({
   security: API_KEY,
   summary: "Stream the workspace's events to an API key's bot, with no public server",
   description:
-    "Server-sent events with the same `type` and `data` as webhook bodies, in the key's workspace. Each event's name is its type, and its data is `{ type, workspaceId, data }`. Its id is its position: reconnect with `Last-Event-ID` or `?after=` to resume after it. When one change makes several events, such as `conversation.created` then `message.created`, each has its own position, `generation.seq.part`, and the last has the change's cursor, `generation.seq`. With no cursor it starts now. `resync` means the cursor is too old: read the open conversations again. `ready` comes when caught up. Heartbeats come every 25 seconds, the stream ends after 15 minutes, and it takes a slot in the workspace's stream limit. A revoked key's stream ends within 25 seconds.\n\n" +
+    "Server-sent events with the same `type` and `data` as webhook bodies, in the key's workspace. Each event's name is its type, and its data is `{ type, workspaceId, data }`. Its id is its position: reconnect with `Last-Event-ID` or `?after=` to resume after it. When one change makes several events, such as `conversation.created` then `message.created`, each has its own position, `generation.seq.part`, and the last has the change's cursor, `generation.seq`. With no cursor it starts now. `resync` means the cursor is too old: read the open conversations again. `ready` comes when caught up. Heartbeats come every 25 seconds, the stream ends after 15 minutes, and it takes a slot in the key's own stream limit. A revoked key's stream ends within 25 seconds.\n\n" +
     'A `notice` has no id and may be lost: `{ kind: "typing", conversationId, draft }`, a visitor\'s unsent text, only while the workspace shows typing previews. Messages from test visitors come with `conversation.visitor.isTest: true`. `draft.change_requested` comes only to the key that wrote the draft.\n\n' +
     CLOSE_REASONS_TEXT,
   request: {
@@ -74,7 +74,7 @@ const eventsRoute = createRoute({
     402: errorAnswer("payment_required: the workspace waits for payment"),
     403: errorAnswer("origin_not_allowed: a browser on another site sent this"),
     429: errorAnswer(
-      "too_many_requests: over the key's rate limit. too_many_streams: the workspace has too many open streams. Retry after `retry-after`",
+      "too_many_requests: over the key's rate limit. too_many_streams: the key has too many open streams. Retry after `retry-after`",
     ),
   },
 });
@@ -175,7 +175,7 @@ export function registerKeyEvents(app: App, options: KeyEventsOptions): void {
     const position = from === undefined ? null : parsePosition(from);
     const wanted = types === undefined ? null : new Set(types.split(",").filter(isWebhookEvent));
     const workspaceId = actor.workspaceId;
-    const admitted = await limits.openStream(workspaceId, "operator", streamLeaseMs(stream));
+    const admitted = await limits.openStream(actor.apiKeyId, "key", streamLeaseMs(stream));
     if (admitted === null) {
       c.header("retry-after", String(STREAM_RETRY_SECONDS));
       return c.json(STREAM_LIMIT, 429);

@@ -1,7 +1,13 @@
 import { and, eq } from "drizzle-orm";
-import { type FieldTimes, visitor } from "./db/schema.ts";
+import { chatLink, type FieldTimes, replyAddress, visitor } from "./db/schema.ts";
 import type { Transaction } from "./db/tenant.ts";
-import type { ContactFields } from "./inputs.ts";
+import { failure } from "./errors.ts";
+import { emailAddressHash } from "./identity.ts";
+import {
+  CONTACT_ATTRIBUTES_MAX,
+  CONTACT_ATTRIBUTES_MAX_BYTES,
+  type ContactFields,
+} from "./inputs.ts";
 
 // The fields a server or a host token writes on a contact. Each write carries its time, and the
 // later write wins for each field and each attribute.
@@ -19,10 +25,55 @@ type ContactChange = Pick<ContactState, "name" | "email" | "fieldTimes"> & {
 };
 
 const ATTRIBUTE_TIME = "attributes.";
+/** How many removed attributes keep their time, so an older write does not bring one back. */
+const REMOVED_TIMES_MAX = 100;
+/** The newest time among the removed attributes that lost theirs, which stands for them all. */
+const REMOVED_BEFORE = "removedBefore";
+
+/** The write would leave the contact with more attributes than it may hold. Nothing was written. */
+export class AttributesFullError extends Error {
+  readonly body = failure(
+    "attributes_full",
+    `A contact holds up to ${CONTACT_ATTRIBUTES_MAX} attributes and ${CONTACT_ATTRIBUTES_MAX_BYTES / 1024} KB of them. Set the ones you do not need to null first.`,
+  );
+}
+
+const jsonBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+
+/** Refuses attributes past the limits. One that was past them already may still shrink. */
+function checkAttributesFit(before: Record<string, unknown>, after: Record<string, unknown>) {
+  const count = Object.keys(after).length;
+  if (count > CONTACT_ATTRIBUTES_MAX && count > Object.keys(before).length) {
+    throw new AttributesFullError();
+  }
+  const bytes = jsonBytes(after);
+  if (bytes > CONTACT_ATTRIBUTES_MAX_BYTES && bytes > jsonBytes(before)) {
+    throw new AttributesFullError();
+  }
+}
+
+/** The times without the oldest ones of removed attributes. */
+function boundedTimes(times: FieldTimes, attributes: Record<string, unknown>): FieldTimes {
+  const removed = Object.entries(times).filter(
+    ([field]) =>
+      field.startsWith(ATTRIBUTE_TIME) &&
+      !Object.hasOwn(attributes, field.slice(ATTRIBUTE_TIME.length)),
+  );
+  if (removed.length <= REMOVED_TIMES_MAX) return times;
+  const oldest = removed.sort(([, a], [, b]) => b - a).slice(REMOVED_TIMES_MAX);
+  const dropped = new Set(oldest.map(([field]) => field));
+  const kept = Object.fromEntries(Object.entries(times).filter(([field]) => !dropped.has(field)));
+  const newestDropped = oldest[0]?.[1] ?? Number.NEGATIVE_INFINITY;
+  return {
+    ...kept,
+    [REMOVED_BEFORE]: Math.max(times[REMOVED_BEFORE] ?? newestDropped, newestDropped),
+  };
+}
 
 /**
  * A write at `at`, in milliseconds, applied to the contact: each field and each attribute changes
  * only when no later write set it. A null attribute removes the key. Null when nothing changes.
+ * Throws AttributesFullError when the attributes would pass what a contact may hold.
  */
 function mergeContact(
   current: ContactState,
@@ -30,12 +81,15 @@ function mergeContact(
   at: number,
 ): ContactChange | null {
   const times = { ...current.fieldTimes };
-  const attributes = { ...((current.attributes as Record<string, unknown> | null) ?? {}) };
+  const before = (current.attributes as Record<string, unknown> | null) ?? {};
+  const attributes = { ...before };
   const next = { name: current.name, email: current.email };
   let changed = false;
   /** Writes one field when this write is not older than the last one, and says whether it did. */
   const take = (field: string, value: unknown, previous: unknown) => {
-    const time = times[field] ?? Number.NEGATIVE_INFINITY;
+    // An attribute with no time may be a removed one that lost it, so their shared time counts.
+    const shared = field.startsWith(ATTRIBUTE_TIME) ? times[REMOVED_BEFORE] : undefined;
+    const time = times[field] ?? shared ?? Number.NEGATIVE_INFINITY;
     if (at < time || (at === time && value === previous)) return false;
     times[field] = at;
     changed = true;
@@ -46,14 +100,15 @@ function mergeContact(
     next.email = fields.email;
   }
   for (const [key, value] of Object.entries(fields.attributes ?? {})) {
-    const before = attributes[key];
-    if (!take(`${ATTRIBUTE_TIME}${key}`, JSON.stringify(value), JSON.stringify(before))) continue;
+    const previous = attributes[key];
+    if (!take(`${ATTRIBUTE_TIME}${key}`, JSON.stringify(value), JSON.stringify(previous))) continue;
     if (value === null) delete attributes[key];
     else attributes[key] = value;
   }
   if (!changed) return null;
+  checkAttributesFit(before, attributes);
   const kept = Object.keys(attributes).length > 0 ? attributes : null;
-  return { ...next, attributes: kept, fieldTimes: times };
+  return { ...next, attributes: kept, fieldTimes: boundedTimes(times, attributes) };
 }
 
 const contactState = {
@@ -78,6 +133,26 @@ function changedFields(before: ContactState, after: ContactChange): string[] {
 }
 
 /**
+ * Ends the chat links and the reply addresses that went to a visitor's earlier email address, once
+ * the visitor has another one: whoever reads the old mailbox may be someone else.
+ */
+export async function revokeEmailedAccess(
+  tx: Transaction,
+  workspaceId: string,
+  visitorId: string,
+  before: string | null,
+  after: string | null,
+): Promise<void> {
+  if (before === null) return;
+  if (after !== null && emailAddressHash(before) === emailAddressHash(after)) return;
+  for (const table of [chatLink, replyAddress]) {
+    await tx
+      .delete(table)
+      .where(and(eq(table.workspaceId, workspaceId), eq(table.visitorId, visitorId)));
+  }
+}
+
+/**
  * Writes a server's or a host token's fields at `at`, in milliseconds. A read with no lock comes
  * first, so a write that changes nothing, such as the same host token on every request, takes no
  * lock. Answers the fields whose value changed.
@@ -96,6 +171,7 @@ async function writeContact(
   const change = current === undefined ? null : mergeContact(current, fields, at);
   if (current === undefined || change === null) return [];
   await tx.update(visitor).set(change).where(one);
+  await revokeEmailedAccess(tx, workspaceId, visitorId, current.email, change.email);
   return changedFields(current, change);
 }
 

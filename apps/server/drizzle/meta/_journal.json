@@ -1016,6 +1016,20 @@
       "when": 1797785738230,
       "tag": "0144_visitor_reply_email_delay",
       "breakpoints": true
+    },
+    {
+      "idx": 145,
+      "version": "7",
+      "when": 1797886700536,
+      "tag": "0145_visitor_email_limits",
+      "breakpoints": true
+    },
+    {
+      "idx": 146,
+      "version": "7",
+      "when": 1797886701534,
+      "tag": "0146_emailed_access_grants",
+      "breakpoints": true
     }
   ]
 }

@@ -22,39 +22,55 @@ export const subscriptionObject = z.object({
   id: z.string().regex(STRIPE_ID),
   metadata: z.object({ workspace_id: z.uuid() }),
 });
+// Set while the Dashboard or another tool stopped collecting. Stripe still calls such a subscription
+// active, though nobody pays for it, so here it counts as unpaid.
+const pause = z.object({ behavior: z.string() }).nullish();
+const PAUSABLE = new Set(["active", "trialing"]);
+const collected = <S extends string | undefined>(
+  status: S,
+  paused: z.infer<typeof pause>,
+): S | "unpaid" =>
+  paused != null && status !== undefined && PAUSABLE.has(status) ? "unpaid" : status;
+
 /** A Stripe list, of which only the IDs and URLs matter here. */
 export const stripeList = z.object({
   data: z.array(
-    z.object({
-      id: z.string(),
-      status: z.string().optional(),
-      url: z.string().nullish(),
-      metadata: z.record(z.string(), z.string()).nullish(),
-    }),
+    z
+      .object({
+        id: z.string(),
+        status: z.string().optional(),
+        pause_collection: pause,
+        url: z.string().nullish(),
+        metadata: z.record(z.string(), z.string()).nullish(),
+      })
+      .transform((one) => ({ ...one, status: collected(one.status, one.pause_collection) })),
   ),
 });
 
-export const stripeSubscription = z.object({
-  id: z.string(),
-  customer: z.string(),
-  status: z.string(),
-  // Newer API versions keep the period on each item.
-  current_period_end: z.number().optional(),
-  cancel_at_period_end: z.boolean().optional(),
-  // With flexible billing, which Managed Payments uses, the portal cancels by setting this date.
-  cancel_at: z.number().nullish(),
-  items: z
-    .object({
-      data: z.array(
-        z.object({
-          current_period_end: z.number().optional(),
-          price: z.object({ id: z.string() }),
-        }),
-      ),
-    })
-    .optional(),
-  metadata: z.record(z.string(), z.string()).optional(),
-});
+export const stripeSubscription = z
+  .object({
+    id: z.string(),
+    customer: z.string(),
+    status: z.string(),
+    pause_collection: pause,
+    // Newer API versions keep the period on each item.
+    current_period_end: z.number().optional(),
+    cancel_at_period_end: z.boolean().optional(),
+    // With flexible billing, which Managed Payments uses, the portal cancels by setting this date.
+    cancel_at: z.number().nullish(),
+    items: z
+      .object({
+        data: z.array(
+          z.object({
+            current_period_end: z.number().optional(),
+            price: z.object({ id: z.string() }),
+          }),
+        ),
+      })
+      .optional(),
+    metadata: z.record(z.string(), z.string()).optional(),
+  })
+  .transform((one) => ({ ...one, status: collected(one.status, one.pause_collection) }));
 export type StripeSubscription = z.infer<typeof stripeSubscription>;
 
 export const stripePrice = z.object({

@@ -69,7 +69,7 @@ import { errorAnswer, failure, MEMBER_ERRORS } from "./errors.ts";
 import { allowedFileName, FILE_TYPE, FILENAME_INPUT_MAX } from "./files.ts";
 import { sha256Hex } from "./identity.ts";
 import { IMPORT_KINDS, SKIP_REASONS } from "./imports/types.ts";
-import { ClientId, DedupeKey } from "./inputs.ts";
+import { ClientId, CONTACT_ATTRIBUTES_MAX_BYTES, DedupeKey } from "./inputs.ts";
 import { PAGE_PATH_MAX, PAGE_TITLE_MAX, PageContextSchema } from "./journey.ts";
 import { workspaceParams } from "./member.ts";
 import { markHistoryRead } from "./messages.ts";
@@ -93,6 +93,12 @@ const date = z.iso.datetime({ offset: true });
 const nullableDate = date.nullable();
 const seq = z.string().regex(/^\d{1,18}$/);
 const id = z.uuid();
+
+/** A row's free JSON. Four times what the API lets a contact hold, for rows from before that limit. */
+const ROW_JSON_MAX_BYTES = 4 * CONTACT_ATTRIBUTES_MAX_BYTES;
+const rowJson = z
+  .unknown()
+  .refine((value) => Buffer.byteLength(JSON.stringify(value) ?? "") <= ROW_JSON_MAX_BYTES);
 
 const SOURCE_TEXT_MAX = 1000;
 const sourceText = z.string().min(1).max(SOURCE_TEXT_MAX);
@@ -171,7 +177,7 @@ const ExportFile = z.strictObject({
       tokenHash: z.string().max(128).nullable(),
       email: z.string().max(320).nullable(),
       name: z.string().max(100).nullable(),
-      attributes: z.unknown(),
+      attributes: rowJson,
       pageContext: PageContextSchema.nullable(),
       lastReadSeq: seq,
       blockedAt: nullableDate,
@@ -224,7 +230,7 @@ const ExportFile = z.strictObject({
       authorApiKeyId: id.nullable(),
       clientId: z.string().max(128),
       body: z.string().max(100_000).nullable(),
-      metadata: z.unknown(),
+      metadata: rowJson,
       // Missing from files made before quotes, edits and deletes.
       replyToMessageId: id.nullable().optional(),
       editedAt: date.nullable().optional(),
@@ -1177,12 +1183,28 @@ async function readLogo(data: ExportData): Promise<Buffer | null> {
   return logo;
 }
 
+/**
+ * Refuses a file whose members have accounts on this server, unless the person who imports it said
+ * to link them: the file decides each member's role, and anyone may have written it.
+ */
+function checkLinkedMembers(data: ExportData, known: Map<string, string>, linkMembers: boolean) {
+  const linked = data.members.filter(
+    (member) => member.removedAt === null && known.has(member.email.toLowerCase()),
+  );
+  if (linked.length === 0 || linkMembers) return;
+  const list = linked.map((member) => `${member.email.toLowerCase()} (${member.role})`).join(", ");
+  throw new ImportError(
+    `These people have an account on this server, and the file makes them members: ${list}. If that is right, run the import again with --link-members.`,
+  );
+}
+
 /** Inserts the workspace and its rows. Returns the emails of the operators it created. */
 async function insertWorkspace(
   tx: Transaction,
   data: ExportData,
   uploads: StoredUploads,
   logo: Buffer | null,
+  linkMembers: boolean,
 ): Promise<string[]> {
   const workspaceId = data.workspace.id;
   await tx.insert(workspace).values({
@@ -1220,6 +1242,7 @@ async function insertWorkspace(
     .from(operator)
     .where(inArray(operator.email, emails));
   const known = new Map(before.map((row) => [row.email, row.id]));
+  checkLinkedMembers(data, known, linkMembers);
   const created: string[] = [];
   const operatorIds = new Map<string, string>();
   for (const member of data.members) {
@@ -1239,7 +1262,8 @@ async function insertWorkspace(
       operatorId,
       role: member.role,
       removedAt: dateOrNull(member.removedAt),
-      alertEmail: member.alertEmail,
+      // Each member turns email on here for themselves, so a file cannot send anyone email.
+      alertEmail: false,
       createdAt: new Date(member.createdAt),
     });
   }
@@ -1554,6 +1578,7 @@ export async function importArchive(
   db: Database,
   store: ObjectStore,
   chunks: AsyncIterable<Uint8Array>,
+  { linkMembers = false }: { linkMembers?: boolean } = {},
 ): Promise<ImportResult> {
   const stored: string[] = [];
   // True once only the commit is left. After that a failure may be a lost reply from a commit that
@@ -1573,7 +1598,7 @@ export async function importArchive(
     const logo = await readLogo(data);
     const uploads = await storeUploads(entries, data, store, stored);
     const newOperators = await withWorkspace(db, workspaceId, async (tx) => {
-      const created = await insertWorkspace(tx, data, uploads, logo);
+      const created = await insertWorkspace(tx, data, uploads, logo, linkMembers);
       await markHistoryRead(tx, workspaceId);
       reachedCommit = true;
       return created;

@@ -13,7 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { BadArchiveError, extractTar, readTar, tarEnd, tarEntry } from "./archive.ts";
+import { BadArchiveError, extractTar, readTar, tarEnd, tarEntry, tarHeader } from "./archive.ts";
 import {
   BackupKeyError,
   createBackup,
@@ -336,6 +336,10 @@ describe("the archive", () => {
     await mkdir(second);
     const unpacked = await unpackBackup(sealed, second, keys.privateKey);
     expect(await readFile(unpacked.dumpPath, "utf8")).toBe("the database");
+    // With a key, a plain file in the encrypted one's place is refused.
+    const third = join(root, "third");
+    await mkdir(third);
+    await expect(unpackBackup(file, third, keys.privateKey)).rejects.toThrow("not encrypted");
   });
 });
 
@@ -399,6 +403,23 @@ describe("names in an archive", () => {
     for await (const entry of readTar(once(bytes))) read.push(entry.name);
     expect(read).toEqual([long]);
     await expect(extractTar(once(bytes), await newDirectory())).resolves.toEqual([long]);
+  });
+
+  test("a large entry in small pieces is read in time that grows with its size only", async () => {
+    const size = 32 * 1024 * 1024;
+    const bytes = Buffer.concat([...tarEntry("big", Buffer.alloc(size, 7)), tarEnd()]);
+    async function* pieces() {
+      for (let start = 0; start < bytes.length; start += 4096)
+        yield bytes.subarray(start, start + 4096);
+    }
+    const started = Date.now();
+    for await (const entry of readTar(pieces())) expect(entry.bytes.length).toBe(size);
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+
+  test("an entry that says it is larger than any export is refused before it is read", async () => {
+    const read = readTar(once(tarHeader("export.json", 501 * 1024 * 1024)));
+    await expect(read.next()).rejects.toThrow("impossible size");
   });
 
   test("a name that cannot fit is an error, not a cut", () => {

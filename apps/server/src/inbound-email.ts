@@ -26,6 +26,7 @@ import { SIGNATURE_TOLERANCE_MINUTES, SIGNATURE_TOLERANCE_SECONDS } from "./setu
 import type { ShipmailInbound } from "./shipmail-inbound.ts";
 import { HOUR_SECONDS } from "./time.ts";
 import type { Uploads } from "./uploads.ts";
+import { sentClientIds, spendVisitorUpload } from "./visitor-uploads.ts";
 import { REPLY_MARKERS, visitorWords } from "./visitor-words.ts";
 import { signatureDigest } from "./webhooks.ts";
 
@@ -48,6 +49,11 @@ const ATTACHMENTS_MAX = 5;
 const INLINE_IMAGE_MIN_BYTES = 16 * 1024;
 /** The text goes in as at most this many messages, so one email cannot fill a conversation. */
 const TEXT_PARTS_MAX = 10;
+/**
+ * How much of an email's text is read for the visitor's reply. The rest is the quote below it, or
+ * makes the reply longer than TEXT_PARTS_MAX messages, which refuses it.
+ */
+const TEXT_READ_MAX = 4 * TEXT_PARTS_MAX * MESSAGE_MAX;
 /** How far back from a part's end a paragraph or line break may be to end the part there. */
 const BREAK_SEARCH_CHARS = 1000;
 export const MESSAGES_PER_ADDRESS_PER_HOUR = 20;
@@ -96,7 +102,11 @@ const unquoted = (line: string) => line.replace(/^[>\s]+/, "").trimEnd();
 // underscores or dashes above them. Any other "Name: value" line is the visitor's text.
 const HEADER_LINE = /^(from|sent|date|to|cc|subject|de|envoyé|à|objet|enviado|para|asunto)\s?: /iu;
 const FROM_LINE = /^(from|de)\s?: /i;
-const RULE_LINE = /^(_{5,}|-{3,}.*-{3,})$/;
+const UNDERSCORE_RULE = /^_{5,}$/;
+/** Whether the line is Outlook's rule. It has no pattern for the dashes, so a long line stays cheap. */
+const isRuleLine = (line: string) =>
+  UNDERSCORE_RULE.test(line) ||
+  (line.length >= 6 && line.startsWith("---") && line.endsWith("---"));
 // A line such as "On Monday, Acme wrote:", which may wrap onto a second line.
 const WROTE_LINE = /\b(wrote|a écrit|escribió)\s?:$/iu;
 const WROTE_START = /^(on|le|el)\b/i;
@@ -122,7 +132,7 @@ function attributionStart(lines: string[], end: number): number | null {
     from -= 1;
   }
   if (from < 0 || !FROM_LINE.test(lines[from] ?? "")) return null;
-  return RULE_LINE.test(lines[from - 1] ?? "") ? from - 1 : from;
+  return isRuleLine(lines[from - 1] ?? "") ? from - 1 : from;
 }
 
 /**
@@ -480,13 +490,14 @@ const withNote = (parts: string[], note: string) => {
  * conversation. The text comes last, so it can say which attachments were left out.
  */
 async function addMessages(
-  { db, uploads, limits }: IntakeOptions,
+  { db, uploads, limits, rateLimit }: IntakeOptions,
   workspaceId: string,
   address: FoundAddress,
   email: Email,
   body: Buffer,
 ): Promise<{ created: boolean } | "busy" | "too_long"> {
-  const text = replyText(email.text ?? htmlText(email.html ?? "")).replaceAll("\0", "");
+  const whole = email.text ?? htmlText(email.html ?? "");
+  const text = replyText(whole.slice(0, TEXT_READ_MAX)).replaceAll("\0", "");
   const parts = textParts(text);
   if (parts === null) return "too_long";
   const sender = email.from?.address?.toLowerCase() ?? "";
@@ -507,8 +518,30 @@ async function addMessages(
       ),
     );
   const clientId = `email:${sha256Hex(email.messageId ?? body)}`;
-  const files = await addAttachments(uploads, workspaceId, address, email, (index, attachment) =>
-    append(`${clientId}:${index + 1}`, { attachment }),
+  const from = { workspaceId, visitorId, clientAddress: null };
+  const fileClientId = (index: number) => `${clientId}:${index + 1}`;
+  // An email that arrives again must not spend its attachments' bytes again.
+  const sent =
+    email.attachments.length === 0
+      ? new Set<string>()
+      : await withWorkspace(db, workspaceId, (tx) =>
+          sentClientIds(
+            tx,
+            workspaceId,
+            visitorId,
+            Array.from({ length: ATTACHMENTS_MAX }, (_, index) => fileClientId(index)),
+          ),
+        );
+  const files = await addAttachments(
+    uploads,
+    workspaceId,
+    address,
+    email,
+    async (index, attachment) =>
+      sent.has(fileClientId(index)) ||
+      (await spendVisitorUpload(rateLimit, from, attachment.byteSize)) === null
+        ? append(fileClientId(index), { attachment })
+        : { created: false, isOverBudget: true },
   );
   if (files === "busy") return files;
   const words = visitorWords(address.locale);
@@ -541,7 +574,10 @@ async function addAttachments(
   workspaceId: string,
   address: FoundAddress,
   email: Email,
-  append: (index: number, attachment: NewAttachment) => Promise<{ created: boolean }>,
+  append: (
+    index: number,
+    attachment: NewAttachment,
+  ) => Promise<{ created: boolean; isOverBudget?: boolean }>,
 ): Promise<{ created: boolean; leftOut: number } | "busy"> {
   let created = false;
   let leftOut = 0;
@@ -558,7 +594,8 @@ async function addAttachments(
       (upload) => append(index, upload),
       address.filesAllowed ? (filename ?? "") : null,
     );
-    if ("result" in kept) created ||= kept.result.created;
+    if ("result" in kept && kept.result.isOverBudget !== true) created ||= kept.result.created;
+    else if ("result" in kept) leftOut += 1;
     else if (kept.refused === "busy") return "busy";
     else leftOut += 1;
   }

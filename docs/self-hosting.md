@@ -261,7 +261,7 @@ Then set `TRUSTED_PROXY_HOPS` to the number of proxies that add to `X-Forwarded-
 | One proxy of your own, such as nginx | 1, which is the default when `CHAT_DOMAIN` is set |
 | Cloudflare's proxy, then your own proxy | 2 |
 
-Too low, and all visitors share one address, so one abuser limits everyone. Too high, and a visitor can choose their own address.
+Too low, and all visitors share one address, so one abuser limits everyone. Too high, and a visitor can choose their own address. With 2, let your server accept web traffic only from the CDN, such as with a firewall rule for [Cloudflare's addresses](https://www.cloudflare.com/ips/). Anyone who reaches your server directly could otherwise choose their address too.
 
 To run on Coolify or Dokploy, read [Coolify and Dokploy](deploy-coolify-dokploy.md).
 
@@ -323,8 +323,8 @@ A suspended workspace cannot send messages or images, its widget answers as if i
 An export holds a workspace's conversations, visitors, outbound messages, team, settings and images. It moves a workspace from one Dinghy server to another, such as from the cloud to your own server.
 
 1. On the old server, an owner selects **Download an export** in **Settings > Workspace**. Or run the export command from the table above.
-2. Install the new server. If you sign up there with the same email as on the old one, your account joins the imported workspace.
-3. Import the file with the import command above. It refuses a workspace that is already on this server.
+2. Install the new server. If you sign up there with the same email as on the old one, your account can join the imported workspace.
+3. Import the file with the import command above. It refuses a workspace that is already on this server. If members of the workspace have an account on this server, the command names them with their roles and stops. Check the list, then run it again with `--link-members` at the end. Email alerts come in off, and each member can turn them on in **Settings > Notifications**.
 4. The import names the operators who had no account on this server. They sign in with a link sent to their email, or, with no mail server, one from `docker compose exec app chat sign-in-link <email>`.
 5. Change the widget tag on your site to load from the new server's address. The public key and the allowed sites stay the same.
 6. The workspace gets a new signing secret. If your site signs users in with a host token, copy the new secret from **Settings > Install** to your site's server, because tokens signed with the old one fail.
@@ -365,7 +365,7 @@ Images in S3 are not in a backup. That bucket's own durability protects them.
 
 ### Restore
 
-This replaces the server's data. Restore only a backup you made. The database dump loads as the role that owns the tables, not as the Postgres administrator, so a dump that holds something only an administrator can make, such as an event trigger, is refused. Of the secrets in the file, only the auth secret and the web push keys are restored. If it fails, the old data stays, and so do the secrets, unless you bind-mounted some of them one by one. Have free space for about three times the backup, plus a second copy of the database, because it unpacks and loads everything before the swap. A backup from a newer release than the image is refused. This server's backup key stays as it is, so a restore cannot bring back a key you replaced.
+This replaces the server's data. Restore only a backup you made. The database dump loads as the role that owns the tables, not as the Postgres administrator, so a dump that holds something only an administrator can make, such as an event trigger, is refused. The steps after the load, and every later `chat` command, use that role too. Of the secrets in the file, only the auth secret and the web push keys are restored. If it fails, the old data stays, and so do the secrets, unless you bind-mounted some of them one by one. Have free space for about three times the backup, plus a second copy of the database, because it unpacks and loads everything before the swap. A backup from a newer release than the image is refused. This server's backup key stays as it is, so a restore cannot bring back a key you replaced.
 
 For a backup that is still on this server, use the name that `chat backup` printed. To list them, run `docker compose run --rm --entrypoint ls migrate /data/backups`.
 
@@ -384,7 +384,7 @@ docker compose run --rm -v "$PWD/<file>:/restore/backup:ro" migrate chat restore
 docker compose up -d --wait
 ```
 
-For an encrypted copy, pass the private key without putting it in your shell history. Run `read -rs BACKUP_PRIVATE_KEY && export BACKUP_PRIVATE_KEY`, paste the key, and add `-e BACKUP_PRIVATE_KEY` to the `run` command. Open clients catch up by themselves after a restore.
+For an encrypted copy, pass the private key without putting it in your shell history. Run `read -rs BACKUP_PRIVATE_KEY && export BACKUP_PRIVATE_KEY`, paste the key, and add `-e BACKUP_PRIVATE_KEY` to the `run` command. With the key set, a file that is not encrypted is refused. Open clients catch up by themselves after a restore.
 
 ## Upgrading
 

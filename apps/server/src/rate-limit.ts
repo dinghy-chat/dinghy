@@ -6,8 +6,17 @@ import { failure } from "./errors.ts";
 import { sha256Hex } from "./identity.ts";
 
 export interface RateLimit {
-  /** Counts a hit. Returns the seconds to wait, or null if this hit is allowed. */
-  hit(name: string, subject: string, max: number, windowSeconds: number): Promise<number | null>;
+  /**
+   * Counts a hit, or `amount` of what `max` limits, such as bytes. 0 only asks whether the count is
+   * over. Returns the seconds to wait, or null if this hit is allowed.
+   */
+  hit(
+    name: string,
+    subject: string,
+    max: number,
+    windowSeconds: number,
+    amount?: number,
+  ): Promise<number | null>;
 }
 
 /**
@@ -17,7 +26,7 @@ export interface RateLimit {
  */
 export function createRateLimit(valkey: Redis | null, logger: Logger, scale = 1): RateLimit {
   return {
-    async hit(name, subject, max, windowSeconds) {
+    async hit(name, subject, max, windowSeconds, amount = 1) {
       if (valkey === null) return null;
       const digest = sha256Hex(subject);
       const key = `dinghy:limit:${name}:${digest}`;
@@ -25,7 +34,7 @@ export function createRateLimit(valkey: Redis | null, logger: Logger, scale = 1)
         // One transaction, because a counter with no expiry would refuse this subject forever.
         const results = await valkey
           .multi()
-          .incr(key)
+          .incrby(key, amount)
           .expire(key, windowSeconds, "NX")
           .ttl(key)
           .exec();
@@ -44,9 +53,10 @@ export function createRateLimit(valkey: Redis | null, logger: Logger, scale = 1)
 export interface Slots {
   /**
    * Takes one of `max` places in `key`, until `release` or until `leaseMs` passes. Null means all
-   * are taken. During a Valkey outage it admits everything, as the rate limits do.
+   * are taken. During a Valkey outage it admits everything, as the rate limits do. A caller that
+   * passes `id` keeps its place when it takes it again.
    */
-  take(key: string, max: number, leaseMs: number): Promise<{ release(): void } | null>;
+  take(key: string, max: number, leaseMs: number, id?: string): Promise<{ release(): void } | null>;
 }
 
 // Members of a sorted set score by when they lapse. Old ones go first, so a place whose instance
@@ -54,7 +64,8 @@ export interface Slots {
 const ADMIT = `
 local now = tonumber(ARGV[1])
 redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now)
-if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[3]) then return 0 end
+if not redis.call('ZSCORE', KEYS[1], ARGV[4])
+  and redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[3]) then return 0 end
 redis.call('ZADD', KEYS[1], now + tonumber(ARGV[2]), ARGV[4])
 redis.call('PEXPIRE', KEYS[1], ARGV[2])
 return 1`;
@@ -79,9 +90,8 @@ declare module "iovalkey" {
 export function createSlots(valkey: Redis | null, logger: Logger, scale = 1): Slots {
   valkey?.defineCommand("admitSlot", { numberOfKeys: 1, lua: ADMIT });
   return {
-    async take(key, max, leaseMs) {
+    async take(key, max, leaseMs, id = randomUUID()) {
       if (valkey === null) return { release() {} };
-      const id = randomUUID();
       const most = Math.max(1, Math.floor(max * scale));
       try {
         const admitted = await valkey.admitSlot(key, Date.now(), Math.ceil(leaseMs), most, id);

@@ -8,7 +8,7 @@ import { pino } from "pino";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { generateVAPIDKeys } from "web-push";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
-import { AUTH_SECRET, DATABASE_URL, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
+import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { lockWaiters, untilWaiting } from "../test/locks.ts";
 import { deletedDuring, signedInOperator } from "../test/operators.ts";
 import { claimDeliveries, finishDelivery } from "./alert-queue.ts";
@@ -58,7 +58,13 @@ import { createPush, isPushEndpoint } from "./push.ts";
 import { retryDelayMs } from "./retry.ts";
 import { MINUTE_MS } from "./time.ts";
 import { queueTranscript, TRANSCRIPT_DELAY_MS } from "./transcripts.ts";
-import { emailStopUrl, VISITOR_EMAILS_PER_DAY } from "./visitor-email.ts";
+import {
+  ADDRESS_EMAILS_PER_DAY,
+  emailRoom,
+  emailStopUrl,
+  VISITOR_EMAILS_PER_DAY,
+  WORKSPACE_EMAILS_PER_DAY,
+} from "./visitor-email.ts";
 import { startWorker, type Worker } from "./worker.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
@@ -797,7 +803,7 @@ describe("crashes of the real worker process", () => {
     const child = spawn(process.execPath, [MAIN, "worker"], {
       env: {
         ...process.env,
-        DATABASE_URL,
+        DATABASE_URL: database.url("app"),
         WORKER_DATABASE_URL: database.url("worker"),
         VALKEY_URL,
         AUTH_SECRET,
@@ -1525,6 +1531,50 @@ describe("email", () => {
     await operatorWrites(anna, conversationId, "Over the limit");
     await fanOutAll();
     expect(await replyRows()).toHaveLength(VISITOR_EMAILS_PER_DAY);
+  });
+
+  test("one address has a daily limit across visitors, and a full workspace waits", async () => {
+    const anna = await addOperator(`anna-${randomUUID()}@example.com`);
+    const from = await addVisitor("Shared@example.com");
+    const written = await visitorWrites(from, "Help");
+    const conversationId = written.message.conversationId;
+    const sentAt = new Date(Date.now() - 3_600_000);
+    const sent = (total: number, address: string, first: number) =>
+      Array.from({ length: total }, (_, index) => ({
+        workspaceId: space.id,
+        eventSeq: BigInt(first + index),
+        conversationId,
+        messageId: written.message.id,
+        visitorId: other,
+        channel: "email" as const,
+        finishedAt: sentAt,
+        outcome: "sent" as const,
+        recipientHash: emailAddressHash(address),
+      }));
+    const other = await addVisitor("someone@example.com");
+    // Another visitor's emails to the same address, typed another way.
+    await owner
+      .insert(alertDelivery)
+      .values(sent(ADDRESS_EMAILS_PER_DAY, "shared@example.com", 1000));
+    await operatorWrites(anna, conversationId, "Answer");
+    await fanOutAll();
+    await makeDue();
+    runWorker({ mail: true });
+    await until(
+      async () => (await replyRows()).some((row) => row.outcome === "skipped"),
+      "the skip",
+    );
+    expect(mails).toEqual([]);
+
+    const room = (address: string) =>
+      withWorkspace(workerDb, space.id, (tx) => emailRoom(tx, space.id, emailAddressHash(address)));
+    expect(await room("free@example.com")).toBeNull();
+    const rest = WORKSPACE_EMAILS_PER_DAY - ADDRESS_EMAILS_PER_DAY;
+    for (let done = 0; done < rest; done += 1000) {
+      const batch = sent(Math.min(1000, rest - done), "many@example.com", 5000 + done);
+      await owner.insert(alertDelivery).values(batch);
+    }
+    expect(await room("free@example.com")).toEqual(new Date(sentAt.getTime() + 24 * 3_600_000));
   });
 
   test("transcripts count toward the daily limit", async () => {

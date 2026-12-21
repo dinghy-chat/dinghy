@@ -446,12 +446,12 @@ const openRoute = createRoute({
   method: "post",
   path: "/v1/invites/open",
   summary:
-    "Use a join link's token, from the button on the page the link opens: join with the account, and sign in",
+    "Use a join link's token, from the button on the page the link opens: join with the account, and sign in. An account with two-step sign-in only signs in, and accepts the invite after the check",
   request: { body: jsonBody(tokenBody) },
   responses: {
     200: jsonAnswer(
-      "Signed in, with the session cookie set. Open the workspace",
-      z.object({ workspaceId: z.uuid() }),
+      "Signed in, with the session cookie set. Open the workspace. Null means the account did not join yet, because it has two-step sign-in: pass the check, then accept the invite",
+      z.object({ workspaceId: z.uuid().nullable() }),
     ),
     ...inviteErrors,
     400: errorAnswer(
@@ -1265,11 +1265,10 @@ export function registerTeamRoutes(
       value: JSON.stringify(pending),
       expiresAt: new Date(Date.now() + LINK_MINUTES * MINUTE_MS),
     });
-    const mail = joinMail(
-      confirmUrl(publicUrl, "join", linkToken),
-      offer.workspaceName,
-      offer.inviterName,
-    );
+    // The link carries the invite too, which an account with two-step sign-in accepts after its check.
+    const link = new URL(confirmUrl(publicUrl, "join", linkToken));
+    link.searchParams.set("invite", token);
+    const mail = joinMail(link.href, offer.workspaceName, offer.inviterName);
     sendQuietly(mailer, logger, email, mail);
     return c.json({ workspaceId: null }, 200);
   });
@@ -1297,8 +1296,14 @@ export function registerTeamRoutes(
           name: sql`case when ${operator.name} = '' then ${pending.name ?? ""} else ${operator.name} end`,
         })
         .where(and(eq(operator.email, email), isNull(operator.deletedAt)))
-        .returning({ id: operator.id });
+        .returning({ id: operator.id, twoFactorOn: operator.twoFactorOn });
       if (found === undefined) return "gone" as const;
+      if (found.twoFactorOn) {
+        // The link proves the mailbox only. A membership made here would let the inviting admin
+        // count as someone who can stop a removal of two-step sign-in.
+        const offered = await tx.$count(invite, usable(workspaceId, pending.inviteHash));
+        return offered === 0 ? ("invite_invalid" as const) : ("needs_check" as const);
+      }
       await consumeInvite(tx, limits, workspaceId, pending.inviteHash, found.id);
       return { operatorId: found.id };
     }).catch(joinFailure);
@@ -1308,7 +1313,7 @@ export function registerTeamRoutes(
     // Already in the workspace: the link still signs in.
     if (typeof result === "object") joined(workspaceId, result.operatorId);
     await startSession(c, email, "email");
-    return c.json({ workspaceId }, 200);
+    return c.json({ workspaceId: result === "needs_check" ? null : workspaceId }, 200);
   });
 
   app.openapi(acceptRoute, async (c) => {

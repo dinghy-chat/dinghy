@@ -1,0 +1,3 @@
+ALTER TABLE "alert_delivery" ADD COLUMN "recipient_hash" text;--> statement-breakpoint
+CREATE INDEX "alert_delivery_recipient_idx" ON "alert_delivery" USING btree ("workspace_id","recipient_hash","finished_at") WHERE "alert_delivery"."recipient_hash" is not null;--> statement-breakpoint
+CREATE INDEX "alert_delivery_visitor_email_idx" ON "alert_delivery" USING btree ("workspace_id","finished_at") WHERE "alert_delivery"."recipient_hash" is not null;

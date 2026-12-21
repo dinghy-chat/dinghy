@@ -58,7 +58,10 @@ const ownedByWorkspace = () =>
 const enumCheck = (name: string, column: AnyPgColumn, values: readonly string[]) =>
   check(name, sql`${column} in (${sql.raw(values.map((one) => `'${one}'`).join(", "))})`);
 
-/** When each contact field was written, in milliseconds: `name`, `email` and `attributes.<key>`. */
+/**
+ * When each contact field was written, in milliseconds: `name`, `email` and `attributes.<key>`.
+ * `removedBefore` is the one time of the removed attributes whose own time was dropped.
+ */
 export type FieldTimes = Record<string, number>;
 
 export const memberRole = pgEnum("member_role", ["owner", "admin", "member"]);
@@ -1041,6 +1044,8 @@ export const alertDelivery = pgTable(
     // message of its conversation in it, so "Sent by email" and the edit lock read them exactly.
     coveredFromSeq: bigint("covered_from_seq", { mode: "bigint" }),
     coveredToSeq: bigint("covered_to_seq", { mode: "bigint" }),
+    // The hash of the address an email to a visitor went to, for the daily limits.
+    recipientHash: text("recipient_hash"),
     createdAt: createdAt(),
   },
   (table) => [
@@ -1082,6 +1087,12 @@ export const alertDelivery = pgTable(
     index("alert_delivery_visitor_idx").on(table.workspaceId, table.visitorId, table.createdAt),
     // A message delete cascades here, once per message, under the workspace lock.
     index("alert_delivery_message_idx").on(table.workspaceId, table.messageId),
+    index("alert_delivery_recipient_idx")
+      .on(table.workspaceId, table.recipientHash, table.finishedAt)
+      .where(sql`${table.recipientHash} is not null`),
+    index("alert_delivery_visitor_email_idx")
+      .on(table.workspaceId, table.finishedAt)
+      .where(sql`${table.recipientHash} is not null`),
   ],
 );
 

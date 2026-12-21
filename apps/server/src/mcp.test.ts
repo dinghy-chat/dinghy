@@ -11,6 +11,7 @@ import { type App, createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
 import { conversation, message, visitor } from "./db/schema.ts";
 import type { Database } from "./db/tenant.ts";
+import { UNTRUSTED_TEXT } from "./inputs.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
 const logger = pino({ level: "silent" });
@@ -798,6 +799,14 @@ describe("prompts, and a Full access key", () => {
       expect(firstForty).toContain(name);
     }
     expect(names.at(-1)).toBe("delete_campaign");
+  });
+
+  test("the conversation lists warn that a visitor wrote their text", async () => {
+    const { result } = await rpc("tools/list");
+    const tools = result?.tools as { name: string; description: string }[];
+    for (const name of ["list_conversations", "search_conversations", "get_conversation"]) {
+      expect(tools.find((one) => one.name === name)?.description).toContain(UNTRUSTED_TEXT);
+    }
   });
 
   test("prompts/list gives answer_chats to every key, and install to a Full access key", async () => {

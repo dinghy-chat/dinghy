@@ -33,7 +33,7 @@ The pull request skips the CI job: each change in it already passed CI, and the 
 
 ## After the merge
 
-The Release workflow sees that `package.json` names a version with no tag, and tags the merge commit. The tag starts the Image workflow. It publishes the image only after the tests, the image checks, the vulnerability scan, the install check and the upgrade check pass on both architectures. Then it creates the GitHub Release, publishes `@dinghy-chat/widget` and `@dinghy-chat/sdk` to npm and starts the Dinghy Cloud deploy.
+The Release workflow sees that `package.json` names a version with no tag, and tags the merge commit. The tag starts the Image workflow. It stops when the tag's commit is not on `main` or the tag is not the version in `package.json`. It publishes the image only after the tests, the image checks, the vulnerability scan, the install check and the upgrade check pass on both architectures. Then it creates the GitHub Release, publishes `@dinghy-chat/widget` and `@dinghy-chat/sdk` to npm and starts the Dinghy Cloud deploy.
 
 npm trusts the Image workflow for `@dinghy-chat/widget` and `@dinghy-chat/sdk` (trusted publishing), so the repository stores no npm token, and each version on npm shows the commit that built it. That trust is set in each package's settings on npmjs.com, under **Trusted publishing**: GitHub Actions, `dinghy-chat/dinghy`, workflow `image.yml`. A re-run skips a version that is already on npm.
 

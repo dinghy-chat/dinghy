@@ -10,6 +10,8 @@ const VERSIONED = ["app.js", "app.css"];
 
 const ASSETS: Record<string, { type: string; cache: string }> = {
   "app.js": { type: "text/javascript; charset=utf-8", cache: SHORT_CACHE },
+  // PostHog, which only the cloud's app asks for.
+  "posthog.js": { type: "text/javascript; charset=utf-8", cache: SHORT_CACHE },
   "app.css": { type: "text/css; charset=utf-8", cache: SHORT_CACHE },
   "manifest.webmanifest": { type: "application/manifest+json", cache: SHORT_CACHE },
   "icon.svg": { type: "image/svg+xml", cache: SHORT_CACHE },
@@ -42,17 +44,16 @@ export function registerOperatorApp(
     billing?: boolean;
     signup?: boolean;
     uploadsOrigin?: string | undefined;
-    /** Dinghy Cloud's PostHog address. The app then loads PostHog's scripts and sends to it. */
+    /** Dinghy Cloud's PostHog address. The app then sends to it. */
     analyticsHost?: string | undefined;
   } = {},
 ): void {
   const images = uploadsOrigin === undefined ? "" : ` ${uploadsOrigin}`;
-  // PostHog serves its scripts from a host next to the one that takes events.
-  const assets =
+  // PostHog serves the project's settings, as JSON, from a host next to the one that takes events.
+  const analytics =
     analyticsHost === undefined
       ? ""
-      : ` ${new URL(analyticsHost.replace(".i.posthog.com", "-assets.i.posthog.com")).origin}`;
-  const analytics = analyticsHost === undefined ? "" : ` ${new URL(analyticsHost).origin}${assets}`;
+      : ` ${new URL(analyticsHost).origin} ${new URL(analyticsHost.replace(".i.posthog.com", "-assets.i.posthog.com")).origin}`;
   // Replay's recorder compresses in a worker that it makes from a blob.
   const workers = analyticsHost === undefined ? "" : " blob:";
   const asset = (file: string) => {
@@ -87,7 +88,7 @@ export function registerOperatorApp(
         ...SECURITY,
         "content-type": "text/html; charset=utf-8",
         "cache-control": "no-cache",
-        "content-security-policy": `default-src 'none'; script-src 'self'${assets}; style-src 'self'; font-src 'self'; img-src 'self' data:${images}; connect-src 'self'${images}${analytics}; manifest-src 'self'; worker-src 'self'${workers}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+        "content-security-policy": `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:${images}; connect-src 'self'${images}${analytics}; manifest-src 'self'; worker-src 'self'${workers}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
       },
     });
   };
@@ -97,8 +98,6 @@ export function registerOperatorApp(
     "/invite",
     // The consent page an OAuth client sends the operator to.
     "/oauth/authorize",
-    // The native app opens this page. The operator confirms before it gets a one-time code.
-    "/operator/native-sign-in",
     // Every emailed link opens this page, whose button uses the link.
     "/link",
     // Settings and each of its pages. The app shows its first page for a name it does not know.

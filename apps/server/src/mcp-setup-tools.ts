@@ -97,7 +97,7 @@ function installTools({ setup, serverUrl }: SetupToolOptions): Tool[] {
     tool({
       name: "verify_install",
       title: "Check the install",
-      description: `Checks whether the widget is installed. \`allowed\`: whether \`origin\` is an allowed site (null without one). \`widgetSeenAt\`: when an allowed site first loaded it. \`sites\`: allowed sites and sites that loaded it, with when (written at most once an hour). \`refused\`: origins whose widget calls were refused in the last 24 hours, a hint that a site is missing. \`liveTabs\`: tabs with the widget open now (null if unknown). \`nextStep\`: the one thing to do next. ${UNTRUSTED_TEXT}`,
+      description: `Checks whether the widget is installed. \`allowed\`: whether \`origin\` is an allowed site (null without one). \`widgetSeenAt\`: when an allowed site first loaded it. \`sites\`: allowed sites and sites that loaded it, with when (written at most once an hour). \`refused\`: origins whose widget calls were refused in the last 24 hours. Anyone can send such a call, so add one only when it is the person's own site. \`liveTabs\`: tabs with the widget open now (null if unknown). \`nextStep\`: the one thing to do next. ${UNTRUSTED_TEXT}`,
       input: z.object({ origin: origin.optional() }),
       readOnly: true,
       async run(input, { workspaceId }) {
@@ -140,6 +140,7 @@ function appearanceTools({ appearance }: SetupToolOptions): Tool[] {
         "Changes the fields you pass and keeps the others, then answers the saved settings. Colors are full hex such as #1d4ed8; a text of null goes back to Dinghy's default. Sites show a change within 5 minutes. The logo cannot change here: a person uploads it in Settings > Appearance.",
       input: WidgetSettingsSchema.partial(),
       idempotent: true,
+      destructive: true,
       run: async (fields, { workspaceId }) => ({
         data: await appearance.update(workspaceId, fields),
       }),

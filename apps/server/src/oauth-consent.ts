@@ -79,8 +79,10 @@ const Client = z.object({
   host: z.string(),
   // `dcr`: registered with /v1/oauth/register. `cimd`: a client ID metadata document.
   kind: z.enum(["dcr", "cimd"]),
-  // It returns to this computer, by a loopback address or its own scheme: its host names nobody.
+  // It returns to a loopback address or its own scheme with no host, so `host` names nobody.
   local: z.boolean(),
+  // The host the code goes to, which a metadata document may put on another site. Null when local.
+  returnsTo: z.string().nullable(),
   // Always false: Dinghy has no list of verified apps.
   verified: z.literal(false),
 });
@@ -106,7 +108,7 @@ const infoRoute = createRoute({
   responses: {
     200: {
       description:
-        "`consent`: show the screen. `redirect`: a parameter is not valid, so send the browser back to the app with the error",
+        "`consent`: show the screen. `redirect`: a parameter is not valid, so offer to send the browser back to the app with the error",
       content: {
         "application/json": {
           schema: z.discriminatedUnion("kind", [
@@ -120,7 +122,13 @@ const infoRoute = createRoute({
               // Where this operator is an owner or admin.
               workspaces: z.array(z.object({ id: z.string(), name: z.string() })),
             }),
-            z.object({ kind: z.literal("redirect"), redirectTo: z.string() }),
+            z.object({
+              kind: z.literal("redirect"),
+              redirectTo: z.string(),
+              // Where that goes. The page goes there by itself only when it is local.
+              host: z.string(),
+              local: z.boolean(),
+            }),
           ]),
         },
       },
@@ -203,11 +211,11 @@ type Approval =
 /** The app as the consent page shows it: its name, and who published it or where it returns. */
 function clientView(request: AuthorizeRequest): z.infer<typeof Client> {
   const { client } = request;
+  const target = redirectHost(request.redirectUri);
+  const returnsTo = target.local ? null : target.host;
   const origin =
-    client.kind === "cimd"
-      ? metadataOrigin(client.id)
-      : { kind: client.kind, ...redirectHost(request.redirectUri) };
-  return { name: client.name, verified: false, ...origin };
+    client.kind === "cimd" ? metadataOrigin(client.id) : { kind: client.kind, ...target };
+  return { name: client.name, verified: false, ...origin, returnsTo };
 }
 
 /** The workspaces where the operator may approve a grant, with their names. */
@@ -347,7 +355,14 @@ export function registerOAuthConsent(
     if (resolved.kind === "limited") return tooManyRequests(c, resolved.waitSeconds);
     if (resolved.kind === "invalid") return c.json(invalidAnswer(resolved.error), 400);
     if (resolved.kind === "refused") {
-      return c.json({ kind: "redirect" as const, redirectTo: resolved.redirectTo }, 200);
+      return c.json(
+        {
+          kind: "redirect" as const,
+          redirectTo: resolved.redirectTo,
+          ...redirectHost(resolved.redirectTo),
+        },
+        200,
+      );
     }
     const { request } = resolved;
     return c.json(

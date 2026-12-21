@@ -212,7 +212,13 @@ export function LinkPage({ purpose, token }: { purpose: string; token: string })
       }
       if (kind === "join") {
         const { workspaceId } = await redeemJoinLink(token);
-        navigate(`/?workspace=${workspaceId}`);
+        // The code screen comes before the invite's page, which then joins.
+        const invite = new URLSearchParams(location.search).get("invite") ?? "";
+        navigate(
+          workspaceId === null
+            ? `/invite?token=${encodeURIComponent(invite)}`
+            : `/?workspace=${workspaceId}`,
+        );
         return;
       }
       await redeemSignInLink(token);

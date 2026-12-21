@@ -1,6 +1,7 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
 import type { Meta } from "../../apps/operator/src/api.ts";
 import { fixedTexts } from "../../apps/operator/src/text.ts";
+import type { PostHog } from "./posthog.ts";
 
 /**
  * PostHog for Dinghy Cloud's app: page views, signup steps and session replay. Only the cloud's server
@@ -13,11 +14,12 @@ import { fixedTexts } from "../../apps/operator/src/text.ts";
  * keys, are left out everywhere. Clicks carry no text or attributes, typed text is masked, and addresses
  * lose their query, which can hold a sign-in token.
  */
-type Method = "capture" | "identify" | "reset";
-type PostHog = Record<Method, (...args: unknown[]) => void>;
 
-/** The workspace's content area, the sign-in pages, and the dialogs, toasts and tooltips. */
-const CUSTOMER_DATA = ".stage, .signin, dialog, .toasts, .tooltip";
+/**
+ * The tab's title, which names the workspace, the sidebar, the content area, the sign-in pages, and
+ * the dialogs, toasts and tooltips.
+ */
+const CUSTOMER_DATA = "title, .side, .stage, .signin, dialog, .toasts, .tooltip";
 /** A chat message, starred even where its words match the app's. */
 const MESSAGE = ".msg";
 /** What's new, which Dinghy writes. */
@@ -30,10 +32,10 @@ const LAYOUT_ATTRIBUTE =
  * name, the live map, whose dots and zoom place visitors, and images: a customer's photo or one sent in a chat.
  */
 const LEFT_OUT =
-  ".private, input[type=file], .live-map, .stage img, .signin img, dialog img, .toasts img, .tooltip img";
+  ".private, input[type=file], .live-map, .side img, .stage img, .signin img, dialog img, .toasts img, .tooltip img";
 
 /** Keeps the app's own words, such as a heading or a button, and stars every other letter. */
-function maskCustomerText(text: string, element?: Element): string {
+export function maskCustomerText(text: string, element?: Element): string {
   const ours =
     element?.closest(APP_COPY) != null ||
     (fixedTexts.has(text.trim()) && element?.closest(MESSAGE) == null);
@@ -46,79 +48,86 @@ function maskCustomerAttribute(name: string, value: string, element?: Element): 
   return maskCustomerText(value, element);
 }
 
-const METHODS: Method[] = ["capture", "identify", "reset"];
-
 let operatorId: string | null = null;
 
-/** The stub until PostHog's script loads, then PostHog itself, which replaces it on `window`. */
-const posthog = () => (window as unknown as { posthog?: PostHog }).posthog;
+/** PostHog once its script ran, null when this app has none, and before that the calls that wait. */
+let posthog: PostHog | ((ready: PostHog) => void)[] | null = null;
+
+function withPostHog(call: (ready: PostHog) => void): void {
+  if (Array.isArray(posthog)) posthog.push(call);
+  else if (posthog !== null) call(posthog);
+}
 
 /**
- * Drops the query from every address of this app in an event, wherever PostHog put it: properties,
- * person properties, heatmap keys, web vitals and the replay. The match stops before a quote or a
- * backslash, so the JSON stays valid.
+ * Drops the page's title, which names the workspace, and the query from every address of this app in
+ * an event, wherever PostHog put it: properties, person properties, heatmap keys, web vitals and the
+ * replay. The match stops before a quote or a backslash, so the JSON stays valid.
  */
-function stripQueries<T>(event: T): T {
-  if (event === null) return event;
+export function stripPrivate<T extends { properties: Record<string, unknown> }>(
+  event: T | null,
+): T | null {
+  if (event === null) return null;
   const origin = location.origin.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const withQuery = new RegExp(`(${origin}[^"\\\\?#\\s]*)[?#][^"\\\\\\s]*`, "g");
-  return JSON.parse(JSON.stringify(event).replace(withQuery, "$1"));
+  const stripped: T = JSON.parse(JSON.stringify(event).replace(withQuery, "$1"));
+  delete stripped.properties.title;
+  return stripped;
 }
 
 /** Loads PostHog with the project the server names, or nothing with none. */
 export function startAnalytics(analytics: Meta["analytics"]): void {
-  if (analytics === null || posthog() !== undefined) return;
-  const config = {
-    api_host: analytics.host,
-    person_profiles: "identified_only",
-    capture_pageview: "history_change",
-    // Surveys add inline styles, which the app's CSP blocks.
-    disable_surveys: true,
-    // Replay blocks the screens a heatmap would show, and their buckets are keyed by full address.
-    enable_heatmaps: false,
-    // A click's text and attributes can be a customer's.
-    mask_all_text: true,
-    mask_all_element_attributes: true,
-    // PostHog's own requests, which skip before_send, mask these query parameters.
-    mask_personal_data_properties: true,
-    custom_personal_data_properties: ["token", "for", "workspace"],
-    before_send: stripQueries,
-    session_recording: {
-      maskAllInputs: true,
-      maskTextSelector: CUSTOMER_DATA,
-      maskTextFn: maskCustomerText,
-      maskAttributeFn: maskCustomerAttribute,
-      blockSelector: LEFT_OUT,
-      // Network timings would list the addresses of customers' images.
-      maskCapturedNetworkRequestFn: () => null,
-    },
-  };
-  // PostHog's script reads `_i`, then runs the calls queued in this array.
-  const stub = Object.assign([] as unknown[], {
-    _i: [[analytics.key, config, "posthog"]],
-    people: [],
-  });
-  for (const method of METHODS)
-    Object.assign(stub, { [method]: (...args: unknown[]) => stub.push([method, ...args]) });
+  if (analytics === null || posthog !== null) return;
+  const calls: ((ready: PostHog) => void)[] = [
+    (ready) =>
+      ready.init(analytics.key, {
+        api_host: analytics.host,
+        person_profiles: "identified_only",
+        capture_pageview: "history_change",
+        // Surveys add inline styles, which the app's CSP blocks.
+        disable_surveys: true,
+        // Replay blocks the screens a heatmap would show, and their buckets are keyed by full address.
+        enable_heatmaps: false,
+        // A click's text and attributes can be a customer's.
+        mask_all_text: true,
+        mask_all_element_attributes: true,
+        // PostHog's own requests, which skip before_send, mask these query parameters.
+        mask_personal_data_properties: true,
+        custom_personal_data_properties: ["token", "for", "workspace"],
+        before_send: stripPrivate,
+        session_recording: {
+          maskAllInputs: true,
+          maskTextSelector: CUSTOMER_DATA,
+          maskTextFn: maskCustomerText,
+          maskAttributeFn: maskCustomerAttribute,
+          blockSelector: LEFT_OUT,
+          // Network timings would list the addresses of customers' images.
+          maskCapturedNetworkRequestFn: () => null,
+        },
+      }),
+  ];
+  posthog = calls;
   // The account may have loaded before the server's settings did.
-  if (operatorId !== null) stub.push(["identify", operatorId]);
-  (window as unknown as { posthog: unknown }).posthog = stub;
+  const known = operatorId;
+  if (known !== null) calls.push((ready) => ready.identify(known));
   const script = document.createElement("script");
-  script.src = `${analytics.host.replace(".i.posthog.com", "-assets.i.posthog.com")}/static/array.js`;
-  script.async = true;
-  script.crossOrigin = "anonymous";
+  script.src = "/assets/posthog.js";
+  script.type = "module";
+  script.onload = () => {
+    const ready = (window as unknown as { posthog: PostHog }).posthog;
+    posthog = ready;
+    for (const call of calls) call(ready);
+  };
   document.head.append(script);
 }
 
 /** Ties the visit to the operator once they sign in, and starts a new visitor at sign-out. */
 export function identifyOperator(id: string | null): void {
   if (id === operatorId) return;
-  if (id === null) posthog()?.reset();
-  else posthog()?.identify(id);
+  withPostHog((ready) => (id === null ? ready.reset() : ready.identify(id)));
   operatorId = id;
 }
 
 /** A signup step, such as "workspace created". */
 export function trackEvent(event: string, properties?: Record<string, unknown>): void {
-  posthog()?.capture(event, properties);
+  withPostHog((ready) => ready.capture(event, properties));
 }

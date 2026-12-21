@@ -226,8 +226,6 @@ const AUTH_ROUTES = new Set([
   // Dinghy's own, in front of BetterAuth's, so it controls who gets a link and how one is used.
   "POST /v1/auth/sign-in/magic-link",
   "POST /v1/auth/magic-link/verify",
-  "POST /v1/auth/native/authorize",
-  "POST /v1/auth/native/exchange",
   "POST /v1/auth/native/email-code/request",
   "POST /v1/auth/native/email-code/verify",
   "POST /v1/auth/native/totp/verify",

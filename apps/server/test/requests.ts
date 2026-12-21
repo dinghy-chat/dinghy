@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { PUBLIC_URL } from "./env.ts";
 
 /** Anything that answers a request like `App.request`, such as an app or a test server. */
@@ -7,6 +8,21 @@ export interface Server {
 
 /** The server's own Origin, which a session's write sends. */
 export const ORIGIN = new URL(PUBLIC_URL).origin;
+
+/**
+ * The same server, seen from a client address of its own, so a limit by address starts empty. The
+ * app needs `trustedProxyHops: 1`. Without this, every test shares the address "unknown" in Valkey.
+ */
+export function fromOwnAddress(server: Server): Server {
+  const address = `2001:db8:${randomBytes(2).toString("hex")}:${randomBytes(2).toString("hex")}::1`;
+  return {
+    request(path, init) {
+      const headers = new Headers(init?.headers);
+      headers.set("x-forwarded-for", address);
+      return server.request(path, { ...init, headers });
+    },
+  };
+}
 
 /** A request with these headers, and a JSON body when there is one. */
 const send = (

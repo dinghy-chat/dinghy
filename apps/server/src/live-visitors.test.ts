@@ -270,6 +270,23 @@ describe("the beat", () => {
     expect(Number(await valkey.zscore(order, "filled0"))).toBeGreaterThan(later);
   });
 
+  test("one address shows 200 tabs at most, and its known tabs keep beating", async () => {
+    const office = await createWorkspace(db, "Office", [SITE]);
+    const order = orderKey(office.id);
+    const key = office.publicKey;
+    const ids = Array.from({ length: 200 }, tab);
+    // The route's own beat limit is 240 a minute for an address.
+    await Promise.all(ids.map((id) => beat({ tab: id, page: `${SITE}/x` }, { key })));
+    expect(await valkey.zcard(order)).toBe(200);
+    const extra = tab();
+    expect((await beat({ tab: extra, page: `${SITE}/x` }, { key })).status).toBe(200);
+    expect(await valkey.zscore(order, extra)).toBeNull();
+    const [known = ""] = ids;
+    const before = Number(await valkey.zscore(order, known));
+    await beat({ tab: known, page: `${SITE}/y` }, { key });
+    expect(Number(await valkey.zscore(order, known))).toBeGreaterThan(before);
+  });
+
   test("beats at once never take a workspace past its cap", async () => {
     const full = await createWorkspace(db, "Nearly full", [SITE]);
     const order = orderKey(full.id);

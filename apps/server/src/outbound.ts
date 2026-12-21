@@ -43,7 +43,8 @@ import type {
   VisitorRef,
 } from "./outbound-schemas.ts";
 import { beforeCursor, cursorTime } from "./pages.ts";
-import { DAY_MS } from "./time.ts";
+import type { RateLimit } from "./rate-limit.ts";
+import { DAY_MS, MINUTE_SECONDS } from "./time.ts";
 
 // An outbound message is a message from the team to one visitor, which may exist before any
 // conversation. The REST API, MCP, a member by hand and the worker all go through this service.
@@ -168,8 +169,18 @@ export async function outboundViews(tx: Transaction, workspaceId: string, ids: s
 
 // Sends --------------------------------------------------------------------------------------------
 
+/** Sends a minute for one API key, a campaign's included, apart from its limit on every request. */
+const SENDS_PER_KEY_PER_MINUTE = 60;
+
+/** Counts a send against its key's limit: the seconds to wait, or null when it may go. */
+export const sendWait = async (rateLimit: RateLimit, actor: Actor): Promise<number | null> =>
+  actor.kind === "key"
+    ? rateLimit.hit("outbound-send", actor.apiKeyId, SENDS_PER_KEY_PER_MINUTE, MINUTE_SECONDS)
+    : null;
+
 type SendOutcome =
   | { kind: "sent"; created: boolean; outboundMessage: OutboundView }
+  | { kind: "limited"; wait: number }
   | { kind: "refused"; refusal: SendRefusal };
 
 async function findByVisitorRef(
@@ -300,7 +311,13 @@ function listFilter(tx: Transaction, workspaceId: string, filter: z.infer<typeof
 
 // The service --------------------------------------------------------------------------------------
 
-export function createOutbound({ db, live }: { db: Database; live: Signals }) {
+interface OutboundOptions {
+  db: Database;
+  live: Signals;
+  rateLimit: RateLimit;
+}
+
+export function createOutbound({ db, live, rateLimit }: OutboundOptions) {
   const view = (workspaceId: string, id: string) =>
     withWorkspace(db, workspaceId, (tx) => outboundView(tx, workspaceId, id));
 
@@ -312,6 +329,8 @@ export function createOutbound({ db, live }: { db: Database; live: Signals }) {
       input: SendInput,
       via: "mcp" | null = null,
     ): Promise<SendOutcome> {
+      const wait = await sendWait(rateLimit, actor);
+      if (wait !== null) return { kind: "limited", wait };
       const times = timesOf(input);
       if (times === null) return { kind: "refused", refusal: "invalid_time" };
       const outcome = await withWorkspace(db, workspaceId, async (tx) => {

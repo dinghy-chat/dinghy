@@ -1,7 +1,7 @@
 import { deflateRawSync } from "node:zlib";
 import { describe, expect, test } from "vitest";
 import { createImportHttp } from "./http.ts";
-import { type Imported, PAGE_MESSAGES_MAX, SourceError } from "./source.ts";
+import { type Imported, PAGE_MESSAGES_MAX, RetryLater, SourceError } from "./source.ts";
 import { tawktoSource } from "./tawkto.ts";
 import type { ImportKind, SourceCursor } from "./types.ts";
 import { unzip } from "./zip.ts";
@@ -289,6 +289,81 @@ describe("tawk.to", () => {
     expect(pages[2]?.filter((item) => item.kind === "conversation")).toHaveLength(1);
   });
 
+  test("an import's pages read the export once", async () => {
+    const long = chat("chat-long", {
+      messages: Array.from({ length: 250 }, (_, index) => message({ msg: `Line ${index}` })),
+    });
+    let readers = 0;
+    const count = () => {
+      readers += 1;
+    };
+    process.on("worker", count);
+    const pages = await drain(exportsOf(zipOf({ "a.json": JSON.stringify([long]) })), [
+      "conversations",
+    ]);
+    process.off("worker", count);
+    expect(pages).toHaveLength(3);
+    expect(readers).toBe(1);
+  });
+
+  test("a second import waits for the first one's export, so neither reads its own again", async () => {
+    const long = (id: string) =>
+      exportsOf(
+        zipOf({
+          "a.json": JSON.stringify([
+            chat(id, {
+              messages: Array.from({ length: 250 }, (_, index) =>
+                message({ msg: `Line ${index}` }),
+              ),
+            }),
+          ]),
+        }),
+      );
+    const [first, second] = [long("chat-first"), long("chat-second")];
+    const page = (credential: { exports: string }, cursor: SourceCursor | null) =>
+      tawktoSource.page({ cursor, credential, bring: new Set(["conversations"]), http });
+    let readers = 0;
+    const count = () => {
+      readers += 1;
+    };
+    process.on("worker", count);
+    let { next } = await page(first, null);
+    await expect(page(second, null)).rejects.toBeInstanceOf(RetryLater);
+    // A check does not wait, and the first import carries on after it.
+    await tawktoSource.check(second, http);
+    while (next !== null) ({ next } = await page(first, next));
+    expect(await drain(second, ["conversations"])).toHaveLength(3);
+    process.off("worker", count);
+    // The first import's, the check's, the first import's again, and the second import's.
+    expect(readers).toBe(4);
+  });
+
+  test("a check of an import's own export does not keep the thread from an import that waits", async () => {
+    const pages = (id: string) =>
+      exportsOf(
+        zipOf({
+          "a.json": JSON.stringify([
+            chat(id, {
+              messages: Array.from({ length: 150 }, (_, index) =>
+                message({ msg: `Line ${index}` }),
+              ),
+            }),
+          ]),
+        }),
+      );
+    const [stopped, waiting] = [pages("chat-stopped"), pages("chat-waiting")];
+    // An import that was cancelled after its first page asks no more, and its thread still waits.
+    const first = await tawktoSource.page({
+      cursor: null,
+      credential: stopped,
+      bring: new Set(["conversations"]),
+      http,
+    });
+    expect(first.next).not.toBeNull();
+    await tawktoSource.check(stopped, http);
+    expect(await drain(waiting, ["conversations"])).toHaveLength(2);
+  });
+
   test("pages contacts 100 chats at a time and reads only what was asked", async () => {
     const many = Array.from({ length: 150 }, (_, index) => chat(`chat-${index}`));
     const pages = await drain(exportsOf(zipOf({ "a.json": JSON.stringify(many) })), ["contacts"]);
@@ -330,6 +405,16 @@ describe("tawk.to", () => {
       expect.objectContaining({ teammates: expect.any(Array) }),
     );
     await expect(check(big, big)).rejects.toThrow("more than Dinghy reads");
+  });
+
+  test("reads the export beside the server's other work, not in its way", async () => {
+    let ticks = 0;
+    const timer = setInterval(() => {
+      ticks += 1;
+    }, 1);
+    await tawktoSource.check(exportsOf(zipOf({ "a.json": JSON.stringify([refundChat]) })), http);
+    clearInterval(timer);
+    expect(ticks).toBeGreaterThan(0);
   });
 
   test("stops unzipping past its limit", () => {

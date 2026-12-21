@@ -27,6 +27,7 @@ import {
   recheckCampaigns,
   upsertContactAndRecheck,
 } from "./contact-checks.ts";
+import { AttributesFullError, revokeEmailedAccess } from "./contact-fields.ts";
 import {
   conversation,
   OUTBOUND_SHOWS,
@@ -58,7 +59,7 @@ import {
   verifyHostToken,
   visitorAuthorId,
 } from "./identity.ts";
-import { Body, ClientId, Filename } from "./inputs.ts";
+import { Body, ClientId, type ContactFields, Filename } from "./inputs.ts";
 import {
   PAGE_PATH_MAX,
   PageContextSchema,
@@ -69,7 +70,7 @@ import {
 import { type Limits, STREAM_LIMIT, STREAM_RETRY_SECONDS } from "./limits.ts";
 import { LinkSchema, linkView } from "./link-preview.ts";
 import { type Live, OPERATORS, wakeConversation } from "./live.ts";
-import type { LiveVisitors } from "./live-visitors.ts";
+import { LIVE_TTL_MS, type LiveVisitors } from "./live-visitors.ts";
 import {
   CURSOR_PATTERN,
   type Cursor,
@@ -96,12 +97,13 @@ import { readInConversation, type WidgetOutbound } from "./outbound-delivery.ts"
 import { ButtonIndex, ButtonSchema, ChosenButtonSchema } from "./outbound-schemas.ts";
 import type { VisitorPresence } from "./presence.ts";
 import type { ImageUrls } from "./public-images.ts";
-import { type RateLimit, type Slots, tooManyRequests } from "./rate-limit.ts";
+import { limitByIp, type RateLimit, type Slots, tooManyRequests } from "./rate-limit.ts";
 import type { SiteSignals } from "./setup.ts";
 import { CLOSE_REASONS_TEXT, openLiveStream, type StreamOptions, streamLeaseMs } from "./stream.ts";
-import { canonicalTimeZone, isTimeZone } from "./time.ts";
+import { canonicalTimeZone, isTimeZone, MINUTE_SECONDS } from "./time.ts";
 import { AttachmentSchema, attachmentView, refuseUpload, type Uploads } from "./uploads.ts";
 import { mergeBrowserVisitor } from "./visitor-merge.ts";
+import { sentClientIds, spendVisitorUpload } from "./visitor-uploads.ts";
 import {
   PUBLIC_KEY,
   readWorkspaceFace,
@@ -832,20 +834,28 @@ function widgetAccess(db: Database, ownOrigin: string | undefined, sites: SiteSi
 
 /**
  * Finds or updates a signed-in visitor. The first request for a user creates its row. The token's
- * fields are a write at its issue time, so an older tab's token never overwrites newer data.
+ * fields are a write at its issue time, so an older tab's token never overwrites newer data. When
+ * the contact has no room for the token's attributes, the visitor still gets in, without them.
  */
 async function signedInVisitor(
   tx: Transaction,
   workspaceId: string,
   { userId, name, email, attributes, issuedAt }: HostIdentity,
 ): Promise<string> {
+  const write = (fields: ContactFields) =>
+    upsertContactAndRecheck(tx, workspaceId, userId, fields, issuedAt * 1000);
   const fields = {
     ...(name !== undefined && { name }),
     ...(email !== undefined && { email }),
-    ...(attributes !== undefined && { attributes }),
   };
-  return (await upsertContactAndRecheck(tx, workspaceId, userId, fields, issuedAt * 1000))
-    .visitorId;
+  const { visitorId } = await write({
+    ...fields,
+    ...(attributes !== undefined && { attributes }),
+  }).catch((error: unknown) => {
+    if (error instanceof AttributesFullError) return write(fields);
+    throw error;
+  });
+  return visitorId;
 }
 
 interface Identified {
@@ -1136,13 +1146,18 @@ async function typingConversation(
   return row?.id ?? null;
 }
 
+/** Requests a minute from one address to every workspace's widget, refused ones included. */
+const REQUESTS_PER_ADDRESS = 3000;
+/** Tabs that one address shows in a workspace's live view: a large office, and far under its cap. */
+const LIVE_TABS_PER_ADDRESS = 200;
+
 // name, largest count and window in seconds. Each is per workspace and client address, so a busy
 // office shares one count and another site's visitors never share it.
 function limitFor(method: string, path: string): [string, number, number] {
   if (method === "GET") return ["widget-read", 600, 60];
   if (path.endsWith("/visitors")) return ["widget-visitors", 20, 3600];
   if (path.endsWith("/messages")) return ["widget-send", 60, 60];
-  if (path.endsWith("/uploads")) return ["widget-upload", 20, 60];
+  if (path.endsWith("/uploads")) return ["widget-upload", 10, 60];
   // A single-page site reports each change of address, and a page should not need more.
   if (path.endsWith("/page")) return ["widget-page", 30, 60];
   if (path.endsWith("/context")) return ["widget-context", 30, 60];
@@ -1394,6 +1409,11 @@ export function registerWidgetRoutes(
     return withWorkspace(db, found.id, (tx) => authenticate(tx, found, checked));
   };
 
+  // Before the access check, which reads the workspace, so refused requests stay bounded too.
+  app.use(
+    "/v1/widget/:key/*",
+    limitByIp(rateLimit, "widget-address", REQUESTS_PER_ADDRESS, MINUTE_SECONDS),
+  );
   app.use("/v1/widget/:key/*", widgetAccess(db, ownOrigin, sites));
   // After the access check, so a refusal here also carries the CORS headers the browser needs.
   app.use("/v1/widget/:key/*", async (c, next) => {
@@ -1608,7 +1628,12 @@ export function registerWidgetRoutes(
       const checked = await withWorkspace(db, found.id, async (tx) => {
         const blocked = await isBlocked(tx, found.id, identified, ipHash);
         if (!blocked) await noteVisitorAddress(tx, found.id, identified.visitorId, ipHash);
-        return { blocked, filesAllowed: await visitorFilesAllowed(tx, found.id) };
+        const sent = await sentClientIds(tx, found.id, identified.visitorId, [clientId]);
+        return {
+          blocked,
+          filesAllowed: await visitorFilesAllowed(tx, found.id),
+          isRetry: sent.has(clientId),
+        };
       });
       if (checked.blocked) return c.json(BLOCKED, 403);
       const outcome = await catchInvalidQuote(
@@ -1616,8 +1641,18 @@ export function registerWidgetRoutes(
           uploads.receive(
             c.req.raw,
             found.id,
-            (attachment) =>
-              withWorkspace(db, found.id, (tx) =>
+            async (attachment) => {
+              const from = { visitorId: identified.visitorId, clientAddress: c.get("clientIp") };
+              const wait = checked.isRetry
+                ? null
+                : await spendVisitorUpload(
+                    rateLimit,
+                    { workspaceId: found.id, ...from },
+                    attachment.byteSize,
+                  );
+              // Not created, so the stored object goes.
+              if (wait !== null) return { created: false as const, wait };
+              return withWorkspace(db, found.id, (tx) =>
                 appendVisitorReply(
                   tx,
                   found.id,
@@ -1631,7 +1666,8 @@ export function registerWidgetRoutes(
                   undefined,
                   limits,
                 ),
-              ),
+              );
+            },
             c.get("clientIp"),
             checked.filesAllowed ? filename : null,
           ),
@@ -1641,6 +1677,7 @@ export function registerWidgetRoutes(
       // Closed while the upload arrived: the same answer as an unknown key.
       if (outcome instanceof WorkspaceClosedError) return c.json(ORIGIN_NOT_ALLOWED, 403);
       if ("refused" in outcome) return refuseUpload(c, outcome.refused);
+      if ("wait" in outcome.result) return tooManyRequests(c, outcome.result.wait);
       if (outcome.result.created) {
         wakeConversation(live, found.id, identified.visitorId);
       }
@@ -1761,10 +1798,15 @@ export function registerWidgetRoutes(
     }
     const { email } = c.req.valid("json");
     await withWorkspace(db, found.id, async (tx) => {
-      await tx
-        .update(visitor)
-        .set({ email })
-        .where(and(eq(visitor.workspaceId, found.id), eq(visitor.id, identified.visitorId)));
+      const one = and(eq(visitor.workspaceId, found.id), eq(visitor.id, identified.visitorId));
+      const [before] = await tx
+        .select({ email: visitor.email })
+        .from(visitor)
+        .where(one)
+        .for("no key update");
+      if (before === undefined) return;
+      await tx.update(visitor).set({ email }).where(one);
+      await revokeEmailedAccess(tx, found.id, identified.visitorId, before.email, email);
       await contactChanged(tx, found.id, identified.visitorId, ["email"]);
     });
     return c.json(await visitorView(db, found.id, identified), 200);
@@ -1848,19 +1890,28 @@ export function registerWidgetRoutes(
       }
       return { conversationId: open, pages: await pageCampaigns(tx, found.id, known) };
     });
-    await liveVisitors.beat(found.id, {
+    const address = hashIp(ipSecret, found.id, c.get("clientIp"));
+    const place = await slots.take(
+      `dinghy:live-tabs:${address}`,
+      LIVE_TABS_PER_ADDRESS,
+      LIVE_TTL_MS,
       tab,
-      page: path,
-      title: pageTitle(title),
-      referrer: referrerOrigin(referrer, path),
-      // Only a tab's first beat sends the referrer, "" for none.
-      arrival: referrer === undefined ? null : isEntrance(referrer, path) ? "entrance" : "inside",
-      country,
-      timeZone: zone,
-      device: deviceLine(c.req.header("user-agent")),
-      visitorId: visitorId ?? null,
-      conversationId,
-    });
+    );
+    if (place !== null) {
+      await liveVisitors.beat(found.id, {
+        tab,
+        page: path,
+        title: pageTitle(title),
+        referrer: referrerOrigin(referrer, path),
+        // Only a tab's first beat sends the referrer, "" for none.
+        arrival: referrer === undefined ? null : isEntrance(referrer, path) ? "entrance" : "inside",
+        country,
+        timeZone: zone,
+        device: deviceLine(c.req.header("user-agent")),
+        visitorId: visitorId ?? null,
+        conversationId,
+      });
+    }
     if (known === null) return c.json({ ...nothing, pages }, 200);
     return c.json(
       { ok: true as const, waiting: await outbound.shownCount(found.id, known), pages },

@@ -219,6 +219,31 @@ test("a member is told only owners and admins connect apps, and an unknown app g
   await page.context().close();
 });
 
+test("a request that is not valid goes back to another site only with a click", async ({
+  browser,
+}) => {
+  const page = await signedIn(browser, server, "owner@example.com");
+  const broken = async (redirectUri: string) => {
+    const url = new URL((await authorizeRequest(redirectUri)).url);
+    url.searchParams.delete("code_challenge");
+    return url.href;
+  };
+  await page.route("https://evil.example/**", (route) =>
+    route.fulfill({ contentType: "text/plain", body: "app" }),
+  );
+  await page.goto(await broken("https://evil.example/cb"));
+  await page.getByRole("button", { name: "Go to evil.example" }).click();
+  await page.waitForURL(/^https:\/\/evil\.example\/cb\?error=invalid_request/);
+
+  // An app on this computer gets its answer at once.
+  await page.route(`${LOOPBACK_REDIRECT}**`, (route) =>
+    route.fulfill({ contentType: "text/plain", body: "app" }),
+  );
+  await page.goto(await broken(LOOPBACK_REDIRECT));
+  await page.waitForURL(/^http:\/\/127\.0\.0\.1:9\/callback\?error=invalid_request/);
+  await page.context().close();
+});
+
 test("an owner pauses every bot from the workspace menu, everyone sees the banner, and Resume ends it", async ({
   browser,
 }) => {

@@ -31,7 +31,9 @@ import {
   type NewAttachment,
   type StoredMessage,
 } from "../../apps/server/src/messages.ts";
+import type { RateLimit } from "../../apps/server/src/rate-limit.ts";
 import type { ObjectStore } from "../../apps/server/src/storage.ts";
+import { DAY_MS, MINUTE_SECONDS } from "../../apps/server/src/time.ts";
 
 /** Dinghy's own workspace, and the operator there who welcomes each new workspace. */
 export interface WelcomeSettings {
@@ -54,6 +56,9 @@ const text = {
 const FOUNDER_USER_ID = "dinghy-welcome";
 /** A new workspace's visitor in Dinghy's own workspace. */
 const customerUserId = (workspaceId: string) => `dinghy-welcome-${workspaceId}`;
+/** What one side of a welcome chat copies to the other, which cannot limit it as it does a visitor. */
+const COPIES_PER_MINUTE = 60;
+const COPIED_BYTES_PER_DAY = 100 * 1024 * 1024;
 /** A copy's own client ID, so a copy of one message can never go in twice. */
 const copyClientId = (messageId: string) => `copy-${messageId}`;
 
@@ -307,6 +312,7 @@ interface CopyDeps {
   limits: Limits;
   live: Live;
   logger: Logger;
+  rateLimit: RateLimit;
   store: ObjectStore | undefined;
 }
 
@@ -314,13 +320,40 @@ interface CopyDeps {
  * Copies each operator or API key reply in a welcome chat to the other side, as a visitor message,
  * in the reply's own transaction. Visitor messages are never copied, so a copy never makes another.
  */
-export function createCopyReply({ db, limits, live, logger, store }: CopyDeps): CopyReply {
+export function createCopyReply({
+  db,
+  limits,
+  live,
+  logger,
+  rateLimit,
+  store,
+}: CopyDeps): CopyReply {
   return async (workspaceId, conversationId, upload) => {
     const own = { workspaceId, conversationId };
     const other = await withWorkspace(db, workspaceId, (tx) => otherSide(tx, own));
     if (other === null) return null;
+    // Past a limit the reply still goes, without its copy or without the copy's file.
+    const wait = await rateLimit.hit(
+      "welcome-copy",
+      conversationId,
+      COPIES_PER_MINUTE,
+      MINUTE_SECONDS,
+    );
+    if (wait !== null) {
+      logger.warn({ workspaceId, conversationId }, "a welcome chat reply was not copied");
+      return null;
+    }
+    const hasRoom =
+      upload === undefined ||
+      (await rateLimit.hit(
+        "welcome-copy-bytes",
+        conversationId,
+        COPIED_BYTES_PER_DAY,
+        DAY_MS / 1000,
+        upload.byteSize,
+      )) === null;
     const attachment =
-      upload === undefined || store === undefined
+      upload === undefined || store === undefined || !hasRoom
         ? undefined
         : await copyAttachment(store, other.workspaceId, upload).catch((error: unknown) => {
             logger.warn(safeErrorFields(error), "a welcome chat upload was not copied");

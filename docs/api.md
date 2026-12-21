@@ -162,7 +162,7 @@ A message's `kind` is `text`, `image` or `file` for what people wrote, and `note
 
 ### Images and files
 
-`POST /v1/widget/{key}/uploads` and `POST /v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/uploads` take an image or a file as the raw request body, with `clientId` in the query. One message carries one image or one file, as its `attachment`, which is null on any other message.
+`POST /v1/widget/{key}/uploads` and `POST /v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/uploads` take an image or a file as the raw request body, with `clientId` in the query. One message carries one image or one file, as its `attachment`, which is null on any other message. The widget's route takes 10 uploads a minute from one address, and in a day up to 100 MB from one visitor, 500 MB from one address and 5 GB for one workspace. Over any of them it answers 429 with `Retry-After`.
 
 - PNG, JPEG and WebP bytes become an `image` message, whatever their name. Dinghy encodes each image again, up to 5 MB and 16 megapixels, and a message has `attachment: { type: "image", url, width, height }`.
 - Any other file needs `filename` in the query, such as `filename=Order%201042.pdf`. Its extension must be PDF, TXT, CSV, LOG, JSON, ZIP, DOC, DOCX, XLS, XLSX, PPT, PPTX, ODT, ODS, MP4 or MOV, and its first bytes must match the type where the type has a signature. It can be up to 10 MB. Dinghy stores it as it came, keeps its name with letters, digits, spaces and `._()-` only, up to 100 characters, and answers a `file` message with `attachment: { type: "file", url, name, size }`, `size` in bytes.
@@ -343,11 +343,11 @@ A key works in its own workspace only, at the access level chosen when it was ma
 - close, reopen, snooze, assign and label a conversation,
 - send [outbound messages](#outbound-messages-and-contacts) and create or update contacts by user ID,
 - read [campaigns](#campaigns) and their results, send a live campaign to one person, and track server events,
-- read contacts, the visitors on the site now, the analytics, the [saved replies](#saved-replies) and the [labels](#labels), and stream events from [`GET /v1/events`](#events-for-api-keys).
+- read contacts and the visitors on the site now, through [MCP](#mcp), and the analytics, the [saved replies](#saved-replies) and the [labels](#labels), and stream events from [`GET /v1/events`](#events-for-api-keys).
 
 **Full access** can do all of that, and set the workspace up: the [campaigns](#campaigns) and their settings, the [webhooks](#webhooks) (list, add, change, delete, replace a secret, send a test, read and replay the deliveries), the widget's look, and the [install routes and test visitors](#install-and-test-visitors). It lets an agent, such as a coding agent working on your site, connect Dinghy by itself. To let an agent set up Dinghy, create a Full access key.
 
-A route that every key can call lists `apiKey` in its OpenAPI `security`, and a route that only a Full access key can call lists `setupKey`. A Chats key on such a route answers 403 `forbidden`. Every other route, such as members, keys, billing, export, deleting the workspace, sending or discarding a draft, giving a conversation back, pausing bots or `/v1/operator/me`, answers 403 `forbidden` to any key: no key can create, list or revoke keys, and no key reads the signing secret. Another workspace's routes answer 404. An unknown, expired or revoked key answers 401. Each key may send 300 requests a minute, across the API, MCP and the event stream, and over that it gets 429 with `Retry-After`.
+A route that every key can call lists `apiKey` in its OpenAPI `security`, and a route that only a Full access key can call lists `setupKey`. A Chats key on such a route answers 403 `forbidden`. Every other route, such as members, keys, billing, export, deleting the workspace, sending or discarding a draft, giving a conversation back, pausing bots or `/v1/operator/me`, answers 403 `forbidden` to any key: no key can create, list or revoke keys, and no key reads the signing secret. MCP lets every key read some of what those routes answer: `list_drafts`, `list_members` (names, roles and who is online, never emails), `get_contact`, `list_contacts`, `search_contacts` and `get_live_visitors`. Another workspace's routes answer 404. An unknown, expired or revoked key answers 401. Each key may send 300 requests a minute, across the API, MCP and the event stream, and over that it gets 429 with `Retry-After`. An address that sends more than 120 invalid tokens in a minute gets 429 for the rest of it. On Dinghy Cloud, a key holds up to 10 event streams and `wait_for_events` calls at once.
 
 `POST .../api-keys` takes `name`, `level` (`conversations` or `setup`), `replyMode` (`send` or `draft`, by default `draft`), `rewritesDrafts` (whether its bot answers [Ask to change](#ask-to-change), by default false) and `permissions`, a list, empty by default. The permissions are `send_as_member`, which the operator app calls **May send as a member**: the key may send outbound messages with a member's name and picture, and `send_email`, called **May email visitors**: the key may send outbound messages with `sendEmail: true`, which the reply email to the contact's address carries. `PATCH .../api-keys/{keyId}` changes `name`, `level`, `replyMode`, `rewritesDrafts` or `permissions`, and `DELETE` revokes the key or disconnects the app. Only owners and admins call them, with a session. The key list answers each key's `level`, `replyMode`, `rewritesDrafts`, `source` (`static` for a key made in Settings, `oauth` for a connected app), `client` (null for a key, else a connected app's `kind`, `host` and `local`: `cimd` names the host that published the app, `dcr` the host or scheme it returns to, and `local` is true when that is the user's own computer), `createdByName` (who made the key or approved the app), `permissions` and `lastUsedAt`.
 
@@ -382,7 +382,7 @@ The scopes are `conversations` (Chats) and `setup` (Full access), the two key le
 
 ### Consent
 
-`GET /oauth/authorize` is a page of the operator app, with the usual query: `response_type=code`, `client_id`, `redirect_uri`, `code_challenge`, `code_challenge_method=S256`, and optional `state`, `scope` and `resource`. A `resource` must be the MCP address or the origin, or the page answers `invalid_target`. A `client_id` or `redirect_uri` that is not valid shows an error page and never redirects. The page asks the person to sign in first, then shows the app's name, a workspace picker with the workspaces where they are an owner or admin, the access (Chats or Full access) and the reply mode.
+`GET /oauth/authorize` is a page of the operator app, with the usual query: `response_type=code`, `client_id`, `redirect_uri`, `code_challenge`, `code_challenge_method=S256`, and optional `state`, `scope` and `resource`. A `resource` must be the MCP address or the origin, or the page answers `invalid_target`. A `client_id` or `redirect_uri` that is not valid shows an error page and never redirects. When another parameter is not valid, the browser goes back with the error at once only to a loopback address or an app's own scheme with no host. For any other address, the page shows its host on a button. The page names the host that a code goes to, also when a metadata document's client returns to another host than the document's. The page asks the person to sign in first, then shows the app's name, a workspace picker with the workspaces where they are an owner or admin, the access (Chats or Full access) and the reply mode.
 
 **Approve** sends `POST /v1/operator/workspaces/{workspaceId}/oauth/grants` with the session, and **Cancel** sends `POST /v1/operator/oauth/deny`. Both answer `{ redirectTo }`, with `code` or `error=access_denied`, and `state` and `iss`. Approving makes a connected app, a key with `source: "oauth"` named after the app, in **Drafts only** unless the person chose **Send directly**. When the same person approves the same app again, Dinghy replaces their earlier grant only if it no longer has a live token, so the same app on a second computer keeps the first one's grant. A workspace has at most 50 connected apps, and the 51st answers 409 `grant_limit`.
 
@@ -493,9 +493,9 @@ A send's body has `clientId`, `visitor` (`{ userId, name?, email?, attributes? }
 
 `status` is `scheduled`, `sent`, `delivered`, `read`, `replied`, `dismissed`, `cancelled` or `expired`. `statusReason` says why a message waits or was cancelled, and is null otherwise: `open_conversation`, `open_conversation_skipped`, `human_handling`, `bots_paused`, `blocked`, `permission_revoked`, `workspace_inactive`, `unless_matched`, `cancelled_by_request` and `conversation_deleted`, and for a [campaign](#campaigns)'s message also `audience_unmatched`, `frequency_capped`, `goal_reached`, `outside_business_hours`, `outside_send_window`, `campaign_paused`, `campaign_ended` and `control_group`. [Status reasons](campaigns.md#status-reasons) says what each campaign value means.
 
-A send answers 403 `send_mode_required` for a key in draft mode, 403 `send_as_member_required` for a member `sender` from a key without the `send_as_member` permission, 403 `send_email_required` for `sendEmail: true` from a key without the `send_email` permission, 403 `blocked`, 404 `not_found` for an unknown visitor `id`, 409 `bots_paused` for a key's send with no later send time while bots are paused, and 429 `too_many_waiting` when the visitor already has 5 that wait in no conversation. Each key may send 60 a minute, on top of its 300 requests a minute, and over that it gets 429 `too_many_requests` with `Retry-After`.
+A send answers 403 `send_mode_required` for a key in draft mode, 403 `send_as_member_required` for a member `sender` from a key without the `send_as_member` permission, 403 `send_email_required` for `sendEmail: true` from a key without the `send_email` permission, 403 `blocked`, 404 `not_found` for an unknown visitor `id`, 409 `bots_paused` for a key's send with no later send time while bots are paused, and 429 `too_many_waiting` when the visitor already has 5 that wait in no conversation. Each key may send 60 a minute, through the API and MCP together and with its campaign sends, on top of its 300 requests a minute, and over that it gets 429 `too_many_requests` with `Retry-After`.
 
-The contact upsert sets `name` and `email`, and merges `attributes` key by key, up to 2 KB of JSON: a `null` value removes a key, and a key you leave out stays. Each write carries its time, and the later write wins for each field and each attribute, whether it came from this route or from a host token, whose time is its `iat`. A change cancels the contact's `scheduled` outbound messages whose `unless` now matches, and checks the contact against the live campaigns that read a changed field.
+The contact upsert sets `name` and `email`, and merges `attributes` key by key, up to 2 KB of JSON a write: a `null` value removes a key, and a key you leave out stays. A contact holds up to 200 attributes and 16 KB of them, and a write that would pass either answers 400 `attributes_full` and changes nothing. Each write carries its time, and the later write wins for each field and each attribute, whether it came from this route or from a host token, whose time is its `iat`. A change cancels the contact's `scheduled` outbound messages whose `unless` now matches, and checks the contact against the live campaigns that read a changed field.
 
 ### The widget's part
 
@@ -784,13 +784,13 @@ Every key and connected app gets the Chats tools. A Full access one also gets th
 | `label_conversation`, `unlabel_conversation` | Chats | Puts one label on a conversation, or takes it off. A repeat changes nothing |
 | `get_contact` | Chats | Reads a visitor, by `visitorId` or by `conversationId`, exactly one of them, with their local time, pages and other conversations, and in `sameEmail` the conversations of other visitors with the same email |
 | `list_contacts`, `search_contacts` | Chats | Lists or finds the people who have a conversation. `list_contacts` with `hasChatted: false` adds those with none, and `filter` takes a [condition](outbound-messages.md#unless) |
-| `upsert_contact` | Chats | Creates or updates a contact by your `userId`: `name`, `email` and `attributes`, which merge key by key |
-| `send_outbound_message` | Chats | Sends an [outbound message](#outbound-messages-and-contacts) to one visitor, with the fields of the route. Pass the same `clientId` on a retry |
+| `upsert_contact` | Chats | Creates or updates a contact by your `userId`: `name`, `email` and `attributes`, which merge key by key. Marked destructive |
+| `send_outbound_message` | Chats | Sends an [outbound message](#outbound-messages-and-contacts) to one visitor, with the fields of the route. Pass the same `clientId` on a retry. Marked destructive |
 | `cancel_outbound_message` | Chats | Cancels an outbound message that the visitor has not read, by `outboundMessageId`, or by `visitor` and `dedupeKey`. Marked destructive |
 | `list_outbound_messages` | Chats | Lists outbound messages with their `status` and `statusReason`, by `visitorId`, `status`, `apiKeyId` or `campaignId` |
 | `list_campaigns`, `get_campaign` | Chats | Lists the [campaigns](#campaigns), with `status`, or reads one by `id` or `key`, with its definition and totals |
 | `get_campaign_results` | Chats | A campaign's results per day and per variant, between `from` and `to` |
-| `send_campaign` | Chats | Runs a live campaign for one person, by `id` or `key`, with `visitor`, `clientId` and `data`. Pass the same `clientId` on a retry |
+| `send_campaign` | Chats | Runs a live campaign for one person, by `id` or `key`, with `visitor`, `clientId` and `data`. Pass the same `clientId` on a retry. Marked destructive |
 | `track_event` | Chats | Tracks a server event about a contact, with the fields of `POST /track` |
 | `get_live_visitors` | Chats | Lists the tabs of the site open now |
 | `get_analytics` | Chats | The Analytics page's numbers for 7, 30 or 90 days |
@@ -799,17 +799,17 @@ Every key and connected app gets the Chats tools. A Full access one also gets th
 | `remove_allowed_site` | Full access | Stops the widget on an origin. Marked destructive |
 | `verify_install` | Full access | Checks whether the widget loaded on a site, and names the next step |
 | `get_identity_setup` | Full access | Server code that signs the identity token. Never the signing secret |
-| `get_appearance`, `update_appearance` | Full access | Reads or changes the widget's look and words, not the logo |
+| `get_appearance`, `update_appearance` | Full access | Reads or changes the widget's look and words, not the logo. The change is marked destructive |
 | `list_webhooks` | Full access | Lists the webhooks, with their events and who added them, never their secrets |
-| `create_webhook` | Full access | Adds a webhook from `url` and `events`, and answers its signing secret, once |
+| `create_webhook` | Full access | Adds a webhook from `url` and `events`, and answers its signing secret, once. Marked destructive |
 | `delete_webhook` | Full access | Deletes a webhook. Marked destructive |
 | `test_webhook` | Full access | Sends a signed `webhook.test` now and answers what the webhook answered |
 | `get_webhook_verification` | Full access | Signature-check code in TypeScript, Python or Go |
 | `list_webhook_deliveries`, `replay_webhook_delivery` | Full access | Lists a webhook's last 20 deliveries, or sends one again |
 | `send_test_message` | Full access | Sends a message as a test visitor |
 | `delete_test_visitors` | Full access | Deletes every test visitor. Marked destructive |
-| `upsert_campaign` | Full access | Creates a draft campaign from `definition`, or replaces the one with its key. The status stays |
-| `pause_campaign`, `resume_campaign` | Full access | Pauses a live campaign, or starts or resumes one, by `id` or `key` |
+| `upsert_campaign` | Full access | Creates a draft campaign from `definition`, or replaces the one with its key. The status stays. Marked destructive |
+| `pause_campaign`, `resume_campaign` | Full access | Pauses a live campaign, or starts or resumes one, by `id` or `key`. The start is marked destructive |
 | `end_campaign` | Full access | Ends a campaign for good, by `id` or `key`. Marked destructive |
 | `delete_campaign` | Full access | Deletes a campaign that never sent a message, by `id` or `key`. Marked destructive |
 

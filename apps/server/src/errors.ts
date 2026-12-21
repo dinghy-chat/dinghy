@@ -61,6 +61,7 @@ export function safeErrorFields(error: unknown): Record<string, unknown> {
 export const ERROR_CODES = [
   "already_active",
   "already_member",
+  "attributes_full",
   "bad_endpoint",
   "bad_origin",
   "bad_signature",

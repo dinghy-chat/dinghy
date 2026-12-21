@@ -9,6 +9,25 @@ export const ROLES = {
   backup: "dinghy_backup",
 } as const;
 
+/**
+ * Why this connection's role must not serve requests, or null. Such a role skips row-level security,
+ * which would then no longer keep one workspace's rows from another.
+ */
+export async function unsafeRole(pool: pg.Pool): Promise<string | null> {
+  const { rows } = await pool.query<{ name: string; bypasses: boolean; owns: boolean }>(`
+    SELECT rolname AS name, rolsuper OR rolbypassrls AS bypasses,
+      EXISTS (
+        SELECT 1 FROM pg_class
+        WHERE relnamespace = 'public'::regnamespace AND relkind = 'r'
+          AND pg_has_role(current_user, relowner, 'MEMBER')
+      ) AS owns
+    FROM pg_roles WHERE rolname = current_user`);
+  const [role] = rows;
+  if (role === undefined || !(role.bypasses || role.owns)) return null;
+  const why = role.bypasses ? "is a superuser or has BYPASSRLS" : "owns the tables";
+  return `The database role ${role.name} ${why}, so row-level security does not hold for it. Connect as ${ROLES.app} in DATABASE_URL and as ${ROLES.worker} in WORKER_DATABASE_URL, which chat migrate creates.`;
+}
+
 export type RoleName = keyof typeof ROLES;
 
 const OPTIONS: Record<RoleName, string> = {

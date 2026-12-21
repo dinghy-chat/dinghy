@@ -33,6 +33,8 @@ const MAX_WIDGET_STREAMS = 2000;
 // A shared ceiling avoids a database read per stream.
 const STREAMS_PER_OPERATOR = 10;
 const MAX_OPERATOR_STREAMS = PLANS.business.operators * STREAMS_PER_OPERATOR;
+/** The event streams and long polls that one API key holds at once. */
+const STREAMS_PER_KEY = 10;
 
 export interface LimitOptions {
   maxOperators?: number;
@@ -92,7 +94,11 @@ export function createLimits(
   {
     maxOperators,
     maxStoredBytes,
-    maxStreams = { widget: MAX_WIDGET_STREAMS, operator: MAX_OPERATOR_STREAMS },
+    maxStreams = {
+      widget: MAX_WIDGET_STREAMS,
+      operator: MAX_OPERATOR_STREAMS,
+      key: STREAMS_PER_KEY,
+    },
   }: LimitOptions = {},
 ): Limits {
   const slots = createSlots(valkey, logger);
@@ -118,8 +124,8 @@ export function createLimits(
     },
     // In Valkey, because a stream has no stored row, and it must not take the lock that message
     // writes need. During a Valkey outage it admits everything, as the rate limits do.
-    openStream: (workspaceId, kind, leaseMs) =>
-      slots.take(`dinghy:streams:${kind}:${workspaceId}`, maxStreams[kind], leaseMs),
+    openStream: (holder, kind, leaseMs) =>
+      slots.take(`dinghy:streams:${kind}:${holder}`, maxStreams[kind], leaseMs),
     async usage(tx, workspaceId) {
       const plan = await workspacePlan(tx, workspaceId);
       return {

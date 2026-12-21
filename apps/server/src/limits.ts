@@ -1,7 +1,8 @@
 import type { Transaction } from "./db/tenant.ts";
 import { failure } from "./errors.ts";
 
-export type StreamKind = "widget" | "operator";
+/** `key`: an API key's event stream or long poll, which cannot use up the operators' places. */
+export type StreamKind = "widget" | "operator" | "key";
 
 interface Usage {
   operators: { used: number; limit: number };
@@ -24,10 +25,10 @@ export interface Limits {
   mayStore(tx: Transaction, workspaceId: string, bytes: number): Promise<boolean>;
   /**
    * Admits one open stream, which counts until `release` or until `leaseMs` passes. Null means the
-   * workspace has as many as it may.
+   * `holder` has as many as it may: the workspace, or for the kind `key` the API key.
    */
   openStream(
-    workspaceId: string,
+    holder: string,
     kind: StreamKind,
     leaseMs: number,
   ): Promise<{ release(): void } | null>;
@@ -67,7 +68,7 @@ export const OPERATOR_LIMIT = failure(
 
 export const STREAM_LIMIT = failure(
   "too_many_streams",
-  "This workspace has too many open connections. Try again later.",
+  "Too many open connections. Try again later.",
 );
 
 /** How long a refused stream waits before it tries again. */

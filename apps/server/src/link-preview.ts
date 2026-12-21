@@ -31,6 +31,8 @@ const PAGE_MAX_BYTES = 64 * 1024;
 const TITLE_MAX = 200;
 /** The fetches one server process runs at once. */
 const MAX_FETCHES = 4;
+/** The most of them for one workspace, so slow pages there leave room for the others. */
+const MAX_FETCHES_PER_WORKSPACE = 2;
 const PREVIEWS_PER_MINUTE = 30;
 const BUSY_RETRY_SECONDS = 1;
 const TOO_MANY_FETCHES = failure("busy", "Too many link previews at once. Try again.");
@@ -423,7 +425,7 @@ const previewRoute = createRoute({
   security: SESSION,
   summary: "Preview a link for a reply: the page's title and a thumbnail",
   description:
-    "The server fetches the page. `preview` is null when the page has no title or cannot be read. Past 30 previews a minute in the workspace, or 4 fetches at once on the server, it answers 429 or 503: ask again later. Send `token` and `image.data` back with the reply as `linkPreview` to show the card under it.",
+    "The server fetches the page. `preview` is null when the page has no title or cannot be read. Past 30 previews a minute in the workspace, or at 2 fetches at once for the workspace or 4 on the server, it answers 429 or 503: ask again later. Send `token` and `image.data` back with the reply as `linkPreview` to show the card under it.",
   request: {
     params: conversationParams,
     body: {
@@ -468,15 +470,18 @@ export function registerLinkPreviewRoute(
   }: { db: Database; uploads: Uploads; rateLimit: RateLimit; network?: PreviewNetwork | undefined },
 ) {
   let fetching = 0;
+  const fetchingIn = new Map<string, number>();
   app.openapi(previewRoute, async (c) => {
     const id = c.get("memberWorkspaceId");
     const { conversationId } = c.req.valid("param");
     // The slot is taken before the first await, so requests that arrive together cannot all pass.
-    if (fetching >= MAX_FETCHES) {
+    const inWorkspace = fetchingIn.get(id) ?? 0;
+    if (fetching >= MAX_FETCHES || inWorkspace >= MAX_FETCHES_PER_WORKSPACE) {
       c.header("retry-after", String(BUSY_RETRY_SECONDS));
       return c.json(TOO_MANY_FETCHES, 503);
     }
     fetching += 1;
+    fetchingIn.set(id, inWorkspace + 1);
     try {
       const author = { kind: "operator", operatorId: c.get("operatorId"), conversationId } as const;
       const found = await withWorkspace(db, id, async (tx) => {
@@ -494,6 +499,9 @@ export function registerLinkPreviewRoute(
       return c.json({ preview: fetched && signedPreview(uploads, id, fetched) }, 200);
     } finally {
       fetching -= 1;
+      const left = (fetchingIn.get(id) ?? 1) - 1;
+      if (left === 0) fetchingIn.delete(id);
+      else fetchingIn.set(id, left);
     }
   });
 }

@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { createServer, type Server } from "node:http";
+import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { and, eq } from "drizzle-orm";
 import { pino } from "pino";
@@ -26,6 +26,7 @@ import {
   WEBHOOK_MAX_ATTEMPTS,
   type WebhookPolicy,
 } from "./webhooks.ts";
+import { startWorker } from "./worker.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
 const logger = pino({ level: "silent" });
@@ -275,11 +276,15 @@ describe("managing webhooks", () => {
       "fe80::1",
       "fd00:ec2::254",
       "::ffff:10.0.0.1",
+      "::10.0.0.1",
+      "64:ff9b:1::a00:1",
+      "2001:0:4136:e378::1",
+      "2002:a00:1::1",
       "100.100.100.200",
     ]) {
       expect([address, isPrivateAddress(address)]).toEqual([address, true]);
     }
-    for (const address of ["93.184.215.14", "1.1.1.1", "2606:4700::1111"]) {
+    for (const address of ["93.184.215.14", "1.1.1.1", "2606:4700::1111", "2001:4860::8888"]) {
       expect([address, isPrivateAddress(address)]).toEqual([address, false]);
     }
   });
@@ -780,6 +785,54 @@ describe("replays and refusals", () => {
     );
     expect(isTest).toEqual({ "A person": false, "A test": true });
   });
+});
+
+test("a workspace whose receiver never answers leaves a slot for another workspace", async () => {
+  const slow = await createWorkspace(db, "Slow", [SITE]);
+  const quick = await createWorkspace(db, "Quick", [SITE]);
+  const hanging: ServerResponse[] = [];
+  const stuck = createServer((_, response) => hanging.push(response));
+  await new Promise<void>((resolve) => stuck.listen(0, "127.0.0.1", resolve));
+  const stuckUrl = `http://127.0.0.1:${(stuck.address() as AddressInfo).port}/hook`;
+  for (const [workspace, url] of [
+    [slow, stuckUrl],
+    [quick, receiverUrl],
+  ] as const) {
+    await owner.insert(webhook).values({
+      workspaceId: workspace.id,
+      url,
+      secret: "whsec_test",
+      events: ["conversation.created"],
+    });
+  }
+  // More events than the worker has slots.
+  for (let index = 0; index < 25; index++) {
+    await visitorStarts(app, slow.publicKey, "Hello");
+  }
+  const worker = startWorker({
+    db: workerDb,
+    appDb: db,
+    logger,
+    push: undefined,
+    mailer: undefined,
+    publicUrl: PUBLIC_URL,
+    secret: AUTH_SECRET,
+    webhooks: LOCAL,
+    pollMs: 20,
+    retryMs: 60_000,
+  });
+  try {
+    await expect.poll(() => hanging.length, { timeout: 8000 }).toBe(19);
+    const before = received.length;
+    await visitorStarts(app, quick.publicKey, "Hello");
+    await expect.poll(() => received.length, { timeout: 4000 }).toBe(before + 1);
+    expect(hanging).toHaveLength(19);
+  } finally {
+    for (const response of hanging) response.writeHead(200).end();
+    stuck.close();
+    stuck.closeAllConnections();
+    await worker.stop();
+  }
 });
 
 test("the signature is the HMAC-SHA256 of the time and the body", () => {

@@ -60,6 +60,15 @@ export function readWorkspace<T>(
   return inWorkspace(db, workspaceId, "read", work, { accessMode: "read only" });
 }
 
+/** Looks up an API key, which waits for its own turns: see TurnLane. */
+export function withKeyLookup<T>(
+  db: Database,
+  workspaceId: string,
+  work: (tx: Transaction) => Promise<T>,
+): Promise<T> {
+  return inWorkspace(db, workspaceId, "key", work, undefined);
+}
+
 function inWorkspace<T>(
   db: Database,
   workspaceId: string,

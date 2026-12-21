@@ -164,6 +164,23 @@ describe("rate limits", () => {
     expect((await newVisitor(second, address)).status).toBe(429);
   });
 
+  test("requests that the widget refuses count toward a limit per address too", async () => {
+    // 3000 a minute becomes 3.
+    const server = makeApp({ limitScale: 0.001, valkey: valkey() });
+    const abuser = randomAddress();
+    const refused = (address: string, key = space.publicKey) =>
+      server.request(
+        `/v1/widget/${key}/config`,
+        { headers: { origin: "https://elsewhere.example" } },
+        fromSocket(address),
+      );
+    const statuses = [];
+    for (let index = 0; index < 5; index++) statuses.push((await refused(abuser)).status);
+    expect(statuses).toEqual([403, 403, 403, 429, 429]);
+    expect((await refused(abuser, `wk_${"0".repeat(32)}`)).status).toBe(429);
+    expect((await refused(randomAddress())).status).toBe(403);
+  });
+
   test("one abuser does not limit anyone else, or any other workspace", async () => {
     const server = makeApp({ ...small, valkey: valkey() });
     const abuser = "198.51.100.20";

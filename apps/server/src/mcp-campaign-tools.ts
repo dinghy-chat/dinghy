@@ -1,4 +1,5 @@
 import { z } from "@hono/zod-openapi";
+import type { KeyActor } from "./api-keys.ts";
 import {
   CAMPAIGN_REFUSALS,
   CAMPAIGN_SEND_REFUSALS,
@@ -12,6 +13,7 @@ import {
 import type { CampaignRef, Campaigns } from "./campaigns.ts";
 import { failure, NOT_FOUND, zodFailure } from "./errors.ts";
 import { type Outcome, type Tool, tool } from "./mcp.ts";
+import { TOO_MANY_REQUESTS } from "./rate-limit.ts";
 import { type Tracking, TrackSchema } from "./track.ts";
 
 // Campaigns through MCP: every key reads them, sends them and tracks events, and a Setup key also
@@ -39,15 +41,22 @@ const refused = (refusal: CampaignRefusal | z.ZodError): Outcome => ({
 /** A tool on one campaign, by ID or key. */
 function onCampaign<S extends z.ZodObject>(
   spec: Omit<Parameters<typeof tool<S>>[0], "run"> & {
-    run(ref: CampaignRef, input: z.output<S>, workspaceId: string): Promise<Outcome>;
+    run(
+      ref: CampaignRef,
+      input: z.output<S>,
+      workspaceId: string,
+      actor: KeyActor,
+    ): Promise<Outcome>;
   },
 ): Tool {
   return tool({
     ...spec,
     input: spec.input,
-    run(input, { workspaceId }) {
+    run(input, { workspaceId, actor }) {
       const ref = refFromInput(input as z.infer<typeof Ref>);
-      return ref === null ? Promise.resolve({ error: ONE_REF }) : spec.run(ref, input, workspaceId);
+      return ref === null
+        ? Promise.resolve({ error: ONE_REF })
+        : spec.run(ref, input, workspaceId, actor);
     },
   });
 }
@@ -107,9 +116,11 @@ export function campaignTools({
         "Runs a live campaign for one person, by `id` or `key`: `visitor` is `{ userId, name?, email?, attributes? }`, which creates or updates them, or `{ id }`. It skips the audience and the trigger, and keeps the frequency. `data` fills `{{ data.<key> }}` in the text. A retry with the same `clientId`, and a send the frequency keeps out, answer the message that is there. Errors: `campaign_not_live`, `blocked`, `too_many_waiting`.",
       input: Ref.extend(CampaignSendSchema.shape),
       idempotent: true,
-      async run(ref, { clientId, visitor, data }, workspaceId) {
-        const outcome = await campaigns.send(workspaceId, ref, { clientId, visitor, data });
+      destructive: true,
+      async run(ref, { clientId, visitor, data }, workspaceId, actor) {
+        const outcome = await campaigns.send(workspaceId, actor, ref, { clientId, visitor, data });
         if (typeof outcome === "string") return { error: CAMPAIGN_SEND_REFUSALS[outcome].body };
+        if (outcome.kind === "limited") return { error: TOO_MANY_REQUESTS };
         return { data: { outboundMessage: outcome.outboundMessage } };
       },
     }),
@@ -134,6 +145,7 @@ export function campaignTools({
         'Saves a campaign by its `definition.key`: a new one as a draft, or over the one with that key, whose status stays. The definition holds `key`, `name`, `audience` (a condition), `trigger` (`match`, `schedule`, `event`, `page` or `api`), `message` (`sender`, `body` with variables such as `{{ firstName | default: "there" }}`, `buttons` each with a `value`, `translations` per language), `presentation` (`startConversation`, `show`, `ifConversationOpen`), `delivery`, `rules` (`frequency`, `businessHours`, `sendWindow`, `endsAt`, `exitWhen`, `goal`) and `variants`. Start it with resume_campaign.',
       input: z.object({ definition: CampaignDefinitionSchema }),
       idempotent: true,
+      destructive: true,
       async run({ definition }, { workspaceId, actor }) {
         const outcome = await campaigns.upsert(workspaceId, actor, definition);
         if (typeof outcome === "string" || outcome instanceof z.ZodError) return refused(outcome);
@@ -147,7 +159,7 @@ export function campaignTools({
         description: `${description} By \`id\` or \`key\`.`,
         input: Ref,
         idempotent: true,
-        destructive: action === "end",
+        destructive: action !== "pause",
         async run(ref, _input, workspaceId) {
           const outcome = await campaigns.setStatus(
             workspaceId,

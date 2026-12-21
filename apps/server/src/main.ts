@@ -15,6 +15,7 @@ import {
   nativePushFromConfig,
   pushKeysFromConfig,
 } from "./config.ts";
+import { unsafeRole } from "./db/roles.ts";
 import * as schema from "./db/schema.ts";
 import { startErrorReports } from "./error-reports.ts";
 import { loadCountries } from "./geo.ts";
@@ -49,6 +50,17 @@ function withTimeout(work: Promise<unknown>): Promise<void> {
       throw new Error("check timed out");
     }),
   ]);
+}
+
+/** Stops the start when a connection's role skips row-level security. A database that is down waits. */
+async function requireSafeRole(pool: pg.Pool): Promise<void> {
+  const problem = await unsafeRole(pool).catch((err: unknown) => {
+    logger.warn({ err }, "the database role could not be checked");
+    return null;
+  });
+  if (problem === null) return;
+  logger.error(problem);
+  process.exit(2);
 }
 
 const role = process.argv[2];
@@ -106,6 +118,7 @@ if (role === "web" || role === "all") {
   pool.on("error", (err) => logger.error({ err }, "postgres pool error"));
   valkey.on("error", (err) => logger.error({ err }, "valkey error"));
 
+  await requireSafeRole(pool);
   const live = createLive(valkey, config.VALKEY_URL, logger);
   const db = drizzle(pool, { schema });
   const problem = await cloudProblem(cloud, db);
@@ -172,6 +185,7 @@ if (role === "worker" || role === "all") {
   }
   const pool = new pg.Pool({ connectionString: config.WORKER_DATABASE_URL, max: 5 });
   pool.on("error", (err) => logger.error({ err }, "postgres pool error"));
+  await requireSafeRole(pool);
   const workerDb = drizzle(pool, { schema });
   // Publishes, to wake open inboxes after a billing change, and reads the site's hours to copy them
   // to Postgres. A lost signal loses no data.
@@ -186,6 +200,8 @@ if (role === "worker" || role === "all") {
   // The outbound messages whose time came write messages, through the app's role.
   const appPool = new pg.Pool({ connectionString: config.DATABASE_URL, max: 2 });
   appPool.on("error", (err) => logger.error({ err }, "postgres pool error"));
+  // `all` checked this role already, for the web side.
+  if (role === "worker") await requireSafeRole(appPool);
   const worker = startWorker({
     db: workerDb,
     appDb: drizzle(appPool, { schema }),

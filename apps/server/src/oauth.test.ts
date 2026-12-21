@@ -574,6 +574,7 @@ describe("client ID metadata documents", () => {
         host: "claude.ai",
         kind: "cimd",
         local: false,
+        returnsTo: null,
         verified: false,
       },
       scopes: ["conversations"],
@@ -690,6 +691,7 @@ describe("consent", () => {
         host: "127.0.0.1",
         kind: "dcr",
         local: true,
+        returnsTo: null,
         verified: false,
       },
       scopes: ["conversations", "setup"],
@@ -703,7 +705,7 @@ describe("consent", () => {
     expect(forAgent.workspaces).toEqual([]);
   });
 
-  test("a DCR client shows the host it returns to, and an app's own scheme is local", async () => {
+  test("a client shows the host it returns to, unless that is this computer", async () => {
     const clientOf = async (redirectUri: string) => {
       const clientId = await registered([redirectUri]);
       const query = authorizeQuery({ clientId, redirectUri, challenge: pkce().challenge });
@@ -715,9 +717,28 @@ describe("consent", () => {
       host: "evil.example",
       local: false,
     });
-    expect(await clientOf("cursor://anysphere.cursor-retrieval/oauth")).toMatchObject({
+    // A scheme with a host may open as a web address, so its host shows.
+    for (const uri of ["webcal://evil.example/cb", "com.example.app://evil.example/cb"]) {
+      expect(await clientOf(uri)).toMatchObject({ host: "evil.example", local: false });
+    }
+    expect(await clientOf("com.example.app:/callback")).toMatchObject({
       kind: "dcr",
       local: true,
+      returnsTo: null,
+    });
+    documents.set(CLAUDE_CODE, {
+      client_id: CLAUDE_CODE,
+      client_name: "Claude Code",
+      redirect_uris: ["https://elsewhere.example/cb"],
+      token_endpoint_auth_method: "none",
+    });
+    const query = authorizeQuery({
+      clientId: CLAUDE_CODE,
+      redirectUri: "https://elsewhere.example/cb",
+      challenge: pkce().challenge,
+    });
+    expect(await (await authorizeInfo(boss.cookie, query)).json()).toMatchObject({
+      client: { host: "claude.ai", returnsTo: "elsewhere.example" },
     });
   });
 

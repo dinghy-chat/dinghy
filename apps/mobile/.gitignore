@@ -2,3 +2,9 @@
 android/
 /ios/
 google-services.json
+# Signing keys and app credentials, wherever they land.
+*.p8
+*.p12
+*.jks
+*.keystore
+GoogleService-Info.plist

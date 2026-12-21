@@ -8,7 +8,14 @@ import { authenticatorCode, turnOnTwoFactor } from "../test/authenticator.ts";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { untilWaiting } from "../test/locks.ts";
-import { addOperator, captureMail, openLink, pressLinkButton, signIn } from "../test/operators.ts";
+import {
+  addOperator,
+  captureMail,
+  cookieOf,
+  openLink,
+  pressLinkButton,
+  signIn,
+} from "../test/operators.ts";
 import { asOperator } from "../test/requests.ts";
 import { type App, createApp } from "./app.ts";
 import { type Auth, createAuth } from "./auth.ts";
@@ -280,6 +287,56 @@ describe("asking for a removal", () => {
     expect((await askRemoval(solo.waiting)).status).toBe(200);
     await workerStep();
     await mailTo(admin.email, "asked to remove two-step sign-in");
+  });
+
+  test("an invite opened from the mailbox alone adds nobody who can stop it", async () => {
+    const space = await newWorkspace();
+    const solo = await lostApp(space.id, { keepsPassedSession: false });
+    const other = await newWorkspace();
+    const inviter = await member(other.id);
+    const invited = await call(
+      inviter.cookie,
+      "POST",
+      `/v1/operator/workspaces/${other.id}/invites`,
+      {
+        email: solo.email,
+        role: "member",
+      },
+    );
+    expect(invited.status).toBe(201);
+    // The invite, then the link to join, have the same subject.
+    const linkIn = (index: number) =>
+      vi.waitFor(() => {
+        const sent = mail.sent.filter(
+          (one) => one.to === solo.email && one.subject === "Join Acme on Dinghy",
+        );
+        return new URL(sent[index]?.text.match(/https?:\/\/[^\s)]+/)?.[0] ?? "");
+      });
+    const token = (await linkIn(0)).searchParams.get("token");
+    await app.request("/v1/invites/join", {
+      method: "POST",
+      headers: { origin: PUBLIC_URL, "content-type": "application/json" },
+      body: JSON.stringify({ token }),
+    });
+    const joinLink = await linkIn(1);
+    const opened = await pressLinkButton(app, joinLink.href);
+    expect(await opened.json()).toEqual({ workspaceId: null });
+    const waiting = cookieOf(opened);
+    const isMember = () =>
+      owner.$count(
+        workspaceMember,
+        and(eq(workspaceMember.workspaceId, other.id), eq(workspaceMember.operatorId, solo.id)),
+      );
+    expect(await isMember()).toBe(0);
+    expect(await codeOf(await askRemoval(waiting))).toBe("manual_review");
+    // The link carries the invite, which works once the session passed its check.
+    const invite = joinLink.searchParams.get("invite");
+    expect(invite).toBe(token);
+    const accept = () => call(waiting, "POST", "/v1/operator/invites/accept", { token: invite });
+    expect((await accept()).status).toBe(401);
+    expect((await check(waiting, await authenticatorCode(solo.secret))).status).toBe(200);
+    expect((await accept()).status).toBe(200);
+    expect(await isMember()).toBe(1);
   });
 
   test("reads the session and the account again under the lock, so a reset that came first wins", async () => {

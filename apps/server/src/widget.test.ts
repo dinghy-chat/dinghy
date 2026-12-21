@@ -8,10 +8,18 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { type App, createApp } from "./app.ts";
 import { createChatLink } from "./chat-link.ts";
-import { conversation, operator, visitor, workspaceMember } from "./db/schema.ts";
+import {
+  chatLink,
+  conversation,
+  operator,
+  replyAddress,
+  visitor,
+  workspaceMember,
+} from "./db/schema.ts";
 import type { Database } from "./db/tenant.ts";
 import { withWorkspace } from "./db/tenant.ts";
 import { newBrowserToken, normalizeOrigin, sha256Hex, verifyHostToken } from "./identity.ts";
+import { createReplyAddress } from "./inbound-email.ts";
 import { editMessage } from "./message-changes.ts";
 import { appendMessage } from "./messages.ts";
 import { tokenKind, widgetToken } from "./widget.ts";
@@ -526,6 +534,72 @@ describe("signing in where the visitor chatted", () => {
     // The old token is gone with its visitor, and a second merge changes nothing.
     expect((await me(anonymous.token)).status).toBe(401);
     expect((await merge(token, anonymous.token)).status).toBe(200);
+  });
+
+  test("a merge keeps a reply address only when both visitors have the same email", async () => {
+    for (const [typed, kept] of [
+      ["Same@example.com", true],
+      ["other@example.com", false],
+    ] as const) {
+      const anonymous = await chattedVisitor();
+      const [chat] = await conversationsOf(anonymous.visitorId);
+      if (chat === undefined) throw new Error("No conversation");
+      await owner()
+        .update(visitor)
+        .set({ email: typed })
+        .where(eq(visitor.id, anonymous.visitorId));
+      await withWorkspace(owner(), a.id, (tx) =>
+        createReplyAddress(tx, a.id, anonymous.visitorId, chat.id, "in.example.com"),
+      );
+      const token = await hostToken({
+        subject: `reply-${kept}`,
+        payload: { email: "same@example.com" },
+      });
+      expect((await merge(token, anonymous.token)).status).toBe(200);
+      const addresses = await owner()
+        .select({ id: replyAddress.id })
+        .from(replyAddress)
+        .where(eq(replyAddress.conversationId, chat.id));
+      expect(addresses).toHaveLength(kept ? 1 : 0);
+    }
+  });
+
+  test("a new email ends the chat links and reply addresses the old one got", async () => {
+    const writer = await chattedVisitor();
+    const [chat] = await conversationsOf(writer.visitorId);
+    if (chat === undefined) throw new Error("No conversation");
+    const save = async (email: string) =>
+      (
+        await app.request(`/v1/widget/${a.publicKey}/me`, {
+          method: "PATCH",
+          headers: {
+            origin: ORIGIN,
+            authorization: `Bearer ${writer.token}`,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({ email }),
+        })
+      ).status;
+    const emailed = async () => {
+      const links = await owner()
+        .select({ id: chatLink.id })
+        .from(chatLink)
+        .where(eq(chatLink.visitorId, writer.visitorId));
+      const addresses = await owner()
+        .select({ id: replyAddress.id })
+        .from(replyAddress)
+        .where(eq(replyAddress.visitorId, writer.visitorId));
+      return links.length + addresses.length;
+    };
+    expect(await save("first@example.com")).toBe(200);
+    await withWorkspace(owner(), a.id, async (tx) => {
+      await createChatLink(tx, a.id, writer.visitorId, chat.id);
+      await createReplyAddress(tx, a.id, writer.visitorId, chat.id, "in.example.com");
+    });
+    expect(await save("First@Example.com")).toBe(200);
+    expect(await emailed()).toBe(2);
+    expect(await save("second@example.com")).toBe(200);
+    expect(await emailed()).toBe(0);
   });
 
   test("a merge keeps an unread reply unread, takes a clashing client ID and drops the browser's chat links", async () => {

@@ -75,15 +75,15 @@ export function redirectMatches(registered: string, requested: string): boolean 
 }
 
 /**
- * Where a redirect URI sends people: its host, or its scheme. `local` when it stays on the person's
- * computer, as a loopback address or an app's own scheme does, so its host names nobody.
+ * Where a redirect URI sends people: its host, or its scheme. `local` when it names nobody: a
+ * loopback address, or an app's own scheme with no host. A scheme with a host is not local, because
+ * another program may open it as a web address, as `webcal:` is.
  */
 export function redirectHost(uri: string): { host: string; local: boolean } {
   const url = new URL(uri);
   return {
     host: url.hostname === "" ? url.protocol.slice(0, -1) : url.hostname,
-    // A valid redirect URI that is not https is a loopback address or a private-use scheme.
-    local: url.protocol !== "https:",
+    local: isLoopback(url) || url.hostname === "",
   };
 }
 

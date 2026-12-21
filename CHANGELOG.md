@@ -4,6 +4,50 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Upgrading
+
+- The server no longer starts when `DATABASE_URL` or `WORKER_DATABASE_URL` names a superuser, a role with BYPASSRLS or the role that owns the tables. The install files use the right roles already. With a database of your own, use the `dinghy_app` and `dinghy_worker` roles that `chat migrate` creates.
+
+### Changed
+
+- A visitor can send up to 10 images or files a minute and 100 MB a day. One address can send 500 MB a day, and one workspace's visitors 5 GB a day. An email's attachments count too.
+- A contact holds up to 200 attributes and 16 KB of them. The API and MCP refuse a write that would pass either with `attributes_full`, and a host token that would pass them signs the visitor in without its attributes.
+- An import leaves out the files past 50 for one message or 200 for one page of the old tool, and lists them in its summary. Importing again brings them.
+- An invite to an account with two-step sign-in adds the account to the workspace after the code, not before it. `POST /v1/invites/open` then answers `workspaceId: null`.
+- `chat restore` refuses a file that is not encrypted when you pass `BACKUP_PRIVATE_KEY`.
+- Dinghy sends one address at most 10 emails a day from a workspace, and skips the ones past that. One workspace's visitors get at most 5,000 a day, and the ones past that wait.
+- The links and reply addresses in a visitor's emails stop working when the visitor's email address changes.
+- The page that connects an app names the site the app returns to when that differs from the app's own site or is not this computer. A request that is not valid shows a button instead of returning to the app's site at once.
+- The limit of 60 sends a minute for an API key now counts sends through MCP too. On Dinghy Cloud, a key holds up to 10 event streams or `wait_for_events` calls at once, and they no longer count toward the operators' streams.
+- MCP marks the tools that change the widget, add a webhook, start a campaign or write to visitors, so an AI client can ask you first.
+- `chat import` names the members who already have an account on the server and stops, until you pass `--link-members`. Members come in with email alerts off.
+- The install check, `verify_install` in MCP, says that a page tried to load the widget from a site that is not allowed, and to add it only if the site is yours.
+- `chat setup` never replaces a backup key that is already saved.
+
+### Removed
+
+- The browser sign-in at `/operator/native-sign-in`, with `POST /v1/auth/native/authorize` and `/v1/auth/native/exchange`. No released version of the mobile app used it.
+
+### Fixed
+
+- Canceling an import stops the file downloads that are still waiting.
+- A large tawk.to export no longer slows live chat while it is imported, and an import reads it once, not once for each page.
+
+### Security
+
+- A long line of dashes in an email from a visitor can no longer keep the server busy.
+- Entering wrong codes from sign-in emails locks the code entry for longer each time, up to 4 hours.
+- One address gets 3,000 widget requests a minute, refused ones included, and shows up to 200 tabs in a workspace's live view.
+- A workspace whose webhook receivers or linked pages are slow no longer takes every slot from the others.
+- `chat import` reads a large file faster, and refuses one past its size limits.
+- An address that keeps sending unknown API keys gets a 429 for a minute, before the database is asked.
+- Webhooks and link previews refuse four more ranges of IPv6 addresses that can lead to a private network.
+- On Dinghy Cloud, a subscription whose payments are paused in Stripe counts as unpaid.
+- On Dinghy Cloud, the app loads PostHog from Dinghy's own server and takes no script from another host. Session replays no longer show the workspace's and the operator's name or picture in the sidebar and the tab's title.
+- A campaign's page address with many `*` can no longer slow a visitor's browser.
+- `chat restore` and the other `chat` commands read a workspace's tables as the role that owns them, never as the Postgres administrator.
+- `scripts/upgrade-postgres.sh` starts the Postgres version it leaves from the image that `compose.yaml` pinned, by digest.
+
 ## [0.84.0] - 2026-12-21
 
 ### Added

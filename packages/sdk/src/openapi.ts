@@ -3061,7 +3061,7 @@ export interface paths {
     };
     /**
      * Stream the workspace's events to an API key's bot, with no public server
-     * @description Server-sent events with the same `type` and `data` as webhook bodies, in the key's workspace. Each event's name is its type, and its data is `{ type, workspaceId, data }`. Its id is its position: reconnect with `Last-Event-ID` or `?after=` to resume after it. When one change makes several events, such as `conversation.created` then `message.created`, each has its own position, `generation.seq.part`, and the last has the change's cursor, `generation.seq`. With no cursor it starts now. `resync` means the cursor is too old: read the open conversations again. `ready` comes when caught up. Heartbeats come every 25 seconds, the stream ends after 15 minutes, and it takes a slot in the workspace's stream limit. A revoked key's stream ends within 25 seconds.
+     * @description Server-sent events with the same `type` and `data` as webhook bodies, in the key's workspace. Each event's name is its type, and its data is `{ type, workspaceId, data }`. Its id is its position: reconnect with `Last-Event-ID` or `?after=` to resume after it. When one change makes several events, such as `conversation.created` then `message.created`, each has its own position, `generation.seq.part`, and the last has the change's cursor, `generation.seq`. With no cursor it starts now. `resync` means the cursor is too old: read the open conversations again. `ready` comes when caught up. Heartbeats come every 25 seconds, the stream ends after 15 minutes, and it takes a slot in the key's own stream limit. A revoked key's stream ends within 25 seconds.
      *
      *     A `notice` has no id and may be lost: `{ kind: "typing", conversationId, draft }`, a visitor's unsent text, only while the workspace shows typing previews. Messages from test visitors come with `conversation.visitor.isTest: true`. `draft.change_requested` comes only to the key that wrote the draft.
      *
@@ -3125,7 +3125,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description too_many_requests: over the key's rate limit. too_many_streams: the workspace has too many open streams. Retry after `retry-after` */
+        /** @description too_many_requests: over the key's rate limit. too_many_streams: the key has too many open streams. Retry after `retry-after` */
         429: {
           headers: {
             [name: string]: unknown;
@@ -3494,7 +3494,7 @@ export interface paths {
             name?: string;
             /** Format: email */
             email?: string;
-            /** @description Merged key by key into the contact's attributes. A null value removes the key. */
+            /** @description Merged key by key into the contact's attributes. A null value removes the key. A contact holds up to 200 attributes and 16 KB of JSON, and a write past that answers `attributes_full`. */
             attributes?: {
               [key: string]: unknown;
             };
@@ -7727,6 +7727,7 @@ export interface components {
         code:
           | "already_active"
           | "already_member"
+          | "attributes_full"
           | "bad_endpoint"
           | "bad_origin"
           | "bad_signature"
@@ -8660,6 +8661,7 @@ export interface components {
           | "file_unavailable"
           | "file_not_allowed"
           | "storage_full"
+          | "too_many_files"
           | "hidden_by_tool";
       }[];
       /** @description Why it failed: `workspace_closed`, `key_unreadable`, `write_failed`, or the tool's own message. */
@@ -8804,7 +8806,7 @@ export interface components {
           name?: string;
           /** Format: email */
           email?: string;
-          /** @description Merged key by key into the contact's attributes. A null value removes the key. */
+          /** @description Merged key by key into the contact's attributes. A null value removes the key. A contact holds up to 200 attributes and 16 KB of JSON, and a write past that answers `attributes_full`. */
           attributes?: {
             [key: string]: unknown;
           };

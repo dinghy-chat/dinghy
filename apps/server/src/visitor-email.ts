@@ -2,7 +2,7 @@
 // authors' names, the quote above a reply, and the layout with the sentences at the end.
 
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { and, desc, eq, gt, inArray } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNotNull } from "drizzle-orm";
 import { escapeHtml } from "../../../packages/widget/src/markdown.ts";
 import { quoteStandIn } from "../../../packages/widget/src/quote.ts";
 import { firstName } from "../../../packages/widget/src/shared.ts";
@@ -36,6 +36,42 @@ export async function sentToday(tx: Transaction, workspaceId: string, visitorId:
     )
     .orderBy(desc(alertDelivery.finishedAt));
   return rows.map((one) => ({ channel: one.channel, finishedAt: one.finishedAt ?? new Date(0) }));
+}
+
+// One address in a day, whichever visitors gave it, because a new browser is a new visitor.
+export const ADDRESS_EMAILS_PER_DAY = 10;
+// One workspace in a day, campaigns included, so that many typed addresses cannot use up the mail
+// server's good name. The rest wait, so a campaign to more contacts goes out over several days.
+export const WORKSPACE_EMAILS_PER_DAY = 5000;
+
+/**
+ * When an email to a visitor's address may go: now (null), at a later time once the workspace has
+ * room again, or never, when the address had its emails of the day.
+ */
+export async function emailRoom(
+  tx: Transaction,
+  workspaceId: string,
+  recipientHash: string,
+): Promise<null | Date | "never"> {
+  const sent = and(
+    eq(alertDelivery.workspaceId, workspaceId),
+    isNotNull(alertDelivery.recipientHash),
+    eq(alertDelivery.outcome, "sent"),
+    gt(alertDelivery.finishedAt, new Date(Date.now() - DAY_MS)),
+  );
+  const [toAddress] = await tx
+    .select({ total: count() })
+    .from(alertDelivery)
+    .where(and(sent, eq(alertDelivery.recipientHash, recipientHash)));
+  if ((toAddress?.total ?? 0) >= ADDRESS_EMAILS_PER_DAY) return "never";
+  const [oldest] = await tx
+    .select({ finishedAt: alertDelivery.finishedAt })
+    .from(alertDelivery)
+    .where(sent)
+    .orderBy(desc(alertDelivery.finishedAt))
+    .offset(WORKSPACE_EMAILS_PER_DAY - 1)
+    .limit(1);
+  return oldest?.finishedAt == null ? null : new Date(oldest.finishedAt.getTime() + DAY_MS);
 }
 
 /** The address followed a stop link in this workspace's emails. */

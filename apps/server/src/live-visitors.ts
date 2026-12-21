@@ -15,7 +15,7 @@ import { defineRecordBeat, minutePeaks, readSiteStats, recordBeat } from "./site
 import { HOUR_MINUTES } from "./time.ts";
 
 /** A tab that stops beating, closed or asleep, leaves the live view after this long. */
-const LIVE_TTL_MS = 90_000;
+export const LIVE_TTL_MS = 90_000;
 /** Tabs a workspace shows at once. A beat above it is dropped, so a flood stays bounded. */
 export const LIVE_TAB_CAP = 2000;
 

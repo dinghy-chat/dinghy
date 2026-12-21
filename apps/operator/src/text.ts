@@ -1025,14 +1025,7 @@ const en = {
   consentSignedIn: "Signed in as",
   consentWorkspace: "Workspace",
   consentSignIn: "Sign in to connect {app}.",
-  nativeSignInReason: "Sign in to continue in the Dinghy mobile app.",
   nativeMobileSignInHostLabel: "Workspace",
-  nativeSignInTitle: "Continue in Dinghy mobile?",
-  nativeSignInHelp:
-    "This signs the mobile app in as {name}. It will have your operator access on this server.",
-  nativeSignInApprove: "Allow mobile access",
-  nativeSignInInvalidTitle: "This app request is not valid",
-  nativeSignInInvalid: "Start sign-in again from the Dinghy mobile app.",
   consentAppHost: "an app at {host}",
   consentAppUnknown: "an app",
   recommended: "Recommended",
@@ -1060,6 +1053,8 @@ const en = {
     "Dinghy does not know this app, or its ID is not valid. Start again from the app.",
   consentInvalidRedirect:
     "This app asked to return to an address it did not register, so Dinghy stopped here.",
+  consentInvalidRequest: "The app sent a request that Dinghy can't use. Start again from the app.",
+  consentReturnTo: "Go to {host}",
   consentExpired: "This request is no longer valid. Start again from the app.",
   consentNotAdmin: "Only owners and admins can connect apps to this workspace.",
   grantLimit:
@@ -2769,6 +2764,8 @@ Ask me before you change anything outside the install. Never ask for a secret or
   importSkipFileUnavailable: "The tool could not send this file.",
   importSkipFileNotAllowed: "Dinghy does not take this type of file.",
   importSkipStorageFull: "The workspace’s storage is full.",
+  importSkipTooManyFiles:
+    "There were too many files at once. Import again to bring the ones left out.",
   importSkipHiddenByTool: "The tool hides them on your plan, so they stayed there.",
   importErrorWorkspaceClosed: "The workspace closed, so the import stopped.",
   importErrorKeyUnreadable: "Dinghy could not read the key. Import again and enter it again.",

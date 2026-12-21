@@ -578,9 +578,15 @@ describe("a reply with a link's card", () => {
     expect(await readdir(join(directory, space.id)).catch(() => [])).toEqual([]);
   });
 
-  test("requests that arrive together run at most 4 fetches, and the rest are asked to retry", async () => {
-    const { conversationId } = await visitorStarts(app, space.publicKey, "Together");
-    // Each request's rate limit waits until all 6 have reached it or answered, so a cap that is
+  test("requests that arrive together run at most 2 fetches for a workspace and 4 in all, and the rest are asked to retry", async () => {
+    const places = [];
+    for (const name of ["One", "Two", "Three"]) {
+      const { id, publicKey } = await createWorkspace(db, name, [SITE]);
+      const { cookie } = await signedInOperator({ app, auth, owner, name, workspaceId: id });
+      const { conversationId } = await visitorStarts(app, publicKey, "Together");
+      places.push({ conversationId, by: { workspaceId: id, cookie } });
+    }
+    // Each request's rate limit waits until all 9 have reached it or answered, so a cap that is
     // checked before that wait and counted after it lets them all through.
     const held: (() => void)[] = [];
     const multi = valkey.multi.bind(valkey);
@@ -591,13 +597,15 @@ describe("a reply with a link's card", () => {
       return chain;
     }) as typeof valkey.multi);
     let answered = 0;
-    const asks = Array.from({ length: 6 }, () =>
-      askPreview(conversationId, "http://docs.example/gate").finally(() => {
-        answered += 1;
-      }),
+    const asks = places.flatMap(({ conversationId, by }) =>
+      Array.from({ length: 3 }, () =>
+        askPreview(conversationId, "http://docs.example/gate", by).finally(() => {
+          answered += 1;
+        }),
+      ),
     );
     try {
-      await vi.waitFor(() => expect(held.length + answered).toBe(6));
+      await vi.waitFor(() => expect(held.length + answered).toBe(9));
     } finally {
       hold.mockRestore();
       for (const resume of held) resume();
@@ -609,7 +617,11 @@ describe("a reply with a link's card", () => {
     }
     const statuses = (await Promise.all(asks)).map((response) => response.status);
     expect(statuses.filter((status) => status === 200)).toHaveLength(4);
-    expect(statuses.filter((status) => status === 503)).toHaveLength(2);
+    expect(statuses.filter((status) => status === 503)).toHaveLength(5);
+    for (let first = 0; first < 9; first += 3) {
+      const own = statuses.slice(first, first + 3).filter((status) => status === 200);
+      expect(own.length).toBeLessThanOrEqual(2);
+    }
     expect(gated).toEqual([]);
   });
 

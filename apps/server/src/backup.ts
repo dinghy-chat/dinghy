@@ -413,7 +413,11 @@ interface UnpackedBackup {
   imagesPath: string;
 }
 
-/** Opens a backup, encrypted or not, into a working directory that the caller removes. */
+/**
+ * Opens a backup, encrypted or not, into a working directory that the caller removes. With a
+ * private key it takes only an encrypted one, so nobody who can write to the backup bucket can put
+ * a plain file in its place.
+ */
 export async function unpackBackup(
   file: string,
   work: string,
@@ -426,6 +430,10 @@ export async function unpackBackup(
     }
     archive = join(work, "archive.tar");
     await decryptFile(file, archive, privateKey);
+  } else if (privateKey !== undefined) {
+    throw new BackupKeyError(
+      "BACKUP_PRIVATE_KEY is set, and this file is not encrypted. If you trust it, such as a backup from this server's disk, unset the key and run this again.",
+    );
   }
   const unpacked = join(work, "unpacked");
   await mkdir(unpacked, { recursive: true });

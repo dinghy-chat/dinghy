@@ -96,9 +96,14 @@ for (const [network, prefix] of [
   PRIVATE_RANGES.addSubnet(network, prefix, "ipv4");
 }
 for (const [network, prefix] of [
-  ["::", 127],
+  // With the old IPv4-compatible form, such as ::10.0.0.1.
+  ["::", 96],
   ["64:ff9b::", 96],
+  ["64:ff9b:1::", 48],
   ["100::", 64],
+  // Teredo and 6to4 hold an IPv4 address that a relay would reach.
+  ["2001::", 32],
+  ["2002::", 16],
   ["2001:db8::", 32],
   ["fc00::", 7],
   ["fe80::", 10],
@@ -1212,12 +1217,14 @@ export async function claimWebhookDeliveries(
   db: Database,
   limit: number,
   claimMs: number,
+  skipWorkspace?: string,
 ): Promise<ClaimedWebhook[]> {
   const result = await db.execute<{ workspace_id: string; id: string; attempts: number }>(sql`
     WITH due AS MATERIALIZED (
       SELECT workspace_id, id FROM webhook_delivery
       WHERE finished_at IS NULL
         AND next_attempt_at <= now()
+        ${skipWorkspace === undefined ? sql`` : sql`AND workspace_id <> ${skipWorkspace}`}
         AND (claimed_until IS NULL OR claimed_until < now())
       ORDER BY next_attempt_at, created_at
       LIMIT ${limit}

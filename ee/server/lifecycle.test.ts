@@ -173,6 +173,7 @@ async function stripeSays(
     cancel_at_period_end?: boolean;
     cancel_at?: number | null;
     current_period_end?: number;
+    pause_collection?: { behavior: string } | null;
   } = {},
 ) {
   const found = stripe.subscriptions.get(subscriptionId);
@@ -585,6 +586,23 @@ describe("the subscription lifecycle", () => {
     // A later pass sends nothing again.
     await lifecycle();
     expect(mailsAbout(paid.name)).toHaveLength(2);
+  });
+
+  test("a subscription whose collection is paused counts as unpaid, until it resumes", async () => {
+    const paid = await paidWorkspace();
+    const say = (behavior: string | null) =>
+      stripeSays(paid.workspaceId, paid.subscriptionId, "active", {
+        pause_collection: behavior === null ? null : { behavior },
+      });
+    await say("void");
+    expect(await row(paid.workspaceId)).toMatchObject({ status: "unpaid", paymentFailedAt: clock });
+    await say(null);
+    expect(await row(paid.workspaceId)).toMatchObject({ status: "active", paymentFailedAt: null });
+    // Stripe still lists it as active, which must not keep the workspace open past the days.
+    await say("void");
+    later(GRACE_DAYS);
+    await lifecycle();
+    expect((await row(paid.workspaceId))?.readOnlyAt).not.toBeNull();
   });
 
   test("a failed payment gives 7 days from the first failure, with a reminder on day 3 and on the last day", async () => {

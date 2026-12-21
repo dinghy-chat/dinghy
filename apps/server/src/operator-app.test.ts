@@ -32,7 +32,7 @@ test("the page's CSP allows fonts from this server and no inline style", async (
   expect(csp).toContain("style-src 'self';");
 });
 
-test("the page loads PostHog and sends to it only when the server names a host", async () => {
+test("the page sends to PostHog, and takes no script from it, only when the server names a host", async () => {
   const csp = async (analyticsHost?: string) => {
     const app: App = new OpenAPIHono();
     registerOperatorApp(app, PUBLIC, { analyticsHost });
@@ -43,7 +43,7 @@ test("the page loads PostHog and sends to it only when the server names a host",
   expect(off).toContain("connect-src 'self';");
   expect(off).toContain("worker-src 'self';");
   const on = await csp("https://eu.i.posthog.com");
-  expect(on).toContain("script-src 'self' https://eu-assets.i.posthog.com;");
+  expect(on).toContain("script-src 'self';");
   expect(on).toContain(
     "connect-src 'self' https://eu.i.posthog.com https://eu-assets.i.posthog.com;",
   );

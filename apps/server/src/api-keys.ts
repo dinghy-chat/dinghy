@@ -20,6 +20,7 @@ import {
   type Database,
   type Transaction,
   type WorkspaceAccess,
+  withKeyLookup,
   withWorkspace,
   workspaceAccess,
 } from "./db/tenant.ts";
@@ -53,6 +54,8 @@ import { MINUTE_MS, MINUTE_SECONDS } from "./time.ts";
 const PREFIX = "/v1/operator/workspaces/{workspaceId}";
 /** Requests a minute for one API key, across every instance, the operator API and MCP together. */
 export const KEY_REQUESTS_PER_MINUTE = 300;
+/** Requests a minute from one address with a token that is no valid key. */
+const KEY_FAILURES_PER_MINUTE = 120;
 const KEY_RATE_WINDOW_SECONDS = MINUTE_SECONDS;
 /** A key's last use is noted to the minute, so a busy key does not write on every request. */
 const LAST_USED_STEP_MS = MINUTE_MS;
@@ -156,9 +159,23 @@ export async function authenticateRequest(
 ): Promise<KeyActor | Response> {
   const authorization = c.req.header("authorization");
   if (authorization === undefined) return c.json(KEY_MISSING, 401);
+  // Before the lookup, so an address that tries tokens stops costing the database anything.
+  const failures = (amount: number) =>
+    rateLimit.hit(
+      "api-key-failure",
+      c.get("clientIp"),
+      KEY_FAILURES_PER_MINUTE,
+      KEY_RATE_WINDOW_SECONDS,
+      amount,
+    );
+  const blocked = await failures(0);
+  if (blocked !== null) return tooManyRequests(c, blocked);
   const token = apiKeyToken(authorization);
   const actor = token === null ? null : await authenticateApiKey(db, token);
-  if (actor === null) return c.json(KEY_INVALID, 401);
+  if (actor === null) {
+    await failures(1);
+    return c.json(KEY_INVALID, 401);
+  }
   const wait = await rateLimit.hit(
     "api-key",
     actor.apiKeyId,
@@ -174,7 +191,7 @@ async function authenticateApiKey(db: Database, token: string): Promise<KeyActor
     parseWorkspaceToken(token, STATIC_KEY_PREFIX) ?? parseWorkspaceToken(token, ACCESS_PREFIX);
   if (parsed === null) return null;
   const { workspaceId } = parsed;
-  return withWorkspace(db, workspaceId, async (tx) => {
+  return withKeyLookup(db, workspaceId, async (tx) => {
     const row = await findKey(tx, workspaceId, token);
     if (row === undefined) return null;
     const access = await workspaceAccess(tx, workspaceId);
