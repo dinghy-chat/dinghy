@@ -1,7 +1,12 @@
 import { and, eq } from "drizzle-orm";
 import { type FieldTimes, visitor } from "./db/schema.ts";
 import type { Transaction } from "./db/tenant.ts";
-import type { ContactFields } from "./inputs.ts";
+import { failure } from "./errors.ts";
+import {
+  CONTACT_ATTRIBUTES_MAX,
+  CONTACT_ATTRIBUTES_MAX_BYTES,
+  type ContactFields,
+} from "./inputs.ts";
 
 // The fields a server or a host token writes on a contact. Each write carries its time, and the
 // later write wins for each field and each attribute.
@@ -19,10 +24,48 @@ type ContactChange = Pick<ContactState, "name" | "email" | "fieldTimes"> & {
 };
 
 const ATTRIBUTE_TIME = "attributes.";
+/** How many removed attributes keep their time, so an older write does not bring one back. */
+const REMOVED_TIMES_MAX = 100;
+
+/** The write would leave the contact with more attributes than it may hold. Nothing was written. */
+export class AttributesFullError extends Error {
+  readonly body = failure(
+    "attributes_full",
+    `A contact holds up to ${CONTACT_ATTRIBUTES_MAX} attributes and ${CONTACT_ATTRIBUTES_MAX_BYTES / 1024} KB of them. Set the ones you do not need to null first.`,
+  );
+}
+
+const jsonBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+
+/** Refuses attributes past the limits. One that was past them already may still shrink. */
+function checkAttributesFit(before: Record<string, unknown>, after: Record<string, unknown>) {
+  const count = Object.keys(after).length;
+  if (count > CONTACT_ATTRIBUTES_MAX && count > Object.keys(before).length) {
+    throw new AttributesFullError();
+  }
+  const bytes = jsonBytes(after);
+  if (bytes > CONTACT_ATTRIBUTES_MAX_BYTES && bytes > jsonBytes(before)) {
+    throw new AttributesFullError();
+  }
+}
+
+/** The times without the oldest ones of removed attributes. */
+function boundedTimes(times: FieldTimes, attributes: Record<string, unknown>): FieldTimes {
+  const removed = Object.entries(times).filter(
+    ([field]) =>
+      field.startsWith(ATTRIBUTE_TIME) &&
+      !Object.hasOwn(attributes, field.slice(ATTRIBUTE_TIME.length)),
+  );
+  if (removed.length <= REMOVED_TIMES_MAX) return times;
+  const oldest = removed.sort(([, a], [, b]) => b - a).slice(REMOVED_TIMES_MAX);
+  const dropped = new Set(oldest.map(([field]) => field));
+  return Object.fromEntries(Object.entries(times).filter(([field]) => !dropped.has(field)));
+}
 
 /**
  * A write at `at`, in milliseconds, applied to the contact: each field and each attribute changes
  * only when no later write set it. A null attribute removes the key. Null when nothing changes.
+ * Throws AttributesFullError when the attributes would pass what a contact may hold.
  */
 function mergeContact(
   current: ContactState,
@@ -30,7 +73,8 @@ function mergeContact(
   at: number,
 ): ContactChange | null {
   const times = { ...current.fieldTimes };
-  const attributes = { ...((current.attributes as Record<string, unknown> | null) ?? {}) };
+  const before = (current.attributes as Record<string, unknown> | null) ?? {};
+  const attributes = { ...before };
   const next = { name: current.name, email: current.email };
   let changed = false;
   /** Writes one field when this write is not older than the last one, and says whether it did. */
@@ -46,14 +90,15 @@ function mergeContact(
     next.email = fields.email;
   }
   for (const [key, value] of Object.entries(fields.attributes ?? {})) {
-    const before = attributes[key];
-    if (!take(`${ATTRIBUTE_TIME}${key}`, JSON.stringify(value), JSON.stringify(before))) continue;
+    const previous = attributes[key];
+    if (!take(`${ATTRIBUTE_TIME}${key}`, JSON.stringify(value), JSON.stringify(previous))) continue;
     if (value === null) delete attributes[key];
     else attributes[key] = value;
   }
   if (!changed) return null;
+  checkAttributesFit(before, attributes);
   const kept = Object.keys(attributes).length > 0 ? attributes : null;
-  return { ...next, attributes: kept, fieldTimes: times };
+  return { ...next, attributes: kept, fieldTimes: boundedTimes(times, attributes) };
 }
 
 const contactState = {

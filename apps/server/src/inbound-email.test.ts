@@ -709,6 +709,24 @@ describe("the text", () => {
     expect(replyText(text)).toBe("Merci");
   });
 
+  test.each(["-", "_", " ", ">", "From: "])(
+    "reads a very long line of %j above the headers in no time",
+    (repeated) => {
+      const line = `${repeated.repeat(300_000)}x`;
+      const text = `Hi\n${line}\nFrom: a\nWrite your reply above this line`;
+      const started = performance.now();
+      expect(replyText(text)).toContain("x");
+      expect(performance.now() - started).toBeLessThan(1000);
+    },
+  );
+
+  test("is cut at a rule of dashes, with or without words in it", () => {
+    for (const rule of ["------", "-----Original Message-----"]) {
+      const text = `Thanks\n${rule}\nFrom: Acme\n\nWrite your reply above this line`;
+      expect(replyText(text)).toBe("Thanks");
+    }
+  });
+
   test("keeps everything without a marker, signatures too", () => {
     const text = "Thanks:\n\n> Some quote\n\n-- \nAda Lovelace\nAnalytical Engines Ltd";
     expect(replyText(text)).toBe(text);

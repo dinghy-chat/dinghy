@@ -27,6 +27,7 @@ import {
   recheckCampaigns,
   upsertContactAndRecheck,
 } from "./contact-checks.ts";
+import { AttributesFullError } from "./contact-fields.ts";
 import {
   conversation,
   OUTBOUND_SHOWS,
@@ -58,7 +59,7 @@ import {
   verifyHostToken,
   visitorAuthorId,
 } from "./identity.ts";
-import { Body, ClientId, Filename } from "./inputs.ts";
+import { Body, ClientId, type ContactFields, Filename } from "./inputs.ts";
 import {
   PAGE_PATH_MAX,
   PageContextSchema,
@@ -102,6 +103,7 @@ import { CLOSE_REASONS_TEXT, openLiveStream, type StreamOptions, streamLeaseMs }
 import { canonicalTimeZone, isTimeZone } from "./time.ts";
 import { AttachmentSchema, attachmentView, refuseUpload, type Uploads } from "./uploads.ts";
 import { mergeBrowserVisitor } from "./visitor-merge.ts";
+import { spendVisitorUpload } from "./visitor-uploads.ts";
 import {
   PUBLIC_KEY,
   readWorkspaceFace,
@@ -832,20 +834,28 @@ function widgetAccess(db: Database, ownOrigin: string | undefined, sites: SiteSi
 
 /**
  * Finds or updates a signed-in visitor. The first request for a user creates its row. The token's
- * fields are a write at its issue time, so an older tab's token never overwrites newer data.
+ * fields are a write at its issue time, so an older tab's token never overwrites newer data. When
+ * the contact has no room for the token's attributes, the visitor still gets in, without them.
  */
 async function signedInVisitor(
   tx: Transaction,
   workspaceId: string,
   { userId, name, email, attributes, issuedAt }: HostIdentity,
 ): Promise<string> {
+  const write = (fields: ContactFields) =>
+    upsertContactAndRecheck(tx, workspaceId, userId, fields, issuedAt * 1000);
   const fields = {
     ...(name !== undefined && { name }),
     ...(email !== undefined && { email }),
-    ...(attributes !== undefined && { attributes }),
   };
-  return (await upsertContactAndRecheck(tx, workspaceId, userId, fields, issuedAt * 1000))
-    .visitorId;
+  const { visitorId } = await write({
+    ...fields,
+    ...(attributes !== undefined && { attributes }),
+  }).catch((error: unknown) => {
+    if (error instanceof AttributesFullError) return write(fields);
+    throw error;
+  });
+  return visitorId;
 }
 
 interface Identified {
@@ -1142,7 +1152,7 @@ function limitFor(method: string, path: string): [string, number, number] {
   if (method === "GET") return ["widget-read", 600, 60];
   if (path.endsWith("/visitors")) return ["widget-visitors", 20, 3600];
   if (path.endsWith("/messages")) return ["widget-send", 60, 60];
-  if (path.endsWith("/uploads")) return ["widget-upload", 20, 60];
+  if (path.endsWith("/uploads")) return ["widget-upload", 10, 60];
   // A single-page site reports each change of address, and a page should not need more.
   if (path.endsWith("/page")) return ["widget-page", 30, 60];
   if (path.endsWith("/context")) return ["widget-context", 30, 60];
@@ -1616,8 +1626,16 @@ export function registerWidgetRoutes(
           uploads.receive(
             c.req.raw,
             found.id,
-            (attachment) =>
-              withWorkspace(db, found.id, (tx) =>
+            async (attachment) => {
+              const from = { visitorId: identified.visitorId, clientAddress: c.get("clientIp") };
+              const wait = await spendVisitorUpload(
+                rateLimit,
+                { workspaceId: found.id, ...from },
+                attachment.byteSize,
+              );
+              // Not created, so the stored object goes.
+              if (wait !== null) return { created: false as const, wait };
+              return withWorkspace(db, found.id, (tx) =>
                 appendVisitorReply(
                   tx,
                   found.id,
@@ -1631,7 +1649,8 @@ export function registerWidgetRoutes(
                   undefined,
                   limits,
                 ),
-              ),
+              );
+            },
             c.get("clientIp"),
             checked.filesAllowed ? filename : null,
           ),
@@ -1641,6 +1660,7 @@ export function registerWidgetRoutes(
       // Closed while the upload arrived: the same answer as an unknown key.
       if (outcome instanceof WorkspaceClosedError) return c.json(ORIGIN_NOT_ALLOWED, 403);
       if ("refused" in outcome) return refuseUpload(c, outcome.refused);
+      if ("wait" in outcome.result) return tooManyRequests(c, outcome.result.wait);
       if (outcome.result.created) {
         wakeConversation(live, found.id, identified.visitorId);
       }

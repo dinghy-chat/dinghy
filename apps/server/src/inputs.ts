@@ -86,6 +86,9 @@ export const Duration = DurationText.transform(toMs).openapi({
 });
 
 const ATTRIBUTES_MAX_BYTES = 2048;
+/** What all the writes to one contact may add up to, as each write reads and stores them whole. */
+export const CONTACT_ATTRIBUTES_MAX_BYTES = 16 * 1024;
+export const CONTACT_ATTRIBUTES_MAX = 200;
 
 /** Custom attributes, as a host token or a server write sets them: up to 2 KB of JSON. */
 export const Attributes = z
@@ -113,7 +116,7 @@ export const ContactFields = z.object({
   name: VisitorName.optional(),
   email: VisitorEmail.optional(),
   attributes: Attributes.optional().openapi({
-    description: "Merged key by key into the contact's attributes. A null value removes the key.",
+    description: `Merged key by key into the contact's attributes. A null value removes the key. A contact holds up to ${CONTACT_ATTRIBUTES_MAX} attributes and ${CONTACT_ATTRIBUTES_MAX_BYTES / 1024} KB of JSON, and a write past that answers \`attributes_full\`.`,
   }),
 });
 export type ContactFields = z.infer<typeof ContactFields>;

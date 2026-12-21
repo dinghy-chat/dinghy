@@ -21,6 +21,7 @@ import { createCampaigns } from "./campaigns.ts";
 import { registerChatPage } from "./chat-link.ts";
 import { clientIp } from "./client-ip.ts";
 import { registerContactFieldRoutes } from "./contact-field-routes.ts";
+import { AttributesFullError } from "./contact-fields.ts";
 import { registerContactRoutes } from "./contacts.ts";
 import {
   AccountDeletedError,
@@ -673,6 +674,7 @@ export function createApp({
       if (refusal === undefined) return c.newResponse(response.body, response);
       return c.json({ error: { ...refusal, requestId: c.get("requestId") } }, error.status);
     }
+    if (error instanceof AttributesFullError) return c.json(error.body, 400);
     if (error instanceof AccountDeletedError) return c.json(UNAUTHORIZED, 401);
     // One stuck workspace row or a full pool: the client-generated ID makes the retry safe.
     if (isBusy(error)) {

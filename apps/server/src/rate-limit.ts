@@ -6,8 +6,17 @@ import { failure } from "./errors.ts";
 import { sha256Hex } from "./identity.ts";
 
 export interface RateLimit {
-  /** Counts a hit. Returns the seconds to wait, or null if this hit is allowed. */
-  hit(name: string, subject: string, max: number, windowSeconds: number): Promise<number | null>;
+  /**
+   * Counts a hit, or `amount` of what `max` limits, such as bytes. Returns the seconds to wait, or
+   * null if this hit is allowed.
+   */
+  hit(
+    name: string,
+    subject: string,
+    max: number,
+    windowSeconds: number,
+    amount?: number,
+  ): Promise<number | null>;
 }
 
 /**
@@ -17,7 +26,7 @@ export interface RateLimit {
  */
 export function createRateLimit(valkey: Redis | null, logger: Logger, scale = 1): RateLimit {
   return {
-    async hit(name, subject, max, windowSeconds) {
+    async hit(name, subject, max, windowSeconds, amount = 1) {
       if (valkey === null) return null;
       const digest = sha256Hex(subject);
       const key = `dinghy:limit:${name}:${digest}`;
@@ -25,7 +34,7 @@ export function createRateLimit(valkey: Redis | null, logger: Logger, scale = 1)
         // One transaction, because a counter with no expiry would refuse this subject forever.
         const results = await valkey
           .multi()
-          .incr(key)
+          .incrby(key, amount)
           .expire(key, windowSeconds, "NX")
           .ttl(key)
           .exec();

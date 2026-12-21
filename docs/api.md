@@ -162,7 +162,7 @@ A message's `kind` is `text`, `image` or `file` for what people wrote, and `note
 
 ### Images and files
 
-`POST /v1/widget/{key}/uploads` and `POST /v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/uploads` take an image or a file as the raw request body, with `clientId` in the query. One message carries one image or one file, as its `attachment`, which is null on any other message.
+`POST /v1/widget/{key}/uploads` and `POST /v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/uploads` take an image or a file as the raw request body, with `clientId` in the query. One message carries one image or one file, as its `attachment`, which is null on any other message. The widget's route takes 10 uploads a minute from one address, and in a day up to 100 MB from one visitor, 500 MB from one address and 5 GB for one workspace. Over any of them it answers 429 with `Retry-After`.
 
 - PNG, JPEG and WebP bytes become an `image` message, whatever their name. Dinghy encodes each image again, up to 5 MB and 16 megapixels, and a message has `attachment: { type: "image", url, width, height }`.
 - Any other file needs `filename` in the query, such as `filename=Order%201042.pdf`. Its extension must be PDF, TXT, CSV, LOG, JSON, ZIP, DOC, DOCX, XLS, XLSX, PPT, PPTX, ODT, ODS, MP4 or MOV, and its first bytes must match the type where the type has a signature. It can be up to 10 MB. Dinghy stores it as it came, keeps its name with letters, digits, spaces and `._()-` only, up to 100 characters, and answers a `file` message with `attachment: { type: "file", url, name, size }`, `size` in bytes.
@@ -495,7 +495,7 @@ A send's body has `clientId`, `visitor` (`{ userId, name?, email?, attributes? }
 
 A send answers 403 `send_mode_required` for a key in draft mode, 403 `send_as_member_required` for a member `sender` from a key without the `send_as_member` permission, 403 `send_email_required` for `sendEmail: true` from a key without the `send_email` permission, 403 `blocked`, 404 `not_found` for an unknown visitor `id`, 409 `bots_paused` for a key's send with no later send time while bots are paused, and 429 `too_many_waiting` when the visitor already has 5 that wait in no conversation. Each key may send 60 a minute, on top of its 300 requests a minute, and over that it gets 429 `too_many_requests` with `Retry-After`.
 
-The contact upsert sets `name` and `email`, and merges `attributes` key by key, up to 2 KB of JSON: a `null` value removes a key, and a key you leave out stays. Each write carries its time, and the later write wins for each field and each attribute, whether it came from this route or from a host token, whose time is its `iat`. A change cancels the contact's `scheduled` outbound messages whose `unless` now matches, and checks the contact against the live campaigns that read a changed field.
+The contact upsert sets `name` and `email`, and merges `attributes` key by key, up to 2 KB of JSON a write: a `null` value removes a key, and a key you leave out stays. A contact holds up to 200 attributes and 16 KB of them, and a write that would pass either answers 400 `attributes_full` and changes nothing. Each write carries its time, and the later write wins for each field and each attribute, whether it came from this route or from a host token, whose time is its `iat`. A change cancels the contact's `scheduled` outbound messages whose `unless` now matches, and checks the contact against the live campaigns that read a changed field.
 
 ### The widget's part
 

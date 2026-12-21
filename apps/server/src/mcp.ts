@@ -3,6 +3,7 @@ import { bodyLimit } from "hono/body-limit";
 import { authenticateRequest, type KeyActor } from "./api-keys.ts";
 import { API_KEY } from "./api-security.ts";
 import type { App } from "./app.ts";
+import { AttributesFullError } from "./contact-fields.ts";
 import { WEBHOOK_EVENTS } from "./db/schema.ts";
 import { type Database, withWorkspace, writable } from "./db/tenant.ts";
 import { errorAnswer, failure, NOT_FOUND, RATE_LIMITED, WRONG_ORIGIN } from "./errors.ts";
@@ -155,7 +156,12 @@ export function tool<S extends z.ZodType>(spec: {
       if (access === "waiting_payment" || (spec.readOnly !== true && !writable(access))) {
         return { error: closedFailure(access).body };
       }
-      return spec.run(parsed.data, context);
+      try {
+        return await spec.run(parsed.data, context);
+      } catch (error) {
+        if (error instanceof AttributesFullError) return { error: error.body };
+        throw error;
+      }
     },
   };
 }

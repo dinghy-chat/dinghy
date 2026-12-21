@@ -4,6 +4,24 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- A visitor can send up to 10 images or files a minute and 100 MB a day. One address can send 500 MB a day, and one workspace's visitors 5 GB a day. An email's attachments count too.
+- A contact holds up to 200 attributes and 16 KB of them. The API and MCP refuse a write that would pass either with `attributes_full`, and a host token that would pass them signs the visitor in without its attributes.
+- An import leaves out the files past 50 for one message or 200 for one page of the old tool, and lists them in its summary. Importing again brings them.
+- An invite to an account with two-step sign-in adds the account to the workspace after the code, not before it. `POST /v1/invites/open` then answers `workspaceId: null`.
+- `chat restore` refuses a file that is not encrypted when you pass `BACKUP_PRIVATE_KEY`.
+
+### Fixed
+
+- Canceling an import stops the file downloads that are still waiting.
+- A large tawk.to export no longer slows live chat while it is imported.
+
+### Security
+
+- A long line of dashes in an email from a visitor can no longer keep the server busy.
+- `chat restore` and the other `chat` commands read a workspace's tables as the role that owns them, never as the Postgres administrator.
+
 ## [0.84.0] - 2026-12-21
 
 ### Added

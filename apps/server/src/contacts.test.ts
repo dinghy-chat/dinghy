@@ -591,4 +591,57 @@ describe("upsertContact", () => {
       fieldTimes: { name: 200, "attributes.plan": 200, "attributes.seats": 200 },
     });
   });
+
+  const big = (key: string) => ({ [key]: "x".repeat(2000) });
+
+  test("many small writes cannot grow a contact past its limit, and it can shrink again", async () => {
+    const userId = `grow-${randomUUID()}`;
+    const url = path(`/by-user/${userId}`);
+    for (let index = 0; index < 8; index += 1) {
+      const written = await send("PUT", url, { attributes: big(`k${index}`) });
+      expect(written.status).toBe(index === 0 ? 201 : 200);
+    }
+    const refused = await send("PUT", url, { name: "Ada", attributes: big("k8") });
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ error: { code: "attributes_full" } });
+    const [row] = await owner.select().from(visitor).where(eq(visitor.userId, userId));
+    expect(row?.name).toBeNull();
+    expect(Object.keys(row?.attributes as object)).toHaveLength(8);
+    expect((await send("PUT", url, { attributes: { k0: null } })).status).toBe(200);
+    expect((await send("PUT", url, { attributes: big("k8") })).status).toBe(200);
+  });
+
+  test("a full contact's host token still lets the visitor in, without the new attributes", async () => {
+    const userId = `full-${randomUUID()}`;
+    const attributes = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`k${i}`, "x"]));
+    await withWorkspace(db, space.id, (tx) => upsertContact(tx, space.id, userId, {}, 1));
+    await owner
+      .update(visitor)
+      .set({ attributes: { ...attributes, old: "x".repeat(16 * 1024) } })
+      .where(eq(visitor.userId, userId));
+    const token = await hostToken(space, userId, { name: "Ada", attributes: { plan: "pro" } });
+    const me = await app.request(`/v1/widget/${space.publicKey}/me`, {
+      headers: { origin: SITE, authorization: `Bearer ${token}` },
+    });
+    expect(me.status).toBe(200);
+    const [row] = await owner.select().from(visitor).where(eq(visitor.userId, userId));
+    expect(row?.name).toBe("Ada");
+    expect(row?.attributes).not.toHaveProperty("plan");
+  });
+
+  test("the times of removed attributes stay bounded, with the newest kept", async () => {
+    const userId = `times-${randomUUID()}`;
+    const write = (attributes: Record<string, unknown>, at: number) =>
+      withWorkspace(db, space.id, (tx) => upsertContact(tx, space.id, userId, { attributes }, at));
+    for (let index = 0; index < 150; index += 1) {
+      await write({ [`k${index}`]: 1, [`k${index - 1}`]: null }, 1000 + index);
+    }
+    const [row] = await owner.select().from(visitor).where(eq(visitor.userId, userId));
+    expect(row?.attributes).toEqual({ k149: 1 });
+    expect(Object.keys(row?.fieldTimes ?? {})).toHaveLength(101);
+    // An older write still cannot bring back an attribute removed lately.
+    await write({ k148: "old" }, 1000);
+    const [after] = await owner.select().from(visitor).where(eq(visitor.userId, userId));
+    expect(after?.attributes).toEqual({ k149: 1 });
+  });
 });
