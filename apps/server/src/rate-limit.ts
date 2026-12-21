@@ -7,8 +7,8 @@ import { sha256Hex } from "./identity.ts";
 
 export interface RateLimit {
   /**
-   * Counts a hit, or `amount` of what `max` limits, such as bytes. Returns the seconds to wait, or
-   * null if this hit is allowed.
+   * Counts a hit, or `amount` of what `max` limits, such as bytes. 0 only asks whether the count is
+   * over. Returns the seconds to wait, or null if this hit is allowed.
    */
   hit(
     name: string,

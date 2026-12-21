@@ -36,16 +36,12 @@ import {
 } from "./errors.ts";
 import { WORKSPACE_PREFIX, workspaceParams } from "./member.ts";
 import { OutboundMessageSchema } from "./outbound-schemas.ts";
-import { type RateLimit, tooManyRequests } from "./rate-limit.ts";
+import { tooManyRequests } from "./rate-limit.ts";
 import { maySetUp } from "./team.ts";
-import { MINUTE_SECONDS } from "./time.ts";
 
 // The campaigns API. A route that names one campaign takes its ID, or its key under `by-key/`, so a
 // repository that keeps campaigns as code needs only their keys. Every key reads them, and owners,
 // admins and Full access keys change them.
-
-/** Sends a minute for one API key, as for outbound messages. */
-const SENDS_PER_KEY_PER_MINUTE = 60;
 
 const PATH = `${WORKSPACE_PREFIX}/{workspaceId}/campaigns`;
 const Answer = z.object({ campaign: CampaignSchema });
@@ -330,10 +326,7 @@ function refused(c: Context<AppEnv>, refusal: CampaignRefusal | z.ZodError) {
 
 const mayChange = (c: Context<AppEnv>) => maySetUp(c.get("actor"), c.get("memberRole"));
 
-export function registerCampaignRoutes(
-  app: App,
-  { campaigns, rateLimit }: { campaigns: Campaigns; rateLimit: RateLimit },
-): void {
+export function registerCampaignRoutes(app: App, { campaigns }: { campaigns: Campaigns }): void {
   app.openapi(listRoute, async (c) => {
     const { status } = c.req.valid("query");
     const workspaceId = c.get("memberWorkspaceId");
@@ -438,22 +431,18 @@ export function registerCampaignRoutes(
 
   for (const route of sendRoutes) {
     app.openapi(route, async (c) => {
-      const actor = c.get("actor");
-      if (actor.kind === "key") {
-        const wait = await rateLimit.hit(
-          "outbound-send",
-          actor.apiKeyId,
-          SENDS_PER_KEY_PER_MINUTE,
-          MINUTE_SECONDS,
-        );
-        if (wait !== null) return tooManyRequests(c, wait);
-      }
       const ref = parseRef(c.req.valid("param").ref);
-      const outcome = await campaigns.send(c.get("memberWorkspaceId"), ref, c.req.valid("json"));
+      const outcome = await campaigns.send(
+        c.get("memberWorkspaceId"),
+        c.get("actor"),
+        ref,
+        c.req.valid("json"),
+      );
       if (typeof outcome === "string") {
         const { status, body } = CAMPAIGN_SEND_REFUSALS[outcome];
         return c.json(body, status);
       }
+      if (outcome.kind === "limited") return tooManyRequests(c, outcome.wait);
       return c.json({ outboundMessage: outcome.outboundMessage }, outcome.created ? 201 : 200);
     });
   }

@@ -96,7 +96,7 @@ beforeAll(async () => {
     signup: "early",
     limits: {
       maxStoredBytes: Math.floor(imageSize * 2.5),
-      maxStreams: { widget: 2, operator: 1 },
+      maxStreams: { widget: 2, operator: 1, key: 1 },
     },
   });
   selfHosted = app(undefined);
@@ -491,7 +491,7 @@ describe("uploads: a byte limit per workspace on the cloud", () => {
 
 describe("open streams: counted in Valkey per workspace", () => {
   test("a workspace gets as many as its cap, and a closed or lapsed one frees its place", async () => {
-    const limits = createLimits(valkey, logger, { maxStreams: { widget: 2, operator: 1 } });
+    const limits = createLimits(valkey, logger, { maxStreams: { widget: 2, operator: 1, key: 1 } });
     const workspaceId = randomUUID();
     const one = await limits.openStream(workspaceId, "widget", 60_000);
     const two = await limits.openStream(workspaceId, "widget", 60_000);
@@ -527,6 +527,28 @@ describe("open streams: counted in Valkey per workspace", () => {
       })
       .toBe(200);
   });
+});
+
+test("an API key's streams have places of their own, and leave the operators theirs", async () => {
+  const space = await createWorkspace(db, "Key streams", [SITE]);
+  const boss = await person(cloud, space);
+  const keyOf = async (name: string) => {
+    const made = await call(cloud, "POST", inSpace(space, "/api-keys"), boss, { name });
+    return ((await made.json()) as { token: string }).token;
+  };
+  const [bot, other] = [await keyOf("Bot"), await keyOf("Other")];
+  const listen = (token: string) =>
+    cloud.request("/v1/events", {
+      headers: { authorization: `Bearer ${token}`, accept: "text/event-stream" },
+    });
+  const first = await listen(bot);
+  expect(first.status).toBe(200);
+  expect((await listen(bot)).status).toBe(429);
+  const second = await listen(other);
+  expect(second.status).toBe(200);
+  const operator = await call(cloud, "GET", inSpace(space, "/stream"), boss);
+  expect(operator.status).toBe(200);
+  await Promise.all([first, second, operator].map((stream) => stream.body?.cancel()));
 });
 
 describe("uploads older than 12 months", () => {

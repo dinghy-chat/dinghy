@@ -22,11 +22,7 @@ import {
   VisitorRef,
   WAITING_PER_VISITOR,
 } from "./outbound-schemas.ts";
-import { type RateLimit, tooManyRequests } from "./rate-limit.ts";
-import { MINUTE_SECONDS } from "./time.ts";
-
-/** Sends a minute for one API key, apart from its rate limit for every request. */
-const SENDS_PER_KEY_PER_MINUTE = 60;
+import { tooManyRequests } from "./rate-limit.ts";
 
 const PATH = `${WORKSPACE_PREFIX}/{workspaceId}/outbound-messages`;
 const itemParams = workspaceParams.extend({ id: z.uuid() });
@@ -122,22 +118,11 @@ const cancelByKeyRoute = createRoute({
   },
 });
 
-export function registerOutboundRoutes(
-  app: App,
-  { outbound, rateLimit }: { outbound: Outbound; rateLimit: RateLimit },
-): void {
+export function registerOutboundRoutes(app: App, { outbound }: { outbound: Outbound }): void {
   app.openapi(sendRoute, async (c) => {
     const actor = c.get("actor");
-    if (actor.kind === "key") {
-      const wait = await rateLimit.hit(
-        "outbound-send",
-        actor.apiKeyId,
-        SENDS_PER_KEY_PER_MINUTE,
-        MINUTE_SECONDS,
-      );
-      if (wait !== null) return tooManyRequests(c, wait);
-    }
     const outcome = await outbound.send(c.get("memberWorkspaceId"), actor, c.req.valid("json"));
+    if (outcome.kind === "limited") return tooManyRequests(c, outcome.wait);
     if (outcome.kind === "refused") {
       const { status, body } = SEND_REFUSALS[outcome.refusal];
       return c.json(body, status);

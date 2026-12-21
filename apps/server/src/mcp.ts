@@ -8,7 +8,7 @@ import { WEBHOOK_EVENTS } from "./db/schema.ts";
 import { type Database, withWorkspace, writable } from "./db/tenant.ts";
 import { errorAnswer, failure, NOT_FOUND, RATE_LIMITED, WRONG_ORIGIN } from "./errors.ts";
 import { type Inbox, parseSnooze, SNOOZE_CLOSED, type SnoozeOutcome } from "./inbox.ts";
-import { conversationId, labelId, webhookId } from "./inputs.ts";
+import { conversationId, labelId, UNTRUSTED_TEXT, webhookId } from "./inputs.ts";
 import { labelConversation, listLabels } from "./labels.ts";
 import type { Live } from "./live.ts";
 import { campaignTools } from "./mcp-campaign-tools.ts";
@@ -130,7 +130,10 @@ export function tool<S extends z.ZodType>(spec: {
   input: S;
   readOnly?: boolean;
   idempotent?: boolean;
-  /** It deletes or ends something, so a client asks the person first. */
+  /**
+   * It deletes, ends or replaces something, sends data out of the workspace, or writes to visitors
+   * who did not ask, so a client asks the person first.
+   */
   destructive?: boolean;
   run(input: z.output<S>, context: Context): Promise<Outcome>;
 }): Tool {
@@ -191,8 +194,7 @@ function tools(inbox: Inbox, db: Database, live: Live): Tool[] {
     tool({
       name: "list_conversations",
       title: "List conversations",
-      description:
-        "Lists conversations, newest activity first, with each visitor and the last message. `label` keeps only the conversations with that label, by its ID from list_labels. `waiting` counts the open conversations whose last message is the visitor's. Pass `nextCursor` back as `cursor` for the next page.",
+      description: `Lists conversations, newest activity first, with each visitor and the last message. \`label\` keeps only the conversations with that label, by its ID from list_labels. \`waiting\` counts the open conversations whose last message is the visitor's. Pass \`nextCursor\` back as \`cursor\` for the next page. ${UNTRUSTED_TEXT}`,
       input: z.object({
         status: z.enum(["open", "closed"]).default("open"),
         label: z.uuid().optional().describe("A label's ID: only the conversations with that label"),
@@ -225,8 +227,7 @@ function tools(inbox: Inbox, db: Database, live: Live): Tool[] {
     tool({
       name: "search_conversations",
       title: "Search conversations",
-      description:
-        "Finds open and closed conversations whose visitor's name, email or user ID, or one of whose messages, holds the text, ignoring case. At most 50, newest activity first.",
+      description: `Finds open and closed conversations whose visitor's name, email or user ID, or one of whose messages, holds the text, ignoring case. At most 50, newest activity first. ${UNTRUSTED_TEXT}`,
       input: z.object({ q: z.string().trim().min(3).max(100).describe("At least 3 characters") }),
       readOnly: true,
       run: async ({ q }, { workspaceId }) => ({ data: await inbox.search(workspaceId, null, q) }),
@@ -349,6 +350,7 @@ function setupTools(webhooks: Webhooks): Tool[] {
         url: z.string().trim().max(2000).describe("The https address that receives the events"),
         events: z.array(z.enum(WEBHOOK_EVENTS)).min(1).max(WEBHOOK_EVENTS.length),
       }),
+      destructive: true,
       async run(input, { workspaceId, actor }) {
         const made = await webhooks.create(workspaceId, actor, { ...input, enabled: true });
         if (made.kind === "bad_endpoint") return { error: failure("bad_endpoint", made.reason) };

@@ -42,6 +42,7 @@ import type { DemoData } from "../src/demo-data.ts";
 import { createSignals, type Live, noLive, OPERATORS } from "../src/live.ts";
 import { createLiveVisitors, tabsKey } from "../src/live-visitors.ts";
 import { createPresence, createVisitorPresence } from "../src/presence.ts";
+import { createRateLimit } from "../src/rate-limit.ts";
 import { DAY_MS, MINUTE_MS } from "../src/time.ts";
 import { createWorkspace } from "../src/workspaces.ts";
 
@@ -271,7 +272,7 @@ function stayLive(
 
 /** A live page campaign, and a draft that waits for review. */
 async function addCampaigns(workspaceId: string, team: TeamIds) {
-  const campaigns = createCampaigns({ db, live });
+  const campaigns = createCampaigns({ db, live, rateLimit: createRateLimit(null, logger) });
   const operatorId = teammateId(team, ownerOf(data)[0]);
   const actor = { kind: "operator", operatorId, name: OWNER_NAME } as const;
   const base = {

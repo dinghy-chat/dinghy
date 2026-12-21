@@ -7,7 +7,7 @@ import { lockWaiters, untilWaiting } from "../../test/locks.ts";
 import { lockWorkspace } from "../messages.ts";
 import { createWorkspace } from "../workspaces.ts";
 import * as schema from "./schema.ts";
-import { type Database, readWorkspace, withWorkspace } from "./tenant.ts";
+import { type Database, readWorkspace, withKeyLookup, withWorkspace } from "./tenant.ts";
 import { inTurn, POOL_TIMEOUT, WORKSPACE_CONNECTIONS } from "./workspace-turns.ts";
 
 // As in main.ts: ten connections, and a request gives up after waiting this long for one.
@@ -87,6 +87,22 @@ describe("workspace turns", () => {
       await holder.end();
     }
     await expect(Promise.all(sends)).resolves.toHaveLength(SENDS);
+  });
+
+  test("API key lookups that queue do not hold up the workspace's writes", async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const lookups = Array.from({ length: SENDS }, () => withKeyLookup(db, busy, () => held));
+    try {
+      const started = Date.now();
+      await withWorkspace(db, busy, (tx) => lockWorkspace(tx, busy));
+      expect(Date.now() - started).toBeLessThan(CONNECTION_WAIT_MS / 2);
+    } finally {
+      release();
+    }
+    await expect(Promise.all(lookups)).resolves.toHaveLength(SENDS);
   });
 
   test("a stream's read cannot write", async () => {

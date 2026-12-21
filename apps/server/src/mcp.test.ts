@@ -11,6 +11,7 @@ import { type App, createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
 import { conversation, message, visitor } from "./db/schema.ts";
 import type { Database } from "./db/tenant.ts";
+import { UNTRUSTED_TEXT } from "./inputs.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
 const logger = pino({ level: "silent" });
@@ -798,6 +799,34 @@ describe("prompts, and a Full access key", () => {
       expect(firstForty).toContain(name);
     }
     expect(names.at(-1)).toBe("delete_campaign");
+  });
+
+  test("a client asks first before a tool that ends, replaces, sends out or writes to visitors", async () => {
+    const { result } = await asSetup("tools/list");
+    const tools = result?.tools as { name: string; annotations: { destructiveHint: boolean } }[];
+    const hint = new Map(tools.map((one) => [one.name, one.annotations.destructiveHint]));
+    for (const name of [
+      "create_webhook",
+      "update_appearance",
+      "upsert_campaign",
+      "resume_campaign",
+      "send_campaign",
+      "upsert_contact",
+      "send_outbound_message",
+      "delete_campaign",
+    ]) {
+      expect([name, hint.get(name)]).toEqual([name, true]);
+    }
+    expect(hint.get("pause_campaign")).toBe(false);
+    expect(hint.get("reply")).toBe(false);
+  });
+
+  test("the conversation lists warn that a visitor wrote their text", async () => {
+    const { result } = await rpc("tools/list");
+    const tools = result?.tools as { name: string; description: string }[];
+    for (const name of ["list_conversations", "search_conversations", "get_conversation"]) {
+      expect(tools.find((one) => one.name === name)?.description).toContain(UNTRUSTED_TEXT);
+    }
   });
 
   test("prompts/list gives answer_chats to every key, and install to a Full access key", async () => {

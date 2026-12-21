@@ -34,9 +34,10 @@ import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import { lockForSend } from "./journey.ts";
 import { type Live, OPERATORS, type Signals } from "./live.ts";
 import { authorNames, changeWorkspace, lockWorkspace, nextSeq, wantsWebhook } from "./messages.ts";
-import { outboundView, sendTarget, tellOutbound } from "./outbound.ts";
+import { outboundView, sendTarget, sendWait, tellOutbound } from "./outbound.ts";
 import { keyRefusal, sendsAs } from "./outbound-place.ts";
 import { cancelWhere, keyState } from "./outbound-rules.ts";
+import type { RateLimit } from "./rate-limit.ts";
 import { insertTestVisitor } from "./test-visitors.ts";
 import { DAY_MS } from "./time.ts";
 
@@ -305,7 +306,13 @@ function lastWeekOf(trigger: z.infer<typeof EstimateSchema>["trigger"], audience
   return or(gt(visitor.createdAt, since), ...written) ?? null;
 }
 
-export function createCampaigns({ db, live }: { db: Database; live: Live }) {
+interface CampaignOptions {
+  db: Database;
+  live: Live;
+  rateLimit: RateLimit;
+}
+
+export function createCampaigns({ db, live, rateLimit }: CampaignOptions) {
   const changed = (workspaceId: string) => live.wake(workspaceId, OPERATORS);
 
   /** Saves a definition by `ref`: over the campaign it names, or a new one with none. */
@@ -436,7 +443,9 @@ export function createCampaigns({ db, live }: { db: Database; live: Live }) {
      * the frequency. A retry with the same client ID, and a send the frequency keeps out, answer
      * the message that is there.
      */
-    async send(workspaceId: string, ref: CampaignRef, input: SendInput) {
+    async send(workspaceId: string, actor: Actor, ref: CampaignRef, input: SendInput) {
+      const wait = await sendWait(rateLimit, actor);
+      if (wait !== null) return { kind: "limited" as const, wait };
       const outcome = await withWorkspace(db, workspaceId, async (tx) => {
         // Read with no lock: the send's decision checks the status again under the workspace's.
         const found = await campaignRow(tx, workspaceId, whereRef(ref));
@@ -471,7 +480,7 @@ export function createCampaigns({ db, live }: { db: Database; live: Live }) {
         outboundView(tx, workspaceId, outcome.id),
       );
       if (view === null) throw new Error("The outbound message is missing");
-      return { created: outcome.created, outboundMessage: view };
+      return { kind: "sent" as const, created: outcome.created, outboundMessage: view };
     },
 
     /**

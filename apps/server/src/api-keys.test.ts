@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -61,7 +62,7 @@ beforeAll(async () => {
   db = database.connect("app", 10).db;
   owner = database.connect("migrator").db;
   auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
-  valkey = new Redis(VALKEY_URL, { lazyConnect: true });
+  valkey = new Redis(VALKEY_URL);
   app = createApp({
     db,
     logger,
@@ -409,8 +410,36 @@ describe("what a key can do", () => {
   });
 });
 
+test("an address that keeps sending unknown keys is refused before the key is looked up", async () => {
+  // A scale that leaves 2 failures a minute, and refuses the request after the one past them, and an address of its own.
+  const limited = createApp({
+    db,
+    logger,
+    auth,
+    valkey,
+    limitScale: 0.02,
+    trustedProxyHops: 1,
+    checks: { postgres: ok, valkey: ok },
+  });
+  const key = await makeKey("Good bot");
+  const run = randomUUID().replaceAll("-", "").slice(0, 4);
+  const address = (last: string) => `2001:db8:${run}:${last}::1`;
+  const ask = async (token: string, from: string) =>
+    (
+      await limited.request(inA("/conversations"), {
+        headers: { authorization: `Bearer ${token}`, "x-forwarded-for": from },
+      })
+    ).status;
+  const wrong = `${key.token.slice(0, -4)}AAAA`;
+  const statuses = [];
+  for (let index = 0; index < 4; index++) statuses.push(await ask(wrong, address("1")));
+  expect(statuses).toEqual([401, 401, 401, 429]);
+  // The good key too, from there: nothing is looked up. From another address it works.
+  expect(await ask(key.token, address("1"))).toBe(429);
+  expect(await ask(key.token, address("2"))).toBe(200);
+});
+
 test("each key has its own rate limit", async () => {
-  await valkey.connect();
   // A scale that leaves 3 requests a minute, so the test does not send hundreds.
   const limited = createApp({
     db,

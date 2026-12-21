@@ -140,6 +140,7 @@ function appearanceTools({ appearance }: SetupToolOptions): Tool[] {
         "Changes the fields you pass and keeps the others, then answers the saved settings. Colors are full hex such as #1d4ed8; a text of null goes back to Dinghy's default. Sites show a change within 5 minutes. The logo cannot change here: a person uploads it in Settings > Appearance.",
       input: WidgetSettingsSchema.partial(),
       idempotent: true,
+      destructive: true,
       run: async (fields, { workspaceId }) => ({
         data: await appearance.update(workspaceId, fields),
       }),

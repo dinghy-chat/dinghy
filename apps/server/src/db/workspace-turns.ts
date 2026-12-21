@@ -21,9 +21,11 @@ const lines = new WeakMap<Pool, Map<string, Line>>();
 
 /**
  * Which line a transaction waits in. A stream's reads wait in their own, so a burst of sends that
- * queue on the workspace row lock cannot hold up the reads that deliver those sends.
+ * queue on the workspace row lock cannot hold up the reads that deliver those sends. An API key's
+ * lookup waits in a third, because anyone who knows a workspace's ID can ask for one with a made-up
+ * token, and those must not hold up the workspace's writes.
  */
-export type TurnLane = "write" | "read";
+export type TurnLane = "write" | "read" | "key";
 
 /**
  * Runs `work`, which takes one connection from `pool`, once fewer than WORKSPACE_CONNECTIONS of the

@@ -52,6 +52,7 @@ import type { Outbound } from "./outbound.ts";
 import { ListQuery, SEND_REFUSALS, SendSchema, VisitorRef } from "./outbound-schemas.ts";
 import { UNKNOWN_ZONE } from "./periods.ts";
 import type { Presence, VisitorPresence } from "./presence.ts";
+import { TOO_MANY_REQUESTS } from "./rate-limit.ts";
 import { listSavedReplies } from "./saved-replies.ts";
 import { listMembers } from "./team.ts";
 import { isTimeZone, MINUTE_MS } from "./time.ts";
@@ -269,7 +270,7 @@ async function keyEventsAfter(
 
 /**
  * A long poll: waits on the workspace's signal, reading Postgres again at each, until an event for
- * the key comes or the time runs out. It holds a slot in the workspace's stream limit while it waits.
+ * the key comes or the time runs out. It holds one of the key's stream places while it waits.
  */
 async function waitForEvents(
   { db, uploads, limits, live }: ChatToolsOptions,
@@ -287,7 +288,7 @@ async function waitForEvents(
     );
     return { data: { events: [], cursor: formatCursor(now.cursor) } };
   }
-  const slot = await limits.openStream(workspaceId, "operator", WAIT_LEASE_MS);
+  const slot = await limits.openStream(apiKeyId, "key", WAIT_LEASE_MS);
   if (slot === null) return { error: STREAM_LIMIT };
   let signal = () => {};
   const session: Session = { wake: () => signal(), close: () => signal() };
@@ -578,6 +579,7 @@ export function chatTools(options: ChatToolsOptions): Tool[] {
         "Creates or updates a signed-in person by your own `userId`, before or after any chat: `name`, `email`, and `attributes`, which merge key by key (a null value removes one). The later write wins for each field, whether from here or from the page's host token. A change cancels their scheduled outbound messages whose `unless` now matches.",
       input: ContactFields.extend({ userId: UserId }),
       idempotent: true,
+      destructive: true,
       async run({ userId, ...fields }, { workspaceId }) {
         const { visitorId, created } = await withWorkspace(db, workspaceId, (tx) =>
           upsertContactAndRecheck(tx, workspaceId, userId, fields, Date.now()),
@@ -592,8 +594,10 @@ export function chatTools(options: ChatToolsOptions): Tool[] {
       description: `Sends a message to one visitor, who may have no conversation yet. \`visitor\` is \`{ userId, name?, email?, attributes? }\`, which creates or updates them, or \`{ id }\`. With \`startConversation: "on_reply"\` (the default) it waits on the contact and goes in a conversation only when they answer. With \`"now"\` it goes in one at once: the answer's \`conversationId\` is set, and wait_for_events picks up their answer. \`dedupeKey\` is a key of your own, unique per visitor, such as \`order-1042-shipped\`: a repeat answers the first message, and cancel_outbound_message takes it. \`metadata\` holds up to 20 string keys and values of your own, which come back on the message and its events, and never reach the visitor. \`delay\` (such as \`"1h"\`) or \`sendAt\` holds it, and \`unless\`, a condition on the contact, cancels it when it matches then. \`expiresIn\` (such as \`"7d"\` after the send time) or \`expiresAt\` ends it unread. \`show\` is \`badge\`, \`preview\` or \`chat\`. \`ifConversationOpen\` says what happens while they have an open conversation: \`hold\` (wait), \`join\` or \`skip\`. \`sendEmail: true\` needs the key's permission May email visitors. Errors: \`send_mode_required\` when this key drafts, \`send_as_member_required\`, \`send_email_required\`, \`bots_paused\`, \`blocked\`, \`too_many_waiting\`. Pass the same \`clientId\` on a retry: it never expires, and a retry answers the first result.`,
       input: SendSchema,
       idempotent: true,
+      destructive: true,
       async run(input, { workspaceId, actor }) {
         const outcome = await outbound.send(workspaceId, actor, input, "mcp");
+        if (outcome.kind === "limited") return { error: TOO_MANY_REQUESTS };
         if (outcome.kind === "refused") return { error: SEND_REFUSALS[outcome.refusal].body };
         return { data: { outboundMessage: outcome.outboundMessage } };
       },

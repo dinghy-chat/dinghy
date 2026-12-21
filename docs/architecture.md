@@ -58,7 +58,7 @@ Two layers keep workspaces apart:
 
 Table owners and superusers bypass row-level security, so the app never connects as either. `chat migrate` creates four roles (`apps/server/src/db/roles.ts`): `dinghy_migrator` owns the tables and runs migrations, `dinghy_app` and `dinghy_worker` are the `web` and `worker` logins, with `NOBYPASSRLS`, and `dinghy_backup` is the only role that bypasses row-level security, to dump the whole database. `apps/server/src/isolation.test.ts` attacks every route from another workspace.
 
-A workspace API key (`dk_...`) names its workspace in the token, so its lookup runs under that workspace's policy too. So does an OAuth access token (`dko_...`): an approved OAuth grant is a row in `api_key`, so it works as a key of its level. The member check (`apps/server/src/member.ts`) gives a key a member's role in its own workspace and nothing anywhere else, and lets it call only the routes whose OpenAPI `security` lists `apiKey`. MCP at `/v1/mcp` calls the same functions as those routes.
+A workspace API key (`dk_...`) names its workspace in the token, so its lookup runs under that workspace's policy too. So does an OAuth access token (`dko_...`): an approved OAuth grant is a row in `api_key`, so it works as a key of its level. The member check (`apps/server/src/member.ts`) gives a key a member's role in its own workspace and nothing anywhere else, and lets it call only the routes whose OpenAPI `security` lists `apiKey`. MCP at `/v1/mcp` calls the same functions as the API, and gives a key a few reads whose routes need a session: the drafts, the members' names and roles, the contacts and the visitors on the site now ([the list](api.md#mcp)).
 
 ## Messages, events and cursors
 
@@ -180,7 +180,7 @@ A topic left unset, or set to `1`, posts to the group's General topic. A notice 
 App store reviewers sign in to the Dinghy app with one account that has a fixed code, because they cannot read its mailbox. Two cloud settings turn this on. Set both or none, because the web role refuses to start with one alone. A self-hosted install leaves them unset.
 
 - `APP_REVIEW_EMAIL`: the review account's email.
-- `APP_REVIEW_CODE`: its six-digit code. A request for that account's code stores this one and sends no email. The code still expires after 10 minutes, works once and counts wrong guesses.
+- `APP_REVIEW_CODE`: its six-digit code. A request for that account's code stores this one and sends no email. The code still expires after 10 minutes, works once and counts wrong guesses. Set both only while a store reviews the app, and use a new code each time, because anyone who knows it can sign in to that account.
 
 The review account's delete answers that the account is deleted, with no email link and no rate limit, and `GET /v1/operator/me` gives it `deleteConfirmation: "typed"` so the app says the delete is immediate. It only ends the account's sessions and push devices, drops a code it was sent, and turns off two-step sign-in, which the next reviewer could not pass. For the next 10 minutes, a code request for it stores no code, as for an unknown email, so the reviewer sees that the account cannot sign in. The account and its workspace stay, so each new version of the app is reviewed with the same account.
 
