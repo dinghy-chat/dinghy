@@ -6,7 +6,7 @@ import { and, asc, eq, isNotNull, isNull, max, sql } from "drizzle-orm";
 import { Redis } from "iovalkey";
 import { pino } from "pino";
 import sharp from "sharp";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { MESSAGE_MAX } from "../../../packages/widget/src/shared.ts";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, DATABASE_URL, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
@@ -855,6 +855,28 @@ describe("an email to the workspace's own address", () => {
     expect(held.at(-1)).toBe("Step 30");
     expect(held.length).toBeLessThan(30);
     expect(text).toContain(`${30 - held.length} earlier messages are not in this email.`);
+  });
+
+  test("a reply written while the email is made is not one it left out", async () => {
+    const { space, to } = await inbox();
+    const { say, emails } = await answered(space, to);
+    await say("Try again now.");
+    // The email needs a chat link after it read the replies, so this holds it right there.
+    const made = await owner.transaction(async (tx) => {
+      await tx.execute(sql`lock table chat_link in exclusive mode`);
+      const making = emails();
+      await vi.waitFor(async () => {
+        const waiting = await tx.execute(
+          sql`select 1 from pg_locks where relation = 'chat_link'::regclass and not granted`,
+        );
+        expect(waiting.rows).toHaveLength(1);
+      }, 5000);
+      await say("And clear the cache.");
+      return { making };
+    });
+    const [email] = await made.making;
+    expect(email?.plan).toMatchObject({ text: expect.stringContaining("Try again now.") });
+    expect(email?.plan).toMatchObject({ text: expect.not.stringContaining("not in this email") });
   });
 
   test("a reply past the address's emails of the day waits for room", async () => {

@@ -8,6 +8,7 @@ import {
   inArray,
   isNotNull,
   isNull,
+  lt,
   ne,
   notExists,
   or,
@@ -891,12 +892,12 @@ const joinConversation = () =>
     eq(conversation.id, message.conversationId),
   );
 
-async function countReplies(tx: Transaction, unread: SQL | undefined): Promise<number> {
+async function countReplies(tx: Transaction, unread: SQL | undefined, before: bigint) {
   const [found] = await tx
     .select({ total: count() })
     .from(message)
     .innerJoin(conversation, joinConversation())
-    .where(unread);
+    .where(and(unread, lt(message.seq, before)));
   return found?.total ?? 0;
 }
 
@@ -1009,7 +1010,8 @@ async function replyEmailPlan(
         return replyHtml({ ...written, body }, undefined, chatUrl, words);
       })
     : replies.reverse();
-  const leftOut = target.isEmailOnly ? (await countReplies(tx, unread)) - kept.length : 0;
+  const oldest = kept[0]?.seq ?? 0n;
+  const leftOut = target.isEmailOnly ? await countReplies(tx, unread, oldest) : 0;
   return {
     channel: "email",
     to: target.email,
@@ -1022,7 +1024,7 @@ async function replyEmailPlan(
     ),
     stopUrl,
     replyTo,
-    carries: { fromSeq: kept[0]?.seq ?? 0n, toSeq: kept.at(-1)?.seq ?? 0n },
+    carries: { fromSeq: oldest, toSeq: kept.at(-1)?.seq ?? 0n },
   };
 }
 
