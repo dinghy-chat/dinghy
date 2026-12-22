@@ -9626,6 +9626,13 @@ export interface components {
     AlertSettings: {
       email: boolean;
       /**
+       * @description The conversations whose messages alert you: all of them, only those assigned to you or to no one (mine), or none, so only a teammate's mention does (mentions).
+       * @enum {string}
+       */
+      scope: "all" | "mine" | "mentions";
+      /** @description While you are away, only a teammate's mention alerts you. */
+      pauseAway: boolean;
+      /**
        * @description Minutes to wait after the latest reply before emailing the visitor. Zero turns off unread reply emails for this workspace.
        * @enum {integer}
        */

@@ -1,7 +1,13 @@
-import { connect, constants, type IncomingHttpHeaders } from "node:http2";
+import {
+  type ClientHttp2Session,
+  connect,
+  constants,
+  type IncomingHttpHeaders,
+} from "node:http2";
 import { importPKCS8, SignJWT } from "jose";
 import type { NativePushProvider } from "./db/schema.ts";
 import { type PushPayload, type PushResult, sendSignal } from "./push.ts";
+import { MINUTE_MS } from "./time.ts";
 
 interface ApnsConfig {
   teamId: string;
@@ -33,7 +39,11 @@ export interface NativePush {
 }
 
 const TTL_SECONDS = 86_400;
-const APNS_TOKEN_MS = 50 * 60_000;
+const APNS_TOKEN_MS = 50 * MINUTE_MS;
+// Long enough for a chat's next message. A network can silently drop a connection idle for longer.
+const APNS_IDLE_MS = MINUTE_MS;
+/** The app registers this category, which puts a Reply button on a conversation's alert. */
+const APNS_CATEGORY = "conversation";
 const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
 const FCM_TOKEN_URL = "https://oauth2.googleapis.com/token";
 
@@ -51,7 +61,10 @@ export function apnsBody(payload: PushPayload): string {
     aps: {
       alert: { title: payload.title, body: payload.body },
       sound: "default",
-      "thread-id": payload.tag,
+      // iOS stacks the alerts of one conversation.
+      "thread-id": payload.conversationId ?? payload.tag,
+      ...(payload.conversationId === undefined ? {} : { category: APNS_CATEGORY }),
+      ...(payload.badge === undefined ? {} : { badge: payload.badge }),
     },
     // Expo maps this APNs field to notification.request.content.data on iOS.
     body: routeData(payload),
@@ -72,7 +85,9 @@ export function fcmBody(token: string, payload: PushPayload): string {
   });
 }
 
-function createApnsSender(config: ApnsConfig) {
+type OpenApns = (origin: string) => ClientHttp2Session;
+
+function createApnsSender(config: ApnsConfig, open: OpenApns) {
   const origin =
     config.environment === "sandbox"
       ? "https://api.sandbox.push.apple.com"
@@ -101,6 +116,25 @@ function createApnsSender(config: ApnsConfig) {
     return authorizationWork;
   };
 
+  // Apple asks for one connection that stays open, and a new one costs each alert two round trips.
+  let shared: ClientHttp2Session | undefined;
+  const connection = () => {
+    if (shared !== undefined && !shared.closed && !shared.destroyed) return shared;
+    const session = open(origin);
+    const forget = () => {
+      if (shared === session) shared = undefined;
+    };
+    session.on("goaway", forget);
+    session.on("close", forget);
+    // Each request on it also fails, and answers for itself.
+    session.on("error", forget);
+    session.setTimeout(APNS_IDLE_MS, () => session.close());
+    // A stopping worker does not wait for it.
+    session.unref();
+    shared = session;
+    return session;
+  };
+
   return async (
     target: NativePushTarget,
     payload: PushPayload,
@@ -110,18 +144,19 @@ function createApnsSender(config: ApnsConfig) {
     try {
       const bearer = await token();
       const response = await new Promise<{ status: number; body: string }>((resolve, reject) => {
-        const session = connect(origin);
+        const session = connection();
         let settled = false;
         const finish = (result: { status: number; body: string } | Error) => {
           if (settled) return;
           settled = true;
           signal.removeEventListener("abort", abort);
-          session.close();
           if (result instanceof Error) reject(result);
           else resolve(result);
         };
         const abort = () => {
           request.close(constants.NGHTTP2_CANCEL);
+          // No answer in time can mean a dead connection, so the retry opens a new one.
+          session.close();
           finish(signal.reason instanceof Error ? signal.reason : new Error("push aborted"));
         };
         const request = session.request({
@@ -146,7 +181,7 @@ function createApnsSender(config: ApnsConfig) {
         });
         request.on("end", () => finish({ status, body }));
         request.on("error", (error) => finish(error));
-        session.on("error", (error) => finish(error));
+        request.on("close", () => finish(new Error("APNs closed the request")));
         if (signal.aborted) abort();
         else {
           signal.addEventListener("abort", abort, { once: true });
@@ -256,8 +291,9 @@ function createFcmSender(config: FcmConfig, request: typeof fetch) {
 export function createNativePush(
   config: NativePushConfig,
   request: typeof fetch = fetch,
+  openApns: OpenApns = connect,
 ): NativePush | undefined {
-  const apns = config.apns === undefined ? undefined : createApnsSender(config.apns);
+  const apns = config.apns === undefined ? undefined : createApnsSender(config.apns, openApns);
   const fcm = config.fcm === undefined ? undefined : createFcmSender(config.fcm, request);
   const providers: NativePushProvider[] = [
     ...(apns === undefined ? [] : (["apns"] as const)),

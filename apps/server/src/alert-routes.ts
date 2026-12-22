@@ -6,6 +6,7 @@ import { type Senders, sendToOperator, testPayload } from "./alerts.ts";
 import { SESSION } from "./api-security.ts";
 import type { App } from "./app.ts";
 import {
+  ALERT_SCOPES,
   emailStop,
   NATIVE_PUSH_PROVIDERS,
   nativePushDevice,
@@ -54,9 +55,19 @@ const replyEmailDelayMinutes = z.literal(REPLY_EMAIL_DELAYS_MINUTES).openapi({
     "Minutes to wait after the latest reply before emailing the visitor. Zero turns off unread reply emails for this workspace.",
 });
 
+const scope = z.enum(ALERT_SCOPES).openapi({
+  description:
+    "The conversations whose messages alert you: all of them, only those assigned to you or to no one (mine), or none, so only a teammate's mention does (mentions).",
+});
+const pauseAway = z
+  .boolean()
+  .openapi({ description: "While you are away, only a teammate's mention alerts you." });
+
 const Settings = z
   .object({
     email: z.boolean(),
+    scope,
+    pauseAway,
     replyEmailDelayMinutes,
     pushKey: z.string().nullable(),
     nativePushProviders: z.array(z.enum(NATIVE_PUSH_PROVIDERS)),
@@ -85,7 +96,7 @@ const patchSettings = createRoute({
   path: "/v1/operator/workspaces/{workspaceId}/alerts",
   security: SESSION,
   summary:
-    "Change personal email alerts or set the workspace's visitor email delay (owners and admins only)",
+    "Change your own alerts or set the workspace's visitor email delay (owners and admins only)",
   request: {
     params: workspaceParams,
     body: {
@@ -93,6 +104,8 @@ const patchSettings = createRoute({
         "application/json": {
           schema: z.union([
             z.strictObject({ email: z.boolean() }),
+            z.strictObject({ scope }),
+            z.strictObject({ pauseAway }),
             z.strictObject({ replyEmailDelayMinutes }),
           ]),
         },
@@ -227,6 +240,8 @@ export function registerAlertRoutes(
       tx
         .select({
           email: workspaceMember.alertEmail,
+          scope: workspaceMember.alertScope,
+          pauseAway: workspaceMember.alertPauseAway,
           replyEmailDelayMinutes: workspace.replyEmailDelayMinutes,
         })
         .from(workspaceMember)
@@ -266,7 +281,13 @@ export function registerAlertRoutes(
       await withWorkspace(db, workspaceId, (tx) =>
         tx
           .update(workspaceMember)
-          .set({ alertEmail: change.email })
+          .set(
+            "email" in change
+              ? { alertEmail: change.email }
+              : "scope" in change
+                ? { alertScope: change.scope }
+                : { alertPauseAway: change.pauseAway },
+          )
           .where(
             and(
               eq(workspaceMember.workspaceId, workspaceId),

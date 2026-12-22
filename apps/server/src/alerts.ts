@@ -38,6 +38,7 @@ import {
 import { type Database, enterWorkspace, type Transaction, withWorkspace } from "./db/tenant.ts";
 import { emailAddressHash } from "./identity.ts";
 import { createReplyAddress, pruneReplyAddresses } from "./inbound-email.ts";
+import { waitingByWorkspace } from "./inbox-queries.ts";
 import { prunePageViews } from "./journey.ts";
 import { EMAIL_COLORS, letter, letterHtml, mailParagraphs } from "./letter.ts";
 import type { NamedAddress } from "./mailer.ts";
@@ -191,9 +192,14 @@ export async function sendToOperator(
           .from(telegramChat)
           .where(eq(telegramChat.operatorId, operatorId));
   const { details: _details, ...devicePayload } = payload;
+  if (nativeTargets.length > 0 && payload.conversationId !== undefined) {
+    const workspaces = await waitingByWorkspace(db, operatorId);
+    devicePayload.badge = workspaces.reduce((sum, { waiting }) => sum + waiting, 0);
+  }
   const {
     workspaceId: _workspaceId,
     conversationId: _conversationId,
+    badge: _badge,
     ...webPayload
   } = devicePayload;
   const results = await Promise.all([
@@ -315,22 +321,28 @@ async function alertReach(
       operatorId: id,
       email: channels.email ? workspaceMember.alertEmail : sql<boolean>`false`,
       push: sql<boolean>`${reachable ?? sql`false`}`,
+      scope: workspaceMember.alertScope,
+      isPaused: sql<boolean>`${workspaceMember.alertPauseAway} and ${operator.away}`,
     })
     .from(workspaceMember)
+    .innerJoin(operator, eq(operator.id, id))
     .where(
       and(eq(workspaceMember.workspaceId, workspaceId), isNull(workspaceMember.removedAt), picked),
     );
 }
 
+/** A delivery about a conversation, with the member it is assigned to. */
+type AssignedBase = DeliveryBase & { assignee: string | null };
+
 /**
  * A visitor wrote, or a bot handed a conversation off: a push and an email for each member who can
- * get them, or only for `assignee` when there is one.
+ * get them and chose alerts for such a conversation. `only` names one member to alert.
  */
 async function operatorAlertRows(
   tx: Transaction,
   channels: Channels,
-  bases: DeliveryBase[],
-  assignee: string | null = null,
+  bases: AssignedBase[],
+  only: string | null = null,
 ): Promise<DeliveryRow[]> {
   const first = bases[0];
   if (!first) return [];
@@ -340,7 +352,7 @@ async function operatorAlertRows(
     tx,
     channels,
     workspaceId,
-    assignee === null ? undefined : eq(workspaceMember.operatorId, assignee),
+    only === null ? undefined : eq(workspaceMember.operatorId, only),
   );
   const recentEmails = channels.email
     ? await tx
@@ -364,8 +376,10 @@ async function operatorAlertRows(
     : [];
   // The gap is per operator and conversation, including emails made earlier in this batch.
   const emailed = new Set(recentEmails.map((row) => `${row.conversationId}:${row.operatorId}`));
-  for (const base of bases) {
-    for (const { operatorId, push, email } of members) {
+  for (const { assignee, ...base } of bases) {
+    for (const { operatorId, push, email, scope, isPaused } of members) {
+      if (isPaused || scope === "mentions") continue;
+      if (scope === "mine" && assignee !== null && assignee !== operatorId) continue;
       if (push) rows.push({ ...base, operatorId, channel: "push" });
       if (!email) continue;
       const key = `${base.conversationId}:${operatorId}`;
@@ -534,8 +548,16 @@ export function fanOutAlerts(
         fromTest: sql<boolean>`exists (select 1 from conversation c
           where c.workspace_id = message.workspace_id and c.id = message.conversation_id
             and ${conversationHasTestVisitor(sql`c`)})`,
+        assignee: conversation.assigneeOperatorId,
       })
       .from(message)
+      .innerJoin(
+        conversation,
+        and(
+          eq(conversation.workspaceId, message.workspaceId),
+          eq(conversation.id, message.conversationId),
+        ),
+      )
       .where(
         and(
           eq(message.workspaceId, workspaceId),
@@ -546,7 +568,7 @@ export function fanOutAlerts(
         ),
       );
     const byId = new Map(written.map((row) => [row.id, row]));
-    const visitorMessages: DeliveryBase[] = [];
+    const visitorMessages: AssignedBase[] = [];
     const completed: bigint[] = [];
     let rows: DeliveryRow[] = [];
     for (const base of bases) {
@@ -568,7 +590,8 @@ export function fanOutAlerts(
         completed.push(base.eventSeq);
         break;
       }
-      if (row && !row.fromTest && row.deletedAt === null) visitorMessages.push(base);
+      if (row && !row.fromTest && row.deletedAt === null)
+        visitorMessages.push({ ...base, assignee: row.assignee });
       completed.push(base.eventSeq);
     }
     if (visitorMessages.length) rows = await operatorAlertRows(tx, channels, visitorMessages);
@@ -594,7 +617,9 @@ async function handoffRows(tx: Transaction, channels: Channels, base: DeliveryBa
     .where(
       and(eq(conversation.workspaceId, base.workspaceId), eq(conversation.id, base.conversationId)),
     );
-  return row === undefined ? [] : operatorAlertRows(tx, channels, [base], row.assignee);
+  return row === undefined
+    ? []
+    : operatorAlertRows(tx, channels, [{ ...base, ...row }], row.assignee);
 }
 
 /**

@@ -97,6 +97,10 @@ export const alertChannel = pgEnum("alert_channel", [
   "mention_email",
 ]);
 export const alertOutcome = pgEnum("alert_outcome", ["sent", "skipped", "failed"]);
+/** Which conversations' messages alert a member. A mention in a note always alerts them. */
+export const ALERT_SCOPES = ["all", "mine", "mentions"] as const;
+export type AlertScope = (typeof ALERT_SCOPES)[number];
+export const alertScope = pgEnum("alert_scope", ALERT_SCOPES);
 export const NATIVE_PUSH_PROVIDERS = ["apns", "fcm"] as const;
 export type NativePushProvider = (typeof NATIVE_PUSH_PROVIDERS)[number];
 export const widgetPosition = pgEnum("widget_position", ["left", "right"]);
@@ -302,6 +306,9 @@ export const workspaceMember = pgTable(
     // A removed member keeps this row, so history keeps its author.
     removedAt: timestamp("removed_at", { withTimezone: true }),
     alertEmail: boolean("alert_email").notNull().default(false),
+    alertScope: alertScope("alert_scope").notNull().default("all"),
+    // While the member is away, only a mention alerts them.
+    alertPauseAway: boolean("alert_pause_away").notNull().default(false),
     // Cloud only. The member followed the stop link in an onboarding email. Billing emails still go.
     onboardingStoppedAt: timestamp("onboarding_stopped_at", { withTimezone: true }),
     // The member hid the Get started steps.
