@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.86.0] - 2026-12-22
+
 ### Added
 
 - `replyTo` on a message has `image`, with the `url`, `width` and `height` of a quoted image, or null. It is in the operator API, the widget API, webhooks and MCP.
@@ -1280,7 +1282,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.85.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.86.0...HEAD
+[0.86.0]: https://github.com/dinghy-chat/dinghy/compare/v0.85.0...v0.86.0
 [0.85.0]: https://github.com/dinghy-chat/dinghy/compare/v0.84.0...v0.85.0
 [0.84.0]: https://github.com/dinghy-chat/dinghy/compare/v0.83.0...v0.84.0
 [0.83.0]: https://github.com/dinghy-chat/dinghy/compare/v0.82.2...v0.83.0
