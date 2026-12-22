@@ -7,6 +7,7 @@ import {
   CAMPAIGN_VARIANTS_MAX,
   LOCALES,
   PAGE_SECONDS_MAX,
+  URL_PATTERN_MAX,
   VARIANT_WEIGHT_MAX,
   VARIANT_WEIGHT_MIN,
   WEEKDAYS,
@@ -37,7 +38,6 @@ import { TimeZone } from "./time.ts";
 // status: only pause, resume and end change that, so an upsert from a deploy never resumes a
 // campaign that support paused. Durations stay as written, so "Copy as code" gives them back.
 
-const URL_PATTERN_MAX = 500;
 const DATA_KEYS_MAX = 20;
 const DATA_VALUE_LENGTH_MAX = 500;
 

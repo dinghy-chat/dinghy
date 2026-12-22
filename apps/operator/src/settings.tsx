@@ -4,8 +4,11 @@ import { BillingPage } from "../../../ee/operator/billing.tsx";
 import { teamUpgrade } from "../../../ee/operator/plans.tsx";
 import type { BillingState, Me, Member, Role, WorkspaceApi } from "./api.ts";
 import { AppearancePage } from "./appearance.tsx";
+import { ArticlesPage } from "./articles-page.tsx";
+import { AutomationsPage } from "./automations-page.tsx";
 import { BusinessHoursPage } from "./business-hours.tsx";
 import { DevelopersPage } from "./developers.tsx";
+import { HistoryPage } from "./history-page.tsx";
 import { Icon } from "./icons.tsx";
 import { ImportPage } from "./import-page.tsx";
 import { InstallPage } from "./install.tsx";
@@ -27,8 +30,11 @@ const PAGES = [
   "team",
   "saved-replies",
   "labels",
+  "automations",
   "import",
+  "history",
   "appearance",
+  "articles",
   "business-hours",
   "install",
   "developers",
@@ -41,9 +47,18 @@ const GROUPS: { label: TextId; pages: SettingsPage[] }[] = [
   { label: "settingsGroupYou", pages: ["profile", "notifications"] },
   {
     label: "settingsGroupWorkspace",
-    pages: ["workspace", "billing", "team", "saved-replies", "labels", "import"],
+    pages: [
+      "workspace",
+      "billing",
+      "team",
+      "saved-replies",
+      "labels",
+      "automations",
+      "import",
+      "history",
+    ],
   },
-  { label: "settingsGroupWidget", pages: ["appearance", "business-hours", "install"] },
+  { label: "settingsGroupWidget", pages: ["appearance", "articles", "business-hours", "install"] },
   { label: "settingsGroupDevelopers", pages: ["developers"] },
 ];
 
@@ -55,8 +70,11 @@ export const PAGE_TEXT: Record<SettingsPage, TextId> = {
   team: "pageTeam",
   "saved-replies": "pageSavedReplies",
   labels: "pageLabels",
+  automations: "pageAutomations",
   import: "pageImport",
+  history: "pageHistory",
   appearance: "pageAppearance",
+  articles: "pageArticles",
   "business-hours": "pageBusinessHours",
   install: "pageInstall",
   developers: "pageDevelopers",
@@ -77,11 +95,17 @@ const MEMBER_PAGES: readonly SettingsPage[] = [
 const isSettingsPage = (value: string): value is SettingsPage =>
   PAGES.some((page) => page === value);
 
-/** The pages an operator can open. Only an owner pays, and only on a server that takes payments. */
+/**
+ * The pages an operator can open. Only an owner reads the history, and only an owner pays, on a
+ * server that takes payments.
+ */
 export const settingsPagesFor = (me: Me, role: Role): readonly SettingsPage[] =>
   role === "member"
     ? MEMBER_PAGES
-    : PAGES.filter((page) => page !== "billing" || (me.billing && role === "owner"));
+    : PAGES.filter((page) => {
+        if (page === "billing") return me.billing && role === "owner";
+        return page !== "history" || role === "owner";
+      });
 
 /**
  * The address of a page, or of the list alone, which is what a phone shows first. It names the
@@ -282,6 +306,12 @@ export function Settings({
         return <SavedRepliesPage api={api} />;
       case "labels":
         return <LabelsPage api={api} />;
+      case "automations":
+        return <AutomationsPage api={api} />;
+      case "history":
+        return <HistoryPage api={api} />;
+      case "articles":
+        return <ArticlesPage api={api} />;
       case "import":
         return (
           <ImportPage api={api} role={role} members={members} emailAvailable={emailAvailable} />

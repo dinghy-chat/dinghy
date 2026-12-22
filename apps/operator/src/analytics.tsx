@@ -218,6 +218,8 @@ function Outcomes({ api, numbers }: { api: WorkspaceApi; numbers: Analytics }) {
   const { started, answered, closed, withVisitor, noReplyClosed } = numbers;
   const [selected, setSelected] = useState<{ group: ReportGroup; title: string } | null>(null);
   const missing = withVisitor - answered;
+  const { good, bad } = numbers.ratings;
+  const rated = good + bad;
   const steps: { group: ReportGroup; label: TextId; count: number; total: number }[] = [
     { group: "started", label: "outcomeStarted", count: started, total: started },
     { group: "answered", label: "outcomeAnswered", count: answered, total: withVisitor },
@@ -280,6 +282,19 @@ function Outcomes({ api, numbers }: { api: WorkspaceApi; numbers: Analytics }) {
             )}
           </li>
         ))}
+        {rated > 0 && (
+          <li>
+            <span className="outcome-label">{t("outcomeRated")}</span>
+            <span className="share-count">
+              {good}
+              <span>{percent(shareOf(good, rated))}</span>
+            </span>
+            <span className="share-track" aria-hidden="true">
+              <span style={{ width: `${shareOf(good, rated) * 100}%` }} />
+            </span>
+            <span className="outcome-note">{t("outcomeRatings", { good, bad })}</span>
+          </li>
+        )}
       </ol>
       {selected && (
         <ReportConversations

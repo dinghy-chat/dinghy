@@ -80,6 +80,8 @@ export async function startE2EServer(
     mail = true,
     cloud,
     fetchClientDocument,
+    inboundEmailDomain,
+    latestVersion,
   }: {
     emailAvailable?: boolean;
     /** False for a server with no mail server, whose admin hands out sign-in links. */
@@ -90,6 +92,10 @@ export async function startE2EServer(
       | ((databases: { db: Database; owner: Database }) => Promise<CloudSettings>);
     /** Answers OAuth client metadata URLs, so a test needs no network. */
     fetchClientDocument?: FetchClientDocument;
+    /** Receives email at addresses of this domain. */
+    inboundEmailDomain?: string;
+    /** The newest release, as GitHub would answer. */
+    latestVersion?: string;
   } = {},
 ) {
   const admin = new pg.Client({ connectionString: DATABASE_URL });
@@ -190,6 +196,13 @@ export async function startE2EServer(
     operatorDirectory: operatorBundle,
     publicUrl: apiOrigin,
     ...(fetchClientDocument === undefined ? {} : { fetchClientDocument }),
+    ...(inboundEmailDomain && { inboundEmail: { domain: inboundEmailDomain } }),
+    ...(latestVersion && {
+      latestRelease: async () => ({
+        tag_name: `v${latestVersion}`,
+        html_url: `https://github.com/dinghy-chat/dinghy/releases/tag/v${latestVersion}`,
+      }),
+    }),
     // A link preview reaches the host site's pages by any name, as if they were public.
     linkPreviewNetwork: { lookup: toHost, port: hostPort },
   });

@@ -9,7 +9,7 @@ import {
 } from "../../../packages/widget/src/shared.ts";
 import { unfilledTags } from "../../../packages/widget/src/template.ts";
 import type { SavedReply, WorkspaceApi } from "./api.ts";
-import { useSavedReplyEditor } from "./composer.tsx";
+import { useTextEditor } from "./composer.tsx";
 import { Icon } from "./icons.tsx";
 import { useAction, useLoad } from "./load.ts";
 import { matchesReply } from "./picker.tsx";
@@ -38,7 +38,12 @@ export function SaveReplyDialog({
   const reply = source.kind === "edit" ? source.reply : null;
   const [shortcut, setShortcut] = useState(reply?.shortcut ?? "");
   const [body, setBody] = useState(source.kind === "message" ? source.body : (reply?.body ?? ""));
-  const { field, linking } = useSavedReplyEditor(body, setBody);
+  const { field, linking } = useTextEditor(
+    body,
+    setBody,
+    t("savedReplyBody"),
+    t("replyPlaceholder"),
+  );
   const { busy, failure, run } = useAction(() => {
     toast("saved");
     onSaved?.();

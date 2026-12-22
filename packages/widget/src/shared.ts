@@ -496,6 +496,8 @@ export const LABEL_NAME_MAX = 40;
 export const ARTICLES_MAX = 200;
 export const ARTICLE_TITLE_MAX = 120;
 export const ARTICLE_BODY_MAX = 20_000;
+/** The longest page pattern of a campaign or a page label. */
+export const URL_PATTERN_MAX = 500;
 /** The most pages that add a label to a new chat. */
 export const PAGE_LABELS_MAX = 20;
 /** How a visitor rates a chat after it closes. */

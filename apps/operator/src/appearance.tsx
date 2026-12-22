@@ -880,6 +880,14 @@ function AppearanceForm({
               )}
               <div className="setting-row setting-switch">
                 <Switch
+                  label={t("widgetRating")}
+                  hint={t("widgetRatingHelp")}
+                  checked={draft.rating}
+                  onChange={(rating) => change({ rating })}
+                />
+              </div>
+              <div className="setting-row setting-switch">
+                <Switch
                   label={t("widgetSound")}
                   hint={t("widgetSoundHelp")}
                   checked={draft.sound}

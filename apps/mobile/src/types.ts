@@ -143,6 +143,8 @@ export type Message = {
   editedAt: string | null;
   readAt: string | null;
   mentions: string[];
+  /** How the visitor rated the chat, on its `closed` line. A server before 0.88 sends none. */
+  rating?: "good" | "bad" | null;
   createdAt: string;
   deleted: boolean;
   via: "api" | "mcp" | "draft" | "email" | null;

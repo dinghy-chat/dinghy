@@ -511,14 +511,19 @@ function useFormatting({ editor, latest }: ComposerEditor, layout: "composer" | 
 }
 
 /** A form field with the Inbox's formatting, without the send action or thread draft. */
-export function useSavedReplyEditor(body: string, setBody: (body: string) => void) {
+export function useTextEditor(
+  body: string,
+  setBody: (body: string) => void,
+  label: string,
+  placeholder = "",
+) {
   const shared = useComposerEditor("saved", body);
   const { editor, latest } = shared;
   const { tools, linkField, openLink } = useFormatting(shared, "dialog");
   latest.current = {
     ...NO_LATEST,
-    label: t("savedReplyBody"),
-    placeholder: t("replyPlaceholder"),
+    label,
+    placeholder,
     setDraft: setBody,
     onEscape: () => editor.view.dom.closest("dialog")?.close(),
     openLink,

@@ -4,11 +4,14 @@ import type { Quote } from "../../../packages/widget/src/quote.ts";
 import type {
   BusinessHours,
   Locale,
+  Rating,
   ReplyEmailDelayMinutes,
   SavedAppearance,
+  WaitAlertMinutes,
   WidgetSettings,
 } from "../../../packages/widget/src/shared.ts";
 import { readStream, retryAfterMs } from "../../../packages/widget/src/stream.ts";
+import type { AuditEvent } from "../../server/src/audit.ts";
 import type {
   CampaignDefinition,
   CampaignResults,
@@ -141,6 +144,8 @@ export interface Analytics {
     /** Of the conversations started, the ones with a first reply within 5 minutes. */
     fast: number;
   };
+  /** How visitors rated them. */
+  ratings: Record<Rating, number>;
   /** The same numbers for a period of the same length just before. */
   previous: {
     withVisitor: number;
@@ -324,6 +329,8 @@ interface MessageFields {
   sender: "team" | { operatorId: string; name: string | null } | null;
   /** A visitor's answer with an outbound message's button. */
   button: { value: string | null; label: string } | null;
+  /** How the visitor rated the chat, on its `closed` line. A server before 0.88 sends none. */
+  rating?: Rating | null;
   createdAt: string;
 }
 
@@ -672,6 +679,65 @@ export interface SavedReply {
   /** Markdown, as a message's. */
   body: string;
   updatedAt: string;
+}
+
+export interface ListedArticle {
+  id: string;
+  title: string;
+  /** Null for a draft. */
+  publishedAt: string | null;
+  updatedAt: string;
+}
+
+export interface Article extends ListedArticle {
+  /** Markdown, as a message's. */
+  body: string;
+}
+
+/** What a save of an article sends. */
+interface ArticleInput {
+  title: string;
+  body: string;
+  isPublished: boolean;
+}
+
+/** What the workspace does with a new chat by itself. */
+export interface Automations {
+  assignInTurn: boolean;
+  /** Null while the alert is off. */
+  waitAlertMinutes: WaitAlertMinutes | null;
+  /** The label a new chat gets, by the page it starts on. */
+  pageLabels: { page: string; labelId: string }[];
+}
+
+/** The address whose email starts chats. */
+export interface EmailInbox {
+  /** False on a server that receives no email. */
+  isAvailable: boolean;
+  /** Null while it is off. */
+  address: string | null;
+}
+
+/** One change in the workspace's history, with today's names. */
+export interface AuditEntry {
+  id: string;
+  event: AuditEvent;
+  createdAt: string;
+  /** Null once their account or key is gone. */
+  actor: { kind: "operator" | "key"; name: string } | null;
+  /** What it changed: a member, an invited email, a key, a webhook's host or the new name. */
+  target: string | null;
+  /** The role, the key's level or the sites after the change. */
+  detail: string | null;
+}
+
+/** This server's version, and the newest one that GitHub knows. */
+export interface UpdateCheck {
+  current: string;
+  latest: string;
+  isNewer: boolean;
+  /** The release's notes. */
+  url: string;
 }
 
 export interface Member {
@@ -1037,6 +1103,7 @@ export const requestAccountDelete = (email?: string) =>
 export const confirmAccountDelete = (token: string) =>
   post<{ ok: true }>("/v1/account/delete", { token });
 export interface Meta {
+  version: string;
   largerPlans?: boolean;
   billing: boolean;
   /** How cloud signup works here, or null where nobody can sign up. */
@@ -1362,6 +1429,30 @@ export function workspaceApi(workspaceId: string) {
       }),
     deleteSavedReply: (id: string) =>
       call<{ ok: true }>(`${base}/saved-replies/${id}`, { method: "DELETE" }),
+    articles: () => call<{ articles: ListedArticle[] }>(`${base}/articles`),
+    article: (id: string) => call<Article>(`${base}/articles/${id}`),
+    addArticle: (article: ArticleInput) => post<Article>(`${base}/articles`, article),
+    changeArticle: (id: string, change: ArticleInput) =>
+      call<Article>(`${base}/articles/${id}`, { method: "PATCH", body: JSON.stringify(change) }),
+    deleteArticle: (id: string) =>
+      call<{ ok: true }>(`${base}/articles/${id}`, { method: "DELETE" }),
+    automations: () => call<Automations>(`${base}/automations`),
+    setAutomations: (automations: Automations) =>
+      call<Automations>(`${base}/automations`, {
+        method: "PUT",
+        body: JSON.stringify(automations),
+      }),
+    emailInbox: () => call<EmailInbox>(`${base}/email-inbox`),
+    /** A new address, which ends the old one. */
+    createEmailInbox: () => post<EmailInbox>(`${base}/email-inbox`, {}),
+    deleteEmailInbox: () => call<EmailInbox>(`${base}/email-inbox`, { method: "DELETE" }),
+    /** The changes before `before`, the `next` of the page after which they come. */
+    audit: (before: string | null) =>
+      call<{ entries: AuditEntry[]; next: string | null }>(
+        `${base}/audit${before === null ? "" : `?before=${encodeURIComponent(before)}`}`,
+      ),
+    /** Asks GitHub, through the server. */
+    checkUpdate: () => call<UpdateCheck>(`${base}/update`),
     labelUsage: () => call<{ labels: LabelUsage[] }>(`${base}/labels/usage`),
     labels: () => call<{ labels: Label[] }>(`${base}/labels`),
     addLabel: (label: { name: string; color?: LabelColor }) => post<Label>(`${base}/labels`, label),

@@ -245,6 +245,11 @@ export function StatusNote({ line, meId }: { line: Line; meId: string }) {
     <p className="status-note">
       {text}
       {time !== null && <time dateTime={line.createdAt}> · {time}</time>}
+      {line.rating && (
+        <span className="rating" data-rating={line.rating}>
+          {t(line.rating === "good" ? "ratedGood" : "ratedBad")}
+        </span>
+      )}
     </p>
   );
 }
