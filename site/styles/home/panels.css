@@ -2024,6 +2024,10 @@
   }
 }
 
+@media (max-width: 420px) {
+  .import-tools { grid-template-columns: repeat(2, 1fr); }
+}
+
 @keyframes rise {
   from {
     opacity: 0;

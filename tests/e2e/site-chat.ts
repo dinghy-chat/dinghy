@@ -123,6 +123,32 @@ export function siteChatTests(site: string) {
   test.describe("chat on phones", () => {
     test.use({ viewport: { width: 320, height: 800 } });
 
+    test("the import panel fits all the tool names", async ({ page }) => {
+      await page.goto(site);
+      const overflow = await page
+        .locator(".import-tools")
+        .evaluate(
+          (grid) =>
+            Math.max(...Array.from(grid.children, (item) => item.getBoundingClientRect().right)) -
+            grid.getBoundingClientRect().right,
+        );
+      expect(overflow).toBeLessThan(1);
+    });
+
+    test("short price bars keep the same scale as the longest bar", async ({ page }) => {
+      await page.goto(site);
+      const bars = await page.locator(".price-bars i").evaluateAll((items) =>
+        items.map((item) => ({
+          price: Number(item.textContent?.slice(1)),
+          width: item.getBoundingClientRect().width,
+        })),
+      );
+      const longest = bars.reduce((a, b) => (a.price > b.price ? a : b));
+      for (const bar of bars) {
+        expect(bar.width).toBeCloseTo((bar.price / longest.price) * longest.width, 1);
+      }
+    });
+
     test("the testimonial row fits each end card and scrolls with the keyboard", async ({
       page,
     }) => {

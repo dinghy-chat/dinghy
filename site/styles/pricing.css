@@ -166,15 +166,27 @@ h2 ~ .plan-cards {
 }
 
 .price-bars i {
+  position: relative;
+  container-type: inline-size;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
   width: var(--share);
   height: 44px;
-  padding-right: 14px;
   border-radius: 4px 12px 12px 4px;
   background: #e6ecf2;
   font: 700 19px var(--display);
+}
+
+.price-bars b {
+  position: absolute;
+  right: 12px;
+  font-weight: inherit;
+  white-space: nowrap;
+}
+
+/* Place the label outside a short bar so its price still determines its length. */
+@container (width < 60px) {
+  .price-bars b { left: calc(100% + 8px); right: auto; }
 }
 
 .bar-dinghy { --share: 5.45%; }
@@ -195,14 +207,12 @@ h2 ~ .plan-cards {
 }
 
 .price-bars .bar-dinghy i {
-  position: relative;
   height: 58px;
-  padding: 0;
   background: var(--yellow);
 }
 
 .price-bars .bar-dinghy b {
-  position: absolute;
+  right: auto;
   left: calc(100% + 14px);
   font: 800 40px var(--display);
 }
@@ -330,7 +340,6 @@ h2 ~ .plan-cards {
   .price-bars { gap: 7px; }
   .price-bars li { grid-template-columns: 116px minmax(0, 1fr); gap: 8px; font-size: 15px; }
   .price-bars i { height: 36px; }
-  .price-bars li:not(.bar-dinghy) i { min-width: 52px; padding-right: 10px; }
   .price-bars .bar-dinghy i { height: 46px; }
   .price-bars .bar-dinghy b { font-size: 32px; }
 }

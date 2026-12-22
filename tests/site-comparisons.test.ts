@@ -72,7 +72,7 @@ test("the three-person example and home page use the same rates as the compariso
   );
   const [offer, list, monthly] = (prices?.slice(1) ?? []).map((seat) => Number(seat) * 3);
   expect(example).toContain(`| Intercom Essential | $${offer} to $${monthly} |`);
-  expect(HOME).toContain(`Intercom</span><i>$${list}</i>`);
+  expect(HOME).toContain(`Intercom</span><i><b>$${list}</b></i>`);
   expect(example).toContain("| tawk.to | $0 | $29 to $39 |");
   expect(example).toContain("$690 for a year ($57.50 a month)");
 });
