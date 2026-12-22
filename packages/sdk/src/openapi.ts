@@ -89,7 +89,7 @@ export interface paths {
           status?: "open" | "closed";
           /** @description Open conversations only. personal matches the operator’s waiting count. waiting includes teammates. Both list oldest waits first. snoozed lists earliest returns first. For these views use queueAt and id as beforeUpdatedAt and beforeId. */
           queue?: "personal" | "waiting" | "snoozed";
-          /** @description `wait` puts the conversations that wait for a reply first, longest wait first, then the rest by newest activity. For it, use queueAt and id as beforeUpdatedAt and beforeId. A `queue` has its own order. */
+          /** @description `wait` lists conversations awaiting a reply by longest wait, then the rest by newest activity. For the next page, pass queueAt as beforeUpdatedAt and id as beforeId. A `queue` has its own order. */
           sort?: "activity" | "wait";
           /** @description `me`: assigned to the signed-in operator. `none`: assigned to no one. Leave it out for all. An API key has no assignments, so it may pass `none` only. */
           assignee?: "me" | "none";
@@ -7255,8 +7255,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * List the help articles by title, or search them, the best match first
-     * @description An API key gets the published articles only, and a member the drafts too. With `q`, at most 10 articles that hold at least one of its words. The list has no bodies.
+     * List help articles by title or search them by keyword, best matches first
+     * @description API keys can read published articles. Members can also read drafts. With `q`, the list returns up to 10 articles matching at least one search term. It omits article bodies.
      */
     get: {
       parameters: {
@@ -7335,7 +7335,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Get a help article. An API key gets a published one only */
+    /** Get a help article. API keys can only read published articles */
     get: {
       parameters: {
         query?: never;
@@ -9693,7 +9693,7 @@ export interface components {
       body: string;
     };
     Automations: {
-      /** @description A new chat goes to a member who is online, the one whose last turn is the oldest. It stays unassigned while nobody is online */
+      /** @description Online members take turns getting new conversations. Existing assignments stay in place. If nobody is online, Dinghy skips assignment */
       assignInTurn: boolean;
       /**
        * @description Alert the team when a visitor waits this many minutes for a reply. Null turns it off
@@ -9711,7 +9711,7 @@ export interface components {
     EmailInbox: {
       /** @description False on a server without `INBOUND_EMAIL_DOMAIN`, which receives no email */
       isAvailable: boolean;
-      /** @description Email to it starts a chat. Null while it is off */
+      /** @description Forward support email to this address. Null when support email is off */
       address: string | null;
     };
     AuditEntry: {
@@ -9744,7 +9744,7 @@ export interface components {
         kind: "operator" | "key";
         name: string;
       } | null;
-      /** @description What the change was made to: a member's name, an invited email, a key's name, a webhook's host or the new workspace name */
+      /** @description The member's name, invitee's email address, API key name, webhook host or new workspace name */
       target: string | null;
       /** @description The role given, a key's access level or the allowed sites after the change */
       detail: string | null;
