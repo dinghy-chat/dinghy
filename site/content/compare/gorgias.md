@@ -3,20 +3,31 @@ title: Gorgias alternative for store chat: Dinghy vs Gorgias
 nav: Dinghy vs Gorgias
 description: Gorgias is an ecommerce help desk priced by ticket, from $10 a month. If you only need chat on your store, Dinghy starts at $9 a month with no ticket count.
 date: 2026-11-27
-updated: 2026-12-12
+updated: 2026-12-22
 priceChecked: 2026-11-27
 order: 15
 card: An ecommerce help desk priced by ticket, or chat with no count
 stat: $10, then $60
+versus: Gorgias
+verdict: Gorgias charges by ticket, and lets you refund a Shopify order from the inbox. Dinghy Cloud is $9 a month for up to 5 people, however many chats come in.
+prices: 50 conversations = $10 | 300 conversations = $60 | 1,000 conversations = $340
 ---
 
 # Dinghy vs Gorgias
 
-A shopper asks, “Do you deliver on Saturdays?” Your team can answer in either widget. Then the shopper asks, “Can you refund order 418?” Gorgias lets an agent open the Shopify order and issue the refund in the inbox. With Dinghy, the agent needs to open the store admin.
+## Pick Dinghy if
 
-## Which one fits
+- Shoppers mostly ask questions, such as delivery days or sizes.
+- You don't want a busy month to change the bill.
+- You have your own AI agent and don't want an AI fee.
+- You want to run it on your own server.
 
-If those questions arrive in the same chat thread, they count as one billable Gorgias ticket. On Starter, 50 tickets cost $10. A month with 100 costs $30. Keep Gorgias if acting on orders saves your team that extra work. For delivery questions alone, Dinghy Cloud stays at $9 for up to five people.
+## Pick Gorgias if
+
+- You refund Shopify orders from the inbox.
+- You need email, social messages and chat in one inbox.
+- You want an AI agent built for online stores.
+- You are up to 3 people with under 50 tickets a month. Starter is $10.
 
 ## Price
 

@@ -3,22 +3,37 @@ title: Tidio alternative with no conversation cap: Dinghy vs Tidio
 nav: Dinghy vs Tidio
 description: Tidio plans have a conversation quota. Compare its human-only and Lyro plans with Dinghy Cloud from $9 a month, or free self-hosting.
 date: 2026-11-08
-updated: 2026-12-12
+updated: 2026-12-22
 priceChecked: 2026-11-27
 order: 4
 card: How Tidio counts chats and prices Lyro
 stat: $24 to $29
+versus: Tidio
+verdict: Tidio counts conversations, and its first paid plan covers 100 a month. Dinghy Cloud has no conversation limit, at $9 a month for up to 5 people.
+prices: 100 conversations = $24 to $29 | 200 conversations = $41 to $49 | 200 with Lyro AI = $140
 ---
 
 # Dinghy vs Tidio
 
+## Pick Dinghy if
+
+- Your team answers the chats.
+- You don't want a limit on conversations.
+- You want saved replies and the typing preview without the Growth plan.
+- You want to run it on your own server.
+
+## Pick Tidio if
+
+- You want Lyro, an AI agent that answers common questions by itself.
+- You want to build chat flows in a visual editor.
+- Your store needs its e-commerce tools and integrations.
+- You want an email inbox and social messengers beside the chat.
+
+## Worth knowing
+
 Can your team answer the **101st conversation** this month? Tidio Human only Starter covers 100. Growth covers 200 for $49 billed monthly. With Lyro AI, the same 200 cost $140 monthly, and people and the bot share that quota.
 
 Standard monthly plans can upgrade automatically at 95% of the limit. Without an upgrade, new chats must wait until you raise the limit or the quota renews. [See all quotas and annual prices](/compare/tidio-pricing#human-only-plans).
-
-## Which one fits
-
-Use Tidio if your store needs an AI agent for common questions, flows and e-commerce tools. Use Dinghy if your team answers chats and you don't want a conversation cap. You can still connect your own AI agent, and its replies wait as drafts for a person to send.
 
 ## Price for a small team
 

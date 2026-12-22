@@ -4,10 +4,6 @@ import { readFileSync } from "node:fs";
 const styles = [
   "base.css",
   "hero-water.css",
-  "features-inbox.css",
-  "alerts-appearance-agent.css",
-  "messages-visitors.css",
-  "install-plans.css",
   "footer.css",
   "docs.css",
   "responsive.css",
@@ -21,6 +17,11 @@ const styles = [
   "header-chat.css",
 ];
 
-export function stylesheet(): string {
-  return styles.map((file) => readFileSync(`site/styles/${file}`, "utf8").trimEnd()).join("\n\n") + "\n";
-}
+// The homepage's mockups, in a stylesheet that no other page loads.
+const homeStyles = ["home/parts.css", "home/dashboard.css", "home/panels.css", "home/sections.css"];
+
+const join = (files: string[]) =>
+  files.map((file) => readFileSync(`site/styles/${file}`, "utf8").trimEnd()).join("\n\n") + "\n";
+
+export const stylesheet = () => join(styles);
+export const homeStylesheet = () => join(homeStyles);

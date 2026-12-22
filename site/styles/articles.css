@@ -23,7 +23,7 @@
 
 .doc-next:hover,
 .doc-next:focus-visible {
-  color: var(--blue-deep);
+  color: var(--navy);
   text-decoration: underline;
   text-underline-offset: 4px;
 }
@@ -196,7 +196,7 @@
   margin: 0;
   padding: 11px 16px;
   border-radius: 20px 20px 20px 6px;
-  background: var(--blue);
+  background: var(--navy);
   color: #fff;
   font-size: 16px;
   line-height: 1.5;
@@ -262,7 +262,9 @@
 
 .cards .card:focus-visible .card-title,
 .cards .card:hover .card-title {
-  color: var(--blue-deep);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
 }
 
 /* A card for a page with an illustration: the picture fills its top. */
@@ -355,7 +357,7 @@
 .card-go {
   margin-top: auto;
   padding-top: 6px;
-  color: var(--blue-deep);
+  color: var(--navy);
   font-size: 14.5px;
   font-weight: 650;
 }

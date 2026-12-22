@@ -72,8 +72,30 @@ test("the three-person example and home page use the same rates as the compariso
   );
   const [offer, list, monthly] = (prices?.slice(1) ?? []).map((seat) => Number(seat) * 3);
   expect(example).toContain(`| Intercom Essential | $${offer} to $${monthly} |`);
-  expect(HOME).toContain(`pin-intercom"><em>$${list}</em>`);
-  expect(HOME).toContain(`$${(Number(list) - 9) * 12} a year`);
+  expect(HOME).toContain(`Intercom</span><i>$${list}</i>`);
   expect(example).toContain("| tawk.to | $0 | $29 to $39 |");
   expect(example).toContain("$690 for a year ($57.50 a month)");
+});
+
+test("the text of each comparison explains every price beside its title", () => {
+  const priced = vendors.filter((vendor) => /^prices: /m.test(read(`compare/${vendor}`)));
+  expect(priced.length).toBeGreaterThanOrEqual(12);
+  for (const vendor of priced) {
+    const page = read(`compare/${vendor}`);
+    const amounts = (text: string) => text.match(/\$\d[\d,]*(?:\.\d+)?/g) ?? [];
+    const explained = amounts(page.split("\n---\n").slice(1).join("\n"));
+    for (const amount of amounts(page.match(/^prices: (.+)$/m)?.[1] ?? ""))
+      expect(explained, vendor).toContain(amount);
+  }
+});
+
+test("the homepage's bars are as long as their prices", () => {
+  const css = readFileSync("site/styles/pricing.css", "utf8");
+  const bars = [...HOME.matchAll(/<li class="bar-(\w+)">.*?\$(\d+)/g)];
+  expect(bars).toHaveLength(7);
+  const longest = Math.max(...bars.map(([, , price]) => Number(price)));
+  for (const [, name, price] of bars) {
+    const share = css.match(new RegExp(`\\.bar-${name} \\{ --share: ([\\d.]+)%`))?.[1];
+    expect(Number(share), name).toBeCloseTo((Number(price) / longest) * 100, 1);
+  }
 });

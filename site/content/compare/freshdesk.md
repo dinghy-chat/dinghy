@@ -3,24 +3,39 @@ title: Freshdesk alternative for website chat: Dinghy vs Freshdesk
 nav: Dinghy vs Freshdesk
 description: Freshdesk is an email help desk. Its chat sits in Freshdesk Omni or Freshchat, priced per agent. Dinghy is website chat at $9 a month for up to 5 people.
 date: 2026-11-27
-updated: 2026-12-12
+updated: 2026-12-22
 priceChecked: 2026-11-27
 order: 12
 card: A per-agent help desk, or flat pricing for website chat
 stat: $29/agent for chat
+versus: Freshdesk
+verdict: Freshdesk Omni puts tickets and chat in one inbox, at $29 per agent a month. Dinghy only does website chat, at $9 a month for up to 5 people.
+prices: 1 person = $29 | 3 people = $87 | 5 people = $145
 ---
 
 # Dinghy vs Freshdesk
+
+## Pick Dinghy if
+
+- You want a separate inbox for website chat.
+- You want one flat price for up to 5 people.
+- You have your own AI agent and don't want an AI fee.
+- You want to run it on your own server.
+
+## Pick Freshdesk if
+
+- You need email tickets, a customer portal and service deadlines.
+- You answer phone calls in the same tool, on Omni.
+- You want a hosted bot that answers by itself.
+- Your account offers Freshchat Free, and it covers your needs.
+
+## Worth knowing
 
 - **Freshdesk** handles email tickets, the customer portal and service deadlines.
 - **Freshchat** gives website chat its own inbox. Check whether your account offers the [Free downgrade](/compare/best-free-live-chat#freshchat).
 - **Freshdesk Omni** puts tickets and chat in the same inbox.
 
-## Which one fits
-
 Before you switch, check where the history lives. Dinghy can import Freshdesk tickets with replies, private notes and files. From Freshchat it can bring contacts only. [Check both import lists](/switch/freshdesk).
-
-Keep Freshdesk for email tickets if you need that queue. For a separate website inbox, Dinghy Cloud costs $9 a month for up to five people. You can also host it yourself.
 
 ## Price for a small team
 

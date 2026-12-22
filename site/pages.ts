@@ -32,6 +32,8 @@ export interface Page {
   /** For content pages: the short line and the optional chip on the cards that link here. */
   card?: string | undefined;
   stat?: string | undefined;
+  /** For a page that compares Dinghy with one tool: its name, the answer in short, and its price for each team size. */
+  versus?: { name: string; verdict: string; prices: { size: string; price: string }[] } | undefined;
   /** For content pages: a logo in site/public/img/logos, by file name without .svg. */
   logo?: string | undefined;
   /** For content pages: an illustration in site/public/img/illustrations/cards, by file name without .webp. */
@@ -182,6 +184,16 @@ export function frontMatter(text: string): { meta: Record<string, string>; body:
   return { meta, body: text.slice(match[0].length) };
 }
 
+/** Reads `prices: 1 person = $29 | 3 people = $87`. A tool with no public price has no such line. */
+function versusOf({ versus, verdict = "", prices }: Record<string, string>): Page["versus"] {
+  if (!versus) return;
+  const rows = (prices?.split(" | ") ?? []).map((row) => {
+    const [size = "", price = ""] = row.split(" = ");
+    return { size, price };
+  });
+  return { name: versus, verdict, prices: rows };
+}
+
 function contentPages(): Page[] {
   return readdirSync(CONTENT, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
@@ -211,6 +223,7 @@ function contentPages(): Page[] {
         related: meta.related?.split(/,\s*/),
         card: meta.card,
         stat: meta.stat,
+        versus: versusOf(meta),
         logo: meta.logo,
         image: meta.image,
         order: Number(meta.order ?? 50),

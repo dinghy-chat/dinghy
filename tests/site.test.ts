@@ -173,6 +173,7 @@ test.each(pages)("%s has the same short navigation as the homepage", (page) => {
   expect([...new Set(attributeValues(header, "href"))]).toEqual([
     "/",
     "/pricing",
+    "/compare/",
     "/docs/",
     "/blog/",
     "https://github.com/dinghy-chat/dinghy",
@@ -186,10 +187,9 @@ test.each(pages)("%s has the same short navigation as the homepage", (page) => {
 
 test("the homepage's first screen offers Cloud, the agent prompt and self-hosting", () => {
   const hero = readPage("index.html").match(/<section class="hero"[\s\S]*?<\/section>/)?.[0] ?? "";
-  expect(attributeValues(hero, "href")).toEqual([
-    "https://app.dinghy.chat/signup",
-    "/docs/self-hosting",
-  ]);
+  // The inbox drawing takes its icons from the page, as links to #i-name.
+  const links = attributeValues(hero, "href").filter((href) => !href.startsWith("#i-"));
+  expect(links).toEqual(["https://app.dinghy.chat/signup", "/docs/self-hosting"]);
   expect(hero).toMatch(/<button class="btn [^"]*" type="button" data-copy="agent-prompt"/);
 });
 
@@ -269,9 +269,11 @@ test.each(cloudPlans)(
   (key, name, price, team, storage) => {
     const url = `https://app.dinghy.chat/signup?plan=${key}`;
     const pricing = readPage("pricing.html");
-    const link = pricing.split(`<a href="${url}">`)[1]?.split("</a>")[0];
-    expect(link).toContain(`<strong>${name}</strong><b>$${price}</b>`);
-    expect(link).toContain(`${team} teammates · ${storage} GB`);
+    const card = pricing.split('<div class="plan-card').find((part) => part.includes(url));
+    expect(card).toContain(`<h3>${name}</h3>`);
+    expect(card).toContain(`$${price} <span>a month per workspace</span>`);
+    expect(card).toContain(`<li>${team} teammates</li>`);
+    expect(card).toContain(`<li>${storage} GB of files</li>`);
     const application = readPage("index.html").match(
       /<script type="application\/ld\+json">([^\n]*"SoftwareApplication".*?)<\/script>/,
     )?.[1];
@@ -353,9 +355,9 @@ test.each([
 test("the homepage and pricing page agree on prices, limits and destinations", () => {
   expect(readPage("compare/index.html")).toContain("$9 a month for up to 5 people");
   expect(readPage("compare/index.html")).toContain("5 GB of files kept 12 months");
-  expect(readPage("index.html")).toContain('href="/pricing">Compare Cloud plans');
+  expect(readPage("index.html")).toContain('href="/pricing">How billing and plan limits work');
   for (const page of ["index.html", "pricing.html"]) {
-    const plans = readPage(page).split('<div class="price-cards">')[1]?.split("</section>")[0];
+    const plans = readPage(page).split('<div class="plan-cards">')[1]?.split("</section>")[0];
     for (const detail of [
       "$9",
       "Free",
@@ -446,6 +448,6 @@ test.each([
   ["blog/bring-your-own-ai-agent", "/docs/agents#drafts-first-then-send-directly"],
   ["guides/wordpress", "/docs/add-to-your-site#test-a-message-both-ways"],
 ])("%s points readers to the next task", (file, href) => {
-  const card = readPage(`${file}.html`).match(/<aside class="story-cta"[\s\S]*?<\/aside>/)?.[0];
+  const card = readPage(`${file}.html`).match(/<aside class="story-cta\b[\s\S]*?<\/aside>/)?.[0];
   expect(card).toContain(`href="${href}"`);
 });

@@ -12,8 +12,7 @@ export function siteChatTests(site: string) {
       });
     });
     await page.goto(site);
-    const features = page.locator("#features");
-    const invitation = features.getByRole("button", { name: "Chat with us" });
+    const invitation = page.locator("#founder").getByRole("button", { name: "Chat with us" });
     await expect(invitation).toBeVisible();
     // Hold the bundle until the visitor moves on to the next link.
     const bundle = Promise.withResolvers<void>();
@@ -27,9 +26,7 @@ export function siteChatTests(site: string) {
     );
     await invitation.press("Enter");
     await page.keyboard.press("Tab");
-    await expect(features.getByRole("link", { name: "Get it on Google Play" })).toBeFocused();
-    await page.keyboard.press("Tab");
-    await expect(features.getByRole("link", { name: "Download on the App Store" })).toBeFocused();
+    await expect(page.getByRole("link", { name: "How billing and plan limits" })).toBeFocused();
     bundle.resolve();
     const message = page.getByRole("textbox", { name: "Your message" });
     await expect(message).toBeVisible();
@@ -64,7 +61,7 @@ export function siteChatTests(site: string) {
 
     test("the homepage offers no chat when the chat loader is blocked", async ({ page }) => {
       await page.goto(site);
-      await expect(page.locator("#features [data-open-chat]")).toBeHidden();
+      await expect(page.locator("#founder [data-open-chat]")).toBeHidden();
     });
 
     test("the sample chat switches sides and the menu works with a keyboard", async ({ page }) => {
@@ -77,7 +74,7 @@ export function siteChatTests(site: string) {
       const menu = page.getByRole("button", { name: "Menu" });
       await menu.click();
       await page.keyboard.press("Tab");
-      await expect(page.locator("#main-nav").getByText("Docs")).toBeFocused();
+      await expect(page.locator("#main-nav").getByText("Compare")).toBeFocused();
       await page.keyboard.press("Escape");
       await expect(menu).toBeFocused();
       await expect(page.locator("#main-nav")).toBeHidden();

@@ -18,7 +18,8 @@ CLAUDE.local.md
 GoogleService-Info.plist
 # Built from docs/*.md, site/content/, site/home/, site/styles/ and site/llms.md by `bun run docs:build`. The Site workflow
 # builds them before it tests and deploys.
-site/public/css/site.css
+site/public/css/
+site/public/img/import-tools.svg
 site/public/docs/
 site/public/for/
 site/public/compare/

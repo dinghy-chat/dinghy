@@ -239,8 +239,20 @@
 }
 
 .docs-toc a.is-current {
-  color: var(--blue-deep);
+  color: var(--navy);
   font-weight: 650;
+}
+
+.code-tag {
+  color: #ff9d84;
+}
+
+.code-attr {
+  color: #8fc5ff;
+}
+
+.code-string {
+  color: #ffd76a;
 }
 
 /* The doc */
@@ -300,7 +312,7 @@
 .heading-link::after {
   content: "#";
   margin-left: .32em;
-  color: var(--blue);
+  color: var(--navy);
   opacity: 0;
   transition: opacity .12s;
 }
@@ -316,7 +328,7 @@
   color: var(--navy);
   font-weight: 600;
   text-decoration: underline;
-  text-decoration-color: rgb(31 107 255 / .35);
+  text-decoration-color: rgb(11 34 57 / .35);
   text-decoration-thickness: 1.5px;
   text-underline-offset: 3px;
   transition: text-decoration-color .1s;
@@ -333,7 +345,7 @@
   font-weight: 700;
 }
 
-.doc :not(pre) > code:not(.code-line) {
+.doc :not(pre) > code {
   padding: .12em .38em;
   border-radius: 6px;
   background: var(--fog);
@@ -368,7 +380,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--blue);
+  background: var(--navy);
 }
 
 .doc ol {
@@ -390,7 +402,7 @@
   height: 22px;
   border-radius: 50%;
   background: var(--tile-blue);
-  color: var(--blue-deep);
+  color: var(--navy);
   font: 700 12.5px/1 var(--body);
 }
 
@@ -520,10 +532,6 @@
   visibility: hidden;
 }
 
-.code-line .term-line {
-  display: block;
-}
-
 /* The docs home groups links by task. */
 .docs-home .doc > ul > li {
   padding: 16px 20px 16px 46px;
@@ -578,17 +586,6 @@
     margin-top: 32px;
   }
 
-  /* That leaves no sky under the text, so the gulls fly above the headline, by the clouds. */
-  .hero .gull-a {
-    top: 30px;
-    bottom: auto;
-  }
-
-  .hero .gull-b {
-    top: 14px;
-    bottom: auto;
-  }
-
   .hero-water::before {
     left: 30%;
     top: 34%;
@@ -599,7 +596,7 @@
     font-size: 7.4vw;
   }
 
-  .doc :not(pre) > code:not(.code-line) { white-space: normal; overflow-wrap: anywhere; }
+  .doc :not(pre) > code { white-space: normal; overflow-wrap: anywhere; }
 
   .doc {
     font-size: 17px;

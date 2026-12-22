@@ -282,20 +282,35 @@ test("the still boat and waves stay until the first animation frame", async ({ p
   ).toBe(255);
 });
 
-test("the gulls never fly across the hero's text", async ({ page }) => {
-  for (const width of [390, 700, 1440]) {
-    await page.setViewportSize({ width, height: 900 });
-    await page.goto(site);
-    const crossed = await page.locator(".hero").evaluate((hero) => {
-      const lines = [...hero.querySelectorAll(".hero-text > *")]
-        .map((line) => line.getBoundingClientRect())
-        .filter((line) => line.height > 1);
-      return [...hero.querySelectorAll(".gull")].some((gull) => {
-        const flight = gull.getBoundingClientRect();
-        return lines.some((line) => flight.top < line.bottom && flight.bottom > line.top);
-      });
-    });
-    expect(crossed, `${width}px wide`).toBe(false);
+test("the homepage's mockups play, and show their last frame with reduced motion", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(site);
+  const chat = page.locator('.app-chat[data-conv="megan"]');
+  await expect(chat.getByText("Thank you so much!")).toBeVisible();
+  await expect(page.locator("body")).not.toHaveClass(/is-animated/);
+
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.reload();
+  await expect(chat.getByText("Thank you so much!")).toBeHidden();
+  await expect(chat.getByText("Is my order stuck? It's a gift.")).toBeVisible();
+  const visitors = page.locator(".panel", { hasText: "Live visitors" });
+  await visitors.scrollIntoViewIfNeeded();
+  await expect(visitors).toHaveClass(/is-playing/);
+  await expect(visitors.locator(".visitor-row").last()).toHaveCSS("opacity", "1");
+});
+
+test("the homepage and a comparison fit every screen", async ({ page }) => {
+  for (const path of ["/", "/compare/crisp"]) {
+    await page.goto(site + path);
+    for (const width of [320, 390, 768, 1000, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(overflow, `${path} at ${width}px`).toBe(0);
+    }
   }
 });
 
@@ -358,7 +373,7 @@ test("phone navigation without popovers", async ({ page }) => {
   await page.goto(`${site}/tools/aht-calculator`);
   await page.locator("#main-nav").evaluate((nav) => nav.removeAttribute("popover"));
   const header = page.locator(".site-header");
-  for (const name of ["Pricing", "Docs", "Blog", "Log in", "Get started"]) {
+  for (const name of ["Pricing", "Compare", "Docs", "Blog", "Log in", "Get started"]) {
     await expect(header.getByRole("link", { name, exact: true })).toBeInViewport();
   }
   await expect(header.getByRole("button", { name: "Menu" })).toBeHidden();
@@ -411,20 +426,19 @@ test("titles and content share the same width across public page layouts", async
   }
 });
 
-test("pricing keeps both plans and actions in view on a laptop", async ({ page }) => {
+test("pricing keeps every plan and its action in view on a laptop", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(site);
   await expect(page.locator("h1")).toContainText("80% cheaper than Crisp");
-  const width = await page.locator(".price-cards").evaluate((cards) => cards.clientWidth);
+  const width = await page.locator(".plan-cards").evaluate((cards) => cards.clientWidth);
   await page.locator("header").getByRole("link", { name: "Pricing" }).click();
   await expect(page).toHaveURL(`${site}/pricing`);
-  await expect(page.locator(".price-cards")).toHaveCSS("width", `${width}px`);
+  await expect(page.locator(".plan-cards")).toHaveCSS("width", `${width}px`);
   await expect(page.locator(".docs-band-text")).toHaveCSS("width", `${width}px`);
   const plans = page.getByRole("region", { name: "Hosting plans" });
-  await expect(plans.getByText("Choose a Cloud plan", { exact: true })).toBeInViewport({
-    ratio: 1,
-  });
-  await expect(plans.getByRole("link", { name: "Host it yourself" })).toBeInViewport({ ratio: 1 });
+  for (const name of ["Host it yourself", "Start with Cloud", "Start with Business"]) {
+    await expect(plans.getByRole("link", { name })).toBeInViewport({ ratio: 1 });
+  }
 });
 
 test("the public site only fetches the interactive modules used by each page", async ({ page }) => {
@@ -436,7 +450,7 @@ test("the public site only fetches the interactive modules used by each page", a
   for (const path of ["/blog/", "/docs/", "/tools/", "/tools/nps-calculator", "/compare/"]) {
     modules.clear();
     await page.goto(site + path);
-    expect(modules.has("/js/hero.js"), path).toBe(false);
+    expect(modules.has("/js/dashboard.js"), path).toBe(false);
     expect(modules.has("/js/compare.js"), path).toBe(path === "/compare/");
     expect(modules.has("/js/tools.js"), path).toBe(path === "/tools/nps-calculator");
     expect(modules.has("/js/tool-results.js"), path).toBe(path === "/tools/nps-calculator");
@@ -483,36 +497,30 @@ test("the first section and later dividers follow the same spacing on support an
 test.describe("pricing without JavaScript", () => {
   test.use({ javaScriptEnabled: false, viewport: { width: 390, height: 800 } });
 
-  test("a phone shows both prices before the expandable answers", async ({ page }) => {
+  test("a phone shows every plan before the expandable answers", async ({ page }) => {
     await page.goto(`${site}/pricing`);
     const plans = page.getByRole("region", { name: "Hosting plans" });
     await expect(plans.getByRole("heading", { level: 2 })).toHaveCount(1);
     await expect(plans.getByRole("heading", { level: 3 })).toHaveText([
-      "Dinghy Cloud",
-      "Self-hosted",
+      "Your server",
+      "Cloud",
+      "Cloud Plus",
+      "Cloud Business",
     ]);
-    for (const price of ["From $9 per workspace per month", "Free on your own server"]) {
-      await expect(plans.getByText(price)).toBeInViewport({ ratio: 1 });
+    for (const price of ["Free open source, no license check", "$9 a month per workspace"]) {
+      await expect(plans.getByText(price, { exact: true })).toBeInViewport({ ratio: 1 });
     }
     await expect(plans.getByRole("link", { name: "Contact us" })).toHaveAttribute(
       "href",
       "mailto:hello@dinghy.chat",
     );
-    const compare = plans.getByText("Choose a Cloud plan");
-    const links = plans.getByRole("link", { name: /^Cloud/ });
-    await expect(links).toHaveCount(0);
-    await compare.press("Enter");
-    await expect(links).toHaveCount(3);
-    await page.setViewportSize({ width: 320, height: 640 });
-    expect(await page.locator("main").evaluate((el) => el.scrollWidth)).toBe(320);
+    await plans.getByRole("link", { name: "Host it yourself" }).focus();
     for (const plan of ["cloud", "plus", "business"]) {
       await page.keyboard.press("Tab");
       await expect(
         plans.locator(`a[href="https://app.dinghy.chat/signup?plan=${plan}"]`),
       ).toBeFocused();
     }
-    await compare.press("Space");
-    await expect(links).toHaveCount(0);
     const limits = page.getByText("What happens if I reach a Cloud limit?");
     const answer = page.getByText(/Text chat keeps working/);
     await expect(answer).toBeHidden();

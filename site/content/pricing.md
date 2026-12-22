@@ -3,7 +3,7 @@ title: Dinghy pricing: Cloud from $9 a month, or free on your own server | Dingh
 nav: Pricing
 description: Compare three flat Cloud plans from $9 to $39 per workspace per month, or self-host for free. Every plan includes all features and unlimited conversations.
 date: 2026-12-11
-updated: 2026-12-21
+updated: 2026-12-22
 order: 0
 card: From $9 a month, or free on your server
 stat: From $9
@@ -13,63 +13,13 @@ stat: From $9
 
 All plans include every feature and unlimited conversations.
 
-<section id="the-two-ways-to-run-it" aria-labelledby="plans">
-  <h2 class="visually-hidden" id="plans">Hosting plans</h2>
-  <div class="price-cards">
-    <div class="hosting-plan tile-yellow" id="how-much-does-dinghy-cost">
-      <h3>Dinghy Cloud</h3>
-      <svg class="plan-icon" viewBox="0 0 112 88" aria-hidden="true">
-        <circle cx="76" cy="33" r="20" fill="var(--yellow)"/>
-        <path d="M76 4v3m29 26h-3M96 13l-2 2M56 13l2 2"/>
-        <path fill="white" d="M26 70a16 16 0 0 1-2-32 24 24 0 0 1 46-2 17 17 0 0 1 22 15 10 10 0 0 1-2 19Z"/>
-        <path d="M24 38q6-1 10 2m36-4 2 6m20 9q-4-1-7 1"/>
-        <path stroke="var(--blue)" d="M26 79h18m8 0h32"/>
-      </svg>
-      <p class="plan-price"><small>From</small> $9 <span>per workspace per month</span></p>
-      <ul id="do-you-charge-per-seat-or-per-conversation">
-        <li>Plans for 5, 15 or 50 teammates</li>
-        <li>5, 25 or 100 GB of file storage</li>
-        <li>We run updates and backups</li>
-      </ul>
-      <details class="cloud-plans">
-        <summary class="btn btn-navy">Choose a Cloud plan</summary>
-        <p>Choose a plan to sign up. Prices are in USD per workspace per month.</p>
-        <a href="https://app.dinghy.chat/signup?plan=cloud">
-          <strong>Cloud</strong><b>$9</b>
-          <span>5 teammates · 5 GB</span>
-        </a>
-        <a href="https://app.dinghy.chat/signup?plan=plus">
-          <strong>Cloud Plus</strong><b>$19</b>
-          <span>15 teammates · 25 GB</span>
-        </a>
-        <a href="https://app.dinghy.chat/signup?plan=business">
-          <strong>Cloud Business</strong><b>$39</b>
-          <span>50 teammates · 100 GB</span>
-        </a>
-      </details>
-    </div>
-    <div class="hosting-plan tile-blue" id="is-there-a-free-plan">
-      <h3>Self-hosted</h3>
-      <svg class="plan-icon" viewBox="0 0 112 88" aria-hidden="true">
-        <path d="M71 29V5"/>
-        <path d="M71 6l23 6-23 7Z" fill="var(--red)"/>
-        <rect x="19" y="23" width="74" height="23" rx="6" fill="white"/>
-        <rect x="19" y="47" width="74" height="23" rx="6" fill="white"/>
-        <path d="M31 35h17m-17 24h17"/>
-        <path stroke-width="5" stroke="var(--blue)" d="M72 35h.1m9 0h.1M72 59h.1m9 0h.1"/>
-        <path stroke="var(--blue)" d="M26 79h32m8 0h18"/>
-      </svg>
-      <p class="plan-price">Free <span>on your own server</span></p>
-      <ul>
-        <li>Unlimited teammates</li>
-        <li>Storage limited by your disk</li>
-        <li>You run updates and backups</li>
-      </ul>
-      <a class="btn btn-white" href="/docs/self-hosting">Host it yourself <span aria-hidden="true">→</span></a>
-    </div>
-  </div>
-  <p class="cloud-contact">Need more than 50 teammates or 100 GB of storage? <a href="mailto:hello@dinghy.chat">Contact us</a>.</p>
+<section class="plans" id="the-two-ways-to-run-it" aria-labelledby="plans">
+<h2 class="visually-hidden" id="plans">Hosting plans</h2>
+<i id="how-much-does-dinghy-cost"></i><i id="is-there-a-free-plan"></i><i id="do-you-charge-per-seat-or-per-conversation"></i>
+<!-- home plans.html -->
 </section>
+
+<!-- home prices.html -->
 
 <section class="plan-questions" aria-labelledby="questions">
 <div>

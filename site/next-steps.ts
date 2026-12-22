@@ -63,11 +63,8 @@ const steps: Record<string, Step> = {
   "Build and self-host": ["Run Dinghy on your server", "Start with the server requirements, installation and a test chat.", "Open the guide", "/docs/self-hosting"],
 };
 
-export function nextStep(path: string, category: string, guide?: { nav: string; path: string }): Step | undefined {
+export function nextStep(path: string, category: string): Step | undefined {
   if (path === "/pricing" || path === "/blog/" || path === "/changelog/") return;
-  if (guide) {
-    return [`Switch from ${guide.nav}`, "Check what you can import and how to replace your widget.", "See the switching steps", guide.path];
-  }
   return steps[path] ?? steps[category];
 }
 

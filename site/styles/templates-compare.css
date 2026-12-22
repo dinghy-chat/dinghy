@@ -20,7 +20,7 @@
   padding: 8px 12px;
   border-radius: 12px;
   background: var(--tile-blue);
-  color: var(--blue-deep);
+  color: var(--navy);
   font: 600 15px/1.4 var(--body);
   text-decoration: none;
 }
@@ -99,4 +99,142 @@
   .story-doc [data-team-size]:has(option:not(:first-child):checked) + .doc-table td:last-child {
     grid-column: 1 / -1;
   }
+}
+
+/* A page that compares Dinghy with one tool: the answer and the prices, then who each one suits. */
+.versus {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 430px);
+  gap: 32px clamp(32px, 5vw, 72px);
+  align-items: center;
+}
+
+.versus-text-only {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.versus-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.versus-prices {
+  width: 100%;
+  border-radius: 24px;
+  border-collapse: collapse;
+  background: #fff;
+  box-shadow: 0 18px 44px rgb(11 34 57 / .18);
+  color: var(--navy);
+}
+
+.versus-prices caption {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.versus-prices :is(th, td) {
+  padding: 14px 18px;
+  border-top: 1px solid var(--line);
+  font: 500 16px/1.25 var(--body);
+  text-align: left;
+}
+
+.versus-prices thead :is(th, td) {
+  border: 0;
+  padding-block: 20px 14px;
+  font: 700 18px/1.2 var(--display);
+  vertical-align: bottom;
+}
+
+.versus-prices thead :is(img, svg) {
+  display: block;
+  margin-bottom: 8px;
+}
+
+.versus-prices tbody td {
+  font: 700 19px/1.2 var(--display);
+}
+
+.versus-prices tr > :nth-child(2) {
+  background: var(--yellow-pale);
+}
+
+.versus-prices tbody td:nth-child(2) {
+  font-size: 27px;
+}
+
+.doc .picks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.doc .picks > section {
+  padding: clamp(22px, 2.6vw, 32px);
+  border-radius: 24px;
+  background: var(--fog);
+  color: var(--navy);
+}
+
+.doc .picks > section:first-child {
+  background: var(--tile-yellow);
+}
+
+.doc .picks h2 {
+  margin: 0 0 14px;
+  padding: 0;
+  border: 0;
+  font-size: clamp(24px, 2.2vw, 30px);
+}
+
+.move-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+}
+
+.move-card ol {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px 28px;
+  counter-reset: move;
+}
+
+.move-card li {
+  counter-increment: move;
+  font-size: 16px;
+  line-height: 1.45;
+}
+
+.move-card li::before {
+  content: counter(move);
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin-bottom: 10px;
+  border-radius: 50%;
+  background: var(--navy);
+  color: #fff;
+  font: 700 16px/1 var(--display);
+}
+
+.move-card b {
+  display: block;
+  color: var(--navy);
+}
+
+@media (max-width: 900px) {
+  .versus { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 700px) {
+  .doc .picks,
+  .move-card ol { grid-template-columns: minmax(0, 1fr); }
+  .versus-prices :is(th, td) { padding: 11px 12px; }
 }
