@@ -12,7 +12,7 @@ export function siteChatTests(site: string) {
       });
     });
     await page.goto(site);
-    const invitation = page.locator("#founder").getByRole("button", { name: "Chat with us" });
+    const invitation = page.locator("#customers").getByRole("button", { name: "Chat with us" });
     await expect(invitation).toBeVisible();
     // Hold the bundle until the visitor moves on to the next link.
     const bundle = Promise.withResolvers<void>();
@@ -61,7 +61,7 @@ export function siteChatTests(site: string) {
 
     test("the homepage offers no chat when the chat loader is blocked", async ({ page }) => {
       await page.goto(site);
-      await expect(page.locator("#founder [data-open-chat]")).toBeHidden();
+      await expect(page.locator("#customers [data-open-chat]")).toBeHidden();
     });
 
     test("the sample chat switches sides and the menu works with a keyboard", async ({ page }) => {

@@ -25,7 +25,7 @@
   gap: 20px;
 }
 
-.home-page :is(.price-chart, .founder, .plans, .questions) {
+.home-page :is(.price-chart, .customers, .plans, .questions) {
   padding-top: var(--gap-section);
 }
 
@@ -33,103 +33,141 @@
   padding-bottom: clamp(8px, 2vw, 28px);
 }
 
-/* The founder's words, as a message in a chat. */
-.founder figure {
-  max-width: 940px;
-  margin: 0 auto;
+/* What customers wrote, as messages in a chat. */
+.quotes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+  margin-top: clamp(28px, 3.4vw, 46px);
 }
 
-.founder blockquote {
+.quotes > div {
+  display: grid;
+  align-content: start;
+  gap: 32px;
+}
+
+.quotes figure {
   margin: 0;
-  padding: clamp(26px, 3.4vw, 46px) clamp(24px, 4vw, 54px) clamp(28px, 3.6vw, 50px);
-  border-radius: 34px 34px 34px 9px;
+}
+
+.quotes blockquote {
+  margin: 0;
+  padding: 24px 26px 26px;
+  border-radius: 28px 28px 28px 7px;
   background: var(--navy);
   color: #fff;
-  font: 600 clamp(23px, 2.7vw, 37px)/1.28 var(--display);
-  letter-spacing: -.015em;
+  font: 600 19px/1.38 var(--display);
   text-wrap: pretty;
 }
 
-.founder figcaption {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-top: 16px;
+.quotes figure:nth-child(2) blockquote {
+  background: var(--yellow);
+  color: var(--navy);
 }
 
-.founder img {
+.quotes > :nth-child(2) blockquote,
+.quotes > :nth-child(2) figure:nth-child(2) blockquote {
+  border-radius: 28px 28px 7px;
+  background: var(--fog);
+  color: var(--navy);
+}
+
+.quotes figcaption {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.quotes > :nth-child(2) figcaption {
+  flex-direction: row-reverse;
+  text-align: right;
+}
+
+.customers img {
   display: block;
-  width: 56px;
-  height: 56px;
   border-radius: 50%;
 }
 
-.founder b,
-.founder small {
+.customers :is(b, small) {
   display: block;
   color: var(--navy);
-  font-size: 17px;
+  font-size: 16.5px;
   line-height: 1.35;
 }
 
-.founder small {
+.customers small {
   color: var(--text);
-  font-size: 15.5px;
+  font-size: 15px;
 }
 
-.founder-facts {
+.customers b i {
+  margin-left: 3px;
+  font-style: normal;
+}
+
+.rating {
   display: flex;
   align-items: center;
-  gap: 28px;
+  gap: 24px;
   width: fit-content;
-  margin: 34px auto 0;
-  padding: 14px 14px 14px 30px;
+  margin: clamp(36px, 4vw, 54px) auto 0;
+  padding: 14px 14px 14px 22px;
   border-radius: 99px;
   background: #fff;
   box-shadow: 0 0 0 1px rgb(11 34 57 / .1), 0 18px 44px rgb(11 34 57 / .13);
 }
 
-.founder-facts p {
-  line-height: 1.35;
+.rating-faces,
+.rating-stars {
+  display: flex;
 }
 
-.founder-facts p + p {
-  padding-left: 28px;
-  border-left: 1px solid var(--line);
+.rating-faces img {
+  box-shadow: 0 0 0 3px #fff;
 }
 
-.founder-facts p:last-of-type {
-  margin-right: 16px;
+.rating-faces img + img {
+  margin-left: -12px;
 }
 
-.founder-facts a {
-  color: var(--text);
-  font-size: 15.5px;
-  text-underline-offset: 3px;
+.rating b {
+  font: 700 22px/1.2 var(--display);
 }
 
-.founder-facts a:hover {
-  color: var(--navy);
+.rating-stars {
+  gap: 3px;
+  color: var(--yellow);
 }
 
-.founder-facts .btn {
+.rating-stars svg {
+  width: 24px;
+  height: 24px;
+}
+
+.rating .btn {
   border-radius: 99px;
 }
 
-.founder-facts .btn[hidden] {
+.rating .btn[hidden] {
   display: none;
 }
 
-.is-animated .founder :is(figure, .founder-facts) {
+.is-animated .quotes figure {
   opacity: 0;
 }
 
-.is-animated .founder .is-playing :is(figure, .founder-facts) {
+.is-animated .quotes.is-playing figure {
   animation: arrive .5s cubic-bezier(.2, .8, .3, 1.1) both;
 }
 
-.is-animated .founder .is-playing .founder-facts {
-  animation-delay: .35s;
+.is-animated .quotes.is-playing > :nth-child(2) figure {
+  animation-delay: .15s;
+}
+
+.is-animated .quotes.is-playing > :nth-child(3) figure {
+  animation-delay: .3s;
 }
 
 @keyframes arrive {
@@ -144,18 +182,26 @@
   }
 }
 
+/* On smaller screens, the messages sit in one row that scrolls sideways. */
 @media (max-width: 1040px) {
-  .founder-facts {
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 18px 24px;
-    width: auto;
-    padding: 24px;
-    border-radius: 28px;
+  .quotes {
+    display: flex;
+    gap: 14px;
+    margin-inline: calc(var(--gutter) * -1);
+    padding-inline: var(--gutter);
+    overflow-x: auto;
+    scroll-padding-inline: var(--gutter);
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
   }
 
-  .founder-facts p + p {
-    padding-left: 24px;
+  .quotes > div {
+    display: contents;
+  }
+
+  .quotes figure {
+    flex: 0 0 min(320px, 84vw);
+    scroll-snap-align: start;
   }
 }
 
@@ -165,20 +211,18 @@
     margin-top: 10px;
   }
 
-  .founder-facts {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 14px;
+  .rating {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 14px 18px;
+    width: auto;
+    padding: 24px 20px;
+    border-radius: 28px;
+    text-align: center;
   }
 
-  .founder-facts p + p {
-    padding: 14px 0 0;
-    border-top: 1px solid var(--line);
-    border-left: 0;
-  }
-
-  .founder-facts p:last-of-type {
-    margin-right: 0;
+  .rating .btn {
+    width: 100%;
   }
 }
 

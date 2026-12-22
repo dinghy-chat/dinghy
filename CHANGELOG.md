@@ -6,7 +6,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Changed
 
-- The website has a new homepage. It draws the inbox and each feature, and charts what a team of 3 pays for each live chat. The pricing page shows all four plans side by side, and each comparison page starts with the prices and who each tool suits.
+- The website has a new homepage. It draws the inbox and each feature, charts what a team of 3 pays for each live chat, and quotes 9 customers. The pricing page shows all four plans side by side, and each comparison page starts with the prices and who each tool suits.
 
 ## [0.87.0] - 2026-12-22
 
