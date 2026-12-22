@@ -29,7 +29,6 @@ module.exports = {
     config: { usesNonExemptEncryption: false },
     // The share sheet's Save Image adds a chat image to Photos.
     infoPlist: {
-      "com.posthog.posthog.CAPTURE_PUSH_NOTIFICATION_OPENED": false,
       NSPhotoLibraryAddUsageDescription: "Dinghy Chat saves the images you choose to Photos.",
     },
     bundleIdentifier: "chat.dinghy.operator",

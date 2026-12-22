@@ -23,9 +23,3 @@ export function openThreadRoute(
 export function closeThreadRoute(current: ThreadRoute | null, key: string): ThreadRoute | null {
   return current?.key === key ? null : current;
 }
-
-export function threadAnimation(os: string, reduceMotion: boolean, replayEnabled: boolean) {
-  if (os === "ios") return reduceMotion ? "fade" : "simple_push";
-  // Android can draw the outgoing screen after its text views have left the mask hierarchy.
-  return replayEnabled ? "none" : "default";
-}
