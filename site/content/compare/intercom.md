@@ -3,20 +3,35 @@ title: Intercom alternative for small teams: Dinghy vs Intercom | Dinghy
 nav: Dinghy vs Intercom
 description: Intercom charges per seat and per AI outcome. Dinghy Cloud is $9 a month flat for up to 5 people, and Dinghy is free on your own server.
 date: 2026-11-08
-updated: 2026-12-12
+updated: 2026-12-22
 priceChecked: 2026-11-27
 order: 2
 card: Per seat plus AI outcomes, or flat monthly plans
 stat: $19 to $39/seat
+versus: Intercom
+verdict: Intercom charges for each seat, and $0.99 per Fin outcome if you turn on its AI agent. Dinghy Cloud is $9 a month for up to 5 people, with no AI fee.
+prices: 1 person = $19 to $39 | 3 people = $57 to $117 | 5 people = $95 to $195
 ---
 
 # Dinghy vs Intercom
 
-Intercom puts an AI agent at the center of its customer service software. Dinghy is a small live chat with a shared inbox. If you're one to five people answering chats yourselves, use Dinghy.
+## Pick Dinghy if
 
-## Which one fits
+- You are 1 to 5 people and answer chats yourselves.
+- You want one flat price when a teammate joins.
+- You want campaigns without the $99 add-on.
+- You want to run it on your own server.
 
-Use Dinghy for website chat, a shared inbox and alerts, at a flat price per workspace. Use Intercom for its AI agent, product tours, help center, email and phone support. If you're weighing Intercom against another help desk, [Intercom vs Zendesk](/compare/intercom-vs-zendesk) compares the two.
+## Pick Intercom if
+
+- You want an AI agent that answers customers from your help center.
+- You need product tours, banners or tooltips.
+- You answer email and phone in the same inbox.
+- You need workflows, routing rules or a big app marketplace.
+
+## Worth knowing
+
+If you're weighing Intercom against another help desk, [Intercom vs Zendesk](/compare/intercom-vs-zendesk) compares the two.
 
 ## Price for a small team
 

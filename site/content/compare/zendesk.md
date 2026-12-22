@@ -3,20 +3,35 @@ title: Zendesk chat alternative for small teams: Dinghy vs Zendesk
 nav: Dinghy vs Zendesk
 description: Zendesk's live chat starts on Suite Team at $55 to $69 per agent a month. Dinghy Cloud is $9 a month for up to 5 people.
 date: 2026-11-09
-updated: 2026-12-12
+updated: 2026-12-22
 priceChecked: 2026-11-22
 order: 9
 card: A full help desk, or only the chat
 stat: $55 to $69/agent
+versus: Zendesk
+verdict: On Zendesk, live chat starts with Suite Team, at $55 to $69 per agent a month. Dinghy Cloud is $9 a month for up to 5 people.
+prices: 1 person = $55 to $69 | 3 people = $165 to $207 | 5 people = $275 to $345
 ---
 
 # Dinghy vs Zendesk
 
-Zendesk Support Team starts at $19 per agent a month billed annually for email tickets. Website chat starts on **Suite Team**, at $55 per agent billed annually or $69 monthly. [Check which Zendesk transcripts can move](/switch/zendesk).
+## Pick Dinghy if
 
-## Which one fits
+- The person who answers the chat can also follow up by email.
+- You want website chat without a ticket queue.
+- You want one flat price for up to 5 people.
+- You want to run it on your own server.
 
-Keep the ticket queue if a refund needs approval, a case must move between departments or someone tracks overdue replies against an SLA. If one person can answer a visitor in chat and follow up by email, Dinghy covers that exchange. If you're choosing between help desks, read [Intercom vs Zendesk](/compare/intercom-vs-zendesk) or [Zendesk vs Freshdesk](/compare/zendesk-vs-freshdesk).
+## Pick Zendesk if
+
+- Refunds need approval, or a case moves between departments.
+- Someone tracks overdue replies against an SLA.
+- You need email, phone, social channels and a help center together.
+- You want built-in AI agents that resolve requests.
+
+## Worth knowing
+
+If you're choosing between help desks, read [Intercom vs Zendesk](/compare/intercom-vs-zendesk) or [Zendesk vs Freshdesk](/compare/zendesk-vs-freshdesk).
 
 ## Price for a small team
 

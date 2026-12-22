@@ -10,7 +10,7 @@ import {
 } from "./pages.ts";
 import { escape, plain, render, type Rendered } from "./markdown.ts";
 import { head } from "./metadata.ts";
-import { stylesheet } from "./styles.ts";
+import { homeStylesheet, stylesheet } from "./styles.ts";
 import { docNext, nextStep, type Step } from "./next-steps.ts";
 import { UPDATES, type UpdateKind } from "../apps/operator/src/updates.ts";
 
@@ -25,10 +25,12 @@ const longDate = (date: string) => {
   return `${MONTHS[(month ?? 1) - 1]} ${day}, ${year}`;
 };
 
-export const HOME = readFileSync("site/home/index.html", "utf8").replace(
+const homePart = (file: string) => readFileSync(join("site/home", file), "utf8").trimEnd();
+
+export const HOME = homePart("index.html").replace(
   /^ *<!-- include ([a-z-]+\.html) -->$/gm,
-  (_, file: string) => readFileSync(join("site/home", file), "utf8").trimEnd(),
-);
+  (_, file: string) => homePart(file),
+) + "\n";
 
 function homeFragment(pattern: RegExp): string {
   const match = HOME.match(pattern);
@@ -40,7 +42,8 @@ const HEADER = homeFragment(/  <header class="site-header">[\s\S]*?<\/header>/);
 const SITE_FOOTER = homeFragment(/  <footer class="site-footer"[\s\S]*?<\/footer>/);
 
 function header(page: Page): string {
-  const section = page.kind === "docs" ? "/docs/" : page.group === "Blog" ? "/blog/" : page.path;
+  const section =
+    page.kind === "docs" ? "/docs/" : page.group === "Blog" ? "/blog/" : page.group === "Compare" ? "/compare/" : page.path;
   const current = page.path === section ? "page" : "location";
   return HEADER.replaceAll(`href="${section}"`, `href="${section}" aria-current="${current}"`);
 }
@@ -208,6 +211,59 @@ function nextStepCard(step: Step): string {
       </aside>`;
 }
 
+/** The three steps to leave another tool, under a page that compares it with Dinghy. */
+function moveCard(guide: Page): string {
+  return `<aside class="story-cta move-card" aria-label="Next step">
+        <p class="story-cta-title">Switch from ${escape(guide.nav)} in 3 steps</p>
+        <ol>
+          <li><b>Import your data</b>You need: ${escape(guide.card ?? "")}</li>
+          <li><b>Swap the widget</b>Remove the ${escape(guide.nav)} code from your site and paste the Dinghy tag.</li>
+          <li><b>Test both directions</b>Send a message from a private window, and answer it from the inbox.</li>
+        </ol>
+        <a class="btn btn-navy" href="${escape(guide.path)}">See the switching steps</a>
+      </aside>`;
+}
+
+const toolLogo = (page: Page) => page.path.slice("/compare/".length).replace("tawk-to", "tawkto");
+
+/** What the same team pays for Dinghy Cloud and for the other tool. */
+function versusPrices(page: Page, { name, prices }: NonNullable<Page["versus"]>): string {
+  const rows = prices
+    .map(({ size, price }) => `<tr><th scope="row">${escape(size)}</th><td>$9</td><td>${escape(price)}</td></tr>`)
+    .join("\n            ");
+  return `<table class="versus-prices">
+          <caption>What you pay each month</caption>
+          <thead><tr><td></td>
+            <th scope="col"><img src="/favicon.svg" width="34" height="34" alt="">Dinghy</th>
+            <th scope="col"><svg width="34" height="34" aria-hidden="true"><use href="/img/import-tools.svg#${toolLogo(page)}"/></svg>${escape(name)}</th></tr></thead>
+          <tbody>
+            ${rows}
+          </tbody>
+        </table>`;
+}
+
+/** The title, the answer in short and the prices, side by side. */
+function versusBand(page: Page, versus: NonNullable<Page["versus"]>, title: string, meta: string): string {
+  return `<div class="versus${versus.prices.length ? "" : " versus-text-only"}">
+          <div>
+            ${title}
+            <p class="lede">${escape(versus.verdict)}</p>
+            <div class="versus-actions">
+              <a class="btn btn-navy btn-large" href="https://app.dinghy.chat/signup">Get started</a>
+              <a class="btn btn-white btn-large" href="/compare/">Compare all prices</a>
+            </div>${meta}
+          </div>
+          ${versus.prices.length ? versusPrices(page, versus) : ""}
+        </div>`;
+}
+
+/** Puts the "Pick Dinghy if" and "Pick the other if" lists side by side. */
+const pairPicks = (html: string) =>
+  html.replace(
+    /(<h2 id="pick-dinghy-if">[\s\S]*?<\/ul>)\s*(<h2 id="pick-[\s\S]*?<\/ul>)/,
+    '<div class="picks"><section>$1</section><section>$2</section></div>',
+  );
+
 function blogIndex(): string {
   const posts = groupPages("Blog");
   const topics = [...new Set(posts.map((page) => page.topic))];
@@ -253,8 +309,9 @@ function buildStory(page: Page): { html: string; images: string[] } {
     : "";
   const showContents = !index && !pricing && doc.sections.length >= 5 && !["Templates", "Free tools"].includes(page.group);
   const intro = index && page.group === "Blog" ? escape(description) : doc.lede;
-  let body = doc.html.trim().replace("<!-- blog -->", blogIndex);
+  let body = pairPicks(doc.html.trim()).replace("<!-- blog -->", blogIndex);
   body = body.replace("<!-- updates -->", updatesList);
+  body = body.replace(/<!-- home ([a-z-]+\.html) -->/g, (_, file: string) => homePart(file));
   body = body.replace(/<!-- pages(?: (\d+)-(\d+))? -->/g, (_, from?: string, to?: string) =>
     cards(
       groupPages(page.group).filter(
@@ -266,7 +323,7 @@ function buildStory(page: Page): { html: string; images: string[] } {
   const guide = page.group === "Compare" && !index
     ? CONTENT_PAGES.find((other) => other.path === guidePath)
     : undefined;
-  const step = nextStep(page.path, page.topic ?? page.group, guide);
+  const step = guide ? undefined : nextStep(page.path, page.topic ?? page.group);
   const destination = step?.[3].split("#")[0];
   const next = index || pricing ? [] : related(page).filter((other) => other.path !== destination).slice(0, 3);
   const nextBlock = next.length
@@ -275,6 +332,10 @@ function buildStory(page: Page): { html: string; images: string[] } {
         ${cards(next, page)}
       </section>`
     : "";
+  const title = `${trail}${logoTile(page)}\n          <h1>${doc.title}</h1>`;
+  const band = page.versus
+    ? BAND(versusBand(page, page.versus, title, metaLine), "", "", "story-band")
+    : BAND(title, intro, metaLine, "story-band");
   const html = `${head(page, doc, description)}
 <body>
   <a class="skip-link" href="#main">Skip to the content</a>
@@ -282,14 +343,14 @@ function buildStory(page: Page): { html: string; images: string[] } {
 ${header(page)}
 
   <main id="main" class="${pricing ? "pricing-page" : wide ? "collection-page" : "reading-page"}">
-${BAND(`${trail}${logoTile(page)}\n          <h1>${doc.title}</h1>`, intro, metaLine, "story-band")}
+${band}
 
     <div class="story${page.path === "/blog/" ? " blog-index" : ""}">
       ${showContents ? contents(sectionLinks(doc)) : ""}
       <article class="${pricing ? "pricing-content" : "doc story-doc"}">
 ${body}
       </article>
-${step ? nextStepCard(step) : ""}${nextBlock}
+${guide ? moveCard(guide) : step ? nextStepCard(step) : ""}${nextBlock}
     </div>
     <p class="visually-hidden" role="status" data-copy-status></p>
   </main>
@@ -407,6 +468,8 @@ export function buildSite(): Map<string, string | Buffer> {
   const files = new Map<string, string | Buffer>();
   files.set(fileFor("/"), HOME);
   files.set(join(PUBLIC, "css/site.css"), stylesheet());
+  files.set(join(PUBLIC, "css/home.css"), homeStylesheet());
+  files.set(join(PUBLIC, "img/import-tools.svg"), readFileSync("apps/operator/public/import-tools.svg"));
   for (const page of ALL_PAGES) {
     const { html, images } = buildPage(page);
     files.set(fileFor(page.path), html);

@@ -3,24 +3,34 @@ title: Drift alternative after the Drift sunset: Dinghy vs Drift
 nav: Dinghy vs Drift
 description: Salesloft shuts Drift down on January 31, 2027 and sends its customers to 1mind. If you only used Drift for website chat, Dinghy is $9 a month for up to 5 people.
 date: 2026-11-27
-updated: 2026-12-12
+updated: 2026-12-22
 priceChecked: 2026-11-27
 order: 13
 card: Drift is being retired. What to do if you only used the chat
 stat: No public price
+versus: Drift
+verdict: Drift shuts down on January 31, 2027. Dinghy can take over your website chat for $9 a month, but not lead routing or sales playbooks.
 ---
 
 # Dinghy vs Drift
 
-If you used Drift for support, Dinghy can take over website chat. If you used it to qualify leads or route buyers to reps, [compare replacements by task](/compare/drift-alternatives).
+## Pick Dinghy if
+
+- You used Drift so visitors could reach a person on your team.
+- You want a published price and no contract.
+- You want code you can keep running on your own server.
+
+## Pick something else if
+
+- You qualify leads or route buyers to sales reps.
+- You rely on buyer intent and Salesloft cadences.
+- You want AI chat agents for B2B sales.
+
+## Worth knowing
 
 [Export and switch from Drift](/switch/drift) **before January 31, 2027 or your contract end date, whichever comes first**. After that, the API import stops working for your account. See [Salesloft’s October 26 sunset FAQ](https://help.salesloft.com/s/article/Drift-Sunset-FAQ).
 
-## Which one fits
-
-If you used Drift as a sales tool, with buyer intent, lead routing to reps and Salesloft cadences, Dinghy won't replace that. Ask Salesloft how its recommended replacement, 1mind, handles your playbooks.
-
-If you used Drift as plain website chat, so visitors can reach a person on your team, you're paying for a sales platform to do a small job. That's when Dinghy fits. It's a chat widget and a shared inbox from $9 a month, or free on your own server.
+For sales work, ask Salesloft how its recommended replacement, 1mind, handles your playbooks, or [compare replacements by task](/compare/drift-alternatives).
 
 ## Price
 

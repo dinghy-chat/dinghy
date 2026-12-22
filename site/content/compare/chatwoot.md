@@ -3,18 +3,33 @@ title: A lightweight self-hosted Chatwoot alternative | Dinghy
 nav: Dinghy vs Chatwoot
 description: Compare Dinghy and Chatwoot for self-hosted website chat. See what each runs, which channels it supports, and how to try Dinghy.
 date: 2026-11-08
-updated: 2026-12-21
+updated: 2026-12-22
 priceChecked: 2026-11-22
 order: 6
 card: Website chat, self-hosting and other support channels
 stat: $19/agent
+versus: Chatwoot
+verdict: Chatwoot brings email, WhatsApp and website chat into one inbox. Dinghy only does website chat, and runs as one app with Postgres and Valkey.
+prices: 1 person = $0 | 3 people = $57 | 5 people = $95
 ---
 
 # A lightweight self-hosted Chatwoot alternative
 
-**Do you need other channels?** If the same people answer email, WhatsApp and website chat in one inbox, look at Chatwoot. If they only answer website chat and follow up by email, Dinghy can handle both steps.
+## Pick Dinghy if
 
-## Which one fits
+- You only answer website chat, and follow up by email.
+- You want every feature when you host it yourself.
+- You want one install script and few parts to run.
+- You want hosted chat for 3 to 5 people at $9 a month.
+
+## Pick Chatwoot if
+
+- The same people answer email, WhatsApp, Facebook or Telegram.
+- You need a help center and automation rules.
+- You want a built-in AI assistant.
+- You are 1 or 2 people, and 500 conversations a month is enough. Its Hacker plan is free.
+
+## Worth knowing
 
 Both can run on a 4 GB server. The figures below describe different workloads. We [tested Dinghy](/blog/one-small-server) with 5,000 open connections. Chatwoot publishes deployment requirements. We did not run the same test on Chatwoot.
 
@@ -34,7 +49,7 @@ Chatwoot publishes its [server requirements](https://www.chatwoot.com/docs/self-
 
 | | Dinghy Cloud | Chatwoot Cloud |
 |---|---|---|
-| Free plan | No | Hacker, 2 agents, 500 conversations a month, 30 days of history |
+| Free plan | No | Hacker, $0 for 2 agents, 500 conversations a month, 30 days of history |
 | 3 people | $9 a month | $57 a month on Startups |
 | 5 people | $9 a month | $95 a month on Startups |
 | On a phone | [iPhone](https://apps.apple.com/app/id6836451908), [Android](https://play.google.com/store/apps/details?id=chat.dinghy.operator) or the [web app with alerts](/docs/operator-guide#phone-notifications) | Native mobile apps |
@@ -56,9 +71,5 @@ You get a shared inbox with saved replies, labels and [campaigns](/blog/proactiv
 ## Moving over
 
 Import your Chatwoot history in **Settings > Import**. [Switch from Chatwoot to Dinghy](/switch/chatwoot).
-
-1. Set up Dinghy on a test page. Add that page's origin in **Settings > Install**.
-2. Send a test message from the widget. Reply from the shared inbox and check the visitor receives it.
-3. Add your production site's origin. Replace the Chatwoot widget tag with the Dinghy tag when your team is ready to switch.
 
 Keep the previous widget tag handy so you can restore it if necessary.

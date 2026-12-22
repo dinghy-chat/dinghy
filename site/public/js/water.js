@@ -28,14 +28,12 @@ function seedWavelets(width) {
 /**
  * Layers of slow swell on two canvases, one behind the boats and one in front of them.
  * Each layer sets its level (a share of the height), its swell in pixels and its colors.
- * `lift(x, layerIndex)` can add height to the swell, for ripples.
  */
 export class Water {
-  constructor(host, { layers, phase = 0, lift = () => 0 }) {
+  constructor(host, { layers, phase = 0 }) {
     this.host = host;
     this.layers = layers;
     this.phase = phase;
-    this.lift = lift;
     this.backCanvas = host.querySelector("[data-water-back]");
     this.frontCanvas = host.querySelector("[data-water-front]");
     this.back = this.backCanvas.getContext("2d");
@@ -66,7 +64,7 @@ export class Water {
     const a = Math.sin(x * 0.0105 + t * 0.7 + index * 1.7 + this.phase);
     const b = 0.55 * Math.sin(x * 0.023 - t * 0.95 + index * 0.6);
     const c = 0.25 * Math.sin(x * 0.052 + t * 1.6 + index * 2.2);
-    return level * this.height + swell * (a + b + c) + this.lift(x, index);
+    return level * this.height + swell * (a + b + c);
   }
 
   traceSurface(context, index, t, offset = 0) {

@@ -24,6 +24,7 @@
   <link rel="preload" href="/fonts/gabarito-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/fonts/hanken-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/css/site.css">
+  <link rel="stylesheet" href="/css/home.css">
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"Organization","name":"Dinghy","url":"https://dinghy.chat/","logo":"https://dinghy.chat/icon.svg","email":"hello@dinghy.chat","sameAs":["https://github.com/dinghy-chat/dinghy"]}</script>
   <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Dinghy","url":"https://dinghy.chat/","description":"Open-source live chat for websites, with a shared inbox for small teams. From $9 a month per workspace on Dinghy Cloud, or free on your own server.","applicationCategory":"BusinessApplication","operatingSystem":"Web, iOS, Android, Linux server","license":"https://www.gnu.org/licenses/agpl-3.0.html","downloadUrl":"https://github.com/dinghy-chat/dinghy","offers":[{"@type":"Offer","name":"Dinghy Cloud","price":"9","priceCurrency":"USD","url":"https://app.dinghy.chat/signup?plan=cloud","description":"Per workspace per month, up to 5 teammates and 5 GB of file storage. All features and unlimited conversations."},{"@type":"Offer","name":"Dinghy Cloud Plus","price":"19","priceCurrency":"USD","url":"https://app.dinghy.chat/signup?plan=plus","description":"Per workspace per month, up to 15 teammates and 25 GB of file storage. All features and unlimited conversations."},{"@type":"Offer","name":"Dinghy Cloud Business","price":"39","priceCurrency":"USD","url":"https://app.dinghy.chat/signup?plan=business","description":"Per workspace per month, up to 50 teammates and 100 GB of file storage. All features and unlimited conversations."},{"@type":"Offer","name":"Self-hosted","price":"0","priceCurrency":"USD"}]}</script>
   <script type="module" src="/js/main.js"></script>
@@ -35,9 +36,10 @@
 
   <header class="site-header">
     <div class="header-bar">
-      <a class="logo" href="/" aria-label="Dinghy home"><img src="/favicon.svg" width="32" height="32" alt=""><span>dinghy</span></a>
+      <a class="logo" href="/" aria-label="Dinghy home"><svg class="logo-boat" viewBox="0 0 52 52" width="32" height="32" aria-hidden="true"><g class="hull"><path fill="#0b2239" d="M25 2h1.9v38H25z"/><path class="jib" d="M28 6C37 14 43 25 45 36H28z" fill="#e5352b"/><path d="M24 12C18 20 12 28 8 36H24z" fill="#fff8df" stroke="#0b2239" stroke-width="1.6" stroke-linejoin="round"/><path d="M3 39H49C47.5 45 42 49 36 49H16C10 49 4.5 45 3 39z" fill="#0b2239"/></g><svg class="sea" x="-3" y="42" width="58" height="13" viewBox="0 0 58 13"><path fill="#1f6bff" d="M0 5q6.5-5 13 0t13 0 13 0 13 0 13 0 13 0 13 0V13H0z"/></svg></svg><span class="logo-word" aria-hidden="true">dinghy</span></a>
       <nav aria-label="Main" id="main-nav" popover>
         <a class="desktop-only" data-wave-link href="/pricing">Pricing</a>
+        <a data-wave-link href="/compare/">Compare</a>
         <a data-wave-link href="/docs/">Docs</a>
         <a data-wave-link href="/blog/">Blog</a>
         <a data-wave-link href="https://github.com/dinghy-chat/dinghy">GitHub</a>
@@ -52,16 +54,20 @@
     </div>
   </header>
 
+  <!-- include icons.html -->
+
   <main id="main">
     <section class="hero" data-hero data-pause-offscreen>
       <div class="sky" aria-hidden="true">
         <img class="cloud cloud-a" src="/img/cloud.svg" width="120" height="56" alt="">
         <img class="cloud cloud-b" src="/img/cloud.svg" width="120" height="56" alt="">
         <img class="cloud cloud-c" src="/img/cloud.svg" width="120" height="56" alt="">
-        <svg class="gull gull-a" viewBox="0 0 30 14"><path d="M1 3C6 0 12 3 15 11 18 3 24 0 29 3" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
-        <svg class="gull gull-b" viewBox="0 0 30 14"><path d="M1 3C6 0 12 3 15 11 18 3 24 0 29 3" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>
       </div>
       <div class="hero-text">
+        <p class="hero-rating">
+          <span class="rating-stars" aria-hidden="true"><svg><use href="#i-star"/></svg><svg><use href="#i-star"/></svg><svg><use href="#i-star"/></svg><svg><use href="#i-star"/></svg><svg><use href="#i-star"/></svg></span>
+          <b>4.9/5</b> Trusted by 650+ users
+        </p>
         <h1><span class="hero-line">Live chat for your website</span> <span class="hero-line">80% cheaper than <span class="hero-brand"><img src="/logos/crisp-256.png" width="64" height="64" alt="">Crisp</span></span></h1>
         <p class="lede">Sending a screenshot in your chat shouldn't cost $45 a month. On Dinghy, it's included.</p>
         <div class="hero-actions">
@@ -80,50 +86,50 @@
 Ask me before you change anything outside the install. Never ask for a secret or write one in code.</pre>
         <p class="visually-hidden" role="status" data-copy-status></p>
       </div>
+      <!-- include dashboard.html -->
       <div class="water hero-water" data-hero-water aria-hidden="true">
-        <i class="sun"></i>
         <canvas data-water-back></canvas>
         <div class="water-boats" data-boats></div>
         <canvas data-water-front></canvas>
       </div>
     </section>
 
-    <section class="section" id="features">
+    <section class="features" id="features">
       <div class="wrap">
-        <div class="section-head">
-          <div>
-            <h2>Answer chats from your site</h2>
-            <p>Your team replies from one inbox. We use Dinghy here for support.</p>
-            <button class="chat-invite" type="button" data-open-chat hidden>Chat with us</button>
-          </div>
-          <figure class="maker-note">
-            <blockquote>“I was paying Crisp just to do basic things like send a screenshot to a customer. I couldn’t justify the price anymore. So I built Dinghy.”</blockquote>
-            <figcaption><img src="/img/julien.webp" width="32" height="32" alt=""><span><b>Julien Coulaud</b>, founder of Dinghy</span></figcaption>
-          </figure>
+        <h2 class="visually-hidden">Features</h2>
+        <div class="panels">
+          <!-- include panels.html -->
+          <!-- include reply-panels.html -->
+          <!-- include setup-panels.html -->
         </div>
-        <div class="bento">
-          <!-- include inbox.html -->
-
-          <!-- include visitors.html -->
-        </div>
-        <!-- include extras.html -->
       </div>
     </section>
 
-    <!-- include install.html -->
+    <!-- include prices.html -->
 
-    <!-- include pricing.html -->
+    <!-- include customers.html -->
+
+    <section class="plans" id="pricing">
+      <div class="wrap">
+        <h2>Free on your own server. Or Cloud from $9 a month.</h2>
+        <p>Every plan has every feature and unlimited conversations. <a href="/pricing">How billing and plan limits work</a></p>
+        <!-- include plans.html -->
+      </div>
+    </section>
 
     <!-- include questions.html -->
   </main>
 
-  <footer class="site-footer" data-pause-offscreen>
+  <footer class="site-footer" id="footer" data-pause-offscreen>
     <div class="water footer-water" data-footer-water aria-hidden="true">
+      <svg class="sunset" viewBox="0 0 160 100" width="160" height="100">
+        <circle cx="80" cy="68" r="42" fill="#ffc917"/>
+        <path d="M102 24q8 -1 13 6 3 -8 12 -10M134 12q6 0 10 5 3 -6 9 -7" fill="none" stroke="#0b2239" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
       <canvas data-water-back></canvas>
       <div class="water-boats" data-boats></div>
       <canvas data-water-front></canvas>
     </div>
-    <i class="chain" aria-hidden="true"></i>
     <div class="footer-body">
       <div class="wrap footer-grid">
         <div class="footer-pitch">
@@ -176,13 +182,20 @@ Ask me before you change anything outside the install. Never ask for a secret or
       </div>
     </div>
     <div class="sea-floor" aria-hidden="true">
+      <svg class="anchor" width="52" height="60" fill="none" stroke="#8fc5ff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+        <path class="chain" stroke-width="2.5" stroke-opacity=".7"/>
+        <g transform="rotate(12 26 9)">
+          <circle cx="26" cy="9" r="6"/>
+          <path d="M26 15V54M12 24H40M5 36Q8 51 26 54Q44 51 47 36M3 43L5 35L12 39M40 39L47 35L49 43"/>
+          <path d="M23 30H29M23 34H29" stroke="#ffc917" stroke-width="3"/>
+        </g>
+      </svg>
       <span class="fish fish-a"><svg viewBox="0 0 48 26" width="46" fill="#ffc917"><path d="M0 13C8 2 22 0 33 7L46 1 42 13 46 25 33 19C22 26 8 24 0 13z"/><circle cx="10" cy="11" r="2.2" fill="#0b2239"/></svg></span>
       <span class="fish fish-b"><svg viewBox="0 0 48 26" width="34" fill="#ff5a36"><path d="M0 13C8 2 22 0 33 7L46 1 42 13 46 25 33 19C22 26 8 24 0 13z"/><circle cx="10" cy="11" r="2.2" fill="#0b2239"/></svg></span>
       <span class="fish fish-c"><svg viewBox="0 0 48 26" width="26" fill="#8fc5ff"><path d="M0 13C8 2 22 0 33 7L46 1 42 13 46 25 33 19C22 26 8 24 0 13z"/><circle cx="10" cy="11" r="2.2" fill="#0b2239"/></svg></span>
       <i class="air air-0"></i><i class="air air-1"></i><i class="air air-2"></i><i class="air air-3"></i><i class="air air-4"></i>
       <svg class="weed weed-a" viewBox="0 0 30 90" width="30" fill="none" stroke="#0f8a5f" stroke-width="6" stroke-linecap="round"><path d="M15 90C4 70 26 55 15 35S20 10 15 3"/></svg>
       <svg class="weed weed-b" viewBox="0 0 30 90" width="22" fill="none" stroke="#17a673" stroke-width="6" stroke-linecap="round"><path d="M15 90C26 72 4 55 15 36S10 12 15 4"/></svg>
-      <svg class="anchor" viewBox="0 0 40 50" width="38" height="47.5" fill="none" stroke="#8fc5ff" stroke-width="4.5" stroke-linecap="round"><circle cx="20" cy="7" r="4"/><path d="M20 11V44M8 20H32M4 30C5 40 13 45 20 45S35 40 36 30"/></svg>
     </div>
     <div class="sand">
       <div class="wrap sand-row">

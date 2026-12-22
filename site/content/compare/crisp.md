@@ -3,22 +3,37 @@ title: Crisp alternative with flat pricing: Dinghy vs Crisp
 nav: Dinghy vs Crisp
 description: Crisp has a free plan and a $45 Mini plan. Dinghy is open source and free to self-host, and Dinghy Cloud is $9 a month for up to 5 people.
 date: 2026-11-08
-updated: 2026-12-21
+updated: 2026-12-22
 priceChecked: 2026-11-24
 order: 3
 card: Both priced per workspace. Crisp Mini is $45, Dinghy Cloud from $9
 stat: Free, then $45
+versus: Crisp
+verdict: Crisp is free for 2 people who only need text chat. With 3 people, or as soon as visitors send screenshots, it costs $45 a month. Dinghy Cloud is $9 for up to 5 people.
+prices: 1 or 2 people = $0 | 3 or 4 people = $45 | 5 people = $95
 ---
 
 # Dinghy vs Crisp for a small support team
 
+## Pick Dinghy if
+
+- You are 3 to 5 people and answer chats from your website.
+- Visitors send you screenshots or files.
+- You want webhooks without the $95 plan.
+- You want to run it on your own server.
+
+## Pick Crisp if
+
+- You are 1 or 2 people and text is enough. Crisp Free costs nothing.
+- You want a shared email inbox or a knowledge base.
+- You want a hosted bot that learns from your help center.
+- You need its marketplace of integrations.
+
+## Worth knowing
+
 - **Crisp Free** includes a shared chat inbox for two people and up to 100 contacts.
 - **Mini** costs $45 a month for up to four people. Choose it for visitor file sharing or a shared email inbox.
 - **Essentials** costs $95 a month for up to ten people. A fifth teammate, webhooks or a knowledge base brings you to this tier.
-
-## Which one fits
-
-For two people answering text questions, Free may be enough. If those visitors need to send screenshots, compare Mini with Dinghy Cloud at $9 a month for up to five people.
 
 ## Price for a small team
 

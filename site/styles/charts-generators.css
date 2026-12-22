@@ -388,15 +388,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.viz-rung.is-met {
-  background: rgb(61 220 151 / .1);
-  color: var(--tool-ink);
-}
-
-.viz-rung.is-met b {
-  color: #fff;
-}
-
 .viz-rung-icon {
   display: grid;
   place-items: center;
@@ -405,11 +396,6 @@
   border-radius: 50%;
   background: rgb(255 107 95 / .2);
   color: var(--tool-poor);
-}
-
-.viz-rung.is-met .viz-rung-icon {
-  background: var(--tool-good);
-  color: var(--navy);
 }
 
 .viz-rung-icon svg {

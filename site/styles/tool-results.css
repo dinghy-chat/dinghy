@@ -32,7 +32,7 @@
 
 .tool-inputs .tool-error {
   background: #ffefed;
-  color: #962e25;
+  color: var(--navy);
 }
 
 .tool-pane.is-invalid :is(.tool-formula, .tool-headcounts, .tool-note, .tool-stats, .tool-code, .tool-big, .tool-verdict, .tool-live:not(:has([data-error])), .tool-live .tool-kicker) {

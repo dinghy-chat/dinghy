@@ -3,20 +3,37 @@ title: Help Scout alternative for live chat: Dinghy vs Help Scout
 nav: Dinghy vs Help Scout
 description: Help Scout is a help desk with chat from $25 to $30 a user. Dinghy is only website chat: $9 a month for up to 5 people, or free to self-host.
 date: 2026-11-09
-updated: 2026-12-12
+updated: 2026-12-22
 priceChecked: 2026-11-27
 order: 8
 card: Email support, help articles and website chat
 stat: $25/user
+versus: Help Scout
+verdict: Help Scout has email, live chat and help articles, from $25 per user a month. Dinghy only does website chat, at $9 a month for up to 5 people.
+prices: 1 person = $25 to $30 | 3 people = $75 to $90 | 5 people = $125 to $150
 ---
 
 # Dinghy vs Help Scout
 
+## Pick Dinghy if
+
+- Your conversations start on your website.
+- You only use Beacon for its chat.
+- You want one flat price for up to 5 people.
+- You want to run it on your own server.
+
+## Pick Help Scout if
+
+- Customers mostly write to a shared email address.
+- You need a knowledge base.
+- You answer SMS, WhatsApp, Instagram or Messenger.
+- You want a hosted AI agent.
+
+## Worth knowing
+
 Do visitors use Beacon to read your Docs? Keep Beacon for articles and [turn off its chat](/switch/help-scout) if you move live replies to Dinghy. If you only use Beacon for chat, replace the whole widget.
 
-## Which one fits
-
-Keep Help Scout if customers start conversations by emailing a shared address. Dinghy can follow up on a chat by email. For example, a visitor asks “Can I change my delivery date?”, leaves an email address and closes the tab. You reply “Would Friday work?” They answer “Yes, after noon” from their mail app. Their reply appears in the original chat.
+Dinghy can follow up on a chat by email. For example, a visitor asks “Can I change my delivery date?”, leaves an email address and closes the tab. You reply “Would Friday work?” They answer “Yes, after noon” from their mail app. Their reply appears in the original chat.
 
 ## Price for a small team
 
