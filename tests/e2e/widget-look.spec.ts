@@ -1,6 +1,7 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
 import { signedIn, signInOn } from "./links.ts";
+import { picture } from "./screenshots.ts";
 import { openSettings, settingsList } from "./settings.ts";
 
 const tag = (attributes = "") =>
@@ -457,6 +458,25 @@ test("a French browser gets the chat in French, and the server learns its langua
   // The loader names the launcher in English, and the chat names it in French once it runs.
   await visitor.getByRole("button", { name: "Fermer le chat" }).click();
   await expect(visitor.getByRole("button", { name: "Ouvrir le chat" })).toBeVisible();
+  await visitor.context().close();
+});
+
+test("on a small phone, the header shows the whole away text", async ({ browser }) => {
+  const visitor = await visit(browser, "/plain", {
+    locale: "pt-BR",
+    viewport: { width: 320, height: 640 },
+  });
+  await visitor.route("**/presence", (route) =>
+    route.fulfill({ json: { online: false, members: [], emailReplies: true, replySeconds: null } }),
+  );
+  await launcher(visitor).click();
+  const status = visitor.locator(".scene").getByRole("status");
+  await expect(status).toHaveText("Estamos ausentes. Respondemos por aqui e por e-mail");
+  await picture(visitor, "header-portuguese");
+  const isCut = await status.evaluate(
+    (line) => line.scrollWidth > line.clientWidth || line.scrollHeight > line.clientHeight,
+  );
+  expect(isCut).toBe(false);
   await visitor.context().close();
 });
 

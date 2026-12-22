@@ -126,6 +126,7 @@ describe("the transcript", () => {
     body: "Hello",
     filename: null,
     kind: "text" as const,
+    hasUpload: false,
     authorVisitorId: null,
     authorOperatorId: null,
     authorApiKeyId: null,
@@ -144,7 +145,7 @@ describe("the transcript", () => {
       [
         { ...line, authorVisitorId: "v", body: "Hi" },
         { ...line, authorOperatorId: "op", body: "Use **Export**." },
-        { ...line, authorApiKeyId: "key", kind: "image", body: null },
+        { ...line, authorApiKeyId: "key", kind: "image", body: null, hasUpload: true },
       ],
       authors,
       links,
@@ -166,7 +167,16 @@ describe("the transcript", () => {
   test("shows a file by its name, linked to the chat", () => {
     const letter = transcriptLetter(
       acme,
-      [{ ...line, authorVisitorId: "v", kind: "file", body: null, filename: "notes.txt" }],
+      [
+        {
+          ...line,
+          authorVisitorId: "v",
+          kind: "file",
+          body: null,
+          filename: "notes.txt",
+          hasUpload: true,
+        },
+      ],
       new Map(),
       links,
       english,
@@ -296,6 +306,7 @@ describe("in the visitor's language", () => {
           body: "Bonjour",
           filename: null,
           kind: "text",
+          hasUpload: false,
           authorVisitorId: "v",
           authorOperatorId: null,
           authorApiKeyId: null,
@@ -306,6 +317,7 @@ describe("in the visitor's language", () => {
           body: null,
           filename: "notes.txt",
           kind: "file",
+          hasUpload: true,
           authorVisitorId: null,
           authorOperatorId: null,
           authorApiKeyId: null,

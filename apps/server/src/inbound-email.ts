@@ -92,9 +92,11 @@ const DELIVERY_HEADERS = new Set([
   "received",
 ]);
 
-// The subjects of out-of-office answers in common mail apps, in a few languages.
+// The subjects of out-of-office answers in common mail apps, in a few languages. Mail apps put a
+// separator and the old subject after these words, or nothing. Any other word after them is a
+// person's, such as "Absence de réponse à ma demande", and a lost email is worse than an extra one.
 const OUT_OF_OFFICE =
-  /^\s*(auto(matic)?[ -]?(reply|response)|out of (the )?office|réponse automatique|absen(t|ce)\b|respuesta automática|fuera de la oficina|automatische antwort|abwesenheit|resposta automática|fora do escritório|ausência)/i;
+  /^\s*(auto(matic)?[ -]?(reply|response)|out of (the )?office( auto-?reply)?|réponse automatique|absent|absence( du bureau)?|respuesta automática|fuera de la oficina|automatische antwort|abwesenheit(snotiz|smeldung|sbenachrichtigung|sassistent)?|resposta automática|fora do escritório|ausência( temporária)?)\s*([:–—-]|$)/i;
 
 /** Makes the secret part of an address that takes email. */
 export const newAddressToken = (): string =>
@@ -134,7 +136,7 @@ const unquoted = (line: string) => line.replace(/^[>\s]+/, "").trimEnd();
 // Outlook's header lines above a copy, in each language the widget speaks, and the rule of
 // underscores or dashes above them. Any other "Name: value" line is the visitor's text.
 const HEADER_LINE =
-  /^(from|sent|date|to|cc|subject|de|envoyé|à|objet|enviado|para|asunto|von|gesendet|datum|an|betreff|enviada em|data|assunto)\s?: /iu;
+  /^(from|sent|date|to|cc|subject|de|envoyé|à|objet|para|asunto|von|gesendet|datum|an|betreff|enviad[oa]|enviad[oa] em|data|assunto)\s?: /iu;
 const FROM_LINE = /^(from|de|von)\s?: /i;
 const UNDERSCORE_RULE = /^_{5,}$/;
 /** Whether the line is Outlook's rule. It has no pattern for the dashes, so a long line stays cheap. */
@@ -143,12 +145,14 @@ const isRuleLine = (line: string) =>
   (line.length >= 6 && line.startsWith("---") && line.endsWith("---"));
 // A line such as "On Monday, Acme wrote:", which may wrap onto a second line.
 const WROTE_LINE = /\b(wrote|a écrit|escribió|escreveu)\s?:$/iu;
-const WROTE_START = /^(on|le|el|am|em)\b/i;
-// German puts the verb before the name: "Am 13. Nov. 2026 schrieb Acme <support@acme.example>:".
-const isWroteLine = (line: string) =>
-  WROTE_LINE.test(line) || (line.endsWith(":") && / schrieb /i.test(line));
-// How many lines a wrapped "wrote:" line may take.
+const WROTE_START = /^(on|le|el|em|no dia|a(?=\s+\d))\b/i;
+// German puts the verb before the name, or the date last: "Am 13. Nov. 2026 schrieb Acme:", "Am
+// 13.11.2026 hat Acme geschrieben:" and "Acme schrieb am 13.11.2026:". The date tells them from the
+// visitor's own words.
+const GERMAN_WROTE = /^am\s.*\d.*\s(schrieb\s.+|hat\s.+\sgeschrieben)\s?:$|\sschrieb am\s.*\d.*:$/i;
+// How many lines a wrapped "wrote:" line may take, and how long it may be, so a long line stays cheap.
 const WROTE_LINES_MAX = 3;
+const WROTE_LENGTH_MAX = 500;
 
 /**
  * Where the lines that name the quote start, just above it: a "wrote:" line, or Outlook's headers
@@ -156,14 +160,17 @@ const WROTE_LINES_MAX = 3;
  * mail often has no blank line between the visitor's text and these lines, so only they go.
  */
 function attributionStart(lines: string[], end: number): number | null {
-  if (isWroteLine(lines[end - 1] ?? "")) {
-    // A wrapped "wrote:" line has no blank line in it, so the visitor's text starts above one.
-    for (let at = end - 1; at >= Math.max(0, end - WROTE_LINES_MAX); at -= 1) {
-      if (lines[at]?.trim() === "") break;
-      if (WROTE_START.test(lines[at] ?? "")) return at;
-    }
-    return end - 1;
+  const isWrote = WROTE_LINE.test(lines[end - 1] ?? "");
+  // A wrapped "wrote:" line has no blank line in it, so the visitor's text starts above one.
+  for (let at = end - 1; at >= Math.max(0, end - WROTE_LINES_MAX); at -= 1) {
+    const line = lines[at] ?? "";
+    if (line.trim() === "") break;
+    // A line above is part of it only with a date, so "On Tuesday, please." stays.
+    if (isWrote && WROTE_START.test(line) && (at === end - 1 || /\d/.test(line))) return at;
+    const joined = lines.slice(at, end).join(" ");
+    if (joined.length <= WROTE_LENGTH_MAX && GERMAN_WROTE.test(joined)) return at;
   }
+  if (isWrote) return end - 1;
   let from = end - 1;
   while (from >= 0 && HEADER_LINE.test(lines[from] ?? "") && !FROM_LINE.test(lines[from] ?? "")) {
     from -= 1;

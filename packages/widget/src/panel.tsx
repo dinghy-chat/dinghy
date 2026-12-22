@@ -46,9 +46,9 @@ export const CSS = `
 .head{display:flex;align-items:center;gap:8px;padding:12px 12px 12px 16px;background:var(--primary);color:var(--d-primary-text,#fff)}
 .scene{flex:1;min-width:0;display:flex;align-items:center;gap:10px}
 .scene>div{min-width:0}
-.scene b,.scene small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.scene b{font-size:15px;font-weight:650;line-height:20px}
-.scene small{font-size:12.5px;line-height:17px;opacity:.8}
+.scene b,.scene small{display:block;overflow:hidden}
+.scene b{white-space:nowrap;text-overflow:ellipsis;font-size:15px;font-weight:650;line-height:20px}
+.scene small{max-height:34px;font-size:12.5px;line-height:17px;opacity:.8}
 .scene small::before{content:"";display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:currentColor;opacity:.55;vertical-align:1px}
 .on small::before{background:#2fd08a;opacity:1}
 .scene small+small::before{content:none}
@@ -393,7 +393,7 @@ export function ChatHead({
         {logoUrl !== null && <img class="logo" src={logoUrl} alt="" />}
         <div>
           <b>{say("title")}</b>
-          {/* An owner's own away text can be long, so the whole of it is in the title. */}
+          {/* Two lines show. An owner's own away text can be longer, so the whole of it is in the title. */}
           <small role="status" title={status}>
             {status}
           </small>

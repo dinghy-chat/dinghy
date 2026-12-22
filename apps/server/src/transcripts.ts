@@ -223,6 +223,7 @@ export async function transcriptPlan(
       body: message.body,
       filename: filename(),
       kind: message.kind,
+      hasUpload: sql<boolean>`${message.metadata} ?| array['image', 'file']`,
       authorVisitorId: message.authorVisitorId,
       authorOperatorId: message.authorOperatorId,
       authorApiKeyId: message.authorApiKeyId,
@@ -275,6 +276,8 @@ interface TranscriptLine {
   /** Null for any message but a file, and once the file was removed. */
   filename: string | null;
   kind: (typeof message.$inferSelect)["kind"];
+  /** Whether the chat still has the image or file. False for any other message. */
+  hasUpload: boolean;
   authorVisitorId: string | null;
   authorOperatorId: string | null;
   authorApiKeyId: string | null;
@@ -288,9 +291,13 @@ interface TranscriptLine {
  */
 const standIn = (line: TranscriptLine, words: VisitorWords) =>
   line.kind === "image"
-    ? words.transcriptImage
+    ? line.hasUpload
+      ? words.transcriptImage
+      : words.imageGone
     : line.kind === "file"
-      ? words.transcriptFile(line.filename)
+      ? line.hasUpload && line.filename !== null
+        ? words.transcriptFile(line.filename)
+        : words.fileGone
       : null;
 
 /** What a transcript's lines need to name their authors and link to the chat. */

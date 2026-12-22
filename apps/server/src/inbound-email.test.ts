@@ -457,11 +457,29 @@ describe("a reply", () => {
       { subject: "Out of Office: Re: Acme replied to your message" },
       { subject: "Automatic reply: Acme replied to your message" },
       { subject: "Réponse automatique : Acme a répondu à votre message" },
+      { subject: "Out of Office AutoReply: Acme replied to your message" },
+      { subject: "Automatische Antwort: Acme hat auf Ihre Nachricht geantwortet" },
+      { subject: "Abwesenheitsnotiz" },
+      { subject: "Resposta automática: Acme respondeu à sua mensagem" },
+      { subject: "Ausência temporária: Acme respondeu à sua mensagem" },
     ]) {
       expect((await post(mime({ to, text: "I am away", ...mail }))).status).toBe(200);
     }
     expect(await messagesOf(chat.conversationId)).toEqual([]);
     await post(mime({ to, text: "A person", headers: { "Auto-Submitted": "no" } }));
+    expect(await messagesOf(chat.conversationId)).toHaveLength(1);
+  });
+
+  test.each([
+    "Automatic reply does not work",
+    "Absence de réponse à ma demande",
+    "Respuesta automática no funciona",
+    "Automatische Antworten deaktivieren",
+    "Ausência de reembolso",
+  ])("from a person who writes %j stays", async (subject) => {
+    const chat = await newChat();
+    const to = await addressFor(a, chat);
+    await post(mime({ to, text: "Please help", subject }));
     expect(await messagesOf(chat.conversationId)).toHaveLength(1);
   });
 
@@ -1020,7 +1038,7 @@ describe("the text", () => {
     ["fr", "Le lun. 13 nov., Acme a écrit :", "> Écrivez votre réponse au-dessus de cette ligne"],
     ["es", "El lun, 13 nov, Acme escribió:", "> Escribe tu respuesta encima de esta línea"],
     ["de", "Am Mo., 13. Nov. schrieb Acme:", "> Antworten Sie oberhalb dieser Zeile"],
-    ["pt", "Em seg., 13 de nov., Acme escreveu:", "> Escreva sua resposta acima desta linha"],
+    ["pt", "Em seg., 13 de nov., Acme escreveu:", "> Escreva a sua resposta acima desta linha"],
   ])("is cut at the marker line in %s, with the line that names the quote", (_, said, marker) => {
     expect(replyText(`Merci\n\n${said}\n${marker}\n> Hi,\n> More`)).toBe("Merci");
   });
@@ -1059,6 +1077,28 @@ describe("the text", () => {
       "> Hi,",
     ].join("\n");
     expect(replyText(text)).toBe("Thanks!");
+  });
+
+  test.each([
+    "Am Fr., 13. Nov. 2026 um 08:15 Uhr schrieb Acme Support\n<support@acme.example>:",
+    "Am 13.11.2026 um 01:00 hat Acme geschrieben:",
+    "Acme schrieb am 13.11.2026 10:00:",
+    "No dia 13/11/2026, às 12:34, Acme\n<support@acme.example> escreveu:",
+    "A 13/11/2026, às 12:34, Acme\n<support@acme.example> escreveu:",
+  ])("is cut at the German or Portuguese attribution %j", (said) => {
+    expect(replyText(`Sim\n\n${said}\n> Write your reply above this line`)).toBe("Sim");
+  });
+
+  test.each([
+    ["Em janeiro, por favor.", "Acme escreveu:"],
+    ["On Tuesday, please.", "Acme wrote:"],
+  ])("keeps %j right above a quote's name that has no date", (said, name) => {
+    expect(replyText(`${said}\n${name}\n> Write your reply above this line`)).toBe(said);
+  });
+
+  test("keeps the visitor's own sentence with schrieb in it", () => {
+    const said = "Der Support schrieb mir:";
+    expect(replyText(`${said}\n\n> Antworten Sie oberhalb dieser Zeile`)).toBe(said);
   });
 
   test("keeps the visitor's lines right above a quote's name, with no blank line between", () => {
@@ -1102,11 +1142,13 @@ describe("the text", () => {
   test.each([
     "Von: Acme\nGesendet: Montag\nAn: Ada\nBetreff: Re",
     "De: Acme\nEnviada em: segunda\nPara: Ada\nAssunto: Re",
+    "De: Acme\nEnviado em: segunda\nPara: Ada\nAssunto: Re",
+    "De: Acme\nEnviada: segunda\nPara: Ada\nAssunto: Re",
   ])("is cut at German and Portuguese Outlook headers", (headers) => {
     expect(replyText(`Danke\n\n${headers}\n\nWrite your reply above this line`)).toBe("Danke");
   });
 
-  test.each(["-", "_", " ", ">", "From: "])(
+  test.each(["-", "_", " ", ">", "From: ", "am 1 schrieb "])(
     "reads a very long line of %j above the headers in no time",
     (repeated) => {
       const line = `${repeated.repeat(300_000)}x`;
