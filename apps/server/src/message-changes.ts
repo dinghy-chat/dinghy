@@ -1,7 +1,7 @@
 // What happens to a message after it is sent: an operator edits or deletes it, and the emails that
 // carried it decide whether it may still change and what its receipt says.
 
-import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { firstBareLink } from "../../../packages/widget/src/markdown.ts";
 import type { Rating } from "../../../packages/widget/src/shared.ts";
 import {
@@ -148,7 +148,8 @@ export async function replyReceipts(
 
 /**
  * The event of an edit or a delete, as a new message's, so the webhook fan-out reads it alike. An
- * edit that mentions new members alerts them.
+ * edit that mentions new members alerts them. A rating passes no webhook, as its close has no
+ * message event either.
  */
 async function recordMessageChange(
   tx: Transaction,
@@ -157,6 +158,7 @@ async function recordMessageChange(
   kind: "message.updated" | "message.deleted",
   row: { id: string; conversationId: string; authorVisitorId: string | null },
   newlyMentioned: string[],
+  needsWebhook: SQL<boolean> | false = wantsWebhook(workspaceId),
 ): Promise<void> {
   await tx.insert(event).values({
     workspaceId,
@@ -169,7 +171,7 @@ async function recordMessageChange(
       ...(newlyMentioned.length > 0 && { mentions: newlyMentioned }),
     } satisfies MessagePayload,
     needsAlert: newlyMentioned.length > 0,
-    needsWebhook: wantsWebhook(workspaceId),
+    needsWebhook,
   });
 }
 
@@ -229,7 +231,7 @@ export async function rateConversation(
       authorVisitorId: message.authorVisitorId,
     });
   if (line === undefined) return false;
-  await recordMessageChange(tx, workspaceId, seq, "message.updated", line, []);
+  await recordMessageChange(tx, workspaceId, seq, "message.updated", line, [], false);
   return true;
 }
 

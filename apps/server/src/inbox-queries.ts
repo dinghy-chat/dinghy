@@ -346,11 +346,12 @@ const waitsForReply = (
   select m.author_visitor_id is not null from ${message} as m
   where ${chatMessageOf("m", row)} order by m.seq desc limit 1)`;
 
-/** Whether the visitor still waits for a reply in this conversation. */
+/** Whether the visitor still waits in this conversation, and this message started the wait. */
 export async function isWaiting(
   tx: Transaction,
   workspaceId: string,
   conversationId: string,
+  messageId: string,
 ): Promise<boolean> {
   const [row] = await tx
     .select({ id: conversation.id })
@@ -360,6 +361,7 @@ export async function isWaiting(
         eq(conversation.workspaceId, workspaceId),
         eq(conversation.id, conversationId),
         waitsForReply(conversation),
+        sql`(${unanswered(conversation, sql`v.id`)}) = ${messageId}`,
       ),
     );
   return row !== undefined;
@@ -370,12 +372,18 @@ const WAIT_ALERT_DAYS = 7;
 
 /**
  * The visitors who have waited this many minutes for a reply, since `since`, and whom no alert
- * told of yet, the longest wait first. Each has the message that started the wait.
+ * told of yet, the longest wait first. Each has the message that started the wait. With `assignees`,
+ * only the conversations of these members and of nobody.
  */
 export async function longWaits(
   tx: Transaction,
   workspaceId: string,
-  { minutes, since, limit }: { minutes: number; since: SQL; limit: number },
+  {
+    minutes,
+    since,
+    assignees,
+    limit,
+  }: { minutes: number; since: SQL; assignees: string[] | undefined; limit: number },
 ) {
   const waits = await tx.execute<{
     conversationId: string;
@@ -390,6 +398,7 @@ export async function longWaits(
     cross join lateral (${unanswered(sql`c`, sql`v.id, v.seq, v.created_at`)}) as started
     where c.workspace_id = ${workspaceId} and ${waitsForReply(sql`c`)}
       and not p.is_test and p.blocked_at is null
+      ${assignees === undefined ? sql`` : sql`and (c.assignee_operator_id is null or c.assignee_operator_id in ${assignees})`}
       and started.created_at <= now() - make_interval(mins => ${minutes})
       and started.created_at > greatest(${since}, now() - make_interval(days => ${WAIT_ALERT_DAYS}))
       and not exists (

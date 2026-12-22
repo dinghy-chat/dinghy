@@ -19,7 +19,7 @@ import {
 import { errorAnswer, failure, NOT_FOUND } from "./errors.ts";
 import { decodeEntities } from "./html-entities.ts";
 import { emailIdentity, sha256Hex } from "./identity.ts";
-import { VisitorName } from "./inputs.ts";
+import { VisitorEmail, VisitorName } from "./inputs.ts";
 import type { Limits } from "./limits.ts";
 import { type Signals, wakeConversation } from "./live.ts";
 import { closedFailure } from "./member.ts";
@@ -530,7 +530,7 @@ async function receive(options: IntakeOptions, body: Buffer): Promise<Received> 
   const address = email.from?.address?.toLowerCase();
   const isConfirmation = address === FORWARDING_CONFIRMATION;
   // An email with no sender is malformed or junk, and a message must not pass as the visitor's.
-  if (address === undefined || (isAutoReply(email) && !isConfirmation)) return { status: 200 };
+  if (!address || (isAutoReply(email) && !isConfirmation)) return { status: 200 };
   if (target === null) return { status: 404, body: NOT_FOUND };
   const { workspaceId, token } = target;
   const reply = await withWorkspace(db, workspaceId, (tx) => findAddress(tx, workspaceId, token));
@@ -540,6 +540,8 @@ async function receive(options: IntakeOptions, body: Buffer): Promise<Received> 
   }
   // An alert that goes to the team's own mailbox comes back here, and would make a chat of itself.
   if (address === options.ownAddress) return { status: 200 };
+  // Nobody could answer an address that is not one, and people who share it would share a chat.
+  if (!VisitorEmail.safeParse(address).success) return { status: 200 };
   return receiveNew(options, workspaceId, { address, name: email.from?.name ?? "" }, email, body);
 }
 

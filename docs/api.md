@@ -246,7 +246,7 @@ With a session, any member adds one with `POST .../saved-replies` and `{ "shortc
 
 ### Help articles
 
-Help articles are the team's answers that visitors search and read in the widget. `GET /v1/operator/workspaces/{workspaceId}/articles` lists them by title, each with `id`, `title`, `isPublished` and `updatedAt`, and `GET .../articles/{articleId}` adds `body` in Markdown. `?q=`, up to 200 characters, answers at most 10 that hold at least one of its words, the best match first. Any member reads them all. An API key gets the published ones only, and a draft answers it 404. MCP has `search_help_articles` and `get_help_article`.
+Help articles are the team's answers that visitors search and read in the widget. `GET /v1/operator/workspaces/{workspaceId}/articles` lists them by title, each with `id`, `title`, `publishedAt`, null for a draft, and `updatedAt`, and `GET .../articles/{articleId}` adds `body` in Markdown. `?q=`, up to 200 characters, answers at most 10 that hold at least one of its words, the best match first. Any member reads them all. An API key gets the published ones only, and a draft answers it 404. MCP has `search_help_articles` and `get_help_article`.
 
 With a session, owners and admins add one with `POST .../articles` and `{ "title", "body", "isPublished" }`, change one with `PATCH .../articles/{articleId}` and any of these, and delete one with `DELETE`. A title is 1 to 120 characters and a body 1 to 20,000. A workspace keeps up to 200, and the next answers 409 `article_limit`. API keys cannot change them.
 

@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { Redis } from "iovalkey";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { WEEKDAYS } from "../../../packages/widget/src/shared.ts";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { signedInOperator } from "../test/operators.ts";
@@ -22,9 +23,9 @@ import {
   workspaceMember,
 } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
-import { setConversationStatus } from "./messages.ts";
+import { appendMessage, setConversationStatus } from "./messages.ts";
 import { MINUTE_MS } from "./time.ts";
-import { alertLongWaits } from "./wait-alerts.ts";
+import { alertLongWaits, WAITS_PER_PASS } from "./wait-alerts.ts";
 import { createWorkspace } from "./workspaces.ts";
 
 const logger = pino({ level: "silent" });
@@ -222,6 +223,15 @@ describe("the wait alert", () => {
     return { ...made, person: async () => withEmail(await made.person()) };
   }
 
+  const planOf = (row: typeof alertDelivery.$inferSelect | undefined) => {
+    if (row === undefined) throw new Error("There is no alert");
+    return planDelivery(
+      workerDb,
+      { ...row, eventSeq: String(row.eventSeq) },
+      { publicUrl: PUBLIC_URL, secret: AUTH_SECRET, uploadsOrigin: PUBLIC_URL },
+    );
+  };
+
   test("goes once to each member who wants it, for a wait past the limit only", async () => {
     const { space, boss, person } = await teamWithAlert();
     const quiet = await person();
@@ -240,18 +250,7 @@ describe("the wait alert", () => {
     const { space, base, boss } = await teamWithAlert();
     const chat = await waiting(space.publicKey, 12);
     const [row] = await alerted(space.id);
-    if (row === undefined) throw new Error("There is no alert");
-    const plan = () =>
-      planDelivery(
-        workerDb,
-        { ...row, eventSeq: String(row.eventSeq) },
-        {
-          publicUrl: PUBLIC_URL,
-          secret: AUTH_SECRET,
-          uploadsOrigin: PUBLIC_URL,
-        },
-      );
-    expect(await plan()).toMatchObject({
+    expect(await planOf(row)).toMatchObject({
       channel: "email",
       subject: "A visitor has waited 12 minutes for a reply in Acme",
       text: expect.stringContaining("Is anyone there?"),
@@ -263,7 +262,75 @@ describe("the wait alert", () => {
       `${base}/conversations/${chat.conversationId}/messages`,
       { clientId: randomUUID(), body: "Here I am." },
     );
-    expect(await plan()).toBeNull();
+    expect(await planOf(row)).toBeNull();
+  });
+
+  test("is dropped when the visitor waits for the answer to a newer question", async () => {
+    const { space, base, boss } = await teamWithAlert();
+    const chat = await waiting(space.publicKey, 12);
+    const [row] = await alerted(space.id);
+    const path = `${base}/conversations/${chat.conversationId}/messages`;
+    await asOperator(app, boss.cookie, "POST", path, { clientId: randomUUID(), body: "Yes." });
+    await visitorSays(app, space.publicKey, chat.token, "And one more thing?");
+    expect(await planOf(row)).toBeNull();
+  });
+
+  test("waits for the team to open when it is sent after hours, and stops once it is off", async () => {
+    const { space, base, boss, save } = await teamWithAlert();
+    await waiting(space.publicKey, 12);
+    const [row] = await alerted(space.id);
+    const tomorrow = new Date(Date.now() + 24 * 60 * MINUTE_MS);
+    const open = WEEKDAYS[(tomorrow.getUTCDay() + 6) % 7];
+    const week = Object.fromEntries(
+      WEEKDAYS.map((day) => [day, day === open ? [["09:00", "17:00"]] : []]),
+    );
+    const hours = { enabled: true, timeZone: "UTC", week };
+    const saved = await asOperator(app, boss.cookie, "PUT", `${base}/business-hours`, hours);
+    expect(saved.status).toBe(200);
+    // The whole wait starts again at 9:00.
+    const until = new Date(`${tomorrow.toISOString().slice(0, 10)}T09:10:00Z`);
+    expect(await planOf(row)).toEqual({ channel: "later", until });
+    await save({ waitAlertMinutes: null });
+    expect(await planOf(row)).toBeNull();
+  });
+
+  test("still reaches a member behind many waits that alert nobody", async () => {
+    const { space, boss, person } = await teamWithAlert();
+    const mate = await person();
+    await owner
+      .update(workspaceMember)
+      .set({ alertScope: "mine" })
+      .where(eq(workspaceMember.operatorId, boss.id));
+    await owner
+      .update(workspaceMember)
+      .set({ alertEmail: false })
+      .where(eq(workspaceMember.operatorId, mate.id));
+    // One more than a pass takes, all of them the teammate's.
+    await withWorkspace(db, space.id, async (tx) => {
+      const people = Array.from({ length: WAITS_PER_PASS + 1 }, () => ({
+        workspaceId: space.id,
+        tokenHash: randomUUID(),
+      }));
+      for (const { visitorId } of await tx
+        .insert(visitor)
+        .values(people)
+        .returning({ visitorId: visitor.id })) {
+        const sent = { clientId: randomUUID(), body: "Is anyone there?" };
+        await appendMessage(tx, space.id, { kind: "visitor", visitorId }, sent);
+      }
+    });
+    await owner
+      .update(message)
+      .set({ createdAt: new Date(Date.now() - 60 * MINUTE_MS) })
+      .where(eq(message.workspaceId, space.id));
+    await owner
+      .update(conversation)
+      .set({ assigneeOperatorId: mate.id })
+      .where(eq(conversation.workspaceId, space.id));
+    const free = await waiting(space.publicKey, 60);
+    expect(await alerted(space.id)).toMatchObject([
+      { operatorId: boss.id, conversationId: free.conversationId },
+    ]);
   });
 
   test("leaves out closed chats, blocked visitors and waits from before it was on", async () => {

@@ -49,6 +49,12 @@ describe("the header's faces", () => {
   });
 });
 
+test("an answer from before ratings does not ask for one", () => {
+  const { rating: _rating, ...old } = saved({});
+  expect(withDefaults(old).rating).toBe(false);
+  expect(withDefaults(saved({ rating: true })).rating).toBe(true);
+});
+
 test("an answer from before the header settings still shows a header", () => {
   const { headerFaces: _mode, headerFaceCount: _count, faces: _faces, ...old } = saved({});
   expect(ids(headerFaces(withDefaults(old), []))).toEqual(["sam", "maya"]);

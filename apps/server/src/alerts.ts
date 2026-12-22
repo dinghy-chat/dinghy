@@ -1,5 +1,6 @@
 import {
   and,
+  asc,
   desc,
   eq,
   exists,
@@ -12,10 +13,13 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
+import { hoursState } from "../../../packages/widget/src/hours.ts";
 import { escapeHtml, markdownHtml } from "../../../packages/widget/src/markdown.ts";
 import { DEFAULT_REPLY_EMAIL_DELAY_MINUTES } from "../../../packages/widget/src/shared.ts";
 import { type ClaimedDelivery, recordCoverage } from "./alert-queue.ts";
+import { readAutomations } from "./automations.ts";
 import type { HandledPayload } from "./bots.ts";
+import { readBusinessHours } from "./business-hours.ts";
 import { chatLinkUrl, createChatLink, pruneChatLinks } from "./chat-link.ts";
 import {
   type AlertScope,
@@ -64,7 +68,7 @@ import { imageUrls } from "./public-images.ts";
 import type { AlertSaid, AlertVisitor, Push, PushPayload } from "./push.ts";
 import { pruneSiteHours } from "./site-hours.ts";
 import type { TelegramBot } from "./telegram-bot.ts";
-import { MINUTE_MS } from "./time.ts";
+import { MINUTE_MS, RETENTION_MS } from "./time.ts";
 import { requestedTranscriptRows, transcriptPlan, transcriptRows } from "./transcripts.ts";
 import {
   ADDRESS_EMAILS_PER_DAY,
@@ -89,6 +93,8 @@ const OPERATOR_EMAIL_GAP_MS = 15 * MINUTE_MS;
 // The gap between reply emails, because anyone can type someone else's address into the widget.
 const REPLY_EMAIL_GAP_MS = 15 * MINUTE_MS;
 const REPLIES_IN_EMAIL = 5;
+// For someone who has only email. A team writes fewer before the email goes out.
+const REPLIES_IN_ONLY_EMAIL = 100;
 // A reply email due while a transcript waits looks again this long after the transcript is due.
 const AFTER_TRANSCRIPT_MS = 30_000;
 const PUSH_BODY_CHARACTERS = 200;
@@ -814,8 +820,20 @@ export function planDelivery(
     }
     const said = messageSaid(written);
     if (row.channel === "wait_push" || row.channel === "wait_email") {
-      // Someone replied, closed or snoozed it while the alert waited.
-      if (!(await isWaiting(tx, workspaceId, conversationId))) return null;
+      // Someone replied, closed or snoozed it while the alert waited, or turned the alert off.
+      if (!(await isWaiting(tx, workspaceId, conversationId, row.messageId))) return null;
+      const { waitAlertMinutes } = await readAutomations(tx, workspaceId);
+      if (waitAlertMinutes === null) return null;
+      // A retry can come after the team closed. The wait then starts again when it opens.
+      const hours = await readBusinessHours(tx, workspaceId);
+      if (hours?.enabled) {
+        const state = hoursState(hours, Date.now());
+        if (!state.open) {
+          if (state.reopensAt === null) return null;
+          const until = new Date(state.reopensAt.getTime() + waitAlertMinutes * MINUTE_MS);
+          return { channel: "later", until };
+        }
+      }
       const waited = waitedFor(Date.now() - written.createdAt.getTime());
       return operatorPlan(tx, row, from, { ...said, kind: "waiting", waited }, threadUrl);
     }
@@ -847,12 +865,16 @@ async function waitingTranscript(
   return found === undefined ? null : new Date(found.due);
 }
 
-/** A sent transcript of the message's conversation carried this message. */
-const carriedByTranscript = (workspaceId: string, visitorId: string) =>
+/**
+ * A sent transcript of the message's conversation carried this message. For someone who has only
+ * email, a sent reply email counts too, because they never open the chat that marks a reply read.
+ */
+const carriedByEmail = (workspaceId: string, visitorId: string, isOnlyByEmail: boolean) =>
   sql`(select 1 from ${alertDelivery} as carried
        where carried.workspace_id = ${workspaceId} and carried.visitor_id = ${visitorId}
-         and carried.channel = 'transcript' and carried.outcome = 'sent'
-         and carried.conversation_id = ${message.conversationId}
+         and carried.outcome = 'sent'
+         and (carried.channel = 'transcript' and carried.conversation_id = ${message.conversationId}
+           ${isOnlyByEmail ? sql`or carried.channel = 'email'` : sql``})
          and ${message.seq} between carried.covered_from_seq and carried.covered_to_seq)`;
 
 /**
@@ -918,12 +940,16 @@ async function replyEmailPlan(
           message.seq,
           sql`greatest(${target.lastReadSeq}::bigint, ${conversation.visitorReadSeq})`,
         ),
-        notExists(carriedByTranscript(workspaceId, visitorId)),
+        notExists(carriedByEmail(workspaceId, visitorId, target.isEmailOnly)),
+        // The rows that say what was carried are pruned after this time.
+        target.isEmailOnly ? gt(message.createdAt, new Date(Date.now() - RETENTION_MS)) : undefined,
         mayGoByEmail(),
       ),
     )
-    .orderBy(desc(message.seq))
-    .limit(REPLIES_IN_EMAIL)
+    // The chat shows what does not fit. Someone who has only email gets the oldest first, so any
+    // that do not fit go in the next one.
+    .orderBy(target.isEmailOnly ? asc(message.seq) : desc(message.seq))
+    .limit(target.isEmailOnly ? REPLIES_IN_ONLY_EMAIL : REPLIES_IN_EMAIL)
     .for("key share", { of: message });
   // The visitor came back and read everything, or a transcript carried it.
   if (replies.length === 0) return null;
@@ -933,7 +959,7 @@ async function replyEmailPlan(
   const lastReplyEmail = sent.find((one) => one.channel === "email");
   const earliest = (lastReplyEmail?.finishedAt.getTime() ?? 0) + REPLY_EMAIL_GAP_MS;
   if (earliest > Date.now()) return { channel: "later", until: new Date(earliest) };
-  replies.reverse();
+  if (!target.isEmailOnly) replies.reverse();
   const stopUrl = emailStopUrl(publicUrl, secret, workspaceId, target.email);
   // The email can carry replies from several of the visitor's conversations, and its one link and
   // one reply address both go to the conversation of the newest.

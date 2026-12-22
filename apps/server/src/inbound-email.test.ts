@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { Redis } from "iovalkey";
 import { pino } from "pino";
 import sharp from "sharp";
@@ -732,12 +732,8 @@ describe("an email to the workspace's own address", () => {
     expect(await visitorsOf(space)).toHaveLength(2);
   });
 
-  test("the team's reply goes out by email even when the workspace emails no visitor", async () => {
-    const { space, to } = await inbox();
-    await owner
-      .update(workspace)
-      .set({ replyEmailDelayMinutes: 0 })
-      .where(eq(workspace.id, space.id));
+  /** The person's chat, a member who answers in it, and the emails the answers make. */
+  async function answered(space: NewWorkspace, to: string) {
     await post(forwarded(to));
     const [chat] = await chatsOf(space);
     const [person] = await owner
@@ -748,37 +744,85 @@ describe("an email to the workspace's own address", () => {
     await owner
       .insert(workspaceMember)
       .values({ workspaceId: space.id, operatorId, role: "owner" });
-    const inWidget = await newChat(space);
-    for (const conversationId of [chat?.id ?? "", inWidget.conversationId]) {
-      await withWorkspace(db, space.id, (tx) =>
+    const say = (body: string, conversationId = chat?.id ?? "") =>
+      withWorkspace(db, space.id, (tx) =>
         appendMessage(
           tx,
           space.id,
           { kind: "operator", operatorId, conversationId },
-          { clientId: randomUUID(), body: "Try again now." },
+          { clientId: randomUUID(), body },
         ),
       );
-    }
-    while (await fanOutAlerts(workerDb, { push: false, telegram: false, email: true }));
-    const rows = await owner
-      .select()
-      .from(alertDelivery)
-      .where(and(eq(alertDelivery.workspaceId, space.id), isNotNull(alertDelivery.visitorId)));
-    // Only the person who has no widget. The other visitor has the chat.
-    expect(rows.map((row) => row.conversationId)).toEqual([chat?.id]);
-    const [row] = rows;
-    if (row === undefined) throw new Error("There is no email");
-    const plan = await planDelivery(
-      workerDb,
-      { ...row, eventSeq: String(row.eventSeq) },
-      {
+    /** The reply emails that wait, each with the email it would send now. */
+    const emails = async () => {
+      while (await fanOutAlerts(workerDb, { push: false, telegram: false, email: true }));
+      const rows = await owner
+        .select()
+        .from(alertDelivery)
+        .where(
+          and(
+            eq(alertDelivery.workspaceId, space.id),
+            isNotNull(alertDelivery.visitorId),
+            isNull(alertDelivery.finishedAt),
+          ),
+        );
+      const options = {
         publicUrl: PUBLIC_URL,
         secret: AUTH_SECRET,
         uploadsOrigin: PUBLIC_URL,
         inboundDomain: DOMAIN,
-      },
-    );
-    expect(plan).toMatchObject({ channel: "email", to: VISITOR_EMAIL });
+      };
+      return Promise.all(
+        rows.map(async (row) => ({
+          row,
+          plan: await planDelivery(workerDb, { ...row, eventSeq: String(row.eventSeq) }, options),
+        })),
+      );
+    };
+    return { chat, say, emails };
+  }
+
+  test("the team's reply goes out by email even when the workspace emails no visitor", async () => {
+    const { space, to } = await inbox();
+    await owner
+      .update(workspace)
+      .set({ replyEmailDelayMinutes: 0 })
+      .where(eq(workspace.id, space.id));
+    const { chat, say, emails } = await answered(space, to);
+    await say("Try again now.");
+    await say("Try again now.", (await newChat(space)).conversationId);
+    // Only the person who has no widget. The other visitor has the chat.
+    expect(await emails()).toMatchObject([
+      { row: { conversationId: chat?.id }, plan: { channel: "email", to: VISITOR_EMAIL } },
+    ]);
+  });
+
+  test("the email holds every reply, and the next one only the replies after it", async () => {
+    const { space, to } = await inbox();
+    const { say, emails } = await answered(space, to);
+    for (let n = 1; n <= 7; n += 1) await say(`Step ${n} of the fix.`);
+    const [first] = await emails();
+    if (first?.plan?.channel !== "email") throw new Error("There is no email");
+    for (let n = 1; n <= 7; n += 1) expect(first.plan.text).toContain(`Step ${n} of the fix.`);
+    // It went out a while ago, so the gap between two emails is over.
+    await owner
+      .update(alertDelivery)
+      .set({ outcome: "sent", finishedAt: sql`now() - interval '1 hour'` })
+      .where(eq(alertDelivery.id, first.row.id));
+    await post(forwarded(to, { text: "It works, thanks." }));
+    await say("Glad to hear it.");
+    const [next] = await emails();
+    if (next?.plan?.channel !== "email") throw new Error("There is no second email");
+    expect(next.plan.text).toContain("Glad to hear it.");
+    expect(next.plan.text).not.toContain("of the fix.");
+  });
+
+  test("a sender with a name and no address starts nothing", async () => {
+    const { space, to } = await inbox();
+    for (const from of ["Ada", "Ada <ada>"]) {
+      expect((await post(forwarded(to, { from }))).status).toBe(200);
+    }
+    expect(await visitorsOf(space)).toEqual([]);
   });
 });
 

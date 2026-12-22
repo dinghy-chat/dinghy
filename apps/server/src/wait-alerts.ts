@@ -16,7 +16,7 @@ import { longWaits } from "./inbox-queries.ts";
 import { MINUTE_MS } from "./time.ts";
 
 /** One pass alerts about this many chats of a workspace, and the next one about the rest. */
-const WAITS_PER_PASS = 100;
+export const WAITS_PER_PASS = 100;
 
 /**
  * Whether the team had the whole wait to answer in. Hours that just opened start the wait again, so
@@ -37,12 +37,18 @@ async function alertWorkspace(
 ): Promise<number> {
   const { waitAlertMinutes: minutes } = await readAutomations(tx, workspaceId);
   if (minutes === null || !(await wasOpenFor(tx, workspaceId, minutes, now))) return 0;
+  const members = (await alertReach(tx, channels, workspaceId, undefined)).filter(
+    ({ push, email, scope, isPaused }) => (push || email) && !isPaused && scope !== "mentions",
+  );
+  if (members.length === 0) return 0;
+  // Waits that alert nobody stay out of the pass, or they would fill each one and hide the rest.
+  const assignees = members.some(({ scope }) => scope === "all")
+    ? undefined
+    : members.map(({ operatorId }) => operatorId);
   const since = sql`(select ${automation.waitAlertSince} from ${automation} where ${eq(automation.workspaceId, workspaceId)})`;
   const waits: AssignedBase[] = (
-    await longWaits(tx, workspaceId, { minutes, since, limit: WAITS_PER_PASS })
+    await longWaits(tx, workspaceId, { minutes, since, assignees, limit: WAITS_PER_PASS })
   ).map((wait) => ({ workspaceId, ...wait }));
-  if (waits.length === 0) return 0;
-  const members = await alertReach(tx, channels, workspaceId, undefined);
   const rows = waits.flatMap(({ assignee, ...base }) =>
     members
       .filter((member) => wantsAlert(member, assignee))
