@@ -23,6 +23,7 @@ import { chatLinkUrl, createChatLink } from "../src/chat-link.ts";
 import { ensureRoles } from "../src/db/roles.ts";
 import {
   apiKey,
+  article,
   businessHours,
   conversation,
   operator,
@@ -511,6 +512,12 @@ export async function startE2EServer(
         createChatLink(tx, workspace.id, latest.visitorId, latest.id),
       );
       return chatLinkUrl(apiOrigin, token);
+    },
+    async publishArticle(title: string, body: string) {
+      await owner
+        .insert(article)
+        .values({ workspaceId: workspace.id, title, body, publishedAt: new Date() });
+      forgetAppearances();
     },
     /** Changes the widget's saved settings, as an owner does in the Widget tab. */
     async setWidgetSettings(change: Partial<WidgetSettings>) {

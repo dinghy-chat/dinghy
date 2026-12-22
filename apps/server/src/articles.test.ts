@@ -144,6 +144,8 @@ describe("reading", () => {
       "Change your plan",
     ]);
     expect(await titles(widget("articles?q=%C3%A9tranger"))).toEqual(["Livraison à l'étranger"]);
+    // A plural finds the singular.
+    expect(await titles(widget("articles?q=plans"))).toEqual(["Change your plan"]);
     expect(await titles(widget("articles?q=password"))).toEqual([]);
     // Characters that mean something to a search query are only text here.
     expect(await titles(widget("articles?q=%26%20%7C%20%21%20%28"))).toEqual([]);

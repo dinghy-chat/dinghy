@@ -8,11 +8,12 @@ import { buildWidget } from "../build.ts";
 // seconds so the chat loads only then, and 750 to the chat, for the campaign's card. The chat's
 // check each minute while it holds no stream added 60, so a page left open counts every reply.
 // Matching a page campaign's URL part by part, so that no pattern can block a page, added 40 to the
-// loader. Resizing a large photo before its upload added 170 to the chat.
+// loader. Resizing a large photo before its upload added 170 to the chat. The help articles and the
+// question that rates a closed chat added 1200 to the chat, and their settings 10 to the loader.
 const LIMITS: Record<string, number> = {
-  "loader.js": 3230,
+  "loader.js": 3240,
   "page.js": 1000,
-  "widget.js": 30_700,
+  "widget.js": 31_000,
 };
 
 test("each language but English is a file of its own, and the chat holds no other", async () => {

@@ -1,6 +1,6 @@
 import { shrinkImage } from "./compose.ts";
 import type { Quote } from "./quote.ts";
-import type { Locale, OutboundButton, OutboundShow, PageContext } from "./shared.ts";
+import type { Locale, OutboundButton, OutboundShow, PageContext, Rating } from "./shared.ts";
 import { readStream, retryAfterMs } from "./stream.ts";
 
 /** The presence answer. */
@@ -57,7 +57,14 @@ export interface ChatMessage {
   outboundId: string | null;
   /** That outbound message's buttons. Empty otherwise. */
   buttons: OutboundButton[];
+  /** How the visitor rated the chat, on its `closed` line. */
+  rating: Rating | null;
   createdAt: string;
+}
+
+export interface ArticleTitle {
+  id: string;
+  title: string;
 }
 
 /** An outbound message that waits to show, outside any conversation. */
@@ -239,6 +246,22 @@ export function createClient(
         method: "POST",
         body: JSON.stringify({ clientId, body, page: page(), replyToMessageId, ...answer }),
       }),
+    /** Answers the question on the `closed` line. */
+    rate: (token: string, messageId: string, rating: Rating) =>
+      call<{ ok: true }>("ratings", token, {
+        method: "POST",
+        body: JSON.stringify({ messageId, rating }),
+      }),
+    /** The help articles, or with a search the best matches first. The token is as for presence. */
+    articles: async (token: string | null, search: string) =>
+      (
+        await call<{ articles: ArticleTitle[] }>(
+          search === "" ? "articles" : `articles?q=${encodeURIComponent(search)}`,
+          token,
+        )
+      ).articles,
+    article: (token: string | null, id: string) =>
+      call<ArticleTitle & { body: string }>(`articles/${id}`, token),
     waiting: async (token: string) =>
       (await call<{ outboundMessages: Waiting[] }>("outbound-messages", token)).outboundMessages,
     readOutbound: (token: string, id: string) =>

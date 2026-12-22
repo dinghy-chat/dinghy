@@ -183,6 +183,7 @@ function OpenPreview({
           replySeconds={SAMPLE_REPLY_SECONDS}
           saved={appearance}
           say={say}
+          onHelp={appearance.hasArticles ? ignore : undefined}
           onClose={ignore}
         />
         <div class="log">
@@ -193,6 +194,7 @@ function OpenPreview({
                 base={new URL("/widget/", location.href).href}
                 mascot={mascot}
                 greeting={say("empty")}
+                onHelp={appearance.hasArticles ? ignore : undefined}
               />
             )}
             {lines.map((line, index) => (

@@ -21,6 +21,7 @@ function message(overrides: Partial<ChatMessage> = {}): ChatMessage {
     deleted: false,
     outboundId: null,
     buttons: [],
+    rating: null,
     createdAt: "2026-12-19T15:00:00.000Z",
     ...overrides,
   };

@@ -159,9 +159,15 @@ const view = <Row extends { publishedAt: Date | null; updatedAt: Date }>(row: Ro
   updatedAt: row.updatedAt.toISOString(),
 });
 
-/** The words of a search, or all of them when each is short. Letters and digits only. */
+/**
+ * The words of a search, or all of them when each is short. Letters and digits only. A long word
+ * loses a final "s", so a plural also finds its singular, in each language the widget has but German.
+ */
 function searchWords(text: string): string[] {
-  const words = [...new Set(text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])];
+  const found = text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const words = [
+    ...new Set(found.map((word) => (word.length > WORD_MIN ? word.replace(/s$/, "") : word))),
+  ];
   const long = words.filter((word) => word.length >= WORD_MIN);
   return (long.length > 0 ? long : words).slice(0, SEARCH_WORDS_MAX);
 }
