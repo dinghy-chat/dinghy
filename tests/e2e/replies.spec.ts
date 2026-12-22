@@ -420,6 +420,8 @@ test("the saved reply editor keeps formatting, search and cancellation on a smal
     await dialog.locator(".dialog-fields").evaluate((el) => el.scrollWidth <= el.clientWidth),
   ).toBe(true);
   await dialog.getByRole("button", { name: "Add saved reply" }).click();
+  // The save clears the search as the dialog closes.
+  await expect(dialog).toHaveCount(0);
   const search = page.getByRole("searchbox", { name: "Search shortcuts and reply text" });
   await expect(search).toHaveAttribute("placeholder", "Search saved replies");
   await search.fill("unknown-shortcut");
