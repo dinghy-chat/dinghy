@@ -66,6 +66,15 @@ const en = {
   botTyping: "{name} is typing...",
   outboundCard: "A message from the team",
   outboundClose: "Close this message",
+  help: "Help articles",
+  helpSearch: "Search articles",
+  helpNone: "No article found.",
+  helpFailed: "Could not load. Try again.",
+  back: "Back",
+  rateAsk: "How was this conversation?",
+  rateGood: "Good",
+  rateBad: "Bad",
+  rated: "Thanks for your rating.",
 };
 
 export type Texts = typeof en;

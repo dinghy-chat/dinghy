@@ -33,6 +33,8 @@ export const LOCALE_TEXT: Record<Locale, TextId> = {
   en: "widgetLanguageEnglish",
   fr: "widgetLanguageFrench",
   es: "widgetLanguageSpanish",
+  de: "widgetLanguageGerman",
+  pt: "widgetLanguagePortuguese",
 };
 
 /** The message in a language: its translation there, or its own text. */

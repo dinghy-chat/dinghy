@@ -444,6 +444,42 @@ describe("the assignee filter", () => {
     });
   });
 
+  test("the longest wait comes first when asked, then the rest by newest activity, across pages", async () => {
+    const { ann, start, list, base } = await team();
+    const [first = "", second = "", third = "", fourth = ""] = [
+      await start("first", null),
+      await start("second", null),
+      await start("third", null),
+      await start("fourth", null),
+    ];
+    // Two no longer wait: the second got a reply before the first did, so the first is newer.
+    for (const answered of [second, first]) {
+      const sent = await write(
+        "POST",
+        `${base}/${answered}/messages`,
+        { clientId: crypto.randomUUID(), body: "Hello" },
+        ann.cookie,
+      );
+      expect(sent.status).toBe(201);
+    }
+    const ids = (page: Page) => page.conversations.map((row) => row.id);
+    expect(ids(await list("sort=wait"))).toEqual([third, fourth, first, second]);
+    // Each page goes on from the last row of the page before, waiting or not.
+    const walked: string[] = [];
+    let after = "";
+    for (let page = 0; page < 4; page += 1) {
+      const [row] = (await list(`sort=wait&limit=1${after}`)).conversations as {
+        id: string;
+        queueAt?: string;
+      }[];
+      walked.push(row?.id ?? "");
+      after = `&beforeUpdatedAt=${row?.queueAt}&beforeId=${row?.id}`;
+    }
+    expect(walked).toEqual([third, fourth, first, second]);
+    // The usual order stays by activity.
+    expect(ids(await list(""))).toEqual([first, second, fourth, third]);
+  });
+
   test("every list counts the open conversations of each filter, for the caller", async () => {
     const { ann, bo, start, list } = await team();
     await start("one for Ann", ann.id);

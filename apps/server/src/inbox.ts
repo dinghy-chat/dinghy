@@ -400,6 +400,10 @@ const listRoute = createRoute({
         description:
           "Open conversations only. personal matches the operator’s waiting count. waiting includes teammates. Both list oldest waits first. snoozed lists earliest returns first. For these views use queueAt and id as beforeUpdatedAt and beforeId.",
       }),
+      sort: z.enum(["activity", "wait"]).default("activity").openapi({
+        description:
+          "`wait` puts the conversations that wait for a reply first, longest wait first, then the rest by newest activity. For it, use queueAt and id as beforeUpdatedAt and beforeId. A `queue` has its own order.",
+      }),
       assignee: z.enum(["me", "none"]).optional().openapi({
         description:
           "`me`: assigned to the signed-in operator. `none`: assigned to no one. Leave it out for all. An API key has no assignments, so it may pass `none` only.",
@@ -1592,6 +1596,7 @@ export function registerInboxRoutes(app: App, options: InboxOptions & { imageUrl
       status,
       assignee,
       queue,
+      sort,
       label,
       startedBy,
       beforeUpdatedAt,
@@ -1615,7 +1620,13 @@ export function registerInboxRoutes(app: App, options: InboxOptions & { imageUrl
       c.get("memberWorkspaceId"),
       readerId(actor),
       status,
-      { assignee: filter, queue, labelId: label, startedByTeam: startedBy === "team" },
+      {
+        assignee: filter,
+        queue,
+        longestWaitFirst: sort === "wait" && queue === undefined && status === "open",
+        labelId: label,
+        startedByTeam: startedBy === "team",
+      },
       before,
       limit,
       changesAfter,

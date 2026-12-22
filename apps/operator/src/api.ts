@@ -55,7 +55,7 @@ export interface VisitorIdentity {
   name: string | null;
 }
 
-interface Visitor extends VisitorIdentity {
+export interface Visitor extends VisitorIdentity {
   /** Custom attributes the host site signed. */
   attributes: Record<string, unknown> | null;
   blocked: boolean;
@@ -170,6 +170,8 @@ export interface FoundConversation extends Conversation {
   matchCount: number;
 }
 
+/** The order of a list with no queue, which has its own: newest activity or longest wait first. */
+export type InboxSort = "activity" | "wait";
 export type Queue = "personal" | "waiting" | "snoozed" | "today";
 
 export function nextMidnight() {
@@ -1427,12 +1429,14 @@ export function workspaceApi(workspaceId: string) {
       position: ListPosition,
       queue: Queue | null = null,
       limit = INBOX_PAGE_SIZE,
+      sort: InboxSort = "activity",
     ) {
       const query = listQuery(limit, position);
       if (assignee) query.set("assignee", assignee);
       if (labelId) query.set("label", labelId);
       if (startedByTeam) query.set("startedBy", "team");
       if (queue) query.set("queue", queue === "today" ? "snoozed" : queue);
+      if (sort !== "activity") query.set("sort", sort);
       const page = await call<InboxPage<Conversation>>(
         `${base}/conversations?status=${status}&${query}`,
       );

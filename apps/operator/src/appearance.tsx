@@ -75,6 +75,8 @@ const LANGUAGES: Option<WidgetSettings["language"]>[] = [
   { value: "en", label: "widgetLanguageEnglish" },
   { value: "fr", label: "widgetLanguageFrench" },
   { value: "es", label: "widgetLanguageSpanish" },
+  { value: "de", label: "widgetLanguageGerman" },
+  { value: "pt", label: "widgetLanguagePortuguese" },
 ];
 
 type FacesMode = WidgetSettings["headerFaces"];

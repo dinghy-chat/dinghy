@@ -304,13 +304,13 @@ test("the editor's steps: option cards, value tokens, variables and folded parts
   await page.getByRole("button", { name: "Add a translation to variant b" }).click();
   await page.getByRole("menuitem", { name: "Spanish" }).click();
   await page.getByRole("button", { name: "Translation", exact: true }).click();
-  await expect(page.getByRole("menuitem")).toHaveText(["English", "Spanish"]);
-  // English goes in both messages, so variant b has every language, and the head still offers
+  await expect(page.getByRole("menuitem")).toHaveText(["English", "Spanish", "German", "Portuguese"]);
+  // English goes in both messages, so variant b keeps only the last two, and the head still offers
   // Spanish, which only variant b has.
   await page.getByRole("menuitem", { name: "English" }).click();
   await expect(page.getByRole("button", { name: "Add a translation to variant b" })).toHaveCount(0);
   await page.getByRole("button", { name: "Translation", exact: true }).click();
-  await expect(page.getByRole("menuitem")).toHaveText(["Spanish"]);
+  await expect(page.getByRole("menuitem")).toHaveText(["Spanish", "German", "Portuguese"]);
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "Remove test" }).click();
   await expect(page.getByRole("heading", { name: "A/B test" })).toHaveCount(0);

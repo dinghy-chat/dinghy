@@ -649,6 +649,8 @@ describe("the text", () => {
     ["en", "On Mon, Acme wrote:", "> Write your reply above this line"],
     ["fr", "Le lun. 13 nov., Acme a écrit :", "> Écrivez votre réponse au-dessus de cette ligne"],
     ["es", "El lun, 13 nov, Acme escribió:", "> Escribe tu respuesta encima de esta línea"],
+    ["de", "Am Mo., 13. Nov. schrieb Acme:", "> Schreiben Sie Ihre Antwort über diese Zeile"],
+    ["pt", "Em seg., 13 de nov., Acme escreveu:", "> Escreva sua resposta acima desta linha"],
   ])("is cut at the marker line in %s, with the line that names the quote", (_, said, marker) => {
     expect(replyText(`Merci\n\n${said}\n${marker}\n> Hi,\n> More`)).toBe("Merci");
   });
@@ -725,6 +727,13 @@ describe("the text", () => {
     const text =
       "Merci\n\nDe : Acme\nEnvoyé : lundi\nÀ : Ada\nObjet : Re\n\n> Write your reply above this line";
     expect(replyText(text)).toBe("Merci");
+  });
+
+  test.each([
+    "Von: Acme\nGesendet: Montag\nAn: Ada\nBetreff: Re",
+    "De: Acme\nEnviada em: segunda\nPara: Ada\nAssunto: Re",
+  ])("is cut at German and Portuguese Outlook headers", (headers) => {
+    expect(replyText(`Danke\n\n${headers}\n\nWrite your reply above this line`)).toBe("Danke");
   });
 
   test.each(["-", "_", " ", ">", "From: "])(

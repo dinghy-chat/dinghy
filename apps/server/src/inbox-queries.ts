@@ -124,6 +124,8 @@ export type AssigneeFilter =
 export interface ListFilter {
   assignee: AssigneeFilter;
   queue?: "personal" | "waiting" | "snoozed" | undefined;
+  /** Every listed conversation, with the longest wait for a reply first. Not beside `queue`. */
+  longestWaitFirst?: boolean | undefined;
   labelId?: string | undefined;
   startedByTeam?: boolean | undefined;
 }
@@ -160,6 +162,18 @@ function firstUnanswered(row: SQLWrapper) {
         and r.author_visitor_id is null order by r.seq desc limit 1), -1)
     order by v.seq limit 1)`;
 }
+
+/** Far past every wait, in seconds since 1970, so a time counted back from it sorts after them. */
+const AFTER_WAITS_SECONDS = 253_000_000_000;
+
+/**
+ * One rising time for a list with the longest wait first: when the wait started, then for the
+ * conversations that do not wait, a far time that falls as their activity gets newer.
+ */
+const waitThenActivity = () => sql<string>`case when ${waitsForReply(conversation)}
+  then ${firstUnanswered(conversation)}
+  else date_trunc('milliseconds', to_timestamp(${sql.raw(String(AFTER_WAITS_SECONDS))} - extract(epoch from ${conversation.updatedAt})))
+  end`;
 
 /** Queues use ascending time and ID. Indefinite snoozes sort after every scheduled return. */
 export async function listConversations(
@@ -201,8 +215,11 @@ export async function listConversations(
     ? firstUnanswered(conversation)
     : queue === "snoozed"
       ? sql`coalesce(date_trunc('milliseconds', ${conversation.snoozedUntil}), '9999-12-31 23:59:59+00'::timestamptz)`
-      : sql`${conversation.updatedAt}`;
-  const order = queue ? asc : desc;
+      : filter.longestWaitFirst === true
+        ? waitThenActivity()
+        : sql`${conversation.updatedAt}`;
+  const rises = queue !== undefined || filter.longestWaitFirst === true;
+  const order = rises ? asc : desc;
   const page = tx
     .select({ id: conversation.id, sortAt: orderTime.as("sort_at") })
     .from(conversation)
@@ -219,7 +236,7 @@ export async function listConversations(
         // A row comparison bounds the scan of conversation_list_idx, where an OR would not.
         before === undefined
           ? undefined
-          : sql`(${orderTime}, ${conversation.id}) ${queue ? sql`>` : sql`<`} (${before.updatedAt.toISOString()}::timestamptz, ${before.id}::uuid)`,
+          : sql`(${orderTime}, ${conversation.id}) ${rises ? sql`>` : sql`<`} (${before.updatedAt.toISOString()}::timestamptz, ${before.id}::uuid)`,
       ),
     )
     .orderBy(order(orderTime), order(conversation.id))
@@ -265,7 +282,7 @@ export async function listConversations(
           ...row
         }) => ({
           ...withSnooze(row),
-          ...(queue && { queueAt: new Date(String(sortAt)).toISOString() }),
+          ...(rises && { queueAt: new Date(String(sortAt)).toISOString() }),
           ...(waitStart != null && { waitingSince: new Date(String(waitStart)).toISOString() }),
           lastMessage:
             lastCreatedAt === null || lastKind === null

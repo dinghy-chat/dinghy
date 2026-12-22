@@ -18,7 +18,7 @@ sudo ./install.sh
 
 The installer asks a few questions, installs Docker if it is missing, gets an HTTPS certificate and prints a sign-in link and the tag for your site. [The docs](docs/README.md) have the next steps.
 
-It has text, images and files in both directions, several operators, labels, saved replies, notes with mentions, bulk actions and keyboard shortcuts. It also has web push and email alerts, replies by email, business hours, a widget in English, French and Spanish, verified users, two-step sign-in, and export and import.
+It has text, images and files in both directions, several operators, labels, saved replies, notes with mentions, bulk actions and keyboard shortcuts. It also has web push and email alerts, replies by email, business hours, a widget in five languages, verified users, two-step sign-in, and export and import.
 
 Answer chats on your phone with Dinghy Chat for [iPhone](https://apps.apple.com/app/id6836451908) or [Android](https://play.google.com/store/apps/details?id=chat.dinghy.operator). The [operator guide](docs/operator-guide.md#phone-notifications) explains how to sign in and set up alerts.
 
@@ -30,7 +30,7 @@ One Hetzner CX23 ran the full install with 5,000 open streams in under 600 MB. [
 
 ## Self-hosted or cloud
 
-The code is the same. A paid cloud plan is planned, and it is not open yet.
+The code is the same. [Dinghy Cloud](https://dinghy.chat/pricing) costs $9 a month for up to 5 people, $19 for up to 15 and $39 for up to 50.
 
 |                      | Self-hosted    | Cloud                                                     |
 | -------------------- | -------------- | --------------------------------------------------------- |

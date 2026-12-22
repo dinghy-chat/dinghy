@@ -70,6 +70,11 @@ export type Conversation = {
     id: string;
     name: string | null;
     email: string | null;
+    userId: string | null;
+    country: string | null;
+    timeZone: string | null;
+    /** The widget's language. */
+    locale: string | null;
     pictureUrl: string | null;
   };
   lastMessage: {

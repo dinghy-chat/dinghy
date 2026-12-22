@@ -19,7 +19,7 @@ export interface NudgeOptions extends OpenOptions {
  * The languages the widget speaks. English is in the chat bundle, and each other one is a file
  * beside it.
  */
-export const LOCALES = ["en", "fr", "es"] as const;
+export const LOCALES = ["en", "fr", "es", "de", "pt"] as const;
 export type Locale = (typeof LOCALES)[number];
 
 /** What `configure` and the script tag's data attributes change. Invalid values are ignored. */

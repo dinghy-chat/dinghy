@@ -60,4 +60,13 @@ export const es: Texts = {
   botTyping: "{name} está escribiendo...",
   outboundCard: "Un mensaje del equipo",
   outboundClose: "Cerrar este mensaje",
+  help: "Artículos de ayuda",
+  helpSearch: "Buscar artículos",
+  helpNone: "No se encontró ningún artículo.",
+  helpFailed: "No se pudo cargar. Inténtalo de nuevo.",
+  back: "Volver",
+  rateAsk: "¿Qué tal fue esta conversación?",
+  rateGood: "Bien",
+  rateBad: "Mal",
+  rated: "Gracias por tu valoración.",
 };

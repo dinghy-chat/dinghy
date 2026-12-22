@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import type { Member, SavedReply } from "./api.ts";
+import type { Member, SavedReply, Visitor } from "./api.ts";
 import { mentionsIn } from "./mentions.ts";
 import { chosenIndex, composerPicks, matchesReply } from "./picker.tsx";
 
@@ -13,6 +13,23 @@ const member = (id: string, name: string): Member => ({
   away: false,
   canResetTwoFactor: false,
 });
+
+const VISITOR: Visitor = {
+  id: "visitor",
+  email: null,
+  userId: null,
+  name: null,
+  attributes: null,
+  blocked: false,
+  device: null,
+  lastPage: null,
+  lastSeenAt: null,
+  country: null,
+  timeZone: null,
+  locale: null,
+  pictureUrl: null,
+  isTest: false,
+};
 
 const anna = member("anna", "Anna");
 const annaSmith = member("anna-smith", "Anna Smith");
@@ -81,9 +98,24 @@ test("the picker builds at most 8 saved replies, those that start with the word 
     body: "**Hello**",
     updatedAt: "2026-11-13T10:00:00.000Z",
   }));
-  const items = composerPicks(replies, [], "me", false)["/"]?.("refund") ?? [];
+  const items = composerPicks(replies, VISITOR, [], "me", false)["/"]?.("refund") ?? [];
   expect(items.map((item) => item.label)).toHaveLength(8);
   expect(items[0]).toMatchObject({ label: "/refund", detail: "Hello" });
+});
+
+test("the picker shows a saved reply filled in for the visitor", () => {
+  const reply: SavedReply = {
+    id: "reply",
+    shortcut: "hello",
+    body: 'Hi {{ firstName | default: "there" }}, you are on {{ attributes.plan }}.',
+    updatedAt: "2026-11-13T10:00:00.000Z",
+  };
+  const shown = (visitor: Visitor) =>
+    composerPicks([reply], visitor, [], "me", false)["/"]?.("hello")[0]?.detail;
+  expect(shown({ ...VISITOR, name: "Ada Lovelace", attributes: { plan: "Pro" } })).toBe(
+    "Hi Ada, you are on Pro.",
+  );
+  expect(shown(VISITOR)).toBe("Hi there, you are on .");
 });
 
 test("search saved replies by shortcut with or without a slash, or by text", () => {

@@ -156,7 +156,7 @@ An `api` campaign makes a message only when your code [sends it](#send-from-your
 | `sender` | Who the visitor sees: `{ "email" }` or `{ "operatorId" }` for a member, `"team"` for the workspace, or left out for whoever saved the campaign last. See [Who it comes from](outbound-messages.md#who-it-comes-from) |
 | `body` | The text, with the same formatting and limit as a reply, and [variables](#variables) |
 | `buttons` | Up to 4, each with a `value`. See [Buttons](outbound-messages.md#buttons) |
-| `translations` | A `body` and `buttons` per language, `en`, `fr` or `es` |
+| `translations` | A `body` and `buttons` per language, `en`, `fr`, `es`, `de` or `pt` |
 
 Each button of a campaign has a `value`, a dismiss button and a link too, so results count clicks by a value that does not change with the language.
 

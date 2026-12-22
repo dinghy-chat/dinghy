@@ -60,4 +60,13 @@ export const fr: Texts = {
   botTyping: "{name} écrit...",
   outboundCard: "Un message de l'équipe",
   outboundClose: "Fermer ce message",
+  help: "Articles d'aide",
+  helpSearch: "Rechercher un article",
+  helpNone: "Aucun article trouvé.",
+  helpFailed: "Chargement impossible. Réessayez.",
+  back: "Retour",
+  rateAsk: "Comment s'est passée cette conversation ?",
+  rateGood: "Bien",
+  rateBad: "Mal",
+  rated: "Merci pour votre avis.",
 };

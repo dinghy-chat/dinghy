@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { pickLocale } from "./locale.ts";
 import { setLanguage, type Texts, t } from "./text.ts";
+import { de } from "./texts/de.ts";
 import { es } from "./texts/es.ts";
 import { fr } from "./texts/fr.ts";
+import { pt } from "./texts/pt.ts";
 
 afterEach(() => setLanguage("en", {}));
 
@@ -13,7 +15,7 @@ describe("the chat's language", () => {
   });
 
   test("a page language the widget does not speak is ignored", () => {
-    expect(pickLocale("de", "fr", [])).toBe("fr");
+    expect(pickLocale("ja", "fr", [])).toBe("fr");
     expect(pickLocale("", "visitor", ["es-MX"])).toBe("es");
   });
 
@@ -23,12 +25,14 @@ describe("the chat's language", () => {
   });
 
   test("the visitor's language is the first of the browser's that the widget speaks", () => {
-    expect(pickLocale(undefined, "visitor", ["de-DE", "es-ES", "fr"])).toBe("es");
+    expect(pickLocale(undefined, "visitor", ["ja-JP", "es-ES", "fr"])).toBe("es");
     expect(pickLocale(undefined, "visitor", ["FR-be"])).toBe("fr");
+    expect(pickLocale(undefined, "visitor", ["de-AT"])).toBe("de");
+    expect(pickLocale(undefined, "visitor", ["pt-BR"])).toBe("pt");
   });
 
   test("with none of the browser's languages spoken, it is English", () => {
-    expect(pickLocale(undefined, "visitor", ["de", "ja"])).toBe("en");
+    expect(pickLocale(undefined, "visitor", ["it", "ja"])).toBe("en");
     expect(pickLocale(undefined, "visitor", [])).toBe("en");
   });
 });
@@ -51,6 +55,8 @@ describe("the texts", () => {
   test.each([
     ["French", fr],
     ["Spanish", es],
+    ["German", de],
+    ["Portuguese", pt],
   ])("%s keeps every placeholder of the English", (_name, texts: Texts) => {
     const placeholders = (text: string) => text.match(/\{\w+\}/g)?.sort() ?? [];
     setLanguage("en", {});

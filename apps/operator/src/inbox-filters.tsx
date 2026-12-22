@@ -1,6 +1,6 @@
 /** @jsxImportSource react */
 import { useState } from "react";
-import type { Assignee, Label, OpenCounts, Queue } from "./api.ts";
+import type { Assignee, InboxSort, Label, OpenCounts, Queue } from "./api.ts";
 import { Icon } from "./icons.tsx";
 import { LabelDot } from "./labels.tsx";
 import { Menu, type MenuItem, Popover, Select } from "./popup.tsx";
@@ -37,6 +37,11 @@ const STARTED_OPTIONS: Option<Started>[] = [
   { value: "team", label: "startedByTeam" },
 ];
 
+const SORT_OPTIONS: Option<InboxSort>[] = [
+  { value: "activity", label: "sortActivity" },
+  { value: "wait", label: "sortWait" },
+];
+
 /**
  * What the Inbox lists: with a label's ID, only the conversations that have it, and with `team`
  * only those the team started that the visitor has not answered.
@@ -47,6 +52,9 @@ export type Filter = {
   who: Who;
   label: string | null;
   started: Started;
+  /** Only an open list with no queue keeps a choice: a queue has its own order, and a closed
+   * conversation does not wait. */
+  sort: InboxSort;
 };
 
 export const sameFilter = (one: Filter, other: Filter) =>
@@ -54,11 +62,12 @@ export const sameFilter = (one: Filter, other: Filter) =>
   one.status === other.status &&
   one.who === other.who &&
   one.label === other.label &&
-  one.started === other.started;
+  one.started === other.started &&
+  one.sort === other.sort;
 
 /**
- * What the Inbox shows, from the address: `?view=closed`, `&who=mine` or `&who=unassigned`, and
- * `&label=` a label's ID.
+ * What the Inbox shows, from the address: `?view=closed`, `&who=mine` or `&who=unassigned`,
+ * `&label=` a label's ID, and `&sort=wait`.
  */
 export function filterInAddress(search = location.search): Filter {
   const params = new URLSearchParams(search);
@@ -70,18 +79,20 @@ export function filterInAddress(search = location.search): Filter {
         ? scope
         : null;
   const who = params.get("who");
+  const isOpen = params.get("view") !== "closed";
   return {
     queue,
     status: params.get("view") === "closed" ? "closed" : "open",
     who: who === "mine" || who === "unassigned" ? who : "all",
     label: params.get("label"),
     started: !queue && params.get("started") === "team" ? "team" : "anyone",
+    sort: isOpen && !queue && params.get("sort") === "wait" ? "wait" : "activity",
   };
 }
 
 /** The Inbox's address with this choice, keeping the rest of `from`, such as a conversation. */
 export function filterAddress(
-  { status, who, label, started, queue }: Filter,
+  { status, who, label, started, queue, sort }: Filter,
   from = location.href,
 ): string {
   const url = new URL(from);
@@ -95,6 +106,8 @@ export function filterAddress(
   else url.searchParams.set("label", label);
   if (started === "anyone") url.searchParams.delete("started");
   else url.searchParams.set("started", started);
+  if (sort === "activity") url.searchParams.delete("sort");
+  else url.searchParams.set("sort", sort);
   return `${url.pathname}${url.search}`;
 }
 
@@ -105,9 +118,10 @@ export const ALL_OPEN: Filter = {
   who: "all",
   label: null,
   started: "anyone",
+  sort: "activity",
 };
 
-/** The list shows less than every open conversation. */
+/** The list is not every open conversation by newest activity. */
 export const isFiltered = (filter: Filter) => !sameFilter(filter, ALL_OPEN);
 
 /** What a filter that found nothing says. Every open conversation is no filter, so is not here. */
@@ -159,7 +173,7 @@ export function ListFilters({
         options={STATUS_OPTIONS.map((option) =>
           option.value === "open" && openBy !== null ? { ...option, count: openBy[who] } : option,
         )}
-        onChange={(next) => onChange({ ...filter, status: next, queue: null })}
+        onChange={(next) => onChange({ ...filter, status: next, queue: null, sort: "activity" })}
       />
       {status === "open" && (
         <>
@@ -178,8 +192,28 @@ export function ListFilters({
               { value: "today", label: t("queueToday") },
             ]}
             onChange={(value: "all" | Queue) =>
-              onChange({ ...filter, queue: value === "all" ? null : value, started: "anyone" })
+              onChange({
+                ...filter,
+                queue: value === "all" ? null : value,
+                started: "anyone",
+                sort: "activity",
+              })
             }
+          />
+        </>
+      )}
+      {status === "open" && filter.queue === null && (
+        <>
+          <p className="popover-label" aria-hidden="true">
+            {t("listSort")}
+          </p>
+          <Choices
+            label={t("listSort")}
+            variant="outlined"
+            full
+            value={filter.sort}
+            options={SORT_OPTIONS}
+            onChange={(next) => onChange({ ...filter, sort: next })}
           />
         </>
       )}
@@ -262,6 +296,7 @@ export function filterName(filter: Filter, labels: Label[]) {
           : null,
       filter.started === "team" ? t("startedByTeam") : null,
       name,
+      filter.sort === "wait" ? t("sortWait") : null,
     ]
       .filter(Boolean)
       .join(" · ") || t("queueAll")

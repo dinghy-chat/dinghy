@@ -1,5 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { knownVariable, renderTemplate, templateParts, templateProblems } from "./template.ts";
+import {
+  knownVariable,
+  renderTemplate,
+  savedReplyText,
+  templateParts,
+  templateProblems,
+  unfilledTags,
+} from "./template.ts";
 
 const values: Record<string, unknown> = {
   firstName: "Ada",
@@ -71,5 +78,40 @@ describe("templateParts", () => {
       { kind: "tag", tag: "{{ 1x }}", path: null },
       { kind: "text", text: "!" },
     ]);
+  });
+});
+
+describe("a saved reply", () => {
+  const ada = {
+    name: "Ada Lovelace",
+    email: "ada@example.com",
+    userId: null,
+    language: "en",
+    country: null,
+    timeZone: null,
+    attributes: { plan: "pro", seats: 3 },
+  };
+
+  test("takes the contact's fields and attributes, with the filters", () => {
+    expect(
+      savedReplyText(
+        "Hi {{ firstName }}, {{ attributes.plan | upcase }} has {{ attributes.seats }} seats.",
+        ada,
+      ),
+    ).toBe("Hi Ada, PRO has 3 seats.");
+    const unnamed = { ...ada, name: null };
+    expect(savedReplyText('Hi {{ firstName | default: "there" }}', unnamed)).toBe("Hi there");
+  });
+
+  test("reads no other value of the contact's object", () => {
+    expect(savedReplyText("{{ attributes.constructor }}", ada)).toBe("");
+  });
+
+  test("keeps and names a tag that no contact fills", () => {
+    const text = "Use {{ firstname }} or {{ user.name }} in {{ firstName }}'s template";
+    expect(savedReplyText(text, ada)).toBe(
+      "Use {{ firstname }} or {{ user.name }} in Ada's template",
+    );
+    expect(unfilledTags(text)).toEqual(["{{ firstname }}", "{{ user.name }}"]);
   });
 });

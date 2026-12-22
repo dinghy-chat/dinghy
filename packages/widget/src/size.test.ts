@@ -20,6 +20,8 @@ test("each language but English is a file of its own, and the chat holds no othe
   expect(Object.keys(files).filter((name) => name.endsWith(".json"))).toEqual([
     "fr.json",
     "es.json",
+    "de.json",
+    "pt.json",
   ]);
   const chat = new TextDecoder().decode(files["widget.js"]);
   expect(chat).toContain("Write a message...");

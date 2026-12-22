@@ -7,6 +7,7 @@ import {
   SAVED_REPLY_SHORTCUT,
   SAVED_REPLY_SHORTCUT_MAX,
 } from "../../../packages/widget/src/shared.ts";
+import { unfilledTags } from "../../../packages/widget/src/template.ts";
 import type { SavedReply, WorkspaceApi } from "./api.ts";
 import { useSavedReplyEditor } from "./composer.tsx";
 import { Icon } from "./icons.tsx";
@@ -43,6 +44,7 @@ export function SaveReplyDialog({
     onSaved?.();
   });
   const tooLong = body.length > SAVED_REPLY_BODY_MAX;
+  const unfilled = unfilledTags(body);
   const disabled =
     busy || linking || tooLong || !SAVED_REPLY_SHORTCUT.test(shortcut) || !body.trim();
   return (
@@ -79,7 +81,13 @@ export function SaveReplyDialog({
         <div className="saved-reply-body">
           <span className="setting-label">{t("savedReplyBody")}</span>
           {field}
+          <p className="hint">{t("savedReplyVariables")}</p>
         </div>
+        {unfilled.length > 0 && (
+          <p className="bad" role="status">
+            {t("savedReplyUnfilled", { tags: unfilled.join(", ") })}
+          </p>
+        )}
         {tooLong && (
           <p className="bad" role="alert">
             {t("savedReplyTooLong", { limit: SAVED_REPLY_BODY_MAX })}

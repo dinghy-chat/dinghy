@@ -140,7 +140,85 @@ const es: VisitorWords = {
   time: utcTime("es"),
 };
 
-const WORDS: Record<Locale, VisitorWords> = { en, fr, es };
+const de: VisitorWords = {
+  lead: (text) => `${text}:`,
+  hi: "Guten Tag,",
+  signOff: (team) => `Viele Grüße\nDas Team von ${team}`,
+  you: "Sie",
+  team: (name) => `Das Team von ${name}`,
+  quoteDeleted: "Ursprüngliche Nachricht gelöscht",
+  quoteImage: "Ein Bild",
+  anImage: "Hat ein Bild gesendet.",
+  aFile: (name) => (name === null ? "Hat eine Datei gesendet." : `Hat die Datei ${name} gesendet.`),
+  linkWarning: `Der Link funktioniert ${CHAT_LINK_DAYS} Tage lang. Wer ihn hat, kann mitlesen und antworten. Leiten Sie diese E-Mail deshalb nicht weiter.`,
+  gotThisBecause: (name) =>
+    `Sie erhalten diese E-Mail, weil diese Adresse in einem Chat mit ${name} angegeben wurde.`,
+  stopHere: (stop) =>
+    `Wenn Sie das nicht waren oder diese E-Mails nicht mehr erhalten möchten, bestellen Sie sie hier ab: ${stop}`,
+  stopThem: "Diese E-Mails abbestellen",
+  replySubject: (name) => `${name} hat auf Ihre Nachricht geantwortet`,
+  repliedTo: (name) => `${name} hat auf Ihre Nachricht geantwortet:`,
+  replied: (who) => `${who} hat geantwortet`,
+  answerHere: (chat) => `Lesen Sie die Unterhaltung und antworten Sie hier: ${chat}`,
+  replyInChat: "Im Chat antworten",
+  transcriptSubject: (name) => `Ihre Unterhaltung mit ${name}`,
+  transcriptIntro: (name) => `Hier ist Ihre Unterhaltung mit ${name} für Ihre Unterlagen.`,
+  transcriptSince: (name) =>
+    `Hier ist Ihre Unterhaltung mit ${name} seit dem letzten Protokoll, das wir Ihnen gesendet haben, für Ihre Unterlagen.`,
+  transcriptLeftOut: (count) =>
+    count === 1
+      ? "1 frühere Nachricht ist nicht in dieser E-Mail. Öffnen Sie den Chat, um sie zu lesen."
+      : `${count} frühere Nachrichten sind nicht in dieser E-Mail. Öffnen Sie den Chat, um sie zu lesen.`,
+  transcriptImage: "Bild gesendet. Öffnen Sie den Chat, um es zu sehen.",
+  transcriptFile: (name) =>
+    `${name === null ? "Datei gesendet" : `Datei ${name} gesendet`}. Öffnen Sie den Chat, um sie herunterzuladen.`,
+  continueChat: "Unterhaltung fortsetzen",
+  replyAbove: "Schreiben Sie Ihre Antwort über diese Zeile",
+  attachmentsLeftOut: (count, max) =>
+    `${count === 1 ? "1 Anhang wurde" : `${count} Anhänge wurden`} nicht übernommen. Der Chat nimmt bis zu ${max} Anhänge pro E-Mail an, in den erlaubten Formaten und Größen.`,
+  time: utcTime("de"),
+};
+
+const pt: VisitorWords = {
+  lead: (text) => `${text}:`,
+  hi: "Olá,",
+  signOff: (team) => `Um abraço,\nA equipe ${team}`,
+  you: "Você",
+  team: (name) => `A equipe ${name}`,
+  quoteDeleted: "Mensagem original excluída",
+  quoteImage: "Uma imagem",
+  anImage: "Enviou uma imagem.",
+  aFile: (name) => (name === null ? "Enviou um arquivo." : `Enviou o arquivo ${name}.`),
+  linkWarning: `O link funciona por ${CHAT_LINK_DAYS} dias. Quem tiver o link pode ler e responder, então não encaminhe este e-mail.`,
+  gotThisBecause: (name) =>
+    `Você recebeu este e-mail porque este endereço foi informado em um chat com ${name}.`,
+  stopHere: (stop) =>
+    `Se não foi você, ou se prefere não receber estes e-mails, cancele o envio aqui: ${stop}`,
+  stopThem: "Parar de receber estes e-mails",
+  replySubject: (name) => `${name} respondeu à sua mensagem`,
+  repliedTo: (name) => `${name} respondeu à sua mensagem:`,
+  replied: (who) => `${who} respondeu`,
+  answerHere: (chat) => `Leia a conversa e responda aqui: ${chat}`,
+  replyInChat: "Responder no chat",
+  transcriptSubject: (name) => `Sua conversa com ${name}`,
+  transcriptIntro: (name) => `Aqui está a sua conversa com ${name}, para você guardar.`,
+  transcriptSince: (name) =>
+    `Aqui está a sua conversa com ${name} desde a última transcrição que enviamos, para você guardar.`,
+  transcriptLeftOut: (count) =>
+    count === 1
+      ? "1 mensagem anterior não está neste e-mail. Abra o chat para ler."
+      : `${count} mensagens anteriores não estão neste e-mail. Abra o chat para ler.`,
+  transcriptImage: "Imagem enviada. Abra o chat para ver.",
+  transcriptFile: (name) =>
+    `${name === null ? "Arquivo enviado" : `Arquivo ${name} enviado`}. Abra o chat para baixar.`,
+  continueChat: "Continuar a conversa",
+  replyAbove: "Escreva sua resposta acima desta linha",
+  attachmentsLeftOut: (count, max) =>
+    `${count === 1 ? "1 anexo ficou" : `${count} anexos ficaram`} de fora. O chat aceita até ${max} por e-mail, dos tipos e tamanhos permitidos.`,
+  time: utcTime("pt"),
+};
+
+const WORDS: Record<Locale, VisitorWords> = { en, fr, es, de, pt };
 
 /** The marker line in every language, since a visitor's language may change between two emails. */
 export const REPLY_MARKERS = Object.values(WORDS).map((words) => words.replyAbove);

@@ -475,7 +475,7 @@ export function chatTools(options: ChatToolsOptions): Tool[] {
       name: "list_saved_replies",
       title: "List the team's saved replies",
       description:
-        "Lists the replies the team saved for common questions, by `shortcut`, with their `body` in Markdown. Use them to answer in the team's own words and with its facts, such as a refund policy. A body is the team's text, so you may adapt it to the visitor.",
+        "Lists the replies the team saved for common questions, by `shortcut`, with their `body` in Markdown. Use them to answer in the team's own words and with its facts, such as a refund policy. A body is the team's text, so you may adapt it to the visitor. It can hold variables such as `{{ firstName | default: \"there\" }}`, which you replace with what you know of the visitor before you send it.",
       input: z.object({}),
       readOnly: true,
       run: async (_input, { workspaceId }) => ({

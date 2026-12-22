@@ -600,7 +600,13 @@ export function Thread({
               onSend={send}
               onFiles={uploadsOn ? stageFiles : undefined}
               hasFiles={uploadsOn && staged.length > 0}
-              picks={composerPicks(savedReplies, members, meId, mode === "note")}
+              picks={composerPicks(
+                savedReplies,
+                conversation.visitor,
+                members,
+                meId,
+                mode === "note",
+              )}
               mode={
                 closed
                   ? { value: "note" }

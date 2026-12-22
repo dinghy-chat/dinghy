@@ -1373,6 +1373,7 @@ export function ThreadScreen({
           keyboardVisible={keyboardVisible}
           meId={meId}
           members={members}
+          visitor={current.visitor}
           name={name}
           onAdded={(message) => {
             setFollowClientId(message.clientId);

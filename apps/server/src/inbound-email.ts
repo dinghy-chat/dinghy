@@ -68,7 +68,7 @@ const TOKEN_LENGTH = 25;
 
 // The subjects of out-of-office answers in common mail apps, in a few languages.
 const OUT_OF_OFFICE =
-  /^\s*(auto(matic)?[ -]?(reply|response)|out of (the )?office|réponse automatique|absen(t|ce)\b|respuesta automática|fuera de la oficina|automatische antwort|abwesenheit)/i;
+  /^\s*(auto(matic)?[ -]?(reply|response)|out of (the )?office|réponse automatique|absen(t|ce)\b|respuesta automática|fuera de la oficina|automatische antwort|abwesenheit|resposta automática|fora do escritório|ausência)/i;
 
 /** Makes the Reply-To address of an email to a visitor, in the caller's workspace transaction. */
 export async function createReplyAddress(
@@ -98,18 +98,22 @@ export async function pruneReplyAddresses(db: Database, limit: number): Promise<
 
 const unquoted = (line: string) => line.replace(/^[>\s]+/, "").trimEnd();
 
-// Outlook's header lines above a copy, in English, French and Spanish, and the rule of
+// Outlook's header lines above a copy, in each language the widget speaks, and the rule of
 // underscores or dashes above them. Any other "Name: value" line is the visitor's text.
-const HEADER_LINE = /^(from|sent|date|to|cc|subject|de|envoyé|à|objet|enviado|para|asunto)\s?: /iu;
-const FROM_LINE = /^(from|de)\s?: /i;
+const HEADER_LINE =
+  /^(from|sent|date|to|cc|subject|de|envoyé|à|objet|enviado|para|asunto|von|gesendet|datum|an|betreff|enviada em|data|assunto)\s?: /iu;
+const FROM_LINE = /^(from|de|von)\s?: /i;
 const UNDERSCORE_RULE = /^_{5,}$/;
 /** Whether the line is Outlook's rule. It has no pattern for the dashes, so a long line stays cheap. */
 const isRuleLine = (line: string) =>
   UNDERSCORE_RULE.test(line) ||
   (line.length >= 6 && line.startsWith("---") && line.endsWith("---"));
 // A line such as "On Monday, Acme wrote:", which may wrap onto a second line.
-const WROTE_LINE = /\b(wrote|a écrit|escribió)\s?:$/iu;
-const WROTE_START = /^(on|le|el)\b/i;
+const WROTE_LINE = /\b(wrote|a écrit|escribió|escreveu)\s?:$/iu;
+const WROTE_START = /^(on|le|el|am|em)\b/i;
+// German puts the verb before the name: "Am 13. Nov. 2026 schrieb Acme <support@acme.example>:".
+const isWroteLine = (line: string) =>
+  WROTE_LINE.test(line) || (line.endsWith(":") && / schrieb /i.test(line));
 // How many lines a wrapped "wrote:" line may take.
 const WROTE_LINES_MAX = 3;
 
@@ -119,7 +123,7 @@ const WROTE_LINES_MAX = 3;
  * mail often has no blank line between the visitor's text and these lines, so only they go.
  */
 function attributionStart(lines: string[], end: number): number | null {
-  if (WROTE_LINE.test(lines[end - 1] ?? "")) {
+  if (isWroteLine(lines[end - 1] ?? "")) {
     // A wrapped "wrote:" line has no blank line in it, so the visitor's text starts above one.
     for (let at = end - 1; at >= Math.max(0, end - WROTE_LINES_MAX); at -= 1) {
       if (lines[at]?.trim() === "") break;
