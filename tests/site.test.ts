@@ -169,11 +169,11 @@ test.each(pages)("%s has the same short navigation as the homepage", (page) => {
     expect(readPage(page)).toContain('href="https://github.com/dinghy-chat/dinghy"');
 });
 
-test("the hero links to customer quotes, signup and self-hosting and offers the agent prompt", () => {
+test("the homepage's first screen offers Cloud, the agent prompt and self-hosting", () => {
   const hero = readPage("index.html").match(/<section class="hero"[\s\S]*?<\/section>/)?.[0] ?? "";
   // The inbox drawing takes its icons from the page, as links to #i-name.
   const links = attributeValues(hero, "href").filter((href) => !href.startsWith("#i-"));
-  expect(links).toEqual(["#customers", "https://app.dinghy.chat/signup", "/docs/self-hosting"]);
+  expect(links).toEqual(["https://app.dinghy.chat/signup", "/docs/self-hosting"]);
   expect(hero).toMatch(/<button class="btn [^"]*" type="button" data-copy="agent-prompt"/);
 });
 

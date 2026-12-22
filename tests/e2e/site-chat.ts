@@ -60,16 +60,22 @@ export function siteChatTests(site: string) {
     await expect(launcher).toBeFocused();
   });
 
-  test("the hero rating leads to visible quotes even in a short window", async ({ page }) => {
+  test("the hero rating stays the same on hover", async ({ page }) => {
+    await page.goto(site);
+    const rating = page.locator(".hero-rating");
+    await expect(rating).toHaveText("4.9/5 Trusted by 650+ users");
+    await expect(rating.locator('use[href="#i-star"]')).toHaveCount(5);
+    const background = await rating.evaluate((el) => getComputedStyle(el).backgroundColor);
+    await rating.hover();
+    await expect(rating).toHaveCSS("background-color", background);
+  });
+
+  test("the customer quotes appear even in a short window", async ({ page }) => {
     await page.setViewportSize({ width: 1060, height: 300 });
     await page.emulateMedia({ reducedMotion: "no-preference" });
     await page.goto(site);
-    const rating = page
-      .locator(".hero")
-      .getByRole("link", { name: /Trusted by 650\+ users.*4\.9\/5/ });
-    await rating.click();
-    await expect(page.locator("#customers")).toBeFocused();
     const quote = page.locator(".quotes figure").first();
+    await quote.scrollIntoViewIfNeeded();
     await expect(quote).toBeInViewport();
     await expect(quote).toHaveCSS("opacity", "1");
   });
