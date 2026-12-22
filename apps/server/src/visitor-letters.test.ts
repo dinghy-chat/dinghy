@@ -22,6 +22,7 @@ describe("the reply email", () => {
     fromVisitor: true,
     text: "Where is my order?",
     hasImage: false,
+    image: null,
   };
   const letter = replyLetter(
     acme,
@@ -254,6 +255,7 @@ describe("in the visitor's language", () => {
       fromVisitor: true,
       text: "Où est ma commande ?",
       hasImage: false,
+      image: null,
     };
     const letter = replyLetter(
       acme,

@@ -100,6 +100,32 @@ test.describe("from the operator", () => {
   }
 });
 
+test("a reply to an image shows it in the quote, on both sides", async ({ browser }) => {
+  const widgetContext = await browser.newContext();
+  const widget = await widgetContext.newPage();
+  await openWidget(widget, server);
+  await widget.getByLabel("Attach an image").first().setInputFiles(pngFile());
+  await widget.getByRole("button", { name: "Send", exact: true }).click();
+  await expectLoaded(widget.locator(".shot.mine img").first());
+
+  const operatorContext = await browser.newContext();
+  const operator = await operatorContext.newPage();
+  await openInbox(operator, server, "anna@example.com");
+  await operator.locator(".row").first().click();
+  const shot = operator.locator(".bubble-row", { has: operator.locator(".shot") }).first();
+  await shot.hover();
+  await shot.getByRole("button", { name: "Message actions" }).click();
+  await operator.getByRole("menuitem", { name: "Reply" }).click();
+  await expectLoaded(operator.locator(".quote-chip img"));
+  await operator.getByRole("textbox", { name: "Your reply" }).fill("This is fixed");
+  await operator.getByRole("button", { name: "Send", exact: true }).click();
+
+  await expectLoaded(operator.locator(".msg .quote img"));
+  await expectLoaded(widget.locator(".msg .quote img"));
+  await widgetContext.close();
+  await operatorContext.close();
+});
+
 test("the list shows that the last message is an image", async ({ browser }) => {
   const widgetContext = await browser.newContext();
   const widget = await widgetContext.newPage();

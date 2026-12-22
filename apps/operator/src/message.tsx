@@ -19,25 +19,38 @@ function quoteText(quote: Quote): string {
 }
 
 /**
- * The quote inside a reply's bubble: who wrote the original and its whole text. A click scrolls to
- * the original, unless it was deleted.
+ * The quote inside a reply's bubble: who wrote the original, and its whole text or its image. A
+ * click scrolls to the original, unless it was deleted.
  */
 export function QuoteBlock({
   quote,
   visitorName,
   onOpen,
+  onImageError,
 }: {
   quote: Quote;
   visitorName: string;
   onOpen(id: string): void;
+  onImageError(): void;
 }) {
   const name = quoteAuthor(quote, visitorName);
   const words = (
     <>
       <strong>{name}</strong>
-      <span className={quote.id === null ? "quote-text gone" : "quote-text"}>
-        {quoteText(quote)}
-      </span>
+      {quote.image === null ? (
+        <span className={quote.id === null ? "quote-text gone" : "quote-text"}>
+          {quoteText(quote)}
+        </span>
+      ) : (
+        <img
+          src={quote.image.url}
+          width={quote.image.width}
+          height={quote.image.height}
+          alt={t("imageAlt")}
+          loading="lazy"
+          onError={onImageError}
+        />
+      )}
     </>
   );
   const { id } = quote;
@@ -72,6 +85,7 @@ export function QuoteChip({
         <strong>{t("replyingTo", { name })}</strong>
         <span>{quoteText(quote)}</span>
       </span>
+      {quote.image !== null && <img src={quote.image.url} alt="" />}
       <button
         type="button"
         className="icon-button"

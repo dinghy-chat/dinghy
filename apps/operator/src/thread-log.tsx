@@ -418,7 +418,12 @@ export function ThreadLog({
           noteBy={line.kind === "note" ? replyAuthor(line, who.meId) : null}
           quote={
             line.replyTo === null ? null : (
-              <QuoteBlock quote={line.replyTo} visitorName={visitorName} onOpen={openQuote} />
+              <QuoteBlock
+                quote={line.replyTo}
+                visitorName={visitorName}
+                onOpen={openQuote}
+                onImageError={onUploadError}
+              />
             )
           }
           menu={

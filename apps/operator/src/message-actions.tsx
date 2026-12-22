@@ -21,6 +21,7 @@ export const quoteOf = (line: Line, author: string): Quote => ({
       ? line.attachment.name
       : plainText(line.body),
   hasImage: line.kind === "image",
+  image: line.attachment?.type === "image" && !line.attachment.removed ? line.attachment : null,
 });
 
 interface LineActions {

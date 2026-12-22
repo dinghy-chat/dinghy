@@ -9,12 +9,14 @@ export interface Quote {
   /** Its whole text, with its line breaks and without Markdown marks. */
   text: string;
   hasImage: boolean;
+  /** Null when it has none, or once it was removed. */
+  image: { url: string; width: number; height: number } | null;
 }
 
 /**
- * What a quote shows in place of its words: that the message was deleted, or that it was an image.
- * Null when it shows its words. The widget, the operator app and the emails each have a text under
- * both keys, so this one rule serves them all.
+ * What a quote says in place of its words: that the message was deleted, or that it was an image,
+ * where the image itself cannot show. Null when it shows its words. The widget, the operator app and
+ * the emails each have a text under both keys, so this one rule serves them all.
  */
 export const quoteStandIn = (quote: Quote): "quoteDeleted" | "quoteImage" | null =>
   quote.id === null ? "quoteDeleted" : quote.text === "" && quote.hasImage ? "quoteImage" : null;
@@ -34,4 +36,5 @@ export const quoteOfReply = (reply: {
   fromVisitor: false,
   text: plainText(reply.body),
   hasImage: false,
+  image: null,
 });

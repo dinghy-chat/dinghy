@@ -27,6 +27,8 @@ export type Quote = {
   fromVisitor: boolean;
   text: string;
   hasImage: boolean;
+  /** Missing from a server older than 0.86. */
+  image?: { url: string; width: number; height: number } | null;
 };
 
 export type ReplyReceipts = {

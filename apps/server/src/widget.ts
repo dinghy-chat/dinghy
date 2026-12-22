@@ -752,7 +752,7 @@ function messageView(
   return {
     ...shown,
     ...visitorSender(urls, workspaceId, senders, { ...message, outbound }),
-    replyTo: visitorQuote(replyTo),
+    replyTo: visitorQuote(replyTo, (id) => uploads?.url(workspaceId, id)),
     // A visitor gets only its own client IDs, to match a stream copy to a pending line.
     clientId: message.fromVisitor ? clientId : null,
     seq: seq.toString(),

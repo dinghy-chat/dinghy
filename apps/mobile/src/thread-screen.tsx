@@ -276,6 +276,7 @@ function PendingBubble({
   sendingId,
   onDiscard,
   onRetry,
+  onImageError,
   quote,
   visitor,
 }: {
@@ -286,6 +287,7 @@ function PendingBubble({
   sendingId: string | null;
   onDiscard(): void;
   onRetry(): void;
+  onImageError(): void;
   quote: Message["replyTo"];
   visitor: string;
 }) {
@@ -325,7 +327,14 @@ function PendingBubble({
           {t(state)}
         </Text>
       </View>
-      {quote && <MessageQuote palette={palette} quote={quote} visitorName={visitor} />}
+      {quote && (
+        <MessageQuote
+          onImageError={onImageError}
+          palette={palette}
+          quote={quote}
+          visitorName={visitor}
+        />
+      )}
       <View style={screenStyles.pendingBody}>
         <MessageMarkdown
           lineHeight={21}
@@ -1024,6 +1033,7 @@ export function ThreadScreen({
                   sendingId={sendingId}
                   onDiscard={() => onDiscard(item)}
                   onRetry={() => void onRetry(item)}
+                  onImageError={onReload}
                   palette={palette}
                   reply={item}
                   quote={
@@ -1037,6 +1047,10 @@ export function ThreadScreen({
                               ? quoted.attachment.name
                               : (quoted.body ?? ""),
                           hasImage: quoted.kind === "image",
+                          image:
+                            quoted.attachment?.type === "image" && !quoted.attachment.removed
+                              ? quoted.attachment
+                              : null,
                         }
                       : null
                   }

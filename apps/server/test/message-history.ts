@@ -18,6 +18,7 @@ interface Quote {
   fromVisitor: boolean;
   text: string;
   hasImage: boolean;
+  image: { url: string; width: number; height: number } | null;
 }
 export interface Line {
   id: string;
@@ -122,6 +123,7 @@ export function testMessageHistory(fixture: () => HistoryFixture) {
         fromVisitor: true,
         text: "Do you have a yearly plan? See pricing",
         hasImage: false,
+        image: null,
       };
       expect(sent.replyTo).toEqual(quote);
       expect((await operatorLines(conversationId)).at(-1)?.replyTo).toEqual(quote);
@@ -209,7 +211,7 @@ export function testMessageHistory(fixture: () => HistoryFixture) {
         `${thread(conversationId)}/${first.id}`,
       );
       expect(removed.status).toBe(200);
-      const deleted = { id: null, fromVisitor: true, text: "", hasImage: false };
+      const deleted = { id: null, fromVisitor: true, text: "", hasImage: false, image: null };
       expect((await operatorLines(conversationId)).at(-1)?.replyTo).toMatchObject(deleted);
       // An open chat gets the reply that quotes it again, with its new quote, after the delete.
       const live = await widgetLines(token, cursor);

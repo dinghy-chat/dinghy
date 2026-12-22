@@ -35,6 +35,13 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "quoted-images",
+    date: "2026-12-22",
+    kind: "fix",
+    title: "See the image a reply answers",
+    text: "When you reply to an image, the quote now shows the image itself, not only the word Image. Your visitors see it in the widget too.",
+  },
+  {
     id: "connect-app-address",
     date: "2026-12-21",
     kind: "improvement",

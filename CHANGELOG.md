@@ -4,6 +4,14 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- `replyTo` on a message has `image`, with the `url`, `width` and `height` of a quoted image, or null. It is in the operator API, the widget API, webhooks and MCP.
+
+### Fixed
+
+- A reply to an image shows that image in its quote, in the widget, the operator app and the mobile apps. It showed only the word "Image" before.
+
 ## [0.85.0] - 2026-12-22
 
 ### Upgrading

@@ -179,6 +179,33 @@ describe.each([
     expect(metadata.format).toBe("png");
   });
 
+  test("a reply to an image carries it, with a signed URL that serves it", async () => {
+    const token = await newVisitor();
+    const sent = (await (await upload(token, await png())).json()) as Sent;
+    const response = await app.request(`/v1/widget/${a.publicKey}/messages`, {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        clientId: crypto.randomUUID(),
+        body: "This one",
+        replyToMessageId: sent.id,
+      }),
+    });
+    expect(response.status).toBe(201);
+    const { replyTo } = (await response.json()) as { replyTo: { image: { url: string } } };
+    expect(replyTo).toMatchObject({
+      id: sent.id,
+      text: "",
+      hasImage: true,
+      image: { url: expect.any(String), width: 40, height: 20 },
+    });
+    expect((await fetchFile(replyTo.image.url)).headers.get("content-type")).toBe("image/png");
+  });
+
   test("a retry returns the original and leaves one object", async () => {
     const token = await newVisitor();
     const first = (await (await upload(token, await png(), "retry-image")).json()) as Sent;

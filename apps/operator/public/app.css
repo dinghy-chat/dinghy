@@ -3735,6 +3735,14 @@ button.quote:hover {
   font-style: italic;
   opacity: 0.85;
 }
+.quote img {
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 140px;
+  margin-top: 3px;
+  border-radius: 7px;
+}
 /* After a click on a quote or a link, the original shows where it is for a moment. */
 .bubble-row.flash :is(.msg, .shot) {
   outline: 3px solid var(--map-dot);
@@ -3765,6 +3773,13 @@ button.quote:hover {
   background: var(--soft);
   color: var(--mute);
   font-size: 13px;
+}
+.quote-chip img {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 8px;
+  object-fit: cover;
 }
 .quote-chip-text {
   display: grid;

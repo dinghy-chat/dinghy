@@ -4,6 +4,7 @@ import {
   AccessibilityInfo,
   Alert,
   Animated,
+  Image,
   type LayoutChangeEvent,
   PanResponder,
   Platform,
@@ -17,7 +18,7 @@ import { plainText } from "../../../packages/widget/src/markdown.ts";
 import { t } from "../../operator/src/text.ts";
 import { AnchoredMenu, type MenuItem } from "./anchored-menu";
 import type { DinghyApi } from "./api";
-import { MessageAttachmentView } from "./attachments";
+import { imageRatio, MessageAttachmentView } from "./attachments";
 import { fonts } from "./fonts";
 import { Icon } from "./icon";
 import { LinkCardView } from "./link-card";
@@ -45,11 +46,15 @@ export function MessageQuote({
   quote,
   visitorName,
   palette,
+  onImageError,
 }: {
   quote: Quote;
   visitorName: string;
   palette: Palette;
+  onImageError(): void;
 }) {
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const image = quote.image && quote.image.url !== failedUrl ? quote.image : null;
   return (
     <View style={[messageStyles.quote, { borderLeftColor: palette.blue }]}>
       <Text
@@ -58,12 +63,25 @@ export function MessageQuote({
       >
         {quoteAuthor(quote, visitorName)}
       </Text>
-      <Text
-        numberOfLines={2}
-        style={[messageStyles.quoteText, { color: palette.sub, fontFamily: fonts.body }]}
-      >
-        {quoteText(quote)}
-      </Text>
+      {image ? (
+        <Image
+          accessibilityLabel={t("imageAlt")}
+          onError={() => {
+            setFailedUrl(image.url);
+            onImageError();
+          }}
+          resizeMode="cover"
+          source={{ uri: image.url }}
+          style={[messageStyles.quoteImage, { aspectRatio: imageRatio(image) }]}
+        />
+      ) : (
+        <Text
+          numberOfLines={2}
+          style={[messageStyles.quoteText, { color: palette.sub, fontFamily: fonts.body }]}
+        >
+          {quoteText(quote)}
+        </Text>
+      )}
     </View>
   );
 }
@@ -460,7 +478,12 @@ export function ThreadMessage({
     });
   }
   const quote = message.replyTo && (
-    <MessageQuote palette={palette} quote={message.replyTo} visitorName={visitorName} />
+    <MessageQuote
+      onImageError={onAttachmentError}
+      palette={palette}
+      quote={message.replyTo}
+      visitorName={visitorName}
+    />
   );
   const bubble = isNote ? (
     <View
@@ -677,6 +700,7 @@ const messageStyles = StyleSheet.create({
   quote: { borderLeftWidth: 2, paddingLeft: 8, marginBottom: 7, gap: 1 },
   quoteAuthor: { fontSize: 11, lineHeight: 15 },
   quoteText: { fontSize: 12, lineHeight: 16 },
+  quoteImage: { height: 96, maxWidth: "100%", marginTop: 3, borderRadius: 7 },
   status: { textAlign: "center", fontSize: 11, lineHeight: 16, marginVertical: 10 },
   swipeWrap: { position: "relative", marginBottom: 3 },
   sideIn: { alignItems: "flex-start" },
