@@ -11,8 +11,9 @@ export function siteChatTests(site: string) {
         body: Buffer.from(widget[file] ?? []),
       });
     });
+    await page.setViewportSize({ width: 390, height: 800 });
     await page.goto(site);
-    const invitation = page.locator("#customers").getByRole("button", { name: "Chat with us" });
+    const invitation = page.locator(".header-chat");
     await expect(invitation).toBeVisible();
     // Hold the bundle until the visitor moves on to the next link.
     const bundle = Promise.withResolvers<void>();
@@ -26,7 +27,7 @@ export function siteChatTests(site: string) {
     );
     await invitation.press("Enter");
     await page.keyboard.press("Tab");
-    await expect(page.getByRole("link", { name: "How billing and plan limits" })).toBeFocused();
+    await expect(page.locator(".header-end").getByRole("link", { name: "Pricing" })).toBeFocused();
     bundle.resolve();
     const message = page.getByRole("textbox", { name: "Your message" });
     await expect(message).toBeVisible();
@@ -37,12 +38,14 @@ export function siteChatTests(site: string) {
     await expect(invitation).toBeFocused();
     expect(await page.evaluate(() => scrollY)).toBe(scroll);
 
+    await page.setViewportSize({ width: 1280, height: 900 });
     const launcher = page.getByRole("button", { name: "Open chat" });
     await launcher.click();
     await message.press("Escape");
     await expect(launcher).toBeFocused();
 
     // A failed attempt must not take focus from the launcher when it retries.
+    await page.setViewportSize({ width: 390, height: 800 });
     await page.reload();
     await page.route("**/widget/widget.js*", (route) => route.abort(), { times: 1 });
     const failure = page.waitForEvent("requestfailed", (request) =>
@@ -51,6 +54,7 @@ export function siteChatTests(site: string) {
     await invitation.press("Enter");
     await failure;
     await expect(invitation).toBeVisible();
+    await page.setViewportSize({ width: 1280, height: 900 });
     await launcher.click();
     await message.press("Escape");
     await expect(launcher).toBeFocused();
@@ -59,9 +63,15 @@ export function siteChatTests(site: string) {
   test.describe("chat on phones", () => {
     test.use({ viewport: { width: 320, height: 800 } });
 
-    test("the homepage offers no chat when the chat loader is blocked", async ({ page }) => {
+    test("the homepage still offers signup when the chat loader is blocked", async ({ page }) => {
       await page.goto(site);
-      await expect(page.locator("#customers [data-open-chat]")).toBeHidden();
+      await expect(page.locator(".header-chat")).toBeHidden();
+      const banner = page.locator("#customers .rating");
+      await expect(banner).toContainText("Join 650+ teams");
+      await expect(banner.locator("img")).toHaveCount(10);
+      const signup = banner.getByRole("link", { name: "Get started" });
+      await expect(signup).toBeVisible();
+      await expect(signup).toHaveAttribute("href", "https://app.dinghy.chat/signup");
     });
 
     test("the sample chat switches sides and the menu works with a keyboard", async ({ page }) => {

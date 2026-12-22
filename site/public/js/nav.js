@@ -43,13 +43,13 @@ if (menu) {
 }
 
 // On small screens the floating launcher can cover the end of a line of text.
-function putChatInHeader(chat, openFrom) {
+function putChatInHeader(chat) {
   const phone = matchMedia("(max-width: 640px)");
   const button = document.createElement("button");
   button.type = "button";
   button.className = "header-chat";
   button.textContent = "Chat";
-  button.addEventListener("click", () => openFrom(button));
+  button.addEventListener("click", () => chat.open());
   chat.on("unread", (count) => {
     button.classList.toggle("has-unread", count > 0);
     button.setAttribute("aria-label", count ? `Chat, ${count} unread` : "Chat with Dinghy");
@@ -65,34 +65,15 @@ function putChatInHeader(chat, openFrom) {
   };
   phone.addEventListener("change", sync);
   sync();
-  return button;
+  // While the launcher is hidden, the header button takes focus on close.
+  chat.on("close", () => {
+    if (button.isConnected) button.focus({ preventScroll: true });
+  });
 }
 
 function connectChat() {
   const chat = window.Dinghy;
-  if (!chat?.open) return;
-  // The page's own button that opened the chat with the keyboard. It takes focus back on close.
-  let opener = null;
-  const openFrom = (button) => {
-    opener = document.activeElement === button ? button : null;
-    chat.open();
-  };
-  // A launcher retry supersedes a failed request. Tabbing away during a slow load does not.
-  document.addEventListener("click", (event) => {
-    if (event.target.localName === "dinghy-chat" && !chat.state.open) opener = null;
-  }, true);
-  const headerButton = document.querySelector("article.doc, .home-page") ? putChatInHeader(chat, openFrom) : null;
-  chat.on("close", () => {
-    // While the launcher is hidden, the header button stands in for it.
-    const target = opener ?? (headerButton?.isConnected ? headerButton : null);
-    target?.focus({ preventScroll: true });
-    opener = null;
-  });
-  const button = document.querySelector("[data-open-chat]");
-  if (button) {
-    button.addEventListener("click", () => openFrom(button));
-    button.hidden = false;
-  }
+  if (chat?.open && document.querySelector("article.doc, .home-page")) putChatInHeader(chat);
 }
 
 if (window.Dinghy?.open) connectChat();
