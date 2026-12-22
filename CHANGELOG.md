@@ -6,6 +6,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Changed
 
+- The website footer shows the boat at sunset. Its line sways with the waves and stays tied to the anchor.
 - The website uses a thin scrollbar with a transparent track.
 - The website has a new homepage. It shows the customer rating above the headline, draws the inbox and each feature, charts what a team of 3 pays for each live chat, and shows 9 customer quotes with smaller portraits on a light background. The pricing page shows all four plans side by side, and each comparison page starts with the prices and who each tool suits.
 

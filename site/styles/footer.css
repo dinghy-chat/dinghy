@@ -1,16 +1,12 @@
 /* Footer */
 .site-footer {
-  --chain-right: calc(5% + 50px);
+  --chain-right: clamp(32px, (100% - var(--page-width)) / 2 - 36px, 5% + 24px);
   position: relative;
   isolation: isolate;
+  scroll-margin-top: var(--header-height);
   overflow: hidden;
   background: var(--navy);
   color: #c9d6e6;
-}
-
-/* Keep the chain in the gutter beside the wider homepage links. */
-.home-page .site-footer {
-  --chain-right: clamp(22px, (100% - var(--page-width)) / 2 - 24px, 5% + 50px);
 }
 
 .site-footer :focus-visible {
@@ -18,18 +14,18 @@
 }
 
 .footer-water {
+  isolation: isolate;
   height: 190px;
   background: #fff;
 }
 
-.chain {
+.sunset {
   position: absolute;
-  right: var(--chain-right);
-  top: 190px;
-  bottom: 102px;
-  z-index: 0;
-  border-left: 3px dotted #8fc5ff;
-  opacity: .7;
+  left: 16%;
+  top: 42%;
+  width: clamp(120px, 15vw, 160px);
+  height: auto;
+  transform: translate(-50%, -68%);
 }
 
 .footer-body {
@@ -102,21 +98,31 @@
   position: absolute;
   left: 0;
   display: block;
+  transform: translateX(var(--rest));
   animation: fish-swim var(--swim, 38s) linear infinite;
 }
 
 .fish svg {
   display: block;
+  animation: fish-bob 3s ease-in-out infinite alternate;
+  animation-delay: inherit;
+}
+
+@keyframes fish-bob {
+  from { translate: 0 -4px; rotate: -3deg; }
+  to { translate: 0 5px; rotate: 3deg; }
 }
 
 .fish-a {
   bottom: 58%;
+  --rest: 23vw;
   --swim: 42s;
   animation-delay: -8s;
 }
 
 .fish-b {
   bottom: 28%;
+  --rest: 64vw;
   --swim: 31s;
   animation-delay: -21s;
   animation-direction: reverse;
@@ -124,6 +130,7 @@
 
 .fish-c {
   bottom: 66%;
+  --rest: 72vw;
   --swim: 54s;
   animation-delay: -36s;
 }
@@ -222,8 +229,10 @@
 
 .anchor {
   position: absolute;
-  right: calc(var(--chain-right) - 18px);
-  bottom: -20px;
+  right: calc(var(--chain-right) + 10px);
+  bottom: 10px;
+  overflow: visible;
+  pointer-events: none;
 }
 
 .sand {

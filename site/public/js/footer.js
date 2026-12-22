@@ -1,6 +1,6 @@
 import { Boat } from "./boat.js";
-import { animateWhileVisible, onWidthChange, reducedMotion } from "./motion.js";
-import { FAR, MIDDLE, NEAR, STILL_MOMENT, Water } from "./water.js";
+import { animateWhileVisible, reducedMotion } from "./motion.js";
+import { drawSunPath, FAR, MIDDLE, NEAR, STILL_MOMENT, Water } from "./water.js";
 
 const LAYERS = [
   { level: 0.42, swell: 3, ...FAR },
@@ -10,53 +10,46 @@ const LAYERS = [
 ];
 const BOAT_LAYER = 1;
 
-function drawChain(water, boatX, top, chainX) {
-  const { front } = water;
-  front.save();
-  front.strokeStyle = "#b8d9ff";
-  front.lineWidth = 3;
-  front.lineCap = "round";
-  front.setLineDash([0.1, 6]);
-  front.beginPath();
-  front.moveTo(boatX, top);
-  front.lineTo(chainX, water.height);
-  front.stroke();
-  front.restore();
+// Draw in the anchor's coordinates. The current bows the line into the gutter beside the links.
+function moor(line, x, y, t) {
+  const bend = 62 + Math.sin(t * 0.55) * 6;
+  line.setAttribute("d", `M26 3 C${bend} -58 ${bend} ${y + 230} ${bend} ${y + 140} S${x + 24} ${y + 40} ${x} ${y}`);
 }
 
 export function startFooter() {
   const host = document.querySelector("[data-footer-water]");
-  const chain = document.querySelector(".chain");
-  const boatSize = () => (innerWidth <= 820 ? 84 : 104);
+  const anchor = document.querySelector(".anchor");
+  const line = anchor.querySelector(".chain");
   const water = new Water(host, { layers: LAYERS, phase: 1 });
+  const boatSize = () => (innerWidth <= 820 ? 84 : 104);
   const boat = new Boat(host.querySelector("[data-boats]"), boatSize());
-  let chainX = null;
-
-  const measure = () => {
-    const { left, width } = chain.getBoundingClientRect();
-    chainX = width ? left + width / 2 : null;
-  };
+  let bounds;
+  let time = STILL_MOMENT;
 
   const draw = (t, step) => {
+    time = t;
     water.clear();
     water.driftWavelets(step);
     water.drawLayer(water.back, 0, t);
+    drawSunPath(water, water.width * 0.16, t);
     water.drawLayer(water.back, 1, t);
-    const x = water.width * 0.95 - boat.size / 2 + Math.sin(t * 0.35) * 7;
+    const x = water.width * 0.95 - boat.size / 2 + Math.sin(t * 0.35) * 14;
     const { surface, bob } = water.float(boat, x, BOAT_LAYER, t);
     water.drawLayer(water.front, 2, t);
     water.drawLayer(water.front, 3, t);
-    if (chainX !== null) drawChain(water, x, surface + boat.size * 0.05 + bob, chainX);
+    if (bounds?.width) moor(line, x - bounds.left, surface + boat.size * 0.04 + bob - bounds.top, t);
   };
 
-  measure();
-  onWidthChange(() => {
-    water.resize();
-    boat.setSize(boatSize());
-    measure();
-    if (reducedMotion) draw(STILL_MOMENT, 0);
+  const resize = new ResizeObserver(() => {
+    if (water.width !== host.clientWidth || water.height !== host.clientHeight) {
+      water.resize();
+      boat.setSize(boatSize());
+    }
+    const { left, top, width } = anchor.getBoundingClientRect();
+    const origin = host.getBoundingClientRect();
+    bounds = { left: left - origin.left, top: top - origin.top, width };
+    if (reducedMotion || water.hasDrawn) draw(time, 0);
   });
-
-  if (reducedMotion) draw(STILL_MOMENT, 0);
-  else animateWhileVisible(host, draw);
+  resize.observe(host.closest(".site-footer"));
+  if (!reducedMotion) animateWhileVisible(host, draw);
 }

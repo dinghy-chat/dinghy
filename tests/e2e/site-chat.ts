@@ -90,6 +90,36 @@ export function siteChatTests(site: string) {
     await expect(quote).toHaveCSS("opacity", "1");
   });
 
+  test("the footer line reaches the hull and the anchor stays above the sand after resize", async ({
+    page,
+  }) => {
+    await page.goto(`${site}/#footer`);
+    const anchor = page.locator(".sea-floor .anchor");
+    for (const width of [1440, 900]) {
+      await page.setViewportSize({ width, height: 980 });
+      await anchor.scrollIntoViewIfNeeded();
+      await expect(anchor).toBeInViewport({ ratio: 1 });
+      await expect
+        .poll(() =>
+          page.locator(".chain").evaluate((line: SVGPathElement) => {
+            const hull = document.querySelector(".footer-water .boat")?.getBoundingClientRect();
+            const matrix = line.getScreenCTM();
+            if (!hull || !matrix) return Infinity;
+            const tip = line.getPointAtLength(line.getTotalLength()).matrixTransform(matrix);
+            return Math.hypot(
+              tip.x - (hull.left + hull.width / 2),
+              tip.y - (hull.top + hull.height * 0.95),
+            );
+          }),
+        )
+        .toBeLessThan(2);
+      const bottom = await anchor.evaluate((el) => el.getBoundingClientRect().bottom);
+      expect(bottom).toBeLessThan(
+        await page.locator(".sand").evaluate((el) => el.getBoundingClientRect().top),
+      );
+    }
+  });
+
   test.describe("chat on phones", () => {
     test.use({ viewport: { width: 320, height: 800 } });
 

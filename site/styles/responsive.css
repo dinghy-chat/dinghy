@@ -8,9 +8,9 @@
 
 /* Narrower screens */
 /* Keeps the footer links clear of the anchor chain. */
-@media (min-width: 821px) and (max-width: 1400px) {
-  body:not(.home-page) .footer-grid {
-    padding-right: 120px;
+@media (min-width: 821px) {
+  .footer-grid {
+    padding-right: 68px;
   }
 }
 
@@ -69,7 +69,6 @@
     grid-template-columns: repeat(2, auto);
   }
 
-  .chain,
   .anchor,
   .fish-c {
     display: none;
@@ -161,7 +160,12 @@
   }
 
   .air {
+    bottom: 40%;
     opacity: .5;
+  }
+
+  .air-1, .air-4 {
+    bottom: 68%;
   }
 }
 

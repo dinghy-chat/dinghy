@@ -120,13 +120,16 @@ Ask me before you change anything outside the install. Never ask for a secret or
     <!-- include questions.html -->
   </main>
 
-  <footer class="site-footer" data-pause-offscreen>
+  <footer class="site-footer" id="footer" data-pause-offscreen>
     <div class="water footer-water" data-footer-water aria-hidden="true">
+      <svg class="sunset" viewBox="0 0 160 100" width="160" height="100">
+        <circle cx="80" cy="68" r="42" fill="#ffc917"/>
+        <path d="M102 24q8 -1 13 6 3 -8 12 -10M134 12q6 0 10 5 3 -6 9 -7" fill="none" stroke="#0b2239" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
       <canvas data-water-back></canvas>
       <div class="water-boats" data-boats></div>
       <canvas data-water-front></canvas>
     </div>
-    <i class="chain" aria-hidden="true"></i>
     <div class="footer-body">
       <div class="wrap footer-grid">
         <div class="footer-pitch">
@@ -179,13 +182,20 @@ Ask me before you change anything outside the install. Never ask for a secret or
       </div>
     </div>
     <div class="sea-floor" aria-hidden="true">
+      <svg class="anchor" width="52" height="60" fill="none" stroke="#8fc5ff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+        <path class="chain" stroke-width="2.5" stroke-opacity=".7"/>
+        <g transform="rotate(12 26 9)">
+          <circle cx="26" cy="9" r="6"/>
+          <path d="M26 15V54M12 24H40M5 36Q8 51 26 54Q44 51 47 36M3 43L5 35L12 39M40 39L47 35L49 43"/>
+          <path d="M23 30H29M23 34H29" stroke="#ffc917" stroke-width="3"/>
+        </g>
+      </svg>
       <span class="fish fish-a"><svg viewBox="0 0 48 26" width="46" fill="#ffc917"><path d="M0 13C8 2 22 0 33 7L46 1 42 13 46 25 33 19C22 26 8 24 0 13z"/><circle cx="10" cy="11" r="2.2" fill="#0b2239"/></svg></span>
       <span class="fish fish-b"><svg viewBox="0 0 48 26" width="34" fill="#ff5a36"><path d="M0 13C8 2 22 0 33 7L46 1 42 13 46 25 33 19C22 26 8 24 0 13z"/><circle cx="10" cy="11" r="2.2" fill="#0b2239"/></svg></span>
       <span class="fish fish-c"><svg viewBox="0 0 48 26" width="26" fill="#8fc5ff"><path d="M0 13C8 2 22 0 33 7L46 1 42 13 46 25 33 19C22 26 8 24 0 13z"/><circle cx="10" cy="11" r="2.2" fill="#0b2239"/></svg></span>
       <i class="air air-0"></i><i class="air air-1"></i><i class="air air-2"></i><i class="air air-3"></i><i class="air air-4"></i>
       <svg class="weed weed-a" viewBox="0 0 30 90" width="30" fill="none" stroke="#0f8a5f" stroke-width="6" stroke-linecap="round"><path d="M15 90C4 70 26 55 15 35S20 10 15 3"/></svg>
       <svg class="weed weed-b" viewBox="0 0 30 90" width="22" fill="none" stroke="#17a673" stroke-width="6" stroke-linecap="round"><path d="M15 90C26 72 4 55 15 36S10 12 15 4"/></svg>
-      <svg class="anchor" viewBox="0 0 40 50" width="38" height="47.5" fill="none" stroke="#8fc5ff" stroke-width="4.5" stroke-linecap="round"><circle cx="20" cy="7" r="4"/><path d="M20 11V44M8 20H32M4 30C5 40 13 45 20 45S35 40 36 30"/></svg>
     </div>
     <div class="sand">
       <div class="wrap sand-row">
