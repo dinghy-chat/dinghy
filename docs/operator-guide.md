@@ -224,7 +224,7 @@ Dinghy Cloud handles push notifications for both apps. If you host Dinghy yourse
 
 Dinghy Chat shows new messages, what a visitor is typing and your teammates' changes as they happen. The app keeps your last inbox and the chats you opened, so you can read them without a connection. A reply you send without one waits and goes out when you are back.
 
-- **Alerts.** Alerts from one conversation stay together, and reading the conversation removes them. On an iPhone, press and hold an alert to reply from it. On Android, **Reply** shows only on an alert that arrives while the app is open. The app opens to send your reply. The app's icon shows how many conversations wait for a reply.
+- **Alerts.** Alerts from one conversation stay together, and reading the conversation removes them. On an iPhone, press and hold an alert to reply from it. On Android, **Reply** shows only on an alert that arrives while the app is open. The app opens to send your reply, which goes to the visitor, so an alert about a teammate's note has no **Reply**. The app's icon shows how many conversations wait for a reply.
 - **Suggested replies.** A conversation marked **Draft ready** shows the suggestion above the message box, to edit, send or discard. **Ask** sends it back with what to change.
 - **Photos and files.** Tap **+** beside the message box, then **Photo**, **Camera** or **File**. Choose up to 10 at once. Open an image to zoom with two fingers or a double tap.
 - **Notes.** Type **@** in a note to mention a teammate.

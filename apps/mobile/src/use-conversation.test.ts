@@ -39,7 +39,10 @@ const threadOf = (list: Message[], hasMore: boolean) =>
 const saved = vi.fn();
 const markRead = vi.fn();
 
-function open(api: Partial<DinghyApi>) {
+function open(
+  api: Partial<DinghyApi>,
+  { isForeground = true, scopeRef = { current: "scope" } } = {},
+) {
   // biome-ignore lint/correctness/useHookAtTopLevel: the mocked hooks above run anywhere.
   return useConversation({
     session: {
@@ -51,7 +54,7 @@ function open(api: Partial<DinghyApi>) {
     api: api as DinghyApi,
     cache: { thread: () => null, saveThread: saved, dropThread: vi.fn() } as never,
     scopeKey: "scope",
-    scopeRef: { current: "scope" },
+    scopeRef,
     findConversation: () => conversation,
     markRead,
     refreshInbox: async () => undefined,
@@ -59,7 +62,7 @@ function open(api: Partial<DinghyApi>) {
       throw failure;
     },
     setError: vi.fn(),
-    isForeground: true,
+    isForeground,
     isOffline: false,
     isLive: true,
     setOffline: vi.fn(),
@@ -127,4 +130,63 @@ test("a read mark that failed goes out again with the next refresh", async () =>
   await hook.loadThread("chat", false);
   await vi.waitFor(() => expect(markRead).toHaveBeenCalledOnce());
   expect(read).toHaveBeenCalledTimes(2);
+});
+
+test("nothing counts as read in the background or under the app lock", async () => {
+  const read = vi.fn(async () => undefined);
+  const answer = threadOf(messages(3), false);
+  const hook = open(
+    { newestMessages: async () => answer, thread: async () => answer, markRead: read as never },
+    { isForeground: false },
+  );
+  hook.openConversation(conversation);
+  await vi.waitFor(() => expect(saved).toHaveBeenCalledOnce());
+  await hook.loadThread("chat", false);
+  expect(read).not.toHaveBeenCalled();
+});
+
+test("a load that ends after a sign-out saves nothing on the phone", async () => {
+  const whole = Promise.withResolvers<Thread>();
+  const scopeRef = { current: "scope" };
+  const hook = open(
+    { newestMessages: () => whole.promise, thread: () => whole.promise },
+    { scopeRef },
+  );
+  hook.openConversation(conversation);
+  scopeRef.current = "";
+  whole.resolve(threadOf(messages(3), false));
+  await hook.loadThread("chat", false);
+  expect(saved).not.toHaveBeenCalled();
+});
+
+test("a confirmation reaches only the conversation it asked about", async () => {
+  const deleteConversation = vi.fn(async () => undefined);
+  const answer = threadOf(messages(1), false);
+  const hook = open({
+    newestMessages: async () => answer,
+    thread: async () => answer,
+    markRead: vi.fn(async () => undefined) as never,
+    deleteConversation: deleteConversation as never,
+  });
+  const openedKey = () =>
+    hooks.stored
+      .filter(
+        (value): value is { key: string } =>
+          typeof value === "object" && value !== null && "key" in value,
+      )
+      .at(-1)?.key ?? "";
+  hook.openConversation(conversation);
+  const asked = openedKey();
+  // An alert opens another conversation behind the question.
+  hook.openConversation({ ...conversation, id: "other" });
+  expect(openedKey()).not.toBe(asked);
+
+  const work = vi.fn(async () => undefined);
+  await hook.deleteOpened(asked);
+  await expect(hook.change(asked, work)).rejects.toThrow("no longer open");
+  expect(deleteConversation).not.toHaveBeenCalled();
+  expect(work).not.toHaveBeenCalled();
+
+  await hook.deleteOpened(openedKey());
+  expect(deleteConversation).toHaveBeenCalledExactlyOnceWith("other");
 });

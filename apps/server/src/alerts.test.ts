@@ -358,6 +358,8 @@ describe("web push", () => {
       conversationId: written.message.conversationId,
       url: `/?workspace=${space.id}&conversation=${written.message.conversationId}`,
       badge: 1,
+      operatorId: anna,
+      canReply: true,
     });
     expect(payload).not.toHaveProperty("details");
     await until(async () => (await deliveries())[0]?.outcome === "sent", "the delivery");
@@ -2722,6 +2724,30 @@ describe("notes", () => {
     expect(mails[0]?.subject).toBe(`${authorEmail} mentioned you in Acme`);
     expect(mails[0]?.text).toContain(`${authorEmail} mentioned you in a note in Acme:`);
     expect(mails[0]?.text).toContain("@Anna @Ben can you refund it?");
+  });
+
+  test("a mention on a phone takes no reply, which would go to the visitor", async () => {
+    const author = await addOperator(`author-${randomUUID()}@example.com`);
+    const anna = await addOperator(`anna-${randomUUID()}@example.com`);
+    await owner.insert(nativePushDevice).values({
+      operatorId: anna,
+      sessionId: await addSession(anna),
+      provider: "fcm",
+      token: `native-${randomUUID()}`,
+    });
+    const { conversationId } = await quietConversation();
+    await noteWrites(author, conversationId, "@Anna can you refund it?", [anna]);
+    const sent: Parameters<NativePush["send"]>[1][] = [];
+    const nativePush: NativePush = {
+      providers: ["fcm"],
+      async send(_target, payload) {
+        sent.push(payload);
+        return "sent";
+      },
+    };
+    runWorker({ push: undefined, nativePush });
+    await until(() => sent.length === 1, "the mention");
+    expect(sent[0]).toMatchObject({ conversationId, operatorId: anna, canReply: false });
   });
 
   test("an edit alerts only the members it newly mentions, and removing a mention sends nothing", async () => {

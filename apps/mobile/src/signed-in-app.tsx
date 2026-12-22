@@ -13,7 +13,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenStack, ScreenStackItem } from "react-native-screens";
 import { t } from "../../operator/src/text.ts";
-import { clearOperator, createCache, createOutbox } from "../outbox";
+import { clearOperator, clearWorkspace, createCache, createOutbox } from "../outbox";
 import { AnalyticsScreen } from "./analytics-screen";
 import { ApiError, ConnectionError, DinghyApi } from "./api";
 import { clearSession, saveSession } from "./auth";
@@ -23,7 +23,13 @@ import { fonts } from "./fonts";
 import { InboxScreen } from "./inbox-screen";
 import { useKeyboardVisible } from "./keyboard-motion";
 import { useLabels } from "./labels";
-import { type AlertReply, setIconCount, setShownConversation } from "./notifications";
+import { openSession } from "./membership";
+import {
+  type AlertReply,
+  dismissAllAlerts,
+  setIconCount,
+  setShownConversation,
+} from "./notifications";
 import { useReplayNotice } from "./replay-notice";
 import { SettingsScreen } from "./settings-screen";
 import { TabBarInsetContext } from "./tab-bar-inset";
@@ -41,6 +47,7 @@ import { useNotificationRoutes } from "./use-notification-routes";
 import { usePresence } from "./use-presence";
 import { usePush } from "./use-push";
 import { useReduceMotion } from "./use-reduce-motion";
+import { scopeOf, useScope } from "./use-scope";
 import { VisitorsScreen } from "./visitors-screen";
 
 const RECONNECT_TIMEOUT_MS = 5_000;
@@ -81,9 +88,7 @@ export function SignedInApp({
   const isWide =
     Math.min(window.width, window.height) >= TABLET_SIDE && window.width >= TWO_PANES_WIDTH;
   const [session, setSession] = useState(initialSession);
-  const scopeKey = `${session.origin}\n${session.workspace.id}\n${session.operator.id}`;
-  const scopeRef = useRef(scopeKey);
-  scopeRef.current = scopeKey;
+  const { scopeKey, scopeRef, endScope } = useScope(session);
   const api = useMemo(() => new DinghyApi(session), [session]);
   const cache = useMemo(
     () =>
@@ -116,13 +121,29 @@ export function SignedInApp({
   const checkingScope = useRef<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
   const [isLive, setLive] = useState(false);
+  // Set below, as it needs what the hooks under this return.
+  const leaveWorkspace = useRef<(next: Session | null) => Promise<void>>(async () => undefined);
   const owner = useMemo(
     () => ({ origin: session.origin, operatorId: session.operator.id }),
     [session.origin, session.operator.id],
   );
+  /** Closes this workspace when the operator is no longer in it, and says whether they still are. */
+  const checkMembership = useCallback(async () => {
+    const account = await api.me();
+    if (scopeRef.current !== scopeKey) return false;
+    const next = openSession(account, session);
+    if (next === session) return true;
+    await leaveWorkspace.current(next);
+    return false;
+  }, [api, scopeKey, scopeRef, session]);
   const handleFailure = useCallback(
     async (failure: unknown) => {
+      // A removed member gets the same answer as for a conversation that is gone.
+      if (failure instanceof ApiError && failure.status === 404) {
+        if (!(await checkMembership().catch(() => true))) return;
+      }
       if (failure instanceof ApiError && failure.status === 401) {
+        endScope();
         clearOperator(owner, { keepsReplies: true });
         await clearSession();
         onSignedOut();
@@ -134,7 +155,7 @@ export function SignedInApp({
       }
       setError(readableError(failure));
     },
-    [onSignedOut, owner],
+    [checkMembership, endScope, onSignedOut, owner],
   );
 
   const loadMembers = useCallback(async () => {
@@ -144,7 +165,7 @@ export function SignedInApp({
     } catch (failure) {
       if (scopeRef.current === scopeKey) await handleFailure(failure);
     }
-  }, [api, handleFailure, scopeKey]);
+  }, [api, handleFailure, scopeKey, scopeRef]);
 
   useEffect(() => {
     void loadMembers();
@@ -248,8 +269,8 @@ export function SignedInApp({
       }
     },
     onLive: setLive,
-    // Reading the account settles it: the session ended, or the feed just opens again.
-    onRefused: () => void api.me().catch(handleFailure),
+    // Reading the account settles it: the session or the membership ended, or the feed opens again.
+    onRefused: () => void checkMembership().catch(handleFailure),
   });
   const { viewers, leave } = usePresence(api, openedId, isForeground && !isOffline);
 
@@ -292,7 +313,17 @@ export function SignedInApp({
         if (scopeRef.current === scopeKey) setChecking(false);
       }
     },
-    [api, handleFailure, isForeground, loadMembers, page, refreshInbox, scopeKey, threadTarget],
+    [
+      api,
+      handleFailure,
+      isForeground,
+      loadMembers,
+      page,
+      refreshInbox,
+      scopeKey,
+      threadTarget,
+      scopeRef,
+    ],
   );
 
   useReconnect(isOffline && isForeground, checkConnection);
@@ -300,8 +331,7 @@ export function SignedInApp({
   const { pushStatus, syncPush, disposePush } = usePush(api, scopeKey, scopeRef, handleFailure);
   const showWorkspace = useCallback(
     (next: Session) => {
-      const nextScope = `${next.origin}\n${next.workspace.id}\n${next.operator.id}`;
-      scopeRef.current = nextScope;
+      scopeRef.current = scopeOf(next);
       resetConversation();
       setLiveCount(null);
       setPage("inbox");
@@ -311,7 +341,7 @@ export function SignedInApp({
       setChecking(false);
       setSession(next);
     },
-    [resetInbox, resetConversation, setLiveCount],
+    [resetInbox, resetConversation, scopeRef, setLiveCount],
   );
   const onNotificationReceived = useCallback(
     (conversationId: string) => {
@@ -328,7 +358,7 @@ export function SignedInApp({
   const queueAlertReply = useCallback(
     ({ workspaceId, conversationId, body }: AlertReply) => {
       try {
-        createOutbox({ ...owner, workspaceId }).enqueue(conversationId, body);
+        createOutbox({ ...owner, workspaceId }).enqueueFromAlert(conversationId, body);
         reloadOutbox();
       } catch {
         setError(t("mobileReplySaveFailed"));
@@ -336,6 +366,7 @@ export function SignedInApp({
     },
     [owner, reloadOutbox],
   );
+  const refuseAlertReply = useCallback(() => setError(t("mobileReplyOtherAccount")), []);
   const cancelRoute = useNotificationRoutes({
     api,
     session,
@@ -346,6 +377,7 @@ export function SignedInApp({
     openById,
     onReceived: onNotificationReceived,
     onReply: queueAlertReply,
+    onForeignReply: refuseAlertReply,
     showWorkspace,
     handleFailure,
   });
@@ -380,10 +412,15 @@ export function SignedInApp({
 
   /** Leaves nothing of the account on the phone. */
   const forget = async () => {
+    endScope();
     disposePush();
     setIconCount(0);
     clearOperator(owner, { keepsReplies: false });
-    await Promise.allSettled([Image.clearDiskCache(), Image.clearMemoryCache()]);
+    await Promise.allSettled([
+      dismissAllAlerts(),
+      Image.clearDiskCache(),
+      Image.clearMemoryCache(),
+    ]);
     await clearSession();
   };
 
@@ -409,6 +446,23 @@ export function SignedInApp({
     }
     await forget();
     onSignedOut();
+  };
+
+  leaveWorkspace.current = async (next) => {
+    const left = session.workspace;
+    if (next === null) {
+      // The server has nothing more to show this account, so its session ends too.
+      void api.signOut().catch(() => undefined);
+      await forget();
+      Alert.alert(t("noWorkspace"));
+      onSignedOut();
+      return;
+    }
+    cancelRoute();
+    showWorkspace(next);
+    clearWorkspace({ ...owner, workspaceId: left.id });
+    setError(t("mobileWorkspaceLeft", { name: left.name }));
+    await Promise.allSettled([saveSession(next), Image.clearDiskCache(), Image.clearMemoryCache()]);
   };
 
   const banner = (
@@ -442,6 +496,7 @@ export function SignedInApp({
       bottomInset={insets.bottom}
       conversation={opened.conversation}
       draftsVersion={draftsVersion}
+      needsDraftTimer={isForeground && !isOffline && !isLive}
       find={opened.find}
       isLoaded={opened.isLoaded}
       isOffline={isOffline}
@@ -454,8 +509,8 @@ export function SignedInApp({
       viewers={openViewers}
       workspace={workspace}
       onBack={() => closeThread(opened.key)}
-      onChange={change}
-      onDelete={deleteOpened}
+      onChange={(work) => change(opened.key, work)}
+      onDelete={() => deleteOpened(opened.key)}
       onDiscard={discard}
       onError={handleFailure}
       onMessage={keepMessage}

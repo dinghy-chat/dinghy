@@ -2,21 +2,24 @@ import { randomUUID } from "expo-crypto";
 import { useCallback, useEffect, useState } from "react";
 import { ApiError, type DinghyApi } from "./api";
 import type { ChangeRequest, Message, SuggestedReply } from "./types";
+import { useThreadRefresh } from "./use-thread-refresh";
 
 const NONE: SuggestedReply[] = [];
 
-/** `gone`: it was replaced or discarded meanwhile. */
+/** `gone`: it was replaced, discarded or sent with other words meanwhile. */
 export type DraftOutcome = "done" | "gone" | "failed";
 
 /**
  * The replies that bots suggest in the open conversation, oldest first. They load again when
  * `version` goes up, and after each change here, so a late answer cannot undo what the server has.
+ * With no live feed to raise it, a timer asks.
  */
 export function useSuggestedReplies({
   api,
   conversationId,
   version,
   isOffline,
+  needsTimer,
   onError,
   onMessage,
 }: {
@@ -24,13 +27,15 @@ export function useSuggestedReplies({
   conversationId: string;
   version: number;
   isOffline: boolean;
+  needsTimer: boolean;
   onError(failure: unknown): void;
   /** A suggestion became this message. */
   onMessage(message: Message): void;
 }) {
   const [loaded, setLoaded] = useState<{ id: string; drafts: SuggestedReply[] } | null>(null);
   const [asked, setAsked] = useState(0);
-  const reload = useCallback(() => setAsked((value) => value + 1), []);
+  const reload = useCallback(async () => setAsked((value) => value + 1), []);
+  useThreadRefresh(conversationId, needsTimer, false, reload);
   // biome-ignore lint/correctness/useExhaustiveDependencies: version and asked ask for a load.
   useEffect(() => {
     if (isOffline) return;
@@ -56,7 +61,7 @@ export function useSuggestedReplies({
       onError(failure);
       return "failed";
     } finally {
-      reload();
+      void reload();
     }
   };
   const drop = (id: string) =>
@@ -67,11 +72,17 @@ export function useSuggestedReplies({
   return {
     drafts: loaded?.id === conversationId ? loaded.drafts : NONE,
     /** Sends a suggestion as it is, or with the operator's text. */
-    send: (draft: SuggestedReply, body?: string) =>
-      run(async () => {
-        onMessage(await api.sendDraft(conversationId, draft.id, body));
+    async send(draft: SuggestedReply, body?: string): Promise<DraftOutcome> {
+      let isSentAsWritten = true;
+      const outcome = await run(async () => {
+        const sent = await api.sendDraft(conversationId, draft.id, body);
+        onMessage(sent);
         drop(draft.id);
-      }),
+        // The server answers with the first message sent from it, which may be a teammate's.
+        isSentAsWritten = body === undefined || sent.body === body;
+      });
+      return isSentAsWritten ? outcome : "gone";
+    },
     discard: (draft: SuggestedReply) =>
       run(async () => {
         await api.discardDraft(conversationId, draft.id);

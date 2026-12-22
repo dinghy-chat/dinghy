@@ -28,37 +28,52 @@ interface NativePushTarget {
   token: string;
 }
 
+/** A push for the mobile apps, which also know whose it is and what the operator can do with it. */
+export interface NativePushPayload extends Omit<PushPayload, "details"> {
+  /** The app takes a reply typed in the alert only while this operator is signed in. */
+  operatorId: string;
+  /** The Reply button answers the visitor, so only an alert with the visitor's words has it. */
+  canReply: boolean;
+  /** How many conversations wait for the operator's reply, for the count on an iPhone's app icon. */
+  badge?: number;
+}
+
 export interface NativePush {
   providers: readonly NativePushProvider[];
-  send(target: NativePushTarget, payload: PushPayload, signal?: AbortSignal): Promise<PushResult>;
+  send(
+    target: NativePushTarget,
+    payload: NativePushPayload,
+    signal?: AbortSignal,
+  ): Promise<PushResult>;
 }
 
 const TTL_SECONDS = 86_400;
 const APNS_TOKEN_MS = 50 * MINUTE_MS;
 // Long enough for a chat's next message. A network can silently drop a connection idle for longer.
 const APNS_IDLE_MS = MINUTE_MS;
-/** The app registers this category, which puts a Reply button on a conversation's alert. */
-const APNS_CATEGORY = "conversation";
+/** The app registers this category, which puts a Reply button on an alert. */
+const REPLY_CATEGORY = "conversation";
 const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
 const FCM_TOKEN_URL = "https://oauth2.googleapis.com/token";
 
 const privateKey = (value: string) => value.replaceAll("\\n", "\n");
 
-const routeData = (payload: PushPayload) => ({
+const routeData = (payload: NativePushPayload) => ({
   tag: payload.tag,
   url: payload.url,
+  operatorId: payload.operatorId,
   ...(payload.workspaceId === undefined ? {} : { workspaceId: payload.workspaceId }),
   ...(payload.conversationId === undefined ? {} : { conversationId: payload.conversationId }),
 });
 
-export function apnsBody(payload: PushPayload): string {
+export function apnsBody(payload: NativePushPayload): string {
   return JSON.stringify({
     aps: {
       alert: { title: payload.title, body: payload.body },
       sound: "default",
       // iOS stacks the alerts of one conversation.
       "thread-id": payload.conversationId ?? payload.tag,
-      ...(payload.conversationId === undefined ? {} : { category: APNS_CATEGORY }),
+      ...(payload.canReply ? { category: REPLY_CATEGORY } : {}),
       ...(payload.badge === undefined ? {} : { badge: payload.badge }),
     },
     // Expo maps this APNs field to notification.request.content.data on iOS.
@@ -66,12 +81,13 @@ export function apnsBody(payload: PushPayload): string {
   });
 }
 
-export function fcmBody(token: string, payload: PushPayload): string {
+export function fcmBody(token: string, payload: NativePushPayload): string {
   return JSON.stringify({
     message: {
       token,
       notification: { title: payload.title, body: payload.body },
-      data: routeData(payload),
+      // Expo reads the category from the data on Android.
+      data: { ...routeData(payload), ...(payload.canReply ? { categoryId: REPLY_CATEGORY } : {}) },
       android: {
         priority: "high",
         notification: { tag: payload.tag, channel_id: "conversations" },
@@ -132,7 +148,7 @@ function createApnsSender(config: ApnsConfig, open: OpenApns) {
 
   return async (
     target: NativePushTarget,
-    payload: PushPayload,
+    payload: NativePushPayload,
     stopping?: AbortSignal,
   ): Promise<PushResult> => {
     const signal = sendSignal(stopping);
@@ -252,7 +268,7 @@ function createFcmSender(config: FcmConfig, request: typeof fetch) {
 
   return async (
     target: NativePushTarget,
-    payload: PushPayload,
+    payload: NativePushPayload,
     stopping?: AbortSignal,
   ): Promise<PushResult> => {
     const signal = sendSignal(stopping);

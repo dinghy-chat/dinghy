@@ -77,6 +77,8 @@ function createTable(db: QueueDatabase) {
   )`);
 }
 
+const ALL_TABLES = ["cached_view", "pending_reply", "public_reply_draft"];
+
 /**
  * Deletes what one operator left on the phone, in every workspace. A session that ended by itself
  * keeps the drafts and the unsent replies, because the same operator signs in again to send them.
@@ -87,14 +89,20 @@ export function forgetOperator(
   { keepsReplies }: { keepsReplies: boolean },
 ) {
   createTable(db);
-  for (const table of keepsReplies
-    ? ["cached_view"]
-    : ["cached_view", "pending_reply", "public_reply_draft"]) {
+  for (const table of keepsReplies ? ["cached_view"] : ALL_TABLES) {
     db.runSync(
       `DELETE FROM ${table}
        WHERE json_extract(account, '$[0]') = ? AND json_extract(account, '$[2]') = ?`,
       origin,
       operatorId,
     );
+  }
+}
+
+/** Deletes what one operator left on the phone in a workspace that they are no longer in. */
+export function forgetWorkspace(db: QueueDatabase, scope: ReplyScope) {
+  createTable(db);
+  for (const table of ALL_TABLES) {
+    db.runSync(`DELETE FROM ${table} WHERE account = ?`, accountKey(scope));
   }
 }

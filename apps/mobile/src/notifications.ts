@@ -105,8 +105,19 @@ export function setIconCount(count: number) {
   void Notifications.setBadgeCountAsync(count).catch(() => undefined);
 }
 
+/** Removes every alert, as the next person to sign in on this phone may be someone else. */
+export async function dismissAllAlerts(): Promise<void> {
+  await Notifications.dismissAllNotificationsAsync().catch(() => undefined);
+}
+
 /** What the operator typed in an alert's Reply field. */
-export type AlertReply = { workspaceId: string; conversationId: string; body: string };
+export type AlertReply = {
+  /** Whom the alert was for. */
+  operatorId: string;
+  workspaceId: string;
+  conversationId: string;
+  body: string;
+};
 
 /** A reply typed in the alert, `"empty"` when it has no words, or null when the alert was opened. */
 function replyFromResponse(
@@ -114,9 +125,10 @@ function replyFromResponse(
 ): AlertReply | "empty" | null {
   if (response.actionIdentifier !== REPLY_ACTION) return null;
   const { workspaceId, conversationId } = routeFromResponse(response);
+  const operatorId = safeId(response.notification.request.content.data?.operatorId);
   const body = response.userText?.trim();
-  if (!workspaceId || !conversationId || !body) return "empty";
-  return { workspaceId, conversationId, body };
+  if (!operatorId || !workspaceId || !conversationId || !body) return "empty";
+  return { operatorId, workspaceId, conversationId, body };
 }
 
 export type PushRegistration = {
@@ -154,7 +166,8 @@ export async function registerForPush(
         submitButtonTitle: t("draftSend"),
         placeholder: t("mobileAlertReplyPlaceholder"),
       },
-      // Sending opens the app. In the background, iOS drops the reply when the app is not running.
+      // In the background, iOS drops the reply when the app is not running. iOS needs this said.
+      options: { opensAppToForeground: true },
     },
   ]);
   const tokens = new Set<string>();

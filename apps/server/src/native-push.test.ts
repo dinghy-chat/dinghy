@@ -2,16 +2,17 @@ import { generateKeyPairSync } from "node:crypto";
 import { connect, createServer } from "node:http2";
 import type { AddressInfo } from "node:net";
 import { describe, expect, test } from "vitest";
-import { apnsBody, createNativePush, fcmBody } from "./native-push.ts";
-import type { PushPayload } from "./push.ts";
+import { apnsBody, createNativePush, fcmBody, type NativePushPayload } from "./native-push.ts";
 
-const payload: PushPayload = {
+const payload: NativePushPayload = {
   title: "Acme",
   body: "A visitor wrote.",
   tag: "workspace:42",
   url: "/?workspace=workspace&conversation=conversation",
   workspaceId: "workspace",
   conversationId: "conversation",
+  operatorId: "operator",
+  canReply: true,
 };
 
 describe("native push", () => {
@@ -28,6 +29,7 @@ describe("native push", () => {
         url: payload.url,
         workspaceId: payload.workspaceId,
         conversationId: payload.conversationId,
+        operatorId: payload.operatorId,
       },
     });
     expect(JSON.parse(fcmBody("device", payload))).toEqual({
@@ -39,6 +41,8 @@ describe("native push", () => {
           url: payload.url,
           workspaceId: payload.workspaceId,
           conversationId: payload.conversationId,
+          operatorId: payload.operatorId,
+          categoryId: "conversation",
         },
         android: {
           priority: "high",
@@ -48,16 +52,14 @@ describe("native push", () => {
     });
   });
 
-  test("an APNs alert carries the count for the app's icon, and a test alert has no Reply button", () => {
+  test("an APNs alert carries the count for the app's icon", () => {
     expect(JSON.parse(apnsBody({ ...payload, badge: 0 })).aps.badge).toBe(0);
-    const { aps } = JSON.parse(
-      apnsBody({ title: "Dinghy", body: "Works", tag: "test:1", url: "/" }),
-    );
-    expect(aps).toEqual({
-      alert: { title: "Dinghy", body: "Works" },
-      sound: "default",
-      "thread-id": "test:1",
-    });
+  });
+
+  test("an alert that takes no reply has no Reply button", () => {
+    const note = { ...payload, canReply: false };
+    expect(JSON.parse(apnsBody(note)).aps).not.toHaveProperty("category");
+    expect(JSON.parse(fcmBody("device", note)).message.data).not.toHaveProperty("categoryId");
   });
 
   test("APNs alerts share one connection, and a lost one is replaced", async () => {

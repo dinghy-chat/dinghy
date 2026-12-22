@@ -30,7 +30,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - An operator who answers in a mobile app counts as online in the widget.
 - A conversation opened from an alert no longer says that nobody owns it before it loads.
 - Push alerts group by conversation on an iPhone. The conversation on screen shows no alert, and reading one removes its alerts.
-- Signing out of a mobile app removes its drafts, unsent replies and saved chats from the phone.
+- Signing out of a mobile app removes its drafts, unsent replies, saved chats and alerts from the phone. A member who leaves a workspace loses its chats there too.
 - The mobile apps shrink a photo that is too large to send. They refused it before.
 
 ## [0.86.0] - 2026-12-22

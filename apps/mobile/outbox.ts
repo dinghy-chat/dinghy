@@ -1,6 +1,6 @@
 import { randomUUID } from "expo-crypto";
 import { openDatabaseSync, type SQLiteDatabase } from "expo-sqlite";
-import { forgetOperator, openLocalCache } from "./local-cache";
+import { forgetOperator, forgetWorkspace, openLocalCache } from "./local-cache";
 import { openReplyQueue, type ReplyScope, tuneDatabase } from "./reply-queue";
 
 export type { LocalCache } from "./local-cache";
@@ -29,5 +29,14 @@ export function clearOperator(
     forgetOperator(database(), operator, options);
   } catch {
     // The rows stay under this operator's key, and no other operator reads them.
+  }
+}
+
+/** Clears an operator's rows of one workspace. A storage failure must not keep it open. */
+export function clearWorkspace(scope: ReplyScope) {
+  try {
+    forgetWorkspace(database(), scope);
+  } catch {
+    // The app opens this workspace again only if the operator is back in it.
   }
 }

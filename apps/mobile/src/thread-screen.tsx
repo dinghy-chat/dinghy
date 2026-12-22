@@ -536,6 +536,7 @@ export function ThreadScreen({
   viewers,
   typing,
   draftsVersion,
+  needsDraftTimer,
   isLoaded,
   onBack,
   onChange,
@@ -570,6 +571,8 @@ export function ThreadScreen({
   typing: Typing | null;
   /** Goes up when a suggested reply here changed. */
   draftsVersion: number;
+  /** The app is in use and online, with no live feed to raise `draftsVersion`. */
+  needsDraftTimer: boolean;
   /** False while the conversation only stands in for one that an alert or a link named. */
   isLoaded: boolean;
   onBack(): void;
@@ -763,6 +766,7 @@ export function ThreadScreen({
     conversationId: current.id,
     version: draftsVersion,
     isOffline,
+    needsTimer: needsDraftTimer,
     onError,
     onMessage(message) {
       setFollowClientId(message.clientId);

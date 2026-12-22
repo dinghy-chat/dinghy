@@ -90,6 +90,8 @@ export function useConversation({
   const activeDelivery = useRef<PendingReply | null>(null);
   const threadRequest = useRef(0);
   const threadTarget = useRef<{ scope: string; conversationId: string } | null>(null);
+  const isSeen = useRef(isForeground);
+  isSeen.current = isForeground;
 
   const loadThread = useCallback(
     async (conversationId: string, showLoading = true) => {
@@ -140,7 +142,12 @@ export function useConversation({
           cache.saveThread(conversationId, savedThread(result));
         }
         const newest = result.messages.at(-1)?.seq;
-        if (newest !== undefined && readUpTo.current.get(conversationId) !== newest) {
+        // Nobody reads it in the background or under the app lock. The return loads it again.
+        if (
+          newest !== undefined &&
+          isSeen.current &&
+          readUpTo.current.get(conversationId) !== newest
+        ) {
           readUpTo.current.set(conversationId, newest);
           void dismissAlerts(conversationId);
           // The stream sends no event for a read, so the row loses its dot here.
@@ -408,10 +415,15 @@ export function useConversation({
     ]);
   };
 
-  /** Changes the open conversation, then shows what the server made of it. */
-  const change = async (work: (conversationId: string) => Promise<unknown>) => {
+  /**
+   * Changes the open conversation, then shows what the server made of it. A tapped alert can open
+   * another one behind a question, so `key` says which one the operator was asked about.
+   */
+  const change = async (key: string, work: (conversationId: string) => Promise<unknown>) => {
     const target = threadTarget.current;
-    if (!target || target.scope !== scopeKey) return;
+    if (!target || target.scope !== scopeKey || openedRef.current?.key !== key) {
+      throw new Error("The conversation is no longer open");
+    }
     try {
       await work(target.conversationId);
       if (threadTarget.current === target) await loadThread(target.conversationId);
@@ -425,9 +437,9 @@ export function useConversation({
   };
 
   /** Deletes the open conversation, and the phone's copy of it, and goes back to the tabs. */
-  const deleteOpened = async () => {
+  const deleteOpened = async (key: string) => {
     const open = openedRef.current;
-    if (open === null) return;
+    if (open?.key !== key) return;
     try {
       await api.deleteConversation(open.conversationId);
     } catch (failure) {

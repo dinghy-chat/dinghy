@@ -56,7 +56,7 @@ import {
   type StatusPayload,
   visitorQuote,
 } from "./messages.ts";
-import type { NativePush } from "./native-push.ts";
+import type { NativePush, NativePushPayload } from "./native-push.ts";
 import { pruneOutboundBodies } from "./outbound.ts";
 import { imageUrls } from "./public-images.ts";
 import type { AlertSaid, AlertVisitor, Push, PushPayload } from "./push.ts";
@@ -191,15 +191,19 @@ export async function sendToOperator(
           .select({ chatId: telegramChat.chatId })
           .from(telegramChat)
           .where(eq(telegramChat.operatorId, operatorId));
-  const { details: _details, ...devicePayload } = payload;
+  const { details, ...devicePayload } = payload;
+  const nativePayload: NativePushPayload = {
+    ...devicePayload,
+    operatorId,
+    canReply: details?.kind === "message",
+  };
   if (nativeTargets.length > 0 && payload.conversationId !== undefined) {
     const workspaces = await waitingByWorkspace(db, operatorId);
-    devicePayload.badge = workspaces.reduce((sum, { waiting }) => sum + waiting, 0);
+    nativePayload.badge = workspaces.reduce((sum, { waiting }) => sum + waiting, 0);
   }
   const {
     workspaceId: _workspaceId,
     conversationId: _conversationId,
-    badge: _badge,
     ...webPayload
   } = devicePayload;
   const results = await Promise.all([
@@ -211,7 +215,7 @@ export async function sendToOperator(
       return result ?? "failed";
     }),
     ...nativeTargets.map(async ({ native_push_device: target }) => {
-      const result = await nativePush?.send(target, devicePayload, signal);
+      const result = await nativePush?.send(target, nativePayload, signal);
       if (result === "gone") {
         await db
           .delete(nativePushDevice)

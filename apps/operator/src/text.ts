@@ -262,7 +262,10 @@ const en = {
   mobilePhotoReadFailed: "Dinghy could not read this photo. Choose it again.",
   mobileFileReadFailed: "Dinghy could not read this file. Choose it again.",
   mobilePhotoSendFailed: "Not everything was sent. Retry to send the rest.",
-  mobileDraftGone: "A newer suggestion replaced this one, or a teammate discarded it.",
+  mobileDraftGone: "A newer suggestion replaced this one, or a teammate sent or discarded it.",
+  mobileWorkspaceLeft: "You are no longer in {name}.",
+  mobileReplyOtherAccount:
+    "That alert was for another account on this phone, so your reply was not sent.",
   mobileAlertReplyPlaceholder: "Write a reply",
   mobileUnlockPrompt: "Unlock Dinghy",
   mobileUnlock: "Unlock",

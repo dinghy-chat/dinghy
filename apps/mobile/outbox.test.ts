@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, vi } from "vitest";
-import { forgetOperator, openLocalCache } from "./local-cache";
+import { forgetOperator, forgetWorkspace, openLocalCache } from "./local-cache";
 import { openReplyQueue, tuneDatabase } from "./reply-queue";
 
 const scope = { origin: "https://operator.example", workspaceId: "support", operatorId: "kim" };
@@ -117,6 +117,15 @@ test("enqueue stores the reply and clears its draft in one transaction", () => {
   } finally {
     db.close();
   }
+});
+
+test("a reply typed in an alert leaves the draft in the reply box alone", () => {
+  const db = new DatabaseSync(":memory:");
+  const outbox = queue(db);
+  outbox.saveDraft("conversation", draft("A longer answer"));
+  const reply = outbox.enqueueFromAlert("conversation", "On it");
+  expect(outbox.list()).toEqual([reply]);
+  expect(outbox.getDraft("conversation").body).toBe("A longer answer");
 });
 
 test("a failed enqueue rolls back without losing the draft", () => {
@@ -312,6 +321,12 @@ test("signing out deletes the operator's replies, drafts and cache in every work
     openLocalCache(phone(db), account).saveInbox({ rows: 1 });
   }
   const kept = { pending: 1, draft: "Half", inbox: { rows: 1 } };
+  const none = { pending: 0, draft: "", inbox: null };
+
+  // Leaving one workspace takes only its rows.
+  forgetWorkspace(phone(db), accounts.sales);
+  expect(left(accounts.sales)).toEqual(none);
+  expect(left(accounts.support)).toEqual(kept);
 
   // A session that ended by itself keeps what the operator wrote.
   forgetOperator(phone(db), scope, { keepsReplies: true });
@@ -319,7 +334,6 @@ test("signing out deletes the operator's replies, drafts and cache in every work
   expect(left(accounts.other)).toEqual(kept);
 
   forgetOperator(phone(db), scope, { keepsReplies: false });
-  const none = { pending: 0, draft: "", inbox: null };
   expect(left(accounts.support)).toEqual(none);
   expect(left(accounts.sales)).toEqual(none);
   expect(left(accounts.other)).toEqual(kept);

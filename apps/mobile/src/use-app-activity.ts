@@ -1,9 +1,14 @@
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { AppState } from "react-native";
 
 const RECONNECT_INTERVAL_MS = 5_000;
 
+/** Whether the app lock covers the app. */
+export const AppLockedContext = createContext(false);
+
+/** Whether the operator can see the app. Under the lock they cannot, as in the background. */
 export function useForeground() {
+  const isLocked = useContext(AppLockedContext);
   const [isForeground, setForeground] = useState(
     () => AppState.currentState === null || AppState.currentState === "active",
   );
@@ -13,7 +18,7 @@ export function useForeground() {
     });
     return () => subscription.remove();
   }, []);
-  return isForeground;
+  return isForeground && !isLocked;
 }
 
 export function useReconnect(active: boolean, checkConnection: () => Promise<void>) {

@@ -66,14 +66,9 @@ function AppContent() {
   }, []);
   useEffect(() => {
     let active = true;
-    void readAppLock().then(
-      (isOn) => {
-        if (active) setAppLock(isOn);
-      },
-      () => {
-        if (active) setAppLock(false);
-      },
-    );
+    void readAppLock().then((isOn) => {
+      if (active) setAppLock(isOn);
+    });
     return () => {
       active = false;
     };

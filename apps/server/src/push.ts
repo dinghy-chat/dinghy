@@ -15,8 +15,6 @@ export interface PushPayload {
   /** Present for a conversation alert. Native apps use these fields for a cold start or tap. */
   workspaceId?: string;
   conversationId?: string;
-  /** How many conversations wait for the operator's reply, for the count on an iPhone's app icon. */
-  badge?: number;
   /** What a chat app shows of a conversation alert. Web and native push never send it. */
   details?: AlertDetails;
 }

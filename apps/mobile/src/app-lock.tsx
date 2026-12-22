@@ -17,10 +17,18 @@ import { locksAfter } from "./app-lock-time";
 import { fonts } from "./fonts";
 import { Icon } from "./icon";
 import type { Palette } from "./theme";
+import { AppLockedContext } from "./use-app-activity";
 
 const LOCK_KEY = "dinghy.native.app-lock.v1";
 
-export const readAppLock = async () => (await SecureStore.getItemAsync(LOCK_KEY)) === "on";
+/** A choice that cannot be read counts as on, so a failure never opens a locked app. */
+export async function readAppLock(): Promise<boolean> {
+  try {
+    return (await SecureStore.getItemAsync(LOCK_KEY)) === "on";
+  } catch {
+    return true;
+  }
+}
 
 async function saveAppLock(isOn: boolean): Promise<void> {
   if (!isOn) return SecureStore.deleteItemAsync(LOCK_KEY);
@@ -58,7 +66,7 @@ function Cover({ children }: { children: ReactNode }) {
 /**
  * Asks for the phone's own unlock at the start and after a time away. Until the first unlock the
  * app is not drawn, so nothing loads. After it, the app stays as it was under the cover, with the
- * open conversation, the draft and a tapped alert.
+ * open conversation, the draft and a tapped alert, but reads and sends nothing.
  */
 export function AppLock({
   children,
@@ -130,7 +138,7 @@ export function AppLock({
   if (!wasOpened) return page || null;
   return (
     <>
-      {children}
+      <AppLockedContext.Provider value={asks}>{children}</AppLockedContext.Provider>
       {page && <Cover>{page}</Cover>}
     </>
   );

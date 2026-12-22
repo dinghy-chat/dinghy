@@ -108,6 +108,38 @@ export function openReplyQueue(db: QueueDatabase, scope: ReplyScope, newId: () =
     db.execSync("ALTER TABLE public_reply_draft ADD COLUMN removedLinks TEXT");
   }
   const account = accountKey(scope);
+  const add = (
+    conversationId: string,
+    body: string,
+    replyToMessageId: string | null,
+    linkPreview: LinkPreview | null,
+    clearsDraft: boolean,
+  ): PendingReply => {
+    const clientId = newId();
+    // The app shows the reply as kept from here on, so it must survive a power loss.
+    db.execSync("PRAGMA synchronous = FULL");
+    runTransaction(db, () => {
+      db.runSync(
+        `INSERT INTO pending_reply
+           (account, conversationId, clientId, body, replyToMessageId, linkPreview)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        account,
+        conversationId,
+        clientId,
+        body,
+        replyToMessageId,
+        linkPreview === null ? null : JSON.stringify(linkPreview),
+      );
+      if (!clearsDraft) return;
+      db.runSync(
+        "DELETE FROM public_reply_draft WHERE account = ? AND conversationId = ?",
+        account,
+        conversationId,
+      );
+    });
+    db.execSync("PRAGMA synchronous = NORMAL");
+    return { conversationId, clientId, body, replyToMessageId, linkPreview, deliveryIssue: null };
+  };
   const select =
     "SELECT conversationId, clientId, body, replyToMessageId, linkPreview, deliveryIssue FROM pending_reply WHERE account = ?";
   return {
@@ -153,36 +185,16 @@ export function openReplyQueue(db: QueueDatabase, scope: ReplyScope, newId: () =
         JSON.stringify(removedLinks),
       );
     },
-    enqueue(
+    /** Queues the reply box's text, which leaves the draft with it. */
+    enqueue: (
       conversationId: string,
       body: string,
       replyToMessageId: string | null = null,
       linkPreview: LinkPreview | null = null,
-    ) {
-      const clientId = newId();
-      // The app shows the reply as kept from here on, so it must survive a power loss.
-      db.execSync("PRAGMA synchronous = FULL");
-      runTransaction(db, () => {
-        db.runSync(
-          `INSERT INTO pending_reply
-             (account, conversationId, clientId, body, replyToMessageId, linkPreview)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-          account,
-          conversationId,
-          clientId,
-          body,
-          replyToMessageId,
-          linkPreview === null ? null : JSON.stringify(linkPreview),
-        );
-        db.runSync(
-          "DELETE FROM public_reply_draft WHERE account = ? AND conversationId = ?",
-          account,
-          conversationId,
-        );
-      });
-      db.execSync("PRAGMA synchronous = NORMAL");
-      return { conversationId, clientId, body, replyToMessageId, linkPreview, deliveryIssue: null };
-    },
+    ) => add(conversationId, body, replyToMessageId, linkPreview, true),
+    /** Queues a reply typed in an alert. What waits in the reply box is another text, and stays. */
+    enqueueFromAlert: (conversationId: string, body: string) =>
+      add(conversationId, body, null, null, false),
     setDeliveryIssue(reply: PendingReply, issue: DeliveryIssue | null) {
       db.runSync(
         "UPDATE pending_reply SET deliveryIssue = ? WHERE account = ? AND clientId = ?",

@@ -21,6 +21,7 @@ export function useNotificationRoutes({
   openById,
   onReceived,
   onReply,
+  onForeignReply,
   showWorkspace,
   handleFailure,
 }: {
@@ -34,6 +35,8 @@ export function useNotificationRoutes({
   onReceived(conversationId: string): void;
   /** Queues what the operator typed in an alert, whichever workspace it is for. */
   onReply(reply: AlertReply): void;
+  /** The alert was for another operator, who was signed in here before. */
+  onForeignReply(): void;
   showWorkspace(next: Session): void;
   handleFailure(failure: unknown): Promise<void>;
 }) {
@@ -86,6 +89,7 @@ export function useNotificationRoutes({
     const handlers = {
       onRoute: (route: NotificationRoute) => void openRoute(route),
       onReply(reply: AlertReply) {
+        if (reply.operatorId !== session.operator.id) return onForeignReply();
         onReply(reply);
         void openRoute(reply);
       },
@@ -95,7 +99,7 @@ export function useNotificationRoutes({
       void openColdStartAlert(handlers);
     }
     return listenForAlerts(handlers);
-  }, [onReply, openRoute]);
+  }, [onForeignReply, onReply, openRoute, session.operator.id]);
 
   useEffect(() => {
     return listenForReceivedNotifications((route) => {
