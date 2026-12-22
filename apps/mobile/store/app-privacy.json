@@ -26,22 +26,12 @@
   },
   {
     "category": "USER_ID",
-    "purposes": ["APP_FUNCTIONALITY", "ANALYTICS"],
-    "data_protections": ["DATA_LINKED_TO_YOU"]
-  },
-  {
-    "category": "PRODUCT_INTERACTION",
-    "purposes": ["ANALYTICS"],
-    "data_protections": ["DATA_LINKED_TO_YOU"]
-  },
-  {
-    "category": "OTHER_USAGE_DATA",
-    "purposes": ["ANALYTICS"],
+    "purposes": ["APP_FUNCTIONALITY"],
     "data_protections": ["DATA_LINKED_TO_YOU"]
   },
   {
     "category": "DEVICE_ID",
-    "purposes": ["APP_FUNCTIONALITY", "ANALYTICS"],
+    "purposes": ["APP_FUNCTIONALITY"],
     "data_protections": ["DATA_LINKED_TO_YOU"]
   }
 ]

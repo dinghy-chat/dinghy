@@ -1,5 +1,4 @@
 import * as Crypto from "expo-crypto";
-import { PostHogMaskView } from "posthog-react-native";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
@@ -479,54 +478,50 @@ export function ThreadComposer({
               <Icon color={isNote ? palette.noteInk : palette.ink} name="down" size={22} />
             </Animated.View>
           </Pressable>
-          <PostHogMaskView style={styles.field}>
-            <EnrichedTextInput
-              editable={!isClosed}
-              accessibilityLabel={
-                isNote ? t("mobilePrivateNoteTitle") : t("mobileReplyTo", { name })
-              }
-              defaultValue={initialHtml}
-              htmlStyle={{
-                a: { color: palette.blue, textDecorationLine: "underline" },
-                blockquote: { borderColor: palette.line, color: palette.sub },
-                code: { color: ink, backgroundColor: isNote ? palette.warm : palette.wash },
-                codeblock: {
-                  color: ink,
-                  backgroundColor: isNote ? palette.warm : palette.wash,
-                  borderRadius: 8,
-                },
-                ol: { markerColor: ink },
-                ul: { bulletColor: ink },
-              }}
-              // The editor would link "example.com" with no scheme, which the message shows as
-              // Markdown. The message links web addresses itself.
-              linkRegex={null}
-              onBlur={() => setFocused(false)}
-              onChangeHtml={(event) => changeHtml(event.nativeEvent.value)}
-              onChangeSelection={({ nativeEvent: { start, end } }) => {
-                // iOS counts the hidden character of an empty list line, and Android does not.
-                const at = (offset: number) =>
-                  Platform.OS === "android" ? hiddenOffset(field.current.text, offset) : offset;
-                setSelection({ start: at(start), end: at(end) });
-              }}
-              onChangeState={(event) => setStyleState(event.nativeEvent)}
-              onFocus={() => setFocused(true)}
-              placeholder={
-                isNote
-                  ? t("mobilePrivateNotePlaceholder")
-                  : t("mobileReplyPlaceholder", { name: firstName })
-              }
-              placeholderTextColor={isNote ? palette.noteInk : palette.sub}
-              ref={inputRef}
-              style={{
-                ...styles.input,
-                backgroundColor: isNote ? palette.note : palette.paper,
-                borderColor: isNote ? palette.noteInk : palette.line,
+          <EnrichedTextInput
+            editable={!isClosed}
+            accessibilityLabel={isNote ? t("mobilePrivateNoteTitle") : t("mobileReplyTo", { name })}
+            defaultValue={initialHtml}
+            htmlStyle={{
+              a: { color: palette.blue, textDecorationLine: "underline" },
+              blockquote: { borderColor: palette.line, color: palette.sub },
+              code: { color: ink, backgroundColor: isNote ? palette.warm : palette.wash },
+              codeblock: {
                 color: ink,
-                fontFamily: fonts.body,
-              }}
-            />
-          </PostHogMaskView>
+                backgroundColor: isNote ? palette.warm : palette.wash,
+                borderRadius: 8,
+              },
+              ol: { markerColor: ink },
+              ul: { bulletColor: ink },
+            }}
+            // The editor would link "example.com" with no scheme, which the message shows as
+            // Markdown. The message links web addresses itself.
+            linkRegex={null}
+            onBlur={() => setFocused(false)}
+            onChangeHtml={(event) => changeHtml(event.nativeEvent.value)}
+            onChangeSelection={({ nativeEvent: { start, end } }) => {
+              // iOS counts the hidden character of an empty list line, and Android does not.
+              const at = (offset: number) =>
+                Platform.OS === "android" ? hiddenOffset(field.current.text, offset) : offset;
+              setSelection({ start: at(start), end: at(end) });
+            }}
+            onChangeState={(event) => setStyleState(event.nativeEvent)}
+            onFocus={() => setFocused(true)}
+            placeholder={
+              isNote
+                ? t("mobilePrivateNotePlaceholder")
+                : t("mobileReplyPlaceholder", { name: firstName })
+            }
+            placeholderTextColor={isNote ? palette.noteInk : palette.sub}
+            ref={inputRef}
+            style={{
+              ...styles.input,
+              backgroundColor: isNote ? palette.note : palette.paper,
+              borderColor: isNote ? palette.noteInk : palette.line,
+              color: ink,
+              fontFamily: fonts.body,
+            }}
+          />
           {text.trim() !== "" && (
             <Pressable
               accessibilityLabel={t(

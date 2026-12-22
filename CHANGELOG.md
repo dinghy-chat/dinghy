@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Removed
+
+- Removed PostHog session replay and screen analytics from the iOS and Android apps.
+
 ### Changed
 
 - The website footer shows the boat at sunset. Its line sways with the waves and stays tied to the anchor.

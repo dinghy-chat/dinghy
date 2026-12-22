@@ -220,10 +220,7 @@ function DraftCard({
       <Text style={[s.small, { color: isStale ? palette.amber : palette.sub }]}>
         {isStale ? t("draftStale") : t("draftPrivate", { name: visitorName })}
       </Text>
-      {/* Session replay skips what this label is on. */}
-      <View accessibilityLabel="ph-no-capture">
-        <DraftBody body={draft.body} isCompact={isCompact} palette={palette} />
-      </View>
+      <DraftBody body={draft.body} isCompact={isCompact} palette={palette} />
       <View style={s.actions}>
         <CardButton
           isDisabled={isBusy}
