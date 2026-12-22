@@ -34,6 +34,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - The website has a new homepage. It shows the customer rating above the headline, draws the inbox and each feature, charts what a team of 3 pays for each live chat, and shows 9 customer quotes with smaller portraits on a light background. The pricing page shows all four plans side by side, and each comparison page starts with the prices and who each tool suits.
 - The logo text on the website moves gently with the boat when you point at it.
 
+### Fixed
+
+- The icon of the mobile apps no longer keeps a count after the last waiting conversation gets a reply somewhere else.
+
 ## [0.87.0] - 2026-12-22
 
 ### Upgrading

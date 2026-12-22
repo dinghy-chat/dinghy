@@ -35,6 +35,13 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "mobile-icon-count",
+    date: "2026-12-22",
+    kind: "fix",
+    title: "The mobile app's icon shows the right count",
+    text: "The number on the app's icon could stay after a teammate answered the last waiting conversation, or after you answered it on the web. It now clears when you open the app.",
+  },
+  {
     id: "help-articles",
     date: "2026-12-22",
     kind: "feature",

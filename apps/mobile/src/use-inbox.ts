@@ -98,6 +98,8 @@ export function useInbox(
   const [waitingBy, setWaitingBy] = useState(NO_COUNTS);
   const countsRequest = useRef(0);
   const countsShown = useRef(0);
+  const hasOtherWorkspaces = useRef(true);
+  const [countsVersion, setCountsVersion] = useState(0);
   const load = useCallback(
     (more: boolean, showLoading: boolean, isRowsOnly = false) => {
       const moved = () => scopeRef.current !== scopeKey || active.current !== list;
@@ -138,14 +140,20 @@ export function useInbox(
                 hasMore: list.page.hasMore || list.page.conversations.length > INBOX_PAGE_SIZE,
               });
             }
-            if (account !== null) setMe(account);
-            if (account !== null && account.workspaces.length > 1) {
+            if (account !== null) {
+              setMe(account);
+              hasOtherWorkspaces.current = account.workspaces.length > 1;
+            }
+            // With other workspaces, the total is fresh only once their counts are here too.
+            if (!hasOtherWorkspaces.current) setCountsVersion((current) => current + 1);
+            else if (account !== null) {
               const id = ++countsRequest.current;
               void api.waitingByWorkspace().then(
                 (counts) => {
                   if (!moved() && id > countsShown.current) {
                     countsShown.current = id;
                     setWaitingBy(counts);
+                    setCountsVersion((current) => current + 1);
                   }
                 },
                 () => undefined,
@@ -203,6 +211,8 @@ export function useInbox(
     waiting: (shown?.page ?? page)?.waiting ?? 0,
     snoozeEndsInMs: page?.snoozeEndsInMs ?? null,
     waitingBy,
+    /** Goes up each time the server answered every count behind the icon's total. */
+    countsVersion,
     scope,
     setScope,
     markRead,
