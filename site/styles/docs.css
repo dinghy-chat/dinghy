@@ -116,7 +116,7 @@
   top: calc(var(--header-height) + 28px);
   max-height: calc(100dvh - var(--header-height) - 56px);
   overflow-y: auto;
-  /* A short window still scrolls them, without the page's navy scrollbar beside the links. */
+  /* Keep the sidebars scrollable without extra scrollbars beside the links. */
   scrollbar-width: none;
 }
 
