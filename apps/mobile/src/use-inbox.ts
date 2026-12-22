@@ -21,6 +21,7 @@ import type { Conversation, Me } from "./types";
 
 type InboxList = InboxSnapshot<Conversation>;
 const EMPTY: Conversation[] = [];
+const NO_COUNTS: Record<string, number> = {};
 
 /** Keep each filter until the workspace changes, including while the phone is offline. */
 export function inboxLists(api: DinghyApi) {
@@ -79,7 +80,7 @@ export function useInbox(
   } | null>(null);
   const [loading, setLoading] = useState<typeof list | null>(null);
   const [loadingMore, setLoadingMore] = useState<typeof list | null>(null);
-  const [waitingBy, setWaitingBy] = useState<Record<string, number>>({});
+  const [waitingBy, setWaitingBy] = useState(NO_COUNTS);
   const countsRequest = useRef(0);
   const countsShown = useRef(0);
   const load = useCallback(
@@ -123,7 +124,11 @@ export function useInbox(
               });
             }
             if (account !== null) setMe(account);
-            if (account !== null && account.workspaces.length > 1) {
+            if (account?.workspaces.length === 1) {
+              // The operator may have left the others, and a count on its way is of no use.
+              countsShown.current = ++countsRequest.current;
+              setWaitingBy(NO_COUNTS);
+            } else if (account !== null) {
               const id = ++countsRequest.current;
               void api.waitingByWorkspace().then(
                 (counts) => {
@@ -176,7 +181,7 @@ export function useInbox(
   const resetInbox = useCallback(() => {
     setScope("all");
     setShown(null);
-    setWaitingBy({});
+    setWaitingBy(NO_COUNTS);
   }, []);
   const page = shown?.list === list ? shown.page : list.page;
   return {

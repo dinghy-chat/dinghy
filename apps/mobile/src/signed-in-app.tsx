@@ -15,7 +15,7 @@ import { ScreenStack, ScreenStackItem } from "react-native-screens";
 import { t } from "../../operator/src/text.ts";
 import { clearLeftWorkspaces, clearOperator, createCache, createOutbox } from "../outbox";
 import { AnalyticsScreen } from "./analytics-screen";
-import { ApiError, ConnectionError, DinghyApi } from "./api";
+import { ApiError, ConnectionError, DinghyApi, outdateAccounts } from "./api";
 import { clearSession, saveSession } from "./auth";
 import { BottomNav, ConnectionBanner, ErrorBanner, readableError, type TabPage } from "./common";
 import { ContactsScreen } from "./contacts-screen";
@@ -352,6 +352,7 @@ export function SignedInApp({
   const queueAlertReply = useCallback(
     ({ workspaceId, conversationId, body }: AlertReply) => {
       try {
+        outdateAccounts();
         createOutbox({ ...owner, workspaceId }).enqueueFromAlert(conversationId, body);
         reloadOutbox();
       } catch {

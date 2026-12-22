@@ -222,6 +222,7 @@ export function SelectionBar({
       </Sheet>
       <LabelsSheet
         bottomInset={bottomInset}
+        isAddOnly
         isBusy={isBusy}
         labels={labels}
         onClose={() => setSheet(null)}

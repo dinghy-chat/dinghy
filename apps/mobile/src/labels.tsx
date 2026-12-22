@@ -89,6 +89,7 @@ export function LabelsSheet({
   selected,
   bottomInset,
   isBusy,
+  isAddOnly = false,
   onClose,
   onToggle,
   palette,
@@ -99,6 +100,8 @@ export function LabelsSheet({
   selected: string[];
   bottomInset: number;
   isBusy: boolean;
+  /** For many conversations: a label that all of them have cannot come off here. */
+  isAddOnly?: boolean;
   onClose(): void;
   onToggle(label: Label, added: boolean): void;
   palette: Palette;
@@ -118,17 +121,18 @@ export function LabelsSheet({
         )}
         {labels.map((label) => {
           const isOn = selected.includes(label.id);
+          const isDisabled = isBusy || (isAddOnly && isOn);
           return (
             <Pressable
               accessibilityLabel={label.name}
               accessibilityRole="checkbox"
-              accessibilityState={{ checked: isOn, disabled: isBusy }}
-              disabled={isBusy}
+              accessibilityState={{ checked: isOn, disabled: isDisabled }}
+              disabled={isDisabled}
               key={label.id}
               onPress={() => onToggle(label, !isOn)}
               style={({ pressed }) => [
                 s.row,
-                { borderBottomColor: palette.line, opacity: pressed || isBusy ? 0.6 : 1 },
+                { borderBottomColor: palette.line, opacity: pressed || isDisabled ? 0.6 : 1 },
               ]}
             >
               <LabelPill color={label.color} large name={label.name} palette={palette} />

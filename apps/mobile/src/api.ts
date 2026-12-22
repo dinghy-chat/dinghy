@@ -71,16 +71,21 @@ function normalizeOrigin(value: string): string {
 
 export { normalizeOrigin };
 
-// How many accounts the app has heard of, over every workspace it opened.
-let accountsHeard = 0;
+// Goes up with each thing the phone learns about the operator's workspaces, whichever is open.
+let workspacesVersion = 0;
+
+/**
+ * An alert came from a workspace, so the operator is in it. An account asked for before that may
+ * miss the workspace, and must not clear a reply to the alert.
+ */
+export function outdateAccounts() {
+  workspacesVersion += 1;
+}
 
 export class DinghyApi {
   constructor(
     private readonly auth: Session,
-    /**
-     * Hears of each account the server sends, also when the screen that asked is gone. An answer
-     * that another one overtook is left out: it can miss a workspace that the operator just joined.
-     */
+    /** Hears of each account the server sends, also when the screen that asked is gone. */
     private readonly onAccount?: (account: Me) => void,
   ) {}
 
@@ -145,8 +150,12 @@ export class DinghyApi {
     }
   }
 
+  /**
+   * The operator's account. The app deletes what it keeps of a workspace that this does not name,
+   * so an answer that went out of date on the way is asked for again.
+   */
   async me(timeoutMs?: number): Promise<Me> {
-    const heardBefore = accountsHeard;
+    const askedAt = workspacesVersion;
     const { twoFactor, ...account } = await this.call<Me & { twoFactor?: string }>(
       "/v1/operator/me",
       {},
@@ -157,10 +166,9 @@ export class DinghyApi {
     if (twoFactor === "required") {
       throw new ApiError(401, "two_factor_required", t("mobileServerStatus", { status: 401 }));
     }
-    if (accountsHeard === heardBefore) {
-      accountsHeard += 1;
-      this.onAccount?.(account);
-    }
+    if (workspacesVersion !== askedAt) return this.me(timeoutMs);
+    workspacesVersion += 1;
+    this.onAccount?.(account);
     return {
       ...account,
       pictureUrl: this.pictureUrl(account.pictureUrl),

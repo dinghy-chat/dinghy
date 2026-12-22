@@ -1,6 +1,6 @@
 import { fetch } from "expo/fetch";
 import { beforeEach, expect, test, vi } from "vitest";
-import { DinghyApi } from "./api.ts";
+import { DinghyApi, outdateAccounts } from "./api.ts";
 import type { Me } from "./types.ts";
 import { inboxLists } from "./use-inbox.ts";
 
@@ -177,26 +177,39 @@ test("each account is heard of, but not one that waits for the second sign-in st
   expect(onAccount).toHaveBeenCalledOnce();
 });
 
-test("an account that a later one overtook is not heard of, as it can miss a new workspace", async () => {
-  const session = {
-    origin: "https://chat.example.com",
-    session: "",
-    operator: { id: "operator", name: "Ana" },
-    workspace: { id: "support", name: "Support" },
-  };
+const support = { workspaceId: "support", name: "Support" };
+const sales = { workspaceId: "sales", name: "Sales" };
+const names = (account: Me) => account.workspaces.map((item) => item.workspaceId);
+
+/** Asks for the account, and answers without Sales only after `meanwhile`. */
+async function askTooEarly(meanwhile: (api: DinghyApi) => Promise<unknown>) {
   const heard: string[][] = [];
-  const onAccount = (account: Me) => {
-    heard.push(account.workspaces.map((item) => item.workspaceId));
-  };
+  const own = new DinghyApi(
+    {
+      origin: "https://chat.example.com",
+      session: "",
+      operator: { id: "operator", name: "Ana" },
+      workspace: { id: "support", name: "Support" },
+    },
+    (account) => heard.push(names(account)),
+  );
   const before = Promise.withResolvers<Response>();
   mockedFetch.mockReturnValueOnce(before.promise as never);
-  const early = new DinghyApi(session, onAccount).me();
-  const support = { workspaceId: "support", name: "Support" };
-  const sales = { workspaceId: "sales", name: "Sales" };
-  mockedFetch.mockResolvedValueOnce(answer({ workspaces: [support, sales] }));
-  // The operator joined Sales, opened it and wrote there before the first answer came.
-  await new DinghyApi({ ...session, workspace: { id: "sales", name: "Sales" } }, onAccount).me();
+  mockedFetch.mockImplementation(async () => answer({ workspaces: [support, sales] }) as never);
+  const early = own.me();
+  await meanwhile(own);
   before.resolve(answer({ workspaces: [support] }));
-  await early;
+  return { account: names(await early), heard };
+}
+
+test("an account that a newer one overtook is asked for again, so nothing acts on the old one", async () => {
+  const { account, heard } = await askTooEarly((own) => own.me());
+  expect(account).toEqual(["support", "sales"]);
+  expect(heard).not.toContainEqual(["support"]);
+});
+
+test("an account asked for before an alert's reply cannot clear that reply", async () => {
+  const { account, heard } = await askTooEarly(async () => outdateAccounts());
+  expect(account).toEqual(["support", "sales"]);
   expect(heard).toEqual([["support", "sales"]]);
 });
