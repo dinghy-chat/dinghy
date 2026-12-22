@@ -4,6 +4,8 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { and, asc, eq, gt, inArray } from "drizzle-orm";
 import { firstBareLink } from "../../../packages/widget/src/markdown.ts";
 import {
+  ARTICLE_BODY_MAX,
+  ARTICLE_TITLE_MAX,
   CAMPAIGN_GAP_HOURS_DEFAULT,
   CAMPAIGN_GAP_HOURS_MAX,
   DEFAULT_REPLY_EMAIL_DELAY_MINUTES,
@@ -16,6 +18,8 @@ import {
 import { SESSION } from "./api-security.ts";
 import type { App } from "./app.ts";
 import { BadArchiveError, readTar, tarEnd, tarEntry, tarEntryParts } from "./archive.ts";
+import { recordAudit } from "./audit.ts";
+import { AutomationsSchema, readAutomations, saveAutomations } from "./automations.ts";
 import { BusinessHoursSchema, readBusinessHours, saveBusinessHours } from "./business-hours.ts";
 import { variantMessage } from "./campaign-parts.ts";
 import { CampaignDefinitionSchema, type CampaignMessage } from "./campaign-schemas.ts";
@@ -24,6 +28,7 @@ import { ConditionSchema, EVENT_NAME } from "./conditions.ts";
 import { newGeneration } from "./db/migrate.ts";
 import {
   apiKey,
+  article,
   attachment,
   CAMPAIGN_STATUSES,
   CONVERSATION_STARTERS,
@@ -67,7 +72,7 @@ import {
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import { errorAnswer, failure, MEMBER_ERRORS } from "./errors.ts";
 import { allowedFileName, FILE_TYPE, FILENAME_INPUT_MAX } from "./files.ts";
-import { sha256Hex } from "./identity.ts";
+import { EMAIL_IDENTITY, emailIdentity, sha256Hex } from "./identity.ts";
 import { IMPORT_KINDS, SKIP_REASONS } from "./imports/types.ts";
 import { ClientId, CONTACT_ATTRIBUTES_MAX_BYTES, DedupeKey } from "./inputs.ts";
 import { PAGE_PATH_MAX, PAGE_TITLE_MAX, PageContextSchema } from "./journey.ts";
@@ -122,6 +127,8 @@ const ExportFile = z.strictObject({
       sound: z.boolean().default(true),
       transcript: z.boolean().default(true),
       visitorFiles: z.boolean().default(true),
+      // Off, as a workspace from before ratings keeps on upgrade.
+      rating: z.boolean().default(false),
       // English, as a workspace from before languages keeps on upgrade.
       language: z.enum(widgetLanguage.enumValues).default("en"),
     }),
@@ -269,6 +276,20 @@ const ExportFile = z.strictObject({
       }),
     )
     .default([]),
+  // A file from before help articles has none.
+  articles: z
+    .array(
+      z.strictObject({
+        id,
+        title: z.string().max(ARTICLE_TITLE_MAX),
+        body: z.string().max(ARTICLE_BODY_MAX),
+        publishedAt: date.nullable(),
+        updatedAt: date,
+      }),
+    )
+    .default([]),
+  // Null in a file from before them, and for a workspace that never set any.
+  automations: AutomationsSchema.nullable().default(null),
   // A file from before labels has neither.
   labels: z
     .array(
@@ -757,6 +778,8 @@ async function readWorkspace(
         .select()
         .from(savedReply)
         .where(eq(savedReply.workspaceId, workspaceId));
+      const articles = await tx.select().from(article).where(eq(article.workspaceId, workspaceId));
+      const automations = await readAutomations(tx, workspaceId);
       const labels = await tx.select().from(label).where(eq(label.workspaceId, workspaceId));
       const onConversations = await tx
         .select()
@@ -769,6 +792,8 @@ async function readWorkspace(
         | "attachments"
         | "emailStops"
         | "savedReplies"
+        | "articles"
+        | "automations"
         | "labels"
         | "conversationLabels"
         | "outboundMessages"
@@ -882,6 +907,8 @@ async function readWorkspace(
         | "attachments"
         | "emailStops"
         | "savedReplies"
+        | "articles"
+        | "automations"
         | "labels"
         | "conversationLabels"
         | "outboundMessages"
@@ -909,6 +936,14 @@ async function readWorkspace(
           body: row.body,
           updatedAt: iso(row.updatedAt),
         })),
+        articles: articles.map((row) => ({
+          id: row.id,
+          title: row.title,
+          body: row.body,
+          publishedAt: isoOrNull(row.publishedAt),
+          updatedAt: iso(row.updatedAt),
+        })),
+        automations,
         labels: labels.map((row) => ({
           id: row.id,
           name: row.name,
@@ -1297,7 +1332,11 @@ async function insertWorkspace(
         workspaceId,
         id: row.id,
         userId: row.userId,
-        tokenHash: row.tokenHash,
+        // The hash names the workspace, whose ID changes with an import.
+        tokenHash:
+          row.tokenHash?.startsWith(EMAIL_IDENTITY) && row.email !== null
+            ? emailIdentity(workspaceId, row.email)
+            : row.tokenHash,
         email: row.email,
         name: row.name,
         attributes: row.attributes,
@@ -1423,11 +1462,23 @@ async function insertWorkspace(
       .insert(savedReply)
       .values(rows.map((row) => ({ workspaceId, ...row, updatedAt: new Date(row.updatedAt) })));
   }
+  for (const rows of batches(data.articles)) {
+    await tx.insert(article).values(
+      rows.map((row) => ({
+        workspaceId,
+        ...row,
+        publishedAt: dateOrNull(row.publishedAt),
+        updatedAt: new Date(row.updatedAt),
+      })),
+    );
+  }
   for (const rows of batches(data.labels)) {
     await tx
       .insert(label)
       .values(rows.map((row) => ({ workspaceId, ...row, createdAt: new Date(row.createdAt) })));
   }
+  // After the labels that its pages name.
+  if (data.automations !== null) await saveAutomations(tx, workspaceId, data.automations);
   for (const rows of batches(data.conversationLabels)) {
     await tx
       .insert(conversationLabel)
@@ -1661,6 +1712,9 @@ export function registerExportRoute(
     // An export reads every row and every image.
     const wait = await rateLimit.hit("export", id, 10, 3600);
     if (wait !== null) return tooManyRequests(c, wait) as never;
+    await withWorkspace(db, id, (tx) =>
+      recordAudit(tx, id, { operatorId: c.get("operatorId") }, "workspace.exported"),
+    );
     const stream = Readable.toWeb(Readable.from(exportArchive(db, store, id)));
     return new Response(stream as ReadableStream, {
       headers: {

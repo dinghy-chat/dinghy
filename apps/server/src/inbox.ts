@@ -1,7 +1,7 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Logger } from "pino";
-import { LOCALES, MENTIONS_MAX } from "../../../packages/widget/src/shared.ts";
+import { LOCALES, MENTIONS_MAX, RATINGS } from "../../../packages/widget/src/shared.ts";
 import { type Actor, actorId, type KeyActor, keyStillValid } from "./api-keys.ts";
 import { SESSION, SESSION_OR_KEY } from "./api-security.ts";
 import type { App } from "./app.ts";
@@ -224,6 +224,8 @@ export const InboxMessage = z
       .nullable(),
     // A visitor's answer with a button of an outbound message: its value and label, or null.
     button: ChosenButtonSchema.nullable(),
+    // How the visitor rated the chat, on the `closed` line. Null until then, and on other messages.
+    rating: z.enum(RATINGS).nullable(),
     createdAt: z.string(),
   })
   .and(MessageVia)
@@ -257,6 +259,7 @@ export const InboxMessage = z
       outboundId: null,
       sender: null,
       button: null,
+      rating: null,
       createdAt: "2026-11-08T09:31:00.000Z",
     },
   });

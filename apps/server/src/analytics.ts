@@ -63,6 +63,8 @@ const Analytics = z
         z.object({ kind: z.literal("former"), conversations: z.number().int() }),
       ]),
     ),
+    // How visitors rated them, each by its newest rating.
+    ratings: z.object({ good: z.number().int(), bad: z.number().int() }),
     // Conversations started, by weekday (Monday first) and hour, in the given time zone.
     hours: z.array(z.array(z.number().int()).length(24)).length(7),
     // Conversations started, by each label they have now, most first. Labels on none are left out.
@@ -122,6 +124,7 @@ const analyticsRoute = createRoute({
                 conversations: 11,
               },
             ],
+            ratings: { good: 6, bad: 1 },
             hours: Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => 0)),
             labels: [
               {
@@ -198,6 +201,7 @@ interface Row extends Record<string, unknown> {
   p90: number | null;
   per_day: { date: string; conversations: number }[];
   repliers: ReplierRow[];
+  ratings: AnalyticsResult["ratings"];
   hours: { dow: number; hour: number; conversations: number }[];
   labels: AnalyticsResult["labels"];
 }
@@ -287,6 +291,14 @@ export async function readAnalytics(
                                 ORDER BY r.n DESC, r.operator_id, r.api_key_id), '[]')
          FROM (SELECT operator_id, api_key_id, count(*)::int AS n FROM started
                WHERE wait IS NOT NULL GROUP BY operator_id, api_key_id) AS r) AS repliers,
+      (SELECT json_build_object('good', count(*) FILTER (WHERE rated.rating = 'good'),
+                                'bad', count(*) FILTER (WHERE rated.rating = 'bad'))
+         FROM started AS s
+         JOIN LATERAL (
+           SELECT m.metadata->>'rating' AS rating FROM message AS m
+           WHERE m.workspace_id = ${workspaceId} AND m.conversation_id = s.id AND m.metadata ? 'rating'
+           ORDER BY m.seq DESC LIMIT 1
+         ) AS rated ON true) AS ratings,
       (SELECT coalesce(json_agg(json_build_object('dow', h.dow, 'hour', h.hour,
                                                   'conversations', h.n)), '[]')
          FROM (SELECT extract(isodow FROM local_at)::int AS dow,
@@ -323,6 +335,7 @@ export async function readAnalytics(
     previous: periodNumbers(row.previous),
     perDay: row.per_day,
     repliers: await nameRepliers(tx, workspaceId, row.repliers),
+    ratings: row.ratings,
     hours,
     labels: row.labels,
   };

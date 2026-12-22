@@ -56,6 +56,8 @@ export interface WidgetSettings {
   sound: boolean;
   /** The visitor gets the conversation by email when it closes. The widget does not use it. */
   transcript: boolean;
+  /** The widget asks how the chat went when it closes. */
+  rating: boolean;
   /** Visitors may send files as well as images. */
   visitorFiles: boolean;
   /** Whose faces the header shows. `online` falls back to the latest repliers when nobody is. */
@@ -115,6 +117,8 @@ export interface SavedAppearance extends WidgetSettings {
   faces: TeamFace[];
   /** Null while business hours are off, so the widget follows presence alone. */
   hours: BusinessHours | null;
+  /** The team published a help article, so the chat offers them. */
+  hasArticles: boolean;
 }
 
 /** The outbound messages one answer may name: the newest the visitor read and did not answer. */
@@ -147,6 +151,7 @@ export const WIDGET_DEFAULTS: SavedAppearance = {
   emailAsk: "after_first",
   sound: true,
   transcript: true,
+  rating: true,
   visitorFiles: true,
   headerFaces: "online",
   headerFaceCount: 3,
@@ -158,6 +163,7 @@ export const WIDGET_DEFAULTS: SavedAppearance = {
   team: [],
   faces: [],
   hours: null,
+  hasArticles: false,
 };
 
 /**
@@ -487,6 +493,17 @@ export const SAVED_REPLIES_MAX = 200;
 export const SAVED_REPLY_BODY_MAX = 5000;
 export const LABELS_MAX = 100;
 export const LABEL_NAME_MAX = 40;
+export const ARTICLES_MAX = 200;
+export const ARTICLE_TITLE_MAX = 120;
+export const ARTICLE_BODY_MAX = 20_000;
+/** The most pages that add a label to a new chat. */
+export const PAGE_LABELS_MAX = 20;
+/** How a visitor rates a chat after it closes. */
+export const RATINGS = ["good", "bad"] as const;
+export type Rating = (typeof RATINGS)[number];
+/** The waits, in minutes, after which the team can get an alert about a chat nobody answered. */
+export const WAIT_ALERT_MINUTES = [5, 10, 15, 30, 60, 120, 240] as const;
+export type WaitAlertMinutes = (typeof WAIT_ALERT_MINUTES)[number];
 /** The most conversations one bulk change takes. */
 export const BULK_MAX = 100;
 

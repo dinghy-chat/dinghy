@@ -950,7 +950,7 @@ describe("what the page sends with setContext", () => {
     // The language alone leaves what the page sent as it was.
     expect((await post(token, "context", { locale: "fr" })).status).toBe(200);
     expect(await visitorRow()).toMatchObject({ locale: "fr", pageContext: { plan: "pro" } });
-    expect((await post(token, "context", { locale: "de" })).status).toBe(400);
+    expect((await post(token, "context", { locale: "it" })).status).toBe(400);
     expect((await post(token, "context", {})).status).toBe(400);
     expect((await visitorRow())?.locale).toBe("fr");
   });

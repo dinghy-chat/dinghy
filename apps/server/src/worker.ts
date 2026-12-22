@@ -42,6 +42,7 @@ import type { TelegramBot } from "./telegram-bot.ts";
 import { MINUTE_MS, RETENTION_MS } from "./time.ts";
 import { removalWorkerStep } from "./two-factor-removal.ts";
 import type { Uploads } from "./uploads.ts";
+import { alertLongWaits } from "./wait-alerts.ts";
 import {
   abandonWebhook,
   claimWebhookDeliveries,
@@ -509,6 +510,9 @@ export function startWorker({
         await stage("campaign schedules", async () => {
           await endDueCampaigns(db, appDb, signals);
           await openRuns(db, appDb);
+        });
+        await stage("wait alerts", async () => {
+          if ((await alertLongWaits(db, channels)) > 0) sendsIdle.wake();
         });
         // Its uploads go through the deletions above, and the workspace row after them.
         await stage("purge", async () => {

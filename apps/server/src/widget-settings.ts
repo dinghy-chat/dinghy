@@ -14,6 +14,7 @@ import { medianFirstReplySeconds } from "./analytics.ts";
 import { SESSION, SESSION_OR_SETUP_KEY } from "./api-security.ts";
 import type { App } from "./app.ts";
 import { appearances, forgetAppearances } from "./appearance-cache.ts";
+import { hasPublishedArticles } from "./articles.ts";
 import { readBusinessHours, WidgetHoursSchema } from "./business-hours.ts";
 import { createCache } from "./cache.ts";
 import {
@@ -93,6 +94,8 @@ export const WidgetSettingsSchema = z
     emailAsk: z.enum(widgetEmailAsk.enumValues),
     sound: z.boolean(),
     transcript: z.boolean(),
+    // The widget asks how the chat went when it closes.
+    rating: z.boolean(),
     // Visitors may send files as well as images. Operators always may.
     visitorFiles: z.boolean(),
     headerFaces: z.enum(widgetHeaderFaces.enumValues),
@@ -128,6 +131,8 @@ const SavedAppearanceSchema = WidgetSettingsSchema.extend({
   faces: z.array(TeamFaceSchema),
   // When the team answers. Null while business hours are off.
   hours: WidgetHoursSchema.nullable(),
+  // The chat offers the help articles, once there is a published one.
+  hasArticles: z.boolean(),
 }).openapi("WidgetAppearance") satisfies z.ZodType<SavedAppearance>;
 
 /** What any site reads: the operators' IDs stay in the operator app. */
@@ -301,6 +306,7 @@ async function readAppearance(
           ...(hours.holidays && { holidays: hours.holidays }),
         }
       : null,
+    hasArticles: await hasPublishedArticles(tx, workspaceId),
   };
 }
 

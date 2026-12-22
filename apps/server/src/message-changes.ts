@@ -3,6 +3,7 @@
 
 import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { firstBareLink } from "../../../packages/widget/src/markdown.ts";
+import type { Rating } from "../../../packages/widget/src/shared.ts";
 import {
   alertDelivery,
   attachment,
@@ -189,6 +190,47 @@ async function resendQuotes(tx: Transaction, workspaceId: string, messageId: str
     update ${message} set changed_seq = taken.base + quoting.n
     from quoting, taken
     where ${message.workspaceId} = ${workspaceId} and ${message.id} = quoting.id`);
+}
+
+/**
+ * Keeps how a visitor rated a chat, on the line of its close, and records it as an edit, so the
+ * team's open threads show it. A later answer replaces the earlier one. False when the line is not
+ * one of this visitor's closes.
+ */
+export async function rateConversation(
+  tx: Transaction,
+  workspaceId: string,
+  visitorId: string,
+  messageId: string,
+  rating: Rating,
+): Promise<boolean> {
+  const seq = await nextSeq(tx, workspaceId);
+  const own = tx
+    .select({ id: conversation.id })
+    .from(conversation)
+    .where(and(eq(conversation.workspaceId, workspaceId), eq(conversation.visitorId, visitorId)));
+  const [line] = await tx
+    .update(message)
+    .set({
+      metadata: sql`${message.metadata} || ${JSON.stringify({ rating })}::jsonb`,
+      changedSeq: seq,
+    })
+    .where(
+      and(
+        eq(message.workspaceId, workspaceId),
+        eq(message.id, messageId),
+        eq(message.kind, "closed"),
+        inArray(message.conversationId, own),
+      ),
+    )
+    .returning({
+      id: message.id,
+      conversationId: message.conversationId,
+      authorVisitorId: message.authorVisitorId,
+    });
+  if (line === undefined) return false;
+  await recordMessageChange(tx, workspaceId, seq, "message.updated", line, []);
+  return true;
 }
 
 type ChatLine = NonNullable<Awaited<ReturnType<typeof lockChatLine>>>;

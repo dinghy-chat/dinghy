@@ -59,6 +59,17 @@ const TimeOfDay = z
   .openapi({ example: "09:00" });
 const DateOnly = z.iso.date().openapi({ example: "2026-12-01" });
 
+/** A page or many, as a campaign's trigger and an automation name them. */
+export const PagePattern = z
+  .string()
+  .min(1)
+  .max(URL_PATTERN_MAX)
+  .overwrite((url) => url.replace(/\*+/g, "*"))
+  .openapi({
+    description:
+      "A path or a full URL, where `*` matches any text, such as `/pricing*`. A path matches on any allowed site",
+  });
+
 const TriggerSchema = z
   .discriminatedUnion("type", [
     z.strictObject({ type: z.literal("match"), delay: DurationText.optional() }),
@@ -78,15 +89,7 @@ const TriggerSchema = z
     }),
     z.strictObject({
       type: z.literal("page"),
-      url: z
-        .string()
-        .min(1)
-        .max(URL_PATTERN_MAX)
-        .overwrite((url) => url.replace(/\*+/g, "*"))
-        .openapi({
-          description:
-            "A path or a full URL, where `*` matches any text, such as `/pricing*`. A path matches on any allowed site",
-        }),
+      url: PagePattern,
       seconds: z.number().int().min(0).max(PAGE_SECONDS_MAX),
     }),
     z.strictObject({ type: z.literal("api") }),

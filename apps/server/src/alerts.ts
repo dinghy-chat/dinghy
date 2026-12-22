@@ -13,6 +13,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { escapeHtml, markdownHtml } from "../../../packages/widget/src/markdown.ts";
+import { DEFAULT_REPLY_EMAIL_DELAY_MINUTES } from "../../../packages/widget/src/shared.ts";
 import { type ClaimedDelivery, recordCoverage } from "./alert-queue.ts";
 import type { HandledPayload } from "./bots.ts";
 import { chatLinkUrl, createChatLink, pruneChatLinks } from "./chat-link.ts";
@@ -37,9 +38,9 @@ import {
   workspaceMember,
 } from "./db/schema.ts";
 import { type Database, enterWorkspace, type Transaction, withWorkspace } from "./db/tenant.ts";
-import { emailAddressHash } from "./identity.ts";
+import { EMAIL_IDENTITY, emailAddressHash } from "./identity.ts";
 import { createReplyAddress, pruneReplyAddresses } from "./inbound-email.ts";
-import { waitingByWorkspace } from "./inbox-queries.ts";
+import { isWaiting, waitingByWorkspace } from "./inbox-queries.ts";
 import { prunePageViews } from "./journey.ts";
 import { EMAIL_COLORS, letter, letterHtml, mailParagraphs } from "./letter.ts";
 import type { NamedAddress } from "./mailer.ts";
@@ -66,6 +67,7 @@ import type { TelegramBot } from "./telegram-bot.ts";
 import { MINUTE_MS } from "./time.ts";
 import { requestedTranscriptRows, transcriptPlan, transcriptRows } from "./transcripts.ts";
 import {
+  ADDRESS_EMAILS_PER_DAY,
   emailRoom,
   emailStopped,
   emailStopUrl,
@@ -107,6 +109,11 @@ const text = {
   mentionSubject: (who: string, place: string) => `${who} mentioned you in ${place}`,
   mentionWrote: (who: string, place: string) => `${who} mentioned you in a note in ${place}:`,
   mentionPush: (who: string, note: string) => `${who} mentioned you: ${note}`,
+  waitingSubject: (waited: string, place: string) =>
+    `A visitor has waited ${waited} for a reply in ${place}`,
+  waitingWrote: (who: string, waited: string, place: string) =>
+    `${who} has waited ${waited} for a reply in ${place}:`,
+  waitingPush: (waited: string, words: string) => `Waiting ${waited} for a reply: ${words}`,
   operatorOpen: "Open the conversation",
   operatorWhy:
     "You get these because email alerts are on for you. You can turn them off in Settings, " +
@@ -196,7 +203,7 @@ export async function sendToOperator(
   const nativePayload: NativePushPayload = {
     ...devicePayload,
     operatorId,
-    canReply: details?.kind === "message",
+    canReply: details?.kind === "message" || details?.kind === "waiting",
   };
   if (nativeTargets.length > 0 && payload.conversationId !== undefined) {
     const workspaces = await waitingByWorkspace(db, operatorId);
@@ -248,7 +255,7 @@ export async function sendToOperator(
   };
 }
 
-interface Channels {
+export interface Channels {
   /** Web push is configured. */
   push: boolean;
   nativePushProviders?: readonly NativePushProvider[];
@@ -266,7 +273,7 @@ export type DeliveryBase = Pick<
  * The current members that `picked` names, or all of them, with whether each can get a push, on a
  * device of theirs or in their Telegram chat, and wants an email.
  */
-async function alertReach(
+export async function alertReach(
   tx: Transaction,
   channels: Channels,
   workspaceId: string,
@@ -346,13 +353,13 @@ interface AlertChoice {
 const alertsPaused = () => sql<boolean>`${workspaceMember.alertPauseAway} and ${operator.away}`;
 
 /** Whether a member chose alerts for a conversation with this assignee. Mentions do not ask. */
-const wantsAlert = ({ operatorId, scope, isPaused }: AlertChoice, assignee: string | null) =>
+export const wantsAlert = ({ operatorId, scope, isPaused }: AlertChoice, assignee: string | null) =>
   !isPaused &&
   scope !== "mentions" &&
   (scope === "all" || assignee === null || assignee === operatorId);
 
 /** A delivery about a conversation, with the member it is assigned to. */
-type AssignedBase = DeliveryBase & { assignee: string | null };
+export type AssignedBase = DeliveryBase & { assignee: string | null };
 
 /**
  * A visitor wrote, or a bot handed a conversation off: a push and an email for each member who can
@@ -434,11 +441,27 @@ async function mentionRows(
   ]);
 }
 
+/** Whether the visitor only wrote by email. They have no widget, so email is their one way back. */
+const isEmailOnly = () => sql<boolean>`starts_with(${visitor.tokenHash}, ${EMAIL_IDENTITY})`;
+
+/** How long a reply waits before it goes by email. Never (0) is for people who have the chat. */
+const replyDelay = sql<number>`case
+  when ${workspace.replyEmailDelayMinutes} = 0 and starts_with(${visitor.tokenHash}, ${EMAIL_IDENTITY})
+  then ${DEFAULT_REPLY_EMAIL_DELAY_MINUTES}::int else ${workspace.replyEmailDelayMinutes} end`;
+
+const repliesPerDay = (isOnlyByEmail: boolean) =>
+  isOnlyByEmail ? ADDRESS_EMAILS_PER_DAY : VISITOR_EMAILS_PER_DAY;
+
 /** An operator wrote: one delayed email to the visitor, within the limits on reply emails. */
 async function replyEmailRows(tx: Transaction, base: DeliveryBase): Promise<DeliveryRow[]> {
   const { workspaceId, conversationId } = base;
   const [target] = await tx
-    .select({ id: visitor.id, email: visitor.email, delay: workspace.replyEmailDelayMinutes })
+    .select({
+      id: visitor.id,
+      email: visitor.email,
+      delay: replyDelay,
+      isEmailOnly: isEmailOnly(),
+    })
     .from(conversation)
     .innerJoin(visitor, joinVisitor())
     .innerJoin(workspace, eq(workspace.id, conversation.workspaceId))
@@ -473,7 +496,7 @@ async function replyEmailRows(tx: Transaction, base: DeliveryBase): Promise<Deli
   // Transcripts count toward the daily limit, as the planner counts them, and only reply emails
   // set the gap.
   const sent = await sentToday(tx, workspaceId, target.id);
-  if (sent.length + sending >= VISITOR_EMAILS_PER_DAY) return [];
+  if (sent.length + sending >= repliesPerDay(target.isEmailOnly)) return [];
   const lastReplyEmail = sent.find((row) => row.channel === "email");
   const last = sending > 0 ? now : (lastReplyEmail?.finishedAt.getTime() ?? 0);
   const row: DeliveryRow = {
@@ -489,6 +512,16 @@ async function replyEmailRows(tx: Transaction, base: DeliveryBase): Promise<Deli
 const ALERT_BATCH_SIZE = 8;
 // Bound the number of Postgres parameters even for a team with thousands of recipients.
 const DELIVERY_INSERT_SIZE = 1000;
+
+/** Adds the deliveries that are not there yet, so a repeated step alerts nobody twice. */
+export async function insertDeliveries(tx: Transaction, rows: DeliveryRow[]): Promise<void> {
+  for (let i = 0; i < rows.length; i += DELIVERY_INSERT_SIZE) {
+    await tx
+      .insert(alertDelivery)
+      .values(rows.slice(i, i + DELIVERY_INSERT_SIZE))
+      .onConflictDoNothing();
+  }
+}
 
 /** Clear the flags and create the deliveries together, so a crash repeats the whole step. */
 export function fanOutAlerts(
@@ -615,12 +648,7 @@ export function fanOutAlerts(
       completed.push(base.eventSeq);
     }
     if (visitorMessages.length) rows = await operatorAlertRows(tx, channels, visitorMessages);
-    for (let i = 0; i < rows.length; i += DELIVERY_INSERT_SIZE) {
-      await tx
-        .insert(alertDelivery)
-        .values(rows.slice(i, i + DELIVERY_INSERT_SIZE))
-        .onConflictDoNothing();
-    }
+    await insertDeliveries(tx, rows);
     await tx
       .update(event)
       .set({ needsAlert: false })
@@ -726,7 +754,6 @@ export function planDelivery(
         name: workspace.name,
         publicKey: workspace.publicKey,
         logoUpdatedAt: widgetSettings.logoUpdatedAt,
-        replyEmailDelayMinutes: workspace.replyEmailDelayMinutes,
       })
       .from(workspace)
       .leftJoin(widgetSettings, eq(widgetSettings.workspaceId, workspace.id))
@@ -739,6 +766,7 @@ export function planDelivery(
         deletedAt: message.deletedAt,
         authorOperatorId: message.authorOperatorId,
         authorApiKeyId: message.authorApiKeyId,
+        createdAt: message.createdAt,
       })
       .from(message)
       .where(and(eq(message.workspaceId, workspaceId), eq(message.id, row.messageId)));
@@ -748,12 +776,13 @@ export function planDelivery(
       logoUrl: imageUrls(options.uploadsOrigin).logo(place.publicKey, place.logoUpdatedAt),
     };
     if (row.visitorId !== null) {
-      // A workspace can turn off reminders while a send or retry waits.
-      if (row.channel === "email" && place.replyEmailDelayMinutes === 0) return null;
       const [target] = await tx
-        .select({ email: visitor.email })
+        .select({ email: visitor.email, delay: replyDelay })
         .from(visitor)
+        .innerJoin(workspace, eq(workspace.id, visitor.workspaceId))
         .where(and(eq(visitor.workspaceId, workspaceId), eq(visitor.id, row.visitorId)));
+      // A workspace can turn off reminders while a send or retry waits.
+      if (row.channel === "email" && target?.delay === 0) return null;
       if (target === undefined || target.email === null) return null;
       const recipientHash = emailAddressHash(target.email);
       const room = await emailRoom(tx, workspaceId, recipientHash);
@@ -783,7 +812,14 @@ export function planDelivery(
       const note = written.body ?? "";
       return operatorPlan(tx, row, from, { kind: "mention", note, by }, threadUrl);
     }
-    return operatorPlan(tx, row, from, messageSaid(written), threadUrl);
+    const said = messageSaid(written);
+    if (row.channel === "wait_push" || row.channel === "wait_email") {
+      // Someone replied, closed or snoozed it while the alert waited.
+      if (!(await isWaiting(tx, workspaceId, conversationId))) return null;
+      const waited = waitedFor(Date.now() - written.createdAt.getTime());
+      return operatorPlan(tx, row, from, { ...said, kind: "waiting", waited }, threadUrl);
+    }
+    return operatorPlan(tx, row, from, said, threadUrl);
   });
 }
 
@@ -833,7 +869,12 @@ async function replyEmailPlan(
 ): Promise<AlertPlan | null> {
   const { workspaceId, conversationId } = row;
   const [target] = await tx
-    .select({ email: visitor.email, lastReadSeq: visitor.lastReadSeq, locale: visitor.locale })
+    .select({
+      email: visitor.email,
+      lastReadSeq: visitor.lastReadSeq,
+      locale: visitor.locale,
+      isEmailOnly: isEmailOnly(),
+    })
     .from(visitor)
     .where(and(eq(visitor.workspaceId, workspaceId), eq(visitor.id, visitorId)));
   if (target === undefined || target.email === null) return null;
@@ -888,7 +929,7 @@ async function replyEmailPlan(
   if (replies.length === 0) return null;
   // Fan-out set the due time, but a slow retry of an earlier row can have sent since then.
   const sent = await sentToday(tx, workspaceId, visitorId);
-  if (sent.length >= VISITOR_EMAILS_PER_DAY) return null;
+  if (sent.length >= repliesPerDay(target.isEmailOnly)) return null;
   const lastReplyEmail = sent.find((one) => one.channel === "email");
   const earliest = (lastReplyEmail?.finishedAt.getTime() ?? 0) + REPLY_EMAIL_GAP_MS;
   if (earliest > Date.now()) return { channel: "later", until: new Date(earliest) };
@@ -1020,16 +1061,24 @@ async function handoffNote(tx: Transaction, workspaceId: string, eventSeq: strin
 }
 
 /** A message's words in an operator's alert. An image or a file has a line in its place. */
-const messageSaid = (said: Pick<Written, "body" | "kind" | "filename">): AlertSaid => ({
-  kind: "message",
+const messageSaid = (said: Pick<Written, "body" | "kind" | "filename">) => ({
+  kind: "message" as const,
   text: messageText(said, text),
   isAttachment: said.kind === "file" || said.body === null,
 });
+
+/** A wait in words, such as "15 minutes" or "2 hours". */
+function waitedFor(ms: number): string {
+  const minutes = Math.round(ms / MINUTE_MS);
+  const [n, unit] = minutes < 60 ? [minutes, "minute"] : [Math.floor(minutes / 60), "hour"];
+  return `${n} ${unit}${n === 1 ? "" : "s"}`;
+}
 
 /** A push's text: what was said, and who mentioned the operator in a note. */
 function pushBody(said: AlertSaid): string {
   if (said.kind === "handoff") return said.note;
   if (said.kind === "mention") return text.mentionPush(said.by, said.note);
+  if (said.kind === "waiting") return text.waitingPush(said.waited, said.text);
   return said.text;
 }
 
@@ -1075,6 +1124,13 @@ async function emailWords(
     };
   }
   const visitorEmail = (await conversationVisitor(tx, workspaceId, conversationId))?.email;
+  if (said.kind === "waiting") {
+    return {
+      subject: text.waitingSubject(said.waited, placeName),
+      wrote: text.waitingWrote(visitorEmail ?? text.visitor, said.waited, placeName),
+      body: said.text,
+    };
+  }
   return {
     subject: text.operatorSubject(placeName),
     wrote: text.operatorWrote(visitorEmail ?? text.visitor, placeName),
@@ -1122,7 +1178,7 @@ async function operatorPlan(
   if (said.kind !== "mention" && !wantsAlert({ operatorId, ...member }, member.assignee)) {
     return null;
   }
-  if (row.channel === "push" || row.channel === "mention_push") {
+  if (row.channel === "push" || row.channel === "mention_push" || row.channel === "wait_push") {
     const alerted = await alertVisitor(tx, workspaceId, conversationId);
     return {
       channel: "push",

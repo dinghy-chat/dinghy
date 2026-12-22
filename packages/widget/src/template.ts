@@ -131,7 +131,7 @@ export interface TemplateContact {
   language: string | null;
   country: string | null;
   timeZone: string | null;
-  attributes: unknown;
+  attributes?: unknown;
 }
 
 /** One key of a value from outside, when that value is an object. */

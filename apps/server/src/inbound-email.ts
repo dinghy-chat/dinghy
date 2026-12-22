@@ -3,15 +3,23 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { and, eq, gt, sql } from "drizzle-orm";
 import type { Context } from "hono";
 import PostalMime, { type Address, type Attachment, type Email } from "postal-mime";
-import { MESSAGE_MAX } from "../../../packages/widget/src/shared.ts";
+import { type Locale, MESSAGE_MAX } from "../../../packages/widget/src/shared.ts";
 import type { App } from "./app.ts";
+import type { WhoCanTake } from "./automations.ts";
 import { asUuid } from "./chat-link.ts";
-import { appendVisitorReply } from "./contact-checks.ts";
-import { conversation, replyAddress, visitor, widgetSettings } from "./db/schema.ts";
-import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
+import { appendVisitorReply, recheckCampaigns } from "./contact-checks.ts";
+import { conversation, replyAddress, visitor, widgetSettings, workspace } from "./db/schema.ts";
+import {
+  type Database,
+  type Transaction,
+  withWorkspace,
+  workspaceAccess,
+  writable,
+} from "./db/tenant.ts";
 import { errorAnswer, failure, NOT_FOUND } from "./errors.ts";
 import { decodeEntities } from "./html-entities.ts";
-import { sha256Hex } from "./identity.ts";
+import { emailIdentity, sha256Hex } from "./identity.ts";
+import { VisitorName } from "./inputs.ts";
 import type { Limits } from "./limits.ts";
 import { type Signals, wakeConversation } from "./live.ts";
 import { closedFailure } from "./member.ts";
@@ -38,6 +46,8 @@ export interface InboundEmail {
   secret?: string | undefined;
   /** Shipmail's webhook for the mailbox that gets the replies. Without it, that route is off. */
   shipmail?: ShipmailInbound | undefined;
+  /** The address Dinghy sends from, whose own mail must never start a chat. */
+  ownAddress?: string | undefined;
 }
 
 const PATH = "/v1/inbound-email";
@@ -57,18 +67,43 @@ const TEXT_READ_MAX = 4 * TEXT_PARTS_MAX * MESSAGE_MAX;
 /** How far back from a part's end a paragraph or line break may be to end the part there. */
 const BREAK_SEARCH_CHARS = 1000;
 export const MESSAGES_PER_ADDRESS_PER_HOUR = 20;
+/** Emails that may start or continue chats in one workspace, whoever they come from. */
+const INBOX_EMAILS_PER_HOUR = 300;
+/** Gmail sends the code that confirms a forwarding address from here, and the team must see it. */
+const FORWARDING_CONFIRMATION = "forwarding-noreply@google.com";
 /** Emails this process holds at once, each up to EMAIL_MAX_BYTES, so many cannot fill its memory. */
 const EMAILS_AT_ONCE = 4;
 const SIGNATURE_HEADER = "dinghy-inbound-signature";
 
 // The local part may hold 64 characters: "reply+", the workspace in hex, a dot, and 128 random bits
 // in base 36, which a mail system that changes the case cannot change.
+const ADDRESS_IN_HEADER = /reply\+[0-9a-f]{32}\.[0-9a-z]{25}@[a-z0-9.-]+/gi;
 const ADDRESS = /^reply\+([0-9a-f]{32})\.([0-9a-z]{25})@(.+)$/;
 const TOKEN_LENGTH = 25;
+/**
+ * Headers in which mail systems write the address an email was forwarded to. `To` still names the
+ * team's own address then.
+ */
+const DELIVERY_HEADERS = new Set([
+  "delivered-to",
+  "x-forwarded-to",
+  "x-original-to",
+  "envelope-to",
+  "received",
+]);
 
 // The subjects of out-of-office answers in common mail apps, in a few languages.
 const OUT_OF_OFFICE =
   /^\s*(auto(matic)?[ -]?(reply|response)|out of (the )?office|réponse automatique|absen(t|ce)\b|respuesta automática|fuera de la oficina|automatische antwort|abwesenheit|resposta automática|fora do escritório|ausência)/i;
+
+/** Makes the secret part of an address that takes email. */
+export const newAddressToken = (): string =>
+  BigInt(`0x${randomBytes(16).toString("hex")}`)
+    .toString(36)
+    .padStart(TOKEN_LENGTH, "0");
+
+export const inboundAddress = (workspaceId: string, token: string, domain: string): string =>
+  `reply+${workspaceId.replaceAll("-", "")}.${token}@${domain}`;
 
 /** Makes the Reply-To address of an email to a visitor, in the caller's workspace transaction. */
 export async function createReplyAddress(
@@ -78,13 +113,11 @@ export async function createReplyAddress(
   conversationId: string,
   domain: string,
 ): Promise<string> {
-  const token = BigInt(`0x${randomBytes(16).toString("hex")}`)
-    .toString(36)
-    .padStart(TOKEN_LENGTH, "0");
+  const token = newAddressToken();
   await tx
     .insert(replyAddress)
     .values({ workspaceId, tokenHash: sha256Hex(token), visitorId, conversationId });
-  return `reply+${workspaceId.replaceAll("-", "")}.${token}@${domain}`;
+  return inboundAddress(workspaceId, token, domain);
 }
 
 /** Deletes addresses unused for 90 days across workspaces, for the worker. Returns how many went. */
@@ -215,7 +248,10 @@ export function parseReplyAddress(recipient: string, domain: string) {
 
 /** The workspace and token of the first recipient at the reply domain, or null. */
 function replyTarget(email: Email, domain: string) {
-  const recipients = [...addresses(email.to), ...addresses(email.cc), email.deliveredTo ?? ""];
+  const forwardedTo = email.headers
+    .filter((one) => DELIVERY_HEADERS.has(one.key))
+    .flatMap((one) => one.value.match(ADDRESS_IN_HEADER) ?? []);
+  const recipients = [...addresses(email.to), ...addresses(email.cc), ...forwardedTo];
   for (const recipient of recipients) {
     const target = parseReplyAddress(recipient, domain);
     if (target !== null) return target;
@@ -287,7 +323,67 @@ async function findAddress(tx: Transaction, workspaceId: string, token: string) 
   return found;
 }
 
-type FoundAddress = NonNullable<Awaited<ReturnType<typeof findAddress>>>;
+/** Whose messages the email becomes. With no conversation, they go to the open one or a new one. */
+interface Writer {
+  visitorId: string;
+  conversationId: string | undefined;
+  email: string | null;
+  locale: Locale | null;
+  blocked: boolean;
+  filesAllowed: boolean;
+}
+
+/** Whether the token is the one of the address that starts this workspace's chats. */
+async function isInboxToken(tx: Transaction, workspaceId: string, token: string) {
+  const [row] = await tx
+    .select({ id: workspace.id })
+    .from(workspace)
+    .where(and(eq(workspace.id, workspaceId), eq(workspace.emailInboxToken, token)));
+  return row !== undefined;
+}
+
+/**
+ * The person who writes from this address, new or known. They are a contact of their own, never a
+ * visitor with the same email, because anyone can write any address in From. The workspace's
+ * access is read first, so a closed workspace gets no contact without a chat.
+ */
+async function emailWriter(tx: Transaction, workspaceId: string, from: Sender): Promise<Writer> {
+  const access = await workspaceAccess(tx, workspaceId);
+  if (!writable(access)) throw new WorkspaceClosedError(access);
+  const [settings] = await tx
+    .select({ filesAllowed: widgetSettings.visitorFiles })
+    .from(widgetSettings)
+    .where(eq(widgetSettings.workspaceId, workspaceId));
+  const [row] = await tx
+    .insert(visitor)
+    .values({
+      workspaceId,
+      tokenHash: emailIdentity(workspaceId, from.address),
+      email: from.address,
+      name: VisitorName.safeParse(from.name).data ?? null,
+    })
+    .onConflictDoUpdate({
+      target: visitor.tokenHash,
+      // Nothing changes, but the insert then answers with the row that was there.
+      set: { tokenHash: sql`excluded.token_hash` },
+    })
+    .returning({
+      visitorId: visitor.id,
+      email: visitor.email,
+      locale: visitor.locale,
+      blocked: sql<boolean>`${visitor.blockedAt} is not null`,
+      isNew: sql<boolean>`xmax = 0`,
+    });
+  if (row === undefined) throw new Error("The visitor insert returned no row");
+  const { isNew, ...writer } = row;
+  if (isNew) await recheckCampaigns(tx, workspaceId, writer.visitorId, "all");
+  return { ...writer, conversationId: undefined, filesAllowed: settings?.filesAllowed ?? false };
+}
+
+interface Sender {
+  address: string;
+  name: string;
+}
 
 export const OK = { ok: true as const };
 export const BAD_SIGNATURE = failure("bad_signature", "The signature is missing, stale or wrong.");
@@ -340,10 +436,12 @@ interface IntakeOptions {
   db: Database;
   /** The domain of reply addresses, lower case. */
   domain: string;
+  ownAddress: string | undefined;
   uploads: Uploads | undefined;
   limits: Limits;
   live: Signals;
   rateLimit: RateLimit;
+  whoCanTake: WhoCanTake;
 }
 
 type Failure = ReturnType<typeof failure>;
@@ -419,35 +517,108 @@ export function registerInboundEmail(app: App, intake: EmailIntake, secret: stri
   });
 }
 
+const refused = (retryAfterSeconds: number): Received => ({
+  status: 429,
+  body: TOO_MANY_REQUESTS,
+  retryAfterSeconds,
+});
+
 async function receive(options: IntakeOptions, body: Buffer): Promise<Received> {
-  const { db, domain, rateLimit, live } = options;
+  const { db, domain } = options;
   const email = await PostalMime.parse(body);
-  // An email with no sender is malformed or junk, and a message must not pass as the visitor's.
-  if (isAutoReply(email) || email.from?.address === undefined) return { status: 200 };
   const target = replyTarget(email, domain);
+  const address = email.from?.address?.toLowerCase();
+  const isConfirmation = address === FORWARDING_CONFIRMATION;
+  // An email with no sender is malformed or junk, and a message must not pass as the visitor's.
+  if (address === undefined || (isAutoReply(email) && !isConfirmation)) return { status: 200 };
   if (target === null) return { status: 404, body: NOT_FOUND };
-  const { workspaceId } = target;
-  const address = await withWorkspace(db, workspaceId, (tx) =>
-    findAddress(tx, workspaceId, target.token),
-  );
-  if (address === null) return { status: 404, body: NOT_FOUND };
-  if (address.blocked) return { status: 403, body: BLOCKED };
-  const wait = await rateLimit.hit(
+  const { workspaceId, token } = target;
+  const reply = await withWorkspace(db, workspaceId, (tx) => findAddress(tx, workspaceId, token));
+  if (reply !== null) return receiveReply(options, workspaceId, reply, email, body);
+  if (!(await withWorkspace(db, workspaceId, (tx) => isInboxToken(tx, workspaceId, token)))) {
+    return { status: 404, body: NOT_FOUND };
+  }
+  // An alert that goes to the team's own mailbox comes back here, and would make a chat of itself.
+  if (address === options.ownAddress) return { status: 200 };
+  return receiveNew(options, workspaceId, { address, name: email.from?.name ?? "" }, email, body);
+}
+
+/** An answer to one of Dinghy's emails, for the conversation the email was about. */
+async function receiveReply(
+  options: IntakeOptions,
+  workspaceId: string,
+  reply: Writer & { id: string },
+  email: Email,
+  body: Buffer,
+): Promise<Received> {
+  if (reply.blocked) return { status: 403, body: BLOCKED };
+  const wait = await options.rateLimit.hit(
     "inbound-email",
-    address.id,
+    reply.id,
     MESSAGES_PER_ADDRESS_PER_HOUR,
     HOUR_SECONDS,
   );
-  if (wait !== null) return { status: 429, body: TOO_MANY_REQUESTS, retryAfterSeconds: wait };
-  const outcome = await catchClosed(addMessages(options, workspaceId, address, email, body));
+  if (wait !== null) return refused(wait);
+  return add(options, workspaceId, async () => reply, email, body);
+}
+
+/** An email to the workspace's own address, from anyone. */
+async function receiveNew(
+  options: IntakeOptions,
+  workspaceId: string,
+  from: Sender,
+  email: Email,
+  body: Buffer,
+): Promise<Received> {
+  const { db, rateLimit } = options;
+  const wait =
+    (await rateLimit.hit(
+      "email-inbox-sender",
+      emailIdentity(workspaceId, from.address),
+      MESSAGES_PER_ADDRESS_PER_HOUR,
+      HOUR_SECONDS,
+    )) ?? (await rateLimit.hit("email-inbox", workspaceId, INBOX_EMAILS_PER_HOUR, HOUR_SECONDS));
+  if (wait !== null) return refused(wait);
+  // An email that answers another one has its subject in the chat already, or in its quote.
+  const subject = email.inReplyTo === undefined ? (email.subject?.trim() ?? "") : "";
+  return add(
+    options,
+    workspaceId,
+    () => withWorkspace(db, workspaceId, (tx) => emailWriter(tx, workspaceId, from)),
+    email,
+    body,
+    subject,
+  );
+}
+
+async function add(
+  options: IntakeOptions,
+  workspaceId: string,
+  writerOf: () => Promise<Writer>,
+  email: Email,
+  body: Buffer,
+  subject = "",
+): Promise<Received> {
+  const outcome = await catchClosed(
+    writerOf().then(async (writer) =>
+      writer.blocked
+        ? ("blocked" as const)
+        : {
+            writer,
+            added: await addMessages(options, workspaceId, writer, email, body, subject),
+          },
+    ),
+  );
   if (outcome instanceof WorkspaceClosedError) {
     // A deleted workspace never opens again, so its address is as gone as an unknown one.
     if (outcome.access === "deleted") return { status: 404, body: NOT_FOUND };
     return { ...closedFailure(outcome.access), isWorkspaceClosed: true };
   }
-  if (outcome === "too_long") return { status: 413, body: TOO_LARGE };
-  if (outcome === "busy") return BUSY_NOW;
-  if (outcome.created) wakeConversation(live, workspaceId, address.visitorId);
+  if (outcome === "blocked") return { status: 403, body: BLOCKED };
+  const { writer, added } = outcome;
+  if (added === "too_long") return { status: 413, body: TOO_LARGE };
+  if (added === "busy") return BUSY_NOW;
+  if (added.created) wakeConversation(options.live, workspaceId, writer.visitorId);
   return { status: 200 };
 }
 
@@ -490,18 +661,20 @@ const withNote = (parts: string[], note: string) => {
 };
 
 /**
- * Adds the email's attachments, then its text, as the visitor's messages in the address's
- * conversation. The text comes last, so it can say which attachments were left out.
+ * Adds the email's attachments, then its text under `subject`, as the visitor's messages. The text
+ * comes last, so it can say which attachments were left out.
  */
 async function addMessages(
-  { db, uploads, limits, rateLimit }: IntakeOptions,
+  { db, uploads, limits, rateLimit, whoCanTake }: IntakeOptions,
   workspaceId: string,
-  address: FoundAddress,
+  address: Writer,
   email: Email,
   body: Buffer,
+  subject: string,
 ): Promise<{ created: boolean } | "busy" | "too_long"> {
   const whole = email.text ?? htmlText(email.html ?? "");
-  const text = replyText(whole.slice(0, TEXT_READ_MAX)).replaceAll("\0", "");
+  const written = replyText(whole.slice(0, TEXT_READ_MAX));
+  const text = [subject, written].filter(Boolean).join("\n\n").replaceAll("\0", "");
   const parts = textParts(text);
   if (parts === null) return "too_long";
   const sender = email.from?.address?.toLowerCase() ?? "";
@@ -510,6 +683,7 @@ async function addMessages(
     fromAddress: sender === address.email?.toLowerCase() ? null : sender,
   };
   const { visitorId, conversationId } = address;
+  const online = await whoCanTake(workspaceId);
   const append = (clientId: string, input: { body: string } | { attachment: NewAttachment }) =>
     withWorkspace(db, workspaceId, (tx) =>
       appendVisitorReply(
@@ -517,6 +691,7 @@ async function addMessages(
         workspaceId,
         { kind: "visitor", visitorId, conversationId },
         { clientId, ...input, source },
+        online,
         undefined,
         limits,
       ),
@@ -576,7 +751,7 @@ const isSmallInlineImage = ({ related, mimeType, content }: Attachment) =>
 async function addAttachments(
   uploads: Uploads | undefined,
   workspaceId: string,
-  address: FoundAddress,
+  address: Writer,
   email: Email,
   append: (
     index: number,

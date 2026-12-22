@@ -13,6 +13,7 @@ const text = {
   visitor: "A visitor",
   test: " (test)",
   handoff: "Bot handoff",
+  waiting: (waited: string) => `No reply for ${waited}`,
   mentioned: (who: string) => `${who} mentioned you`,
   testWorks: "Alerts work in this chat.",
 };
@@ -45,9 +46,12 @@ const joined = (parts: string[]) => parts.map(escapeHtml).join(SEPARATOR);
 function alertLines({ visitor, ...said }: AlertDetails): [string, string, string] {
   const testMark = visitor.isTest ? text.test : "";
   const named = visitorName(visitor) + testMark;
-  if (said.kind === "message") {
+  if (said.kind === "message" || said.kind === "waiting") {
     const words = escapeHtml(cut(said.text, ALERT_TEXT_CHARACTERS));
-    return [named, joined(whoAndWhere(visitor)), said.isAttachment ? `<i>${words}</i>` : words];
+    const quoted = said.isAttachment ? `<i>${words}</i>` : words;
+    return said.kind === "message"
+      ? [named, joined(whoAndWhere(visitor)), quoted]
+      : [text.waiting(said.waited), joined([named, ...whoAndWhere(visitor)]), quoted];
   }
   const heading = said.kind === "handoff" ? text.handoff : text.mentioned(said.by);
   const note = escapeHtml(cut(said.note, ALERT_TEXT_CHARACTERS));
