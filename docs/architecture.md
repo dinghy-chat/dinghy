@@ -136,6 +136,8 @@ Each step runs on its own, so a step that fails is logged and the others still r
 
 A webhook checks every address its host resolves to when it connects, so a name that later points at a private address cannot reach this server's network.
 
+The worker picks an alert's recipients from each member's `alert_scope` and `alert_pause_away`. A teammate's mention skips both.
+
 Delivery is at least once. A claim counts as an attempt, and a worker that stops after a send but before its commit sends that alert again. A push carries the event's ID as its tag, so the phone replaces the first notification. A Telegram message has no tag, so a repeat shows twice.
 
 ### Telegram alerts

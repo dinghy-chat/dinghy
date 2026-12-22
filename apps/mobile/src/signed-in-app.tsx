@@ -1,31 +1,62 @@
+import { Image } from "expo-image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, KeyboardAvoidingView, Linking, Platform, StyleSheet, View } from "react-native";
+import {
+  Alert,
+  KeyboardAvoidingView,
+  Linking,
+  Platform,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenStack, ScreenStackItem } from "react-native-screens";
 import { t } from "../../operator/src/text.ts";
+import { clearLeftWorkspaces, clearOperator, createCache, createOutbox } from "../outbox";
 import { AnalyticsScreen } from "./analytics-screen";
-import { ApiError, ConnectionError, DinghyApi } from "./api";
+import { ApiError, ConnectionError, DinghyApi, outdateAccounts } from "./api";
 import { clearSession, saveSession } from "./auth";
 import { BottomNav, ConnectionBanner, ErrorBanner, readableError, type TabPage } from "./common";
 import { ContactsScreen } from "./contacts-screen";
-import { InboxScreen, SettingsScreen } from "./inbox-screens";
+import { fonts } from "./fonts";
+import { InboxScreen } from "./inbox-screen";
 import { useKeyboardVisible } from "./keyboard-motion";
+import { useLabels } from "./labels";
+import {
+  type AlertReply,
+  dismissAllAlerts,
+  setIconCount,
+  setShownConversation,
+} from "./notifications";
 import { useReplayNotice } from "./replay-notice";
+import { SettingsScreen } from "./settings-screen";
 import { TabBarInsetContext } from "./tab-bar-inset";
+import { TabPane } from "./tab-pane";
 import { type Palette, styles, type ThemePreference } from "./theme";
 import { conversationBackEdge, threadAnimation } from "./thread-route";
 import { ThreadScreen } from "./thread-screen";
 import type { Me, Member, Session } from "./types";
 import { useForeground, useReconnect } from "./use-app-activity";
+import { useChanges } from "./use-changes";
 import { useConversation } from "./use-conversation";
-import { useInbox, useInboxRefresh } from "./use-inbox";
+import { useFailure } from "./use-failure";
+import { useInbox, useInboxRefresh, waitingInAll } from "./use-inbox";
 import { useLiveCount } from "./use-live-count";
 import { useNotificationRoutes } from "./use-notification-routes";
+import { useOtherOutboxes } from "./use-other-outboxes";
+import { usePresence } from "./use-presence";
 import { usePush } from "./use-push";
 import { useReduceMotion } from "./use-reduce-motion";
+import { scopeOf, useScope } from "./use-scope";
 import { VisitorsScreen } from "./visitors-screen";
 
 const RECONNECT_TIMEOUT_MS = 5_000;
+/** A tablet's shorter side, in points, which no phone reaches. */
+const TABLET_SIDE = 600;
+/** The least width that holds the list and a conversation side by side. */
+const TWO_PANES_WIDTH = 840;
+const LIST_PANE_WIDTH = 380;
 // Each screen draws its own header.
 const HIDDEN_HEADER = { hidden: true } as const;
 
@@ -37,6 +68,8 @@ export function SignedInApp({
   palette,
   theme,
   onTheme,
+  hasAppLock,
+  onAppLock,
 }: {
   session: Session;
   /** A link that the app claims, such as a Telegram alert's button, to open once. */
@@ -46,14 +79,40 @@ export function SignedInApp({
   palette: Palette;
   theme: ThemePreference;
   onTheme(theme: ThemePreference): void;
+  hasAppLock: boolean;
+  /** Turns the app lock on or off. It rejects when the phone has no passcode to ask for. */
+  onAppLock(isOn: boolean): Promise<void>;
 }) {
   const insets = useSafeAreaInsets();
   const reduceMotion = useReduceMotion();
+  const window = useWindowDimensions();
+  const isWide =
+    Math.min(window.width, window.height) >= TABLET_SIDE && window.width >= TWO_PANES_WIDTH;
   const [session, setSession] = useState(initialSession);
-  const scopeKey = `${session.origin}\n${session.workspace.id}\n${session.operator.id}`;
-  const scopeRef = useRef(scopeKey);
-  scopeRef.current = scopeKey;
-  const api = useMemo(() => new DinghyApi(session), [session]);
+  const { scopeKey, scopeRef, endScope } = useScope(session);
+  const [error, setError] = useState<string | null>(null);
+  const owner = useMemo(
+    () => ({ origin: session.origin, operatorId: session.operator.id }),
+    [session.origin, session.operator.id],
+  );
+  // Every account the server sends says which workspaces' chats may stay on the phone.
+  const keepWorkspaces = useCallback(
+    (account: Me) => {
+      const ids = account.workspaces.map((item) => item.workspaceId);
+      if (clearLeftWorkspaces(owner, ids)) setError(t("mobileReplyLeftWorkspace"));
+    },
+    [owner],
+  );
+  const api = useMemo(() => new DinghyApi(session, keepWorkspaces), [keepWorkspaces, session]);
+  const cache = useMemo(
+    () =>
+      createCache({
+        origin: session.origin,
+        workspaceId: session.workspace.id,
+        operatorId: session.operator.id,
+      }),
+    [session],
+  );
   const [page, setPage] = useState<TabPage>("inbox");
   const [inboxQuery, setInboxQuery] = useState("");
   const [contactsQuery, setContactsQuery] = useState("");
@@ -69,27 +128,26 @@ export function SignedInApp({
     !(page === "contacts" && contactOpen);
   const [members, setMembers] = useState<Member[]>([]);
   const [me, setMe] = useState<Me | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [isOffline, setOffline] = useState(false);
   const [isChecking, setChecking] = useState(false);
   const isForeground = useForeground();
   const checkingScope = useRef<string | null>(null);
   const [signingOut, setSigningOut] = useState(false);
-  const handleFailure = useCallback(
-    async (failure: unknown) => {
-      if (failure instanceof ApiError && failure.status === 401) {
-        await clearSession();
-        onSignedOut();
-        return;
-      }
-      if (failure instanceof ConnectionError) {
-        setOffline(true);
-        return;
-      }
-      setError(readableError(failure));
-    },
-    [onSignedOut],
-  );
+  const [isLive, setLive] = useState(false);
+  // Set below, as it needs what the hooks under this return.
+  const leaveWorkspace = useRef<(next: Session | null) => Promise<void>>(async () => undefined);
+  const { checkMembership, handleFailure } = useFailure({
+    api,
+    session,
+    owner,
+    scopeKey,
+    scopeRef,
+    endScope,
+    leaveWorkspace,
+    onSignedOut,
+    setOffline,
+    setError,
+  });
 
   const loadMembers = useCallback(async () => {
     try {
@@ -98,7 +156,7 @@ export function SignedInApp({
     } catch (failure) {
       if (scopeRef.current === scopeKey) await handleFailure(failure);
     }
-  }, [api, handleFailure, scopeKey]);
+  }, [api, handleFailure, scopeKey, scopeRef]);
 
   useEffect(() => {
     void loadMembers();
@@ -119,7 +177,8 @@ export function SignedInApp({
     hasMore,
     loadingMore,
     loadMore,
-  } = useInbox(api, scopeKey, scopeRef, setMe, handleFailure);
+    snoozeEndsInMs,
+  } = useInbox(api, cache, scopeKey, scopeRef, setMe, handleFailure);
 
   const {
     opened,
@@ -136,13 +195,19 @@ export function SignedInApp({
     deliver,
     sendingId,
     send,
+    draft,
     saveDraft,
     discard,
-    assign,
-    changeStatus,
+    change,
+    changeMany,
+    deleteOpened,
+    keepMessage,
+    reloadOutbox,
+    outboxVersion,
   } = useConversation({
     session,
     api,
+    cache,
     scopeKey,
     scopeRef,
     findConversation,
@@ -152,9 +217,11 @@ export function SignedInApp({
     setError,
     isForeground,
     isOffline,
+    isLive,
     setOffline,
   });
   const isThreadOpen = opened !== null;
+  const openedId = opened?.conversationId ?? null;
   const { notice, replayEnabled } = useReplayNotice(
     session.origin,
     me?.id,
@@ -164,13 +231,50 @@ export function SignedInApp({
     opened?.key,
     palette,
   );
-  const { liveCount, setLiveCount } = useLiveCount(api, page !== "visitors" && !isThreadOpen);
+  const isTabCovered = isThreadOpen && !isWide;
+  const { liveCount, setLiveCount } = useLiveCount(api, page !== "visitors" && !isTabCovered);
 
   useInboxRefresh(
-    page === "inbox" && !isThreadOpen && !isOffline && isForeground,
+    page === "inbox" && !isTabCovered && !isOffline && isForeground,
     refreshInbox,
     hasInbox,
+    isLive,
+    snoozeEndsInMs,
   );
+  const [draftsVersion, setDraftsVersion] = useState(0);
+  const [workspaceVersion, setWorkspaceVersion] = useState(0);
+  const labels = useLabels(api, workspaceVersion);
+  const typing = useChanges(api, isForeground && !isOffline, openedId, {
+    onBatch({ conversations: changed, drafts, isAccount }) {
+      const isOpened = (ids: typeof changed) =>
+        openedId !== null && (ids === "all" || ids.has(openedId));
+      if (openedId !== null && isOpened(changed)) void loadThread(openedId, false);
+      if (isOpened(drafts)) setDraftsVersion((current) => current + 1);
+      // Also behind a conversation or another tab, as the icon shows the waiting count.
+      void refreshInbox(false, !isAccount);
+      if (!isAccount) return;
+      void loadMembers();
+      setWorkspaceVersion((current) => current + 1);
+    },
+    onReceipts(visitorId) {
+      if (openedId !== null && visitorId === opened?.conversation.visitor.id) {
+        void loadThread(openedId, false);
+      }
+    },
+    onLive: setLive,
+    // Reading the account settles it: the session or the membership ended, or the feed opens again.
+    onRefused: () => void checkMembership().catch(handleFailure),
+  });
+  const { viewers, leave } = usePresence(api, openedId, isForeground && !isOffline);
+
+  const waitingTotal = waitingInAll(me?.workspaces ?? [], session.workspace.id, waiting, waitingBy);
+  useEffect(() => {
+    if (hasInbox) setIconCount(waitingTotal);
+  }, [hasInbox, waitingTotal]);
+  useEffect(() => {
+    setShownConversation(isForeground ? openedId : null);
+    return () => setShownConversation(null);
+  }, [isForeground, openedId]);
 
   const checkConnection = useCallback(
     async (showChecking = false) => {
@@ -199,7 +303,17 @@ export function SignedInApp({
         if (scopeRef.current === scopeKey) setChecking(false);
       }
     },
-    [api, handleFailure, isForeground, loadMembers, page, refreshInbox, scopeKey, threadTarget],
+    [
+      api,
+      handleFailure,
+      isForeground,
+      loadMembers,
+      page,
+      refreshInbox,
+      scopeKey,
+      threadTarget,
+      scopeRef,
+    ],
   );
 
   useReconnect(isOffline && isForeground, checkConnection);
@@ -207,30 +321,52 @@ export function SignedInApp({
   const { pushStatus, syncPush, disposePush } = usePush(api, scopeKey, scopeRef, handleFailure);
   const showWorkspace = useCallback(
     (next: Session) => {
-      const nextScope = `${next.origin}\n${next.workspace.id}\n${next.operator.id}`;
-      scopeRef.current = nextScope;
+      scopeRef.current = scopeOf(next);
       resetConversation();
       setLiveCount(null);
       setPage("inbox");
+      setInboxQuery("");
+      setContactsQuery("");
       setMe(null);
       setMembers([]);
       resetInbox();
       setChecking(false);
       setSession(next);
     },
-    [resetInbox, resetConversation, setLiveCount],
+    [resetInbox, resetConversation, scopeRef, setLiveCount],
   );
   const onNotificationReceived = useCallback(
     (conversationId: string) => {
-      if (!isForeground || isOffline) return;
+      // The live feed brought the same message.
+      if (!isForeground || isOffline || isLive) return;
       const target = threadTarget.current;
       if (target?.scope === scopeKey && target.conversationId === conversationId) {
         void loadThread(conversationId, false);
       }
       if (!target && page === "inbox") void refreshInbox(false);
     },
-    [isForeground, isOffline, loadThread, page, refreshInbox, scopeKey, threadTarget],
+    [isForeground, isLive, isOffline, loadThread, page, refreshInbox, scopeKey, threadTarget],
   );
+  const queueAlertReply = useCallback(
+    ({ workspaceId, conversationId, body }: AlertReply) => {
+      try {
+        outdateAccounts();
+        createOutbox({ ...owner, workspaceId }).enqueueFromAlert(conversationId, body);
+        reloadOutbox();
+      } catch {
+        setError(t("mobileReplySaveFailed"));
+      }
+    },
+    [owner, reloadOutbox],
+  );
+  const refuseAlertReply = useCallback(() => setError(t("mobileReplyOtherAccount")), []);
+  useOtherOutboxes({
+    session,
+    isActive: isForeground && !isOffline,
+    version: outboxVersion,
+    onOffline: useCallback(() => setOffline(true), []),
+    onIssue: useCallback(() => setError(t("mobileReplyOtherWorkspace")), []),
+  });
   const cancelRoute = useNotificationRoutes({
     api,
     session,
@@ -240,6 +376,8 @@ export function SignedInApp({
     onLinkOpened,
     openById,
     onReceived: onNotificationReceived,
+    onReply: queueAlertReply,
+    onForeignReply: refuseAlertReply,
     showWorkspace,
     handleFailure,
   });
@@ -254,8 +392,6 @@ export function SignedInApp({
   };
 
   const switchWorkspace = async (workspaceId: string) => {
-    setInboxQuery("");
-    setContactsQuery("");
     const workspace = me?.workspaces.find((item) => item.workspaceId === workspaceId);
     if (!workspace || workspace.workspaceId === session.workspace.id) return;
     const next = {
@@ -272,9 +408,22 @@ export function SignedInApp({
     showWorkspace(next);
   };
 
-  const accountDeleted = async () => {
+  /** Leaves nothing of the account on the phone. */
+  const forget = async () => {
+    endScope();
     disposePush();
+    setIconCount(0);
+    clearOperator(owner, { keepsReplies: false });
+    await Promise.allSettled([
+      dismissAllAlerts(),
+      Image.clearDiskCache(),
+      Image.clearMemoryCache(),
+    ]);
     await clearSession();
+  };
+
+  const accountDeleted = async () => {
+    await forget();
     Alert.alert(t("mobileDeleteAccountDeleted"));
     onSignedOut();
   };
@@ -282,18 +431,35 @@ export function SignedInApp({
   const signOut = async () => {
     if (signingOut) return;
     setSigningOut(true);
+    const comeBack = await leave();
     try {
       await api.signOut();
     } catch (failure) {
       if (!(failure instanceof ApiError && failure.status === 401)) {
+        comeBack();
         setError(t("mobileSignOutFailed"));
         setSigningOut(false);
         return;
       }
     }
-    disposePush();
-    await clearSession();
+    await forget();
     onSignedOut();
+  };
+
+  leaveWorkspace.current = async (next) => {
+    const left = session.workspace;
+    if (next === null) {
+      // The server has nothing more to show this account, so its session ends too.
+      void api.signOut().catch(() => undefined);
+      await forget();
+      Alert.alert(t("noWorkspace"));
+      onSignedOut();
+      return;
+    }
+    cancelRoute();
+    showWorkspace(next);
+    setError(t("mobileWorkspaceLeft", { name: left.name }));
+    await Promise.allSettled([saveSession(next), Image.clearDiskCache(), Image.clearMemoryCache()]);
   };
 
   const banner = (
@@ -309,9 +475,258 @@ export function SignedInApp({
       {error && <ErrorBanner message={error} onDismiss={() => setError(null)} palette={palette} />}
     </>
   );
+  const openReplies = useMemo(
+    () => pendingReplies.filter((reply) => reply.conversationId === openedId),
+    [openedId, pendingReplies],
+  );
+  const openViewers = (openedId === null ? [] : (viewers[openedId] ?? []))
+    .filter((id) => id !== session.operator.id)
+    .map((id) => members.find((member) => member.id === id)?.name ?? t("aTeammate"));
   const workspace =
     me?.workspaces.find((item) => item.workspaceId === session.workspace.id) ?? null;
 
+  const threadPane = opened && (
+    <ThreadScreen
+      key={opened.key}
+      keyboardVisible={keyboardVisible}
+      api={api}
+      bottomInset={insets.bottom}
+      conversation={opened.conversation}
+      draftsVersion={draftsVersion}
+      needsDraftTimer={isForeground && !isOffline && !isLive}
+      find={opened.find}
+      isLoaded={opened.isLoaded}
+      isOffline={isOffline}
+      labels={labels}
+      loading={threadLoading}
+      initialDraft={draft.current}
+      meId={session.operator.id}
+      members={members}
+      typing={typing}
+      viewers={openViewers}
+      workspace={workspace}
+      onBack={() => closeThread(opened.key)}
+      onChange={(work) => change(opened.key, work)}
+      onDelete={() => deleteOpened(opened.key)}
+      onDiscard={discard}
+      onError={handleFailure}
+      onMessage={keepMessage}
+      onReload={() => {
+        if (threadTarget.current?.conversationId === opened.conversationId) {
+          void loadThread(opened.conversationId);
+        }
+      }}
+      onRetry={deliver}
+      onOpenConversation={(id) => openById(id)}
+      onDraftChange={(next) => saveDraft(opened.conversationId, next)}
+      onSend={(body, replyToMessageId, preview) =>
+        send(opened.conversationId, body, replyToMessageId, preview)
+      }
+      onEditingChange={setEditingMessage}
+      palette={palette}
+      pending={openReplies}
+      sendingId={sendingId}
+      thread={thread}
+    />
+  );
+  const tabs = (
+    <View style={[styles.app, { paddingTop: insets.top }]}>
+      {/* The tab's pixel sky continues behind the status bar. */}
+      {!(page === "contacts" && contactOpen) && (
+        <View
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            height: insets.top,
+            backgroundColor: page === "inbox" ? palette.cover : palette.analyticsSky,
+          }}
+        />
+      )}
+      {!isWide && banner}
+      <KeyboardAvoidingView
+        style={styles.mainPage}
+        behavior={page === "inbox" && !isTabCovered ? "padding" : undefined}
+      >
+        <TabBarInsetContext.Provider value={overlaysList ? tabBarHeight : 0}>
+          <View style={styles.mainPage}>
+            {/* A switch starts each tab fresh, so nothing stays from the other workspace. */}
+            <TabPane isShown={page === "inbox"} key={`inbox-${session.workspace.id}`}>
+              <InboxScreen
+                api={api}
+                bottomInset={insets.bottom}
+                canDelete={workspace !== null && workspace.role !== "member"}
+                canWrite={workspace?.active === true && !workspace.readOnly && !workspace.suspended}
+                conversations={conversations}
+                labels={labels}
+                members={members}
+                openedId={isWide ? openedId : null}
+                knownConversation={knownConversation}
+                isOffline={isOffline}
+                hasInbox={hasInbox}
+                hasMore={hasMore}
+                loadingMore={loadingMore}
+                onMore={loadMore}
+                scope={scope}
+                onScope={setScope}
+                loading={inboxLoading}
+                me={me}
+                onError={(failure) => void handleFailure(failure)}
+                onOpen={openConversation}
+                onOpenPending={(id) => openById(id, true)}
+                onRefresh={() => refreshInbox(false)}
+                palette={palette}
+                pending={pendingReplies}
+                session={session}
+                meId={session.operator.id}
+                onAccount={() => setPage("settings")}
+                onBulk={changeMany}
+                onWorkspace={(workspaceId) => void switchWorkspace(workspaceId)}
+                query={inboxQuery}
+                onClearSearch={() => setInboxQuery("")}
+                topInset={0}
+                waiting={waiting}
+                waitingBy={waitingBy}
+              />
+            </TabPane>
+            <TabPane isShown={page === "contacts"} key={`contacts-${session.workspace.id}`}>
+              <ContactsScreen
+                keyboardVisible={keyboardVisible}
+                api={api}
+                palette={palette}
+                topInset={0}
+                onDetailChange={setContactOpen}
+                query={contactsQuery}
+                onQuery={setContactsQuery}
+                readOnly={workspace?.readOnly ?? true}
+                onOpenConversation={(id) => openById(id)}
+              />
+            </TabPane>
+            <TabPane isShown={page === "visitors"} key={`visitors-${session.workspace.id}`}>
+              <VisitorsScreen
+                api={api}
+                palette={palette}
+                topInset={0}
+                isCovered={isTabCovered || page !== "visitors"}
+                onOpenConversation={(id) => openById(id)}
+                onCount={setLiveCount}
+              />
+            </TabPane>
+            <TabPane isShown={page === "analytics"} key={`analytics-${session.workspace.id}`}>
+              <AnalyticsScreen api={api} palette={palette} topInset={0} />
+            </TabPane>
+            {page === "settings" && (
+              <SettingsScreen
+                api={api}
+                session={session}
+                topInset={0}
+                me={me}
+                members={members}
+                onAway={changeAway}
+                onEnablePush={() =>
+                  pushStatus === "denied" || pushStatus === "enabled"
+                    ? void Linking.openSettings()
+                    : void syncPush(true)
+                }
+                onProfileSaved={(account) => {
+                  setMe(account);
+                  setMembers((current) =>
+                    current.map((member) =>
+                      member.id === account.id
+                        ? {
+                            ...member,
+                            name: account.name,
+                            email: account.email,
+                            pictureUrl: account.pictureUrl,
+                          }
+                        : member,
+                    ),
+                  );
+                  const next = {
+                    ...session,
+                    operator: { ...session.operator, name: account.name },
+                  };
+                  setSession(next);
+                  void saveSession(next).catch(() => undefined);
+                }}
+                onAccountDeleted={() => void accountDeleted()}
+                onSessionEnded={(failure) => void handleFailure(failure)}
+                onSignOut={signOut}
+                onWorkspace={(workspaceId) => void switchWorkspace(workspaceId)}
+                onWorkspaceRenamed={(name) => {
+                  const next = { ...session, workspace: { ...session.workspace, name } };
+                  setSession(next);
+                  setMe((current) =>
+                    current === null
+                      ? current
+                      : {
+                          ...current,
+                          workspaces: current.workspaces.map((workspace) =>
+                            workspace.workspaceId === session.workspace.id
+                              ? { ...workspace, name }
+                              : workspace,
+                          ),
+                        },
+                  );
+                  void saveSession(next).catch(() => undefined);
+                }}
+                hasAppLock={hasAppLock}
+                onAppLock={onAppLock}
+                onTheme={onTheme}
+                palette={palette}
+                pushStatus={pushStatus}
+                signingOut={signingOut}
+                theme={theme}
+              />
+            )}
+          </View>
+        </TabBarInsetContext.Provider>
+        <View
+          pointerEvents="box-none"
+          style={overlaysList ? [StyleSheet.absoluteFill, { top: undefined }] : undefined}
+          onLayout={
+            overlaysList ? (event) => setTabBarHeight(event.nativeEvent.layout.height) : undefined
+          }
+        >
+          <BottomNav
+            keyboardVisible={keyboardVisible}
+            liveCount={liveCount}
+            onPage={(next) => {
+              setInboxQuery("");
+              setContactsQuery("");
+              setPage(next);
+            }}
+            query={inboxQuery}
+            onQuery={setInboxQuery}
+            page={page}
+            palette={palette}
+          />
+        </View>
+      </KeyboardAvoidingView>
+    </View>
+  );
+
+  if (isWide) {
+    return (
+      <View style={[styles.app, { backgroundColor: palette.paper }]}>
+        <View style={panes.row}>
+          <View style={[panes.list, { borderColor: palette.line }]}>{tabs}</View>
+          <View style={[styles.app, { paddingTop: insets.top }]}>
+            {banner}
+            {threadPane ?? (
+              <View style={styles.loading}>
+                <Text style={{ color: palette.sub, fontFamily: fonts.body, fontSize: 16 }}>
+                  {t("pickOne")}
+                </Text>
+              </View>
+            )}
+          </View>
+        </View>
+      </View>
+    );
+  }
   return (
     <ScreenStack style={[styles.app, { backgroundColor: palette.paper }]}>
       <ScreenStackItem
@@ -324,175 +739,7 @@ export function SignedInApp({
         screenId="tabs"
         style={StyleSheet.absoluteFill}
       >
-        <View style={[styles.app, { paddingTop: insets.top }]}>
-          {/* The tab's pixel sky continues behind the status bar. */}
-          {!(page === "contacts" && contactOpen) && (
-            <View
-              pointerEvents="none"
-              style={{
-                position: "absolute",
-                top: 0,
-                left: 0,
-                right: 0,
-                height: insets.top,
-                backgroundColor: page === "inbox" ? palette.cover : palette.analyticsSky,
-              }}
-            />
-          )}
-          {banner}
-          <KeyboardAvoidingView
-            style={styles.mainPage}
-            behavior={page === "inbox" && !isThreadOpen ? "padding" : undefined}
-          >
-            <TabBarInsetContext.Provider value={overlaysList ? tabBarHeight : 0}>
-              <View style={styles.mainPage}>
-                {page === "inbox" && (
-                  <InboxScreen
-                    // A switch starts the Inbox fresh, so no search results stay from the other workspace.
-                    key={session.workspace.id}
-                    api={api}
-                    conversations={conversations}
-                    knownConversation={knownConversation}
-                    isOffline={isOffline}
-                    hasInbox={hasInbox}
-                    hasMore={hasMore}
-                    loadingMore={loadingMore}
-                    onMore={loadMore}
-                    scope={scope}
-                    onScope={setScope}
-                    loading={inboxLoading}
-                    me={me}
-                    onOpen={openConversation}
-                    onOpenPending={(id) => openById(id, true)}
-                    onRefresh={() => refreshInbox(false)}
-                    palette={palette}
-                    pending={pendingReplies}
-                    session={session}
-                    meId={session.operator.id}
-                    onAccount={() => setPage("settings")}
-                    onWorkspace={(workspaceId) => void switchWorkspace(workspaceId)}
-                    query={inboxQuery}
-                    onClearSearch={() => setInboxQuery("")}
-                    topInset={0}
-                    waiting={waiting}
-                    waitingBy={waitingBy}
-                  />
-                )}
-                {page === "contacts" && (
-                  <ContactsScreen
-                    keyboardVisible={keyboardVisible}
-                    api={api}
-                    palette={palette}
-                    topInset={0}
-                    onDetailChange={setContactOpen}
-                    query={contactsQuery}
-                    onQuery={setContactsQuery}
-                    readOnly={workspace?.readOnly ?? true}
-                    onOpenConversation={(id) => openById(id)}
-                  />
-                )}
-                {page === "visitors" && (
-                  <VisitorsScreen
-                    api={api}
-                    palette={palette}
-                    topInset={0}
-                    isCovered={isThreadOpen}
-                    onOpenConversation={(id) => openById(id)}
-                    onCount={setLiveCount}
-                  />
-                )}
-                {page === "analytics" && (
-                  <AnalyticsScreen api={api} palette={palette} topInset={0} />
-                )}
-                {page === "settings" && (
-                  <SettingsScreen
-                    api={api}
-                    session={session}
-                    topInset={0}
-                    me={me}
-                    members={members}
-                    onAway={changeAway}
-                    onEnablePush={() =>
-                      pushStatus === "denied" || pushStatus === "enabled"
-                        ? void Linking.openSettings()
-                        : void syncPush(true)
-                    }
-                    onProfileSaved={(account) => {
-                      setMe(account);
-                      setMembers((current) =>
-                        current.map((member) =>
-                          member.id === account.id
-                            ? {
-                                ...member,
-                                name: account.name,
-                                email: account.email,
-                                pictureUrl: account.pictureUrl,
-                              }
-                            : member,
-                        ),
-                      );
-                      const next = {
-                        ...session,
-                        operator: { ...session.operator, name: account.name },
-                      };
-                      setSession(next);
-                      void saveSession(next).catch(() => undefined);
-                    }}
-                    onAccountDeleted={() => void accountDeleted()}
-                    onSessionEnded={(failure) => void handleFailure(failure)}
-                    onSignOut={signOut}
-                    onWorkspace={(workspaceId) => void switchWorkspace(workspaceId)}
-                    onWorkspaceRenamed={(name) => {
-                      const next = { ...session, workspace: { ...session.workspace, name } };
-                      setSession(next);
-                      setMe((current) =>
-                        current === null
-                          ? current
-                          : {
-                              ...current,
-                              workspaces: current.workspaces.map((workspace) =>
-                                workspace.workspaceId === session.workspace.id
-                                  ? { ...workspace, name }
-                                  : workspace,
-                              ),
-                            },
-                      );
-                      void saveSession(next).catch(() => undefined);
-                    }}
-                    onTheme={onTheme}
-                    palette={palette}
-                    pushStatus={pushStatus}
-                    signingOut={signingOut}
-                    theme={theme}
-                  />
-                )}
-              </View>
-            </TabBarInsetContext.Provider>
-            <View
-              pointerEvents="box-none"
-              style={overlaysList ? [StyleSheet.absoluteFill, { top: undefined }] : undefined}
-              onLayout={
-                overlaysList
-                  ? (event) => setTabBarHeight(event.nativeEvent.layout.height)
-                  : undefined
-              }
-            >
-              <BottomNav
-                keyboardVisible={keyboardVisible}
-                liveCount={liveCount}
-                onPage={(next) => {
-                  setInboxQuery("");
-                  setContactsQuery("");
-                  setPage(next);
-                }}
-                query={inboxQuery}
-                onQuery={setInboxQuery}
-                page={page}
-                palette={palette}
-              />
-            </View>
-          </KeyboardAvoidingView>
-        </View>
+        {tabs}
       </ScreenStackItem>
       {opened && (
         <ScreenStackItem
@@ -514,46 +761,15 @@ export function SignedInApp({
         >
           <View style={[styles.app, { paddingTop: insets.top, backgroundColor: palette.paper }]}>
             {banner}
-            <ThreadScreen
-              keyboardVisible={keyboardVisible}
-              api={api}
-              bottomInset={insets.bottom}
-              conversation={opened.conversation}
-              find={opened.find}
-              isOffline={isOffline}
-              loading={threadLoading}
-              initialDraft={opened.initialDraft}
-              meId={session.operator.id}
-              members={members}
-              workspace={workspace}
-              onHandoff={assign}
-              onAssign={() => assign(session.operator.id).catch(() => undefined)}
-              onBack={() => closeThread(opened.key)}
-              onDiscard={discard}
-              onError={handleFailure}
-              onReload={() => {
-                if (threadTarget.current?.conversationId === opened.conversationId) {
-                  void loadThread(opened.conversationId);
-                }
-              }}
-              onRetry={deliver}
-              onOpenConversation={(id) => openById(id)}
-              onDraftChange={(draft) => saveDraft(opened.conversationId, draft)}
-              onSend={(body, replyToMessageId, preview) =>
-                send(opened.conversationId, body, replyToMessageId, preview)
-              }
-              onEditingChange={setEditingMessage}
-              onStatus={changeStatus}
-              palette={palette}
-              pending={pendingReplies.filter(
-                (reply) => reply.conversationId === opened.conversationId,
-              )}
-              sendingId={sendingId}
-              thread={thread}
-            />
+            {threadPane}
           </View>
         </ScreenStackItem>
       )}
     </ScreenStack>
   );
 }
+
+const panes = StyleSheet.create({
+  row: { flex: 1, flexDirection: "row" },
+  list: { width: LIST_PANE_WIDTH, borderRightWidth: StyleSheet.hairlineWidth },
+});

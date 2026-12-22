@@ -538,7 +538,13 @@ async function consumeInvite(
     .values({ workspaceId, operatorId, role: used.role })
     .onConflictDoUpdate({
       target: [workspaceMember.workspaceId, workspaceMember.operatorId],
-      set: { role: used.role, removedAt: null, alertEmail: false },
+      set: {
+        role: used.role,
+        removedAt: null,
+        alertEmail: false,
+        alertScope: "all",
+        alertPauseAway: false,
+      },
       setWhere: isNotNull(workspaceMember.removedAt),
     })
     .returning({ operatorId: workspaceMember.operatorId });

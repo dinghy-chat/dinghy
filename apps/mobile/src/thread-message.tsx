@@ -1,10 +1,10 @@
 import * as Clipboard from "expo-clipboard";
-import { type ComponentRef, useEffect, useMemo, useRef, useState } from "react";
+import { Image, type ImageSource } from "expo-image";
+import { type ComponentRef, memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   Alert,
   Animated,
-  Image,
   type LayoutChangeEvent,
   PanResponder,
   Platform,
@@ -18,19 +18,25 @@ import { plainText } from "../../../packages/widget/src/markdown.ts";
 import { t } from "../../operator/src/text.ts";
 import { AnchoredMenu, type MenuItem } from "./anchored-menu";
 import type { DinghyApi } from "./api";
-import { imageRatio, MessageAttachmentView } from "./attachments";
+import { imageRatio, MessageAttachmentView, messageImage } from "./attachments";
 import { fonts } from "./fonts";
+import { tapFeedback } from "./haptics";
 import { Icon } from "./icon";
 import { LinkCardView } from "./link-card";
 import type { Marked } from "./marked-text";
 import { MessageIcon, type MessageIconName } from "./message-icon";
 import { MessageMarkdown, markdownLinks, openMarkdownLink } from "./message-markdown";
-import { canDeleteMessage, editAvailability, hasReceipt, type ReceiptState } from "./message-state";
+import {
+  canDeleteMessage,
+  type EditAvailability,
+  hasReceipt,
+  type ReceiptState,
+} from "./message-state";
 import { Sheet } from "./sheet";
 import type { Palette } from "./theme";
 import { BUBBLE_SHARE, fillsRow, type Rect } from "./thread-logic";
 import { conversationBackEdge } from "./thread-route";
-import type { Message, Quote, ReplyReceipts } from "./types";
+import type { Message, Quote } from "./types";
 
 function quoteAuthor(quote: Quote, visitorName: string): string {
   return quote.authorName ?? (quote.fromVisitor ? visitorName : t("aTeammate"));
@@ -55,6 +61,8 @@ export function MessageQuote({
 }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const image = quote.image && quote.image.url !== failedUrl ? quote.image : null;
+  const source: ImageSource | null =
+    image && (quote.id === null ? { uri: image.url } : messageImage(quote.id, image.url));
   return (
     <View style={[messageStyles.quote, { borderLeftColor: palette.blue }]}>
       <Text
@@ -70,8 +78,7 @@ export function MessageQuote({
             setFailedUrl(image.url);
             onImageError();
           }}
-          resizeMode="cover"
-          source={{ uri: image.url }}
+          source={source}
           style={[messageStyles.quoteImage, { aspectRatio: imageRatio(image) }]}
         />
       ) : (
@@ -282,7 +289,9 @@ function SwipeReply({
         const commit =
           latest.current.enabled && event.nativeEvent.pageX - touchStart.current >= replyThreshold;
         reset();
-        if (commit) latest.current.onReply();
+        if (!commit) return;
+        tapFeedback();
+        latest.current.onReply();
       },
       onPanResponderTerminate: reset,
     });
@@ -348,8 +357,10 @@ function SwipeReply({
   );
 }
 
-export function ThreadMessage({
+/** Memoized, so a new message or a typed letter does not draw every row again. */
+export const ThreadMessage = memo(function ThreadMessage({
   api,
+  availability,
   bottomInset,
   canReply,
   canWrite,
@@ -365,11 +376,12 @@ export function ThreadMessage({
   onReply,
   palette,
   receipt,
-  receipts,
   visitorName,
   marked,
 }: {
   api: DinghyApi;
+  /** Whether the operator may still edit it. */
+  availability: EditAvailability;
   bottomInset: number;
   canReply: boolean;
   canWrite: boolean;
@@ -385,14 +397,14 @@ export function ThreadMessage({
   onReply(message: Message): void;
   palette: Palette;
   receipt: ReceiptState | null;
-  receipts: ReplyReceipts | null;
   visitorName: string;
   /** The find bar's words, when this message holds them. */
   marked: Marked | null;
 }) {
   const [menuAnchor, setMenuAnchor] = useState<Rect | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [infoOpen, setInfoOpen] = useState(false);
+  // Null until the operator asks for it, so a row holds no sheet that nobody opened.
+  const [infoOpen, setInfoOpen] = useState<boolean | null>(null);
   const screen = useWindowDimensions();
   const [wrappedFor, setWrappedFor] = useState<string | null>(null);
   const bubbleRef = useRef<ComponentRef<typeof View>>(null);
@@ -418,10 +430,10 @@ export function ThreadMessage({
   };
   const copyable = !message.deleted && (message.kind === "text" || isNote) && Boolean(message.body);
   const links = copyable ? markdownLinks(message.body ?? "") : [];
-  const availability = editAvailability(message, meId, receipts, canWrite);
   const openMenu = () => {
     bubbleRef.current?.measureInWindow((x, y, width, height) => {
       if (width <= 0 || height <= 0) return;
+      tapFeedback();
       setMenuAnchor({ x, y, width, height });
       setMenuOpen(true);
     });
@@ -531,6 +543,7 @@ export function ThreadMessage({
       <MessageAttachmentView
         attachment={message.attachment}
         fromVisitor={message.fromVisitor}
+        messageId={message.id}
         onLongPress={openMenu}
         onReload={onAttachmentError}
         palette={palette}
@@ -671,30 +684,34 @@ export function ThreadMessage({
           {meta}
         </Text>
       )}
-      <AnchoredMenu
-        anchor={menuAnchor}
-        items={items}
-        label={t("messageActions")}
-        lift={bubble}
-        onClose={() => setMenuOpen(false)}
-        palette={palette}
-        side={outgoing ? "end" : "start"}
-        visible={menuOpen}
-      />
-      <InfoSheet
-        api={api}
-        bottomInset={bottomInset}
-        conversationId={conversationId}
-        message={message}
-        meId={meId}
-        onClose={() => setInfoOpen(false)}
-        palette={palette}
-        visible={infoOpen}
-        visitorName={visitorName}
-      />
+      {menuAnchor !== null && (
+        <AnchoredMenu
+          anchor={menuAnchor}
+          items={items}
+          label={t("messageActions")}
+          lift={bubble}
+          onClose={() => setMenuOpen(false)}
+          palette={palette}
+          side={outgoing ? "end" : "start"}
+          visible={menuOpen}
+        />
+      )}
+      {infoOpen !== null && (
+        <InfoSheet
+          api={api}
+          bottomInset={bottomInset}
+          conversationId={conversationId}
+          message={message}
+          meId={meId}
+          onClose={() => setInfoOpen(false)}
+          palette={palette}
+          visible={infoOpen}
+          visitorName={visitorName}
+        />
+      )}
     </>
   );
-}
+});
 
 const messageStyles = StyleSheet.create({
   quote: { borderLeftWidth: 2, paddingLeft: 8, marginBottom: 7, gap: 1 },

@@ -14,21 +14,46 @@ import {
   preserveReads,
   refreshInboxPages,
 } from "../../operator/src/inbox-pages.ts";
+import type { LocalCache } from "../outbox";
 import { type DinghyApi, INBOX_PAGE_SIZE } from "./api";
+import type { InboxScope } from "./inbox-groups";
 import type { Conversation, Me } from "./types";
 
-export type InboxScope = "all" | "mine" | "unassigned";
+type InboxList = InboxSnapshot<Conversation>;
 const EMPTY: Conversation[] = [];
+const NO_COUNTS: Record<string, number> = {};
 
-/** Keep the three filters until the workspace changes, including while the phone is offline. */
+/**
+ * The conversations that wait in the operator's workspaces, for the app's icon. `waitingBy` can be
+ * older than the account, and still count a workspace that the operator left.
+ */
+export function waitingInAll(
+  workspaces: Me["workspaces"],
+  currentId: string,
+  waiting: number,
+  waitingBy: Record<string, number>,
+): number {
+  return workspaces
+    .filter((one) => one.workspaceId !== currentId)
+    .reduce((sum, one) => sum + (waitingBy[one.workspaceId] ?? 0), waiting);
+}
+
+/** Keep each filter until the workspace changes, including while the phone is offline. */
 export function inboxLists(api: DinghyApi) {
   const create = (scope: InboxScope) => ({
     read: (position: ListPosition) => api.conversations(position, scope),
     page: null as InboxSnapshot<Conversation> | null,
     pending: Promise.resolve(),
+    /** A refresh that waits for the one before it, and answers every ask made meanwhile. */
+    queued: null as { isRowsOnly: boolean } | null,
     more: false,
   });
-  const lists = { all: create("all"), mine: create("mine"), unassigned: create("unassigned") };
+  const lists = {
+    all: create("all"),
+    mine: create("mine"),
+    unassigned: create("unassigned"),
+    closed: create("closed"),
+  };
   const filters = Object.values(lists);
   return {
     ...lists,
@@ -46,13 +71,19 @@ export function inboxLists(api: DinghyApi) {
 /** A filter owns its pages. A request from a previous workspace or filter cannot publish here. */
 export function useInbox(
   api: DinghyApi,
+  cache: LocalCache,
   scopeKey: string,
   scopeRef: RefObject<string>,
   setMe: (account: Me) => void,
   handleFailure: (failure: unknown) => Promise<void>,
 ) {
   const [scope, setScope] = useState<InboxScope>("all");
-  const lists = useMemo(() => inboxLists(api), [api]);
+  const lists = useMemo(() => {
+    const lists = inboxLists(api);
+    // The last Inbox shows at once, and the first load brings it up to date.
+    lists.all.page = cache.inbox<InboxList>();
+    return lists;
+  }, [api, cache]);
   const list = lists[scope];
   const active = useRef(list);
   useLayoutEffect(() => {
@@ -64,19 +95,28 @@ export function useInbox(
   } | null>(null);
   const [loading, setLoading] = useState<typeof list | null>(null);
   const [loadingMore, setLoadingMore] = useState<typeof list | null>(null);
-  const [waitingBy, setWaitingBy] = useState<Record<string, number>>({});
+  const [waitingBy, setWaitingBy] = useState(NO_COUNTS);
   const countsRequest = useRef(0);
   const countsShown = useRef(0);
   const load = useCallback(
-    (more: boolean, showLoading: boolean) => {
+    (more: boolean, showLoading: boolean, isRowsOnly = false) => {
       const moved = () => scopeRef.current !== scopeKey || active.current !== list;
       if (moved() || (more && list.more)) return list.pending;
       if (more) {
         list.more = true;
         setLoadingMore(list);
-      } else if (showLoading) setLoading(list);
+      } else {
+        if (showLoading) setLoading(list);
+        if (list.queued !== null) {
+          list.queued.isRowsOnly &&= isRowsOnly;
+          return list.pending;
+        }
+      }
+      const queued = { isRowsOnly };
+      if (!more) list.queued = queued;
       // A pull or a timer can overlap Load more. Advance from the last successful page.
       list.pending = list.pending.then(async () => {
+        if (!more) list.queued = null;
         try {
           if (moved()) return;
           const start = list.page;
@@ -86,13 +126,20 @@ export function useInbox(
             list.page = preserveReads(start, list.page, page);
           } else {
             const [account, page] = await Promise.all([
-              api.me(),
+              queued.isRowsOnly ? null : api.me(),
               refreshInboxPages(start, INBOX_PAGE_SIZE, list.read, moved),
             ]);
             if (moved()) return;
             list.page = preserveReads(start, list.page, page);
-            setMe(account);
-            if (account.workspaces.length > 1) {
+            if (list === lists.all) {
+              cache.saveInbox({
+                ...list.page,
+                conversations: list.page.conversations.slice(0, INBOX_PAGE_SIZE),
+                hasMore: list.page.hasMore || list.page.conversations.length > INBOX_PAGE_SIZE,
+              });
+            }
+            if (account !== null) setMe(account);
+            if (account !== null && account.workspaces.length > 1) {
               const id = ++countsRequest.current;
               void api.waitingByWorkspace().then(
                 (counts) => {
@@ -117,10 +164,14 @@ export function useInbox(
       });
       return list.pending;
     },
-    [api, list, handleFailure, scopeKey, scopeRef, setMe],
+    [api, cache, list, lists, handleFailure, scopeKey, scopeRef, setMe],
   );
 
-  const refreshInbox = useCallback((showLoading = true) => load(false, showLoading), [load]);
+  /** `isRowsOnly` skips the account and the other workspaces' counts, which a chat never changes. */
+  const refreshInbox = useCallback(
+    (showLoading = true, isRowsOnly = false) => load(false, showLoading, isRowsOnly),
+    [load],
+  );
   useEffect(() => {
     void refreshInbox(!list.page);
   }, [list, refreshInbox]);
@@ -141,7 +192,7 @@ export function useInbox(
   const resetInbox = useCallback(() => {
     setScope("all");
     setShown(null);
-    setWaitingBy({});
+    setWaitingBy(NO_COUNTS);
   }, []);
   const page = shown?.list === list ? shown.page : list.page;
   return {
@@ -149,7 +200,8 @@ export function useInbox(
     findConversation,
     hasInbox: page !== null,
     inboxLoading: loading === list,
-    waiting: shown?.page.waiting ?? 0,
+    waiting: (shown?.page ?? page)?.waiting ?? 0,
+    snoozeEndsInMs: page?.snoozeEndsInMs ?? null,
     waitingBy,
     scope,
     setScope,
@@ -163,11 +215,19 @@ export function useInbox(
 }
 
 const INBOX_REFRESH_MS = 30_000;
+/**
+ * While the live feed brings each change, a timer is left only for what has no event: a read mark
+ * from another device, and the other workspaces' counts.
+ */
+const LIVE_INBOX_REFRESH_MS = 2 * 60_000;
 
 export function useInboxRefresh(
   visible: boolean,
   refreshInbox: (showLoading: boolean) => Promise<void>,
   hasInbox: boolean,
+  isLive: boolean,
+  /** The next timed snooze ends then, with no event. */
+  snoozeEndsInMs: number | null,
 ) {
   // The initial load and filter changes have their own request. On return, even a filter
   // selected while offline needs an immediate refresh.
@@ -177,7 +237,13 @@ export function useInboxRefresh(
     wasVisible.current = visible;
     if (!visible) return;
     if (returning) void refreshInbox(!hasInbox);
-    const timer = setInterval(() => void refreshInbox(false), INBOX_REFRESH_MS);
+    const every = isLive ? LIVE_INBOX_REFRESH_MS : INBOX_REFRESH_MS;
+    const timer = setInterval(() => void refreshInbox(false), every);
     return () => clearInterval(timer);
-  }, [visible, refreshInbox, hasInbox]);
+  }, [visible, refreshInbox, hasInbox, isLive]);
+  useEffect(() => {
+    if (!visible || snoozeEndsInMs === null || snoozeEndsInMs > LIVE_INBOX_REFRESH_MS) return;
+    const timer = setTimeout(() => void refreshInbox(false), snoozeEndsInMs);
+    return () => clearTimeout(timer);
+  }, [visible, refreshInbox, snoozeEndsInMs]);
 }

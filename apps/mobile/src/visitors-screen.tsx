@@ -1,11 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  AppState,
+  FlatList,
   Linking,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -23,6 +22,8 @@ import { usePinnedHeaderLayout } from "./pinned-header";
 import { SceneHeader } from "./scene-header";
 import { useTabBarInset } from "./tab-bar-inset";
 import type { Palette } from "./theme";
+import { useForeground } from "./use-app-activity";
+import { useStableCallback } from "./use-stable-callback";
 
 const REFRESH_MS = 15_000;
 const HOUR_MINUTES = 60;
@@ -191,7 +192,7 @@ function VisitorFace({ visitor, palette }: { visitor: LiveVisitor; palette: Pale
   );
 }
 
-function VisitorRow({
+const VisitorRow = memo(function VisitorRow({
   visitor,
   now,
   palette,
@@ -281,7 +282,10 @@ function VisitorRow({
       <View style={[screen.divider, { backgroundColor: palette.line }]} />
     </View>
   );
-}
+});
+
+const NO_VISITORS: LiveVisitor[] = [];
+const visitorKey = (visitor: LiveVisitor) => visitor.tab;
 
 function RetryState({
   message,
@@ -331,7 +335,7 @@ export function VisitorsScreen({
   const [show, setShow] = useState<Show>("all");
   const [now, setNow] = useState(Date.now);
   const [refreshing, setRefreshing] = useState(false);
-  const [isActive, setActive] = useState(AppState.currentState === "active");
+  const isActive = useForeground();
   const [openError, setOpenError] = useState<string | null>(null);
   const refreshRef = useRef<(() => void) | null>(null);
   const listRef = useRef(list);
@@ -339,13 +343,6 @@ export function VisitorsScreen({
   const apiRef = useRef(api);
   listRef.current = list;
   onCountRef.current = onCount;
-
-  useEffect(() => {
-    const subscription = AppState.addEventListener("change", (state) => {
-      setActive(state === "active");
-    });
-    return () => subscription.remove();
-  }, []);
 
   useEffect(() => {
     if (apiRef.current !== api) {
@@ -402,9 +399,23 @@ export function VisitorsScreen({
     };
   }, [api, isActive, isCovered]);
 
-  const visitors = list.state === "ready" ? list.visitors : [];
+  const visitors = list.state === "ready" ? list.visitors : NO_VISITORS;
   const shown = useMemo(() => visitors.filter((visitor) => shows(visitor, show)), [show, visitors]);
   const retry = () => refreshRef.current?.();
+  const openRow = useStableCallback(onOpenConversation);
+  const showOpenError = useCallback((error: unknown) => setOpenError(readableError(error)), []);
+  const renderVisitor = useCallback(
+    ({ item }: { item: LiveVisitor }) => (
+      <VisitorRow
+        now={now}
+        onOpenConversation={openRow}
+        onOpenError={showOpenError}
+        palette={palette}
+        visitor={item}
+      />
+    ),
+    [now, openRow, palette, showOpenError],
+  );
 
   return (
     <View style={[screen.screen, { backgroundColor: palette.paper, paddingTop: topInset }]}>
@@ -427,74 +438,74 @@ export function VisitorsScreen({
           <FilterTabs palette={palette} show={show} visitors={list.visitors} onShow={setShow} />
         )}
       </View>
-      <ScrollView
+      <FlatList
         alwaysBounceVertical
+        contentContainerStyle={[screen.content, { paddingBottom: 16 + dockInset }]}
+        data={shown}
+        keyExtractor={visitorKey}
+        ListEmptyComponent={
+          list.state === "loading" ? (
+            <View accessibilityLabel={t("loading")} style={screen.loading}>
+              <ActivityIndicator color={palette.blue} />
+            </View>
+          ) : list.state === "unknown" ? (
+            <RetryState message={t("visitorsUnknown")} palette={palette} onRetry={retry} />
+          ) : list.state === "error" ? (
+            <RetryState message={list.message} palette={palette} onRetry={retry} />
+          ) : list.visitors.length === 0 ? (
+            <View style={screen.state}>
+              <View style={[screen.emptyIcon, { backgroundColor: palette.wash }]}>
+                <Icon name="people" size={28} color={palette.sub} />
+              </View>
+              <Text style={[screen.emptyTitle, { color: palette.ink }]}>{t("visitorsNone")}</Text>
+              <Text style={[screen.stateText, { color: palette.sub }]}>
+                {t("visitorsNoneHint")}
+              </Text>
+            </View>
+          ) : shown.length === 0 ? (
+            <View style={screen.state}>
+              <Text style={[screen.stateText, { color: palette.sub }]}>
+                {t("visitorsNoneShown")}
+              </Text>
+            </View>
+          ) : undefined
+        }
+        ListFooterComponent={
+          shown.length === 0 ? undefined : (
+            <Text style={[screen.credit, { color: palette.sub }]}>{t("geoCredit")}</Text>
+          )
+        }
+        ListHeaderComponent={
+          (list.state === "ready" && list.warning !== null) || openError !== null ? (
+            <View
+              accessibilityRole="alert"
+              style={[screen.warning, { backgroundColor: palette.warm }]}
+            >
+              <Text style={[screen.warningText, { color: palette.amber }]}>
+                {openError ?? (list.state === "ready" ? list.warning : null)}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                hitSlop={10}
+                onPress={() => {
+                  if (openError !== null) setOpenError(null);
+                  else retry();
+                }}
+              >
+                <Text style={[screen.warningAction, { color: palette.amber }]}>
+                  {openError !== null ? t("mobileDismiss") : t("mobileRetry")}
+                </Text>
+              </Pressable>
+            </View>
+          ) : undefined
+        }
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={retry} tintColor={palette.blue} />
         }
-        style={screen.list}
+        renderItem={renderVisitor}
         scrollIndicatorInsets={{ bottom: dockInset }}
-        contentContainerStyle={[screen.content, { paddingBottom: 16 + dockInset }]}
-      >
-        {(list.state === "ready" && list.warning !== null) || openError !== null ? (
-          <View
-            accessibilityRole="alert"
-            style={[screen.warning, { backgroundColor: palette.warm }]}
-          >
-            <Text style={[screen.warningText, { color: palette.amber }]}>
-              {openError ?? (list.state === "ready" ? list.warning : null)}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              hitSlop={10}
-              onPress={() => {
-                if (openError !== null) setOpenError(null);
-                else retry();
-              }}
-            >
-              <Text style={[screen.warningAction, { color: palette.amber }]}>
-                {openError !== null ? t("mobileDismiss") : t("mobileRetry")}
-              </Text>
-            </Pressable>
-          </View>
-        ) : null}
-
-        {list.state === "loading" ? (
-          <View accessibilityLabel={t("loading")} style={screen.loading}>
-            <ActivityIndicator color={palette.blue} />
-          </View>
-        ) : list.state === "unknown" ? (
-          <RetryState message={t("visitorsUnknown")} palette={palette} onRetry={retry} />
-        ) : list.state === "error" ? (
-          <RetryState message={list.message} palette={palette} onRetry={retry} />
-        ) : list.visitors.length === 0 ? (
-          <View style={screen.state}>
-            <View style={[screen.emptyIcon, { backgroundColor: palette.wash }]}>
-              <Icon name="people" size={28} color={palette.sub} />
-            </View>
-            <Text style={[screen.emptyTitle, { color: palette.ink }]}>{t("visitorsNone")}</Text>
-            <Text style={[screen.stateText, { color: palette.sub }]}>{t("visitorsNoneHint")}</Text>
-          </View>
-        ) : shown.length === 0 ? (
-          <View style={screen.state}>
-            <Text style={[screen.stateText, { color: palette.sub }]}>{t("visitorsNoneShown")}</Text>
-          </View>
-        ) : (
-          <View>
-            {shown.map((visitor) => (
-              <VisitorRow
-                key={visitor.tab}
-                now={now}
-                onOpenConversation={onOpenConversation}
-                onOpenError={(error) => setOpenError(readableError(error))}
-                palette={palette}
-                visitor={visitor}
-              />
-            ))}
-            <Text style={[screen.credit, { color: palette.sub }]}>{t("geoCredit")}</Text>
-          </View>
-        )}
-      </ScrollView>
+        style={screen.list}
+      />
     </View>
   );
 }

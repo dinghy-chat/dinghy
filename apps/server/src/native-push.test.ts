@@ -1,15 +1,18 @@
 import { generateKeyPairSync } from "node:crypto";
+import { connect, createServer } from "node:http2";
+import type { AddressInfo } from "node:net";
 import { describe, expect, test } from "vitest";
-import { apnsBody, createNativePush, fcmBody } from "./native-push.ts";
-import type { PushPayload } from "./push.ts";
+import { apnsBody, createNativePush, fcmBody, type NativePushPayload } from "./native-push.ts";
 
-const payload: PushPayload = {
+const payload: NativePushPayload = {
   title: "Acme",
   body: "A visitor wrote.",
   tag: "workspace:42",
   url: "/?workspace=workspace&conversation=conversation",
   workspaceId: "workspace",
   conversationId: "conversation",
+  operatorId: "operator",
+  canReply: true,
 };
 
 describe("native push", () => {
@@ -18,13 +21,15 @@ describe("native push", () => {
       aps: {
         alert: { title: payload.title, body: payload.body },
         sound: "default",
-        "thread-id": payload.tag,
+        "thread-id": payload.conversationId,
+        category: "conversation",
       },
       body: {
         tag: payload.tag,
         url: payload.url,
         workspaceId: payload.workspaceId,
         conversationId: payload.conversationId,
+        operatorId: payload.operatorId,
       },
     });
     expect(JSON.parse(fcmBody("device", payload))).toEqual({
@@ -36,6 +41,8 @@ describe("native push", () => {
           url: payload.url,
           workspaceId: payload.workspaceId,
           conversationId: payload.conversationId,
+          operatorId: payload.operatorId,
+          categoryId: "conversation",
         },
         android: {
           priority: "high",
@@ -43,6 +50,56 @@ describe("native push", () => {
         },
       },
     });
+  });
+
+  test("an APNs alert carries the count for the app's icon", () => {
+    expect(JSON.parse(apnsBody({ ...payload, badge: 0 })).aps.badge).toBe(0);
+  });
+
+  test("an alert that takes no reply has no Reply button", () => {
+    const note = { ...payload, canReply: false };
+    expect(JSON.parse(apnsBody(note)).aps).not.toHaveProperty("category");
+    expect(JSON.parse(fcmBody("device", note)).message.data).not.toHaveProperty("categoryId");
+  });
+
+  test("APNs alerts share one connection, and a lost one is replaced", async () => {
+    const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const paths: (string | undefined)[] = [];
+    const server = createServer((request, response) => {
+      paths.push(request.url);
+      response.writeHead(request.url?.endsWith("gone") ? 410 : 200).end();
+    });
+    const sessions: { destroy(): void }[] = [];
+    server.on("session", (session) => sessions.push(session));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.address() as AddressInfo;
+    const push = createNativePush(
+      {
+        apns: {
+          teamId: "team",
+          keyId: "key",
+          bundleId: "chat.example",
+          environment: "sandbox",
+          privateKey: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+        },
+      },
+      fetch,
+      () => connect(`http://127.0.0.1:${port}`),
+    );
+    const send = (token: string) => push?.send({ provider: "apns", token }, payload);
+    try {
+      expect(await Promise.all([send("one"), send("two")])).toEqual(["sent", "sent"]);
+      expect(await send("gone")).toBe("gone");
+      expect(sessions).toHaveLength(1);
+      sessions[0]?.destroy();
+      // The first send after the loss may still find the old connection, and the worker retries it.
+      await expect.poll(() => send("three")).toBe("sent");
+      expect(sessions).toHaveLength(2);
+      expect(paths).toContain("/3/device/three");
+    } finally {
+      for (const session of sessions) session.destroy();
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 
   test("FCM waits for a send, shares authorization and removes unregistered tokens", async () => {

@@ -26,7 +26,7 @@ import {
   message,
   visitor,
 } from "./db/schema.ts";
-import type { Transaction } from "./db/tenant.ts";
+import { type Database, operatorWorkspaces, type Transaction, withWorkspace } from "./db/tenant.ts";
 import {
   containing,
   conversationHasTestVisitor,
@@ -342,6 +342,19 @@ export async function countWaiting(
     from ${conversation} as c
     where c.workspace_id = ${workspaceId} and ${waitsForReply(sql`c`)} and ${canAnswer(sql`c`, operatorId)}`);
   return result.rows[0]?.count ?? 0;
+}
+
+/** countWaiting for each workspace of the operator. */
+export async function waitingByWorkspace(db: Database, operatorId: string) {
+  const memberships = await operatorWorkspaces(db, operatorId);
+  return Promise.all(
+    memberships.map(async ({ workspaceId }) => ({
+      workspaceId,
+      waiting: await withWorkspace(db, workspaceId, (tx) =>
+        countWaiting(tx, workspaceId, operatorId),
+      ),
+    })),
+  );
 }
 
 /**

@@ -139,7 +139,13 @@ async function until(check: () => boolean | Promise<boolean>, what: string) {
   }
 }
 
-async function addOperator(email: string, options: { alertEmail?: boolean } = {}) {
+async function addOperator(
+  email: string,
+  options: Pick<
+    typeof workspaceMember.$inferInsert,
+    "alertEmail" | "alertScope" | "alertPauseAway"
+  > = {},
+) {
   const [row] = await owner
     .insert(operator)
     .values({ name: email, email, emailVerified: true })
@@ -149,7 +155,7 @@ async function addOperator(email: string, options: { alertEmail?: boolean } = {}
     workspaceId: space.id,
     operatorId: id,
     role: "member",
-    alertEmail: options.alertEmail ?? false,
+    ...options,
   });
   return id;
 }
@@ -351,6 +357,9 @@ describe("web push", () => {
       workspaceId: space.id,
       conversationId: written.message.conversationId,
       url: `/?workspace=${space.id}&conversation=${written.message.conversationId}`,
+      badge: 1,
+      operatorId: anna,
+      canReply: true,
     });
     expect(payload).not.toHaveProperty("details");
     await until(async () => (await deliveries())[0]?.outcome === "sent", "the delivery");
@@ -669,6 +678,99 @@ describe("web push", () => {
     ]) {
       expect(isPushEndpoint(bad)).toBe(false);
     }
+  });
+});
+
+describe("which conversations alert a member", () => {
+  const alerted = async () => (await deliveries()).map((row) => row.operatorId).sort();
+  const assign = (conversationId: string, operatorId: string) =>
+    owner
+      .update(conversation)
+      .set({ assigneeOperatorId: operatorId })
+      .where(eq(conversation.id, conversationId));
+  const member = async (options: Parameters<typeof addOperator>[1] = {}) => {
+    const id = await addOperator(`${randomUUID()}@example.com`, options);
+    await addDevice(id, id);
+    return id;
+  };
+
+  test("an unassigned chat alerts everyone except a member who chose mentions only", async () => {
+    const all = await member();
+    const mine = await member({ alertScope: "mine" });
+    await member({ alertScope: "mentions", alertEmail: true });
+    await visitorWrites(await addVisitor(), "Hello");
+    await fanOutAll();
+    expect(await alerted()).toEqual([all, mine].sort());
+  });
+
+  test("a chat assigned to a teammate is quiet for a member who chose their own", async () => {
+    const all = await member();
+    const mine = await member({ alertScope: "mine" });
+    const from = await addVisitor();
+    const { message } = await visitorWrites(from, "Hello");
+    await fanOutAll();
+    await owner.delete(alertDelivery);
+
+    await assign(message.conversationId, all);
+    await visitorWrites(from, "Anyone?");
+    await fanOutAll();
+    expect(await alerted()).toEqual([all]);
+    await owner.delete(alertDelivery);
+
+    await assign(message.conversationId, mine);
+    await visitorWrites(from, "Still here");
+    await fanOutAll();
+    expect(await alerted()).toEqual([all, mine].sort());
+  });
+
+  test("being away pauses alerts only for a member who chose that", async () => {
+    const paused = await member({ alertPauseAway: true });
+    const open = await member();
+    await owner.update(operator).set({ away: true });
+    await visitorWrites(await addVisitor(), "Hello");
+    await fanOutAll();
+    expect(await alerted()).toEqual([open]);
+    await owner.delete(alertDelivery);
+
+    await owner.update(operator).set({ away: false });
+    await visitorWrites(await addVisitor(), "Hello again");
+    await fanOutAll();
+    expect(await alerted()).toEqual([paused, open].sort());
+  });
+
+  test("an alert waiting for a retry stops when the member chooses fewer, and a mention goes out", async () => {
+    const quiet = await member();
+    const away = await member();
+    const open = await member();
+    const { message } = await visitorWrites(await addVisitor(), "Hello");
+    await withWorkspace(app, space.id, (tx) =>
+      appendMessage(
+        tx,
+        space.id,
+        { kind: "operator", operatorId: open, conversationId: message.conversationId },
+        { clientId: randomUUID(), body: "@Quiet look", note: true, mentions: [quiet] },
+      ),
+    );
+    await fanOutAll();
+    const choose = (id: string, change: Partial<typeof workspaceMember.$inferInsert>) =>
+      owner.update(workspaceMember).set(change).where(eq(workspaceMember.operatorId, id));
+    await choose(quiet, { alertScope: "mentions" });
+    await choose(away, { alertPauseAway: true });
+    await owner.update(operator).set({ away: true }).where(eq(operator.id, away));
+    runWorker();
+    await until(
+      async () => (await deliveries()).every((row) => row.finishedAt !== null),
+      "the deliveries",
+    );
+    const outcomes = (await deliveries()).map((row) => [row.operatorId, row.channel, row.outcome]);
+    expect(outcomes.sort()).toEqual(
+      [
+        [quiet, "push", "skipped"],
+        [quiet, "mention_push", "sent"],
+        [away, "push", "skipped"],
+        [open, "push", "sent"],
+      ].sort(),
+    );
   });
 });
 
@@ -2084,6 +2186,8 @@ describe("the routes", () => {
     const path = `/v1/operator/workspaces/${space.id}/alerts`;
     expect(await (await request("GET", path)).json()).toEqual({
       email: false,
+      scope: "all",
+      pauseAway: false,
       replyEmailDelayMinutes: 5,
       pushKey: keys.publicKey,
       nativePushProviders: ["apns", "fcm"],
@@ -2093,6 +2197,10 @@ describe("the routes", () => {
     expect((await request("PATCH", path, { replyEmailDelayMinutes: 0 })).status).toBe(403);
     const changed = await request("PATCH", path, { email: true });
     expect(((await changed.json()) as { email: boolean }).email).toBe(true);
+    await request("PATCH", path, { scope: "mine" });
+    const answer = await request("PATCH", path, { pauseAway: true });
+    expect(await answer.json()).toMatchObject({ email: true, scope: "mine", pauseAway: true });
+    expect((await request("PATCH", path, { scope: "none" })).status).toBe(400);
     const other = await createWorkspace(app, "Other", ["https://other.example.com"]);
     expect((await request("GET", `/v1/operator/workspaces/${other.id}/alerts`)).status).toBe(404);
     expect((await request("GET", path, undefined, "")).status).toBe(401);
@@ -2651,6 +2759,30 @@ describe("notes", () => {
     expect(mails[0]?.subject).toBe(`${authorEmail} mentioned you in Acme`);
     expect(mails[0]?.text).toContain(`${authorEmail} mentioned you in a note in Acme:`);
     expect(mails[0]?.text).toContain("@Anna @Ben can you refund it?");
+  });
+
+  test("a mention on a phone takes no reply, which would go to the visitor", async () => {
+    const author = await addOperator(`author-${randomUUID()}@example.com`);
+    const anna = await addOperator(`anna-${randomUUID()}@example.com`);
+    await owner.insert(nativePushDevice).values({
+      operatorId: anna,
+      sessionId: await addSession(anna),
+      provider: "fcm",
+      token: `native-${randomUUID()}`,
+    });
+    const { conversationId } = await quietConversation();
+    await noteWrites(author, conversationId, "@Anna can you refund it?", [anna]);
+    const sent: Parameters<NativePush["send"]>[1][] = [];
+    const nativePush: NativePush = {
+      providers: ["fcm"],
+      async send(_target, payload) {
+        sent.push(payload);
+        return "sent";
+      },
+    };
+    runWorker({ push: undefined, nativePush });
+    await until(() => sent.length === 1, "the mention");
+    expect(sent[0]).toMatchObject({ conversationId, operatorId: anna, canReply: false });
   });
 
   test("an edit alerts only the members it newly mentions, and removing a mention sends nothing", async () => {

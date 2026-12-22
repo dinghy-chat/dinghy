@@ -1030,6 +1030,13 @@
       "when": 1797886701534,
       "tag": "0146_emailed_access_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 147,
+      "version": "7",
+      "when": 1797949154626,
+      "tag": "0147_alert_scope",
+      "breakpoints": true
     }
   ]
 }

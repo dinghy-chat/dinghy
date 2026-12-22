@@ -21,7 +21,7 @@ Before the first release with replay, publish the privacy policy and update both
 Test replay with a Cloud demo account on both platforms.
 
 1. Decline replay and check that PostHog receives no events. Then allow replay from Settings.
-2. Check inbox previews, a contact with an email address, the visitors list, a chat, a photo and a private note. On Android, also check the analytics chart.
+2. Check inbox previews, a contact with an email address, the visitors list, a chat, a photo, the full-screen photo and a private note. On Android, also check the analytics chart.
 3. Confirm that replay hides all text and images, including drafts and edits. Check that taps on the tools and Send buttons remain visible.
 4. Tap Stop replay and check that recording stops. Allow replay again and sign out. Check that the sign-in screen and self-hosted sessions never appear.
 
@@ -99,7 +99,7 @@ The app shows no ads. All items below are linked to the user. None are used for 
 | Contact info: email address           | The email address the operator signs in with                             |
 | User content: photos or videos        | The operator's profile picture, and images they send in a conversation   |
 | User content: emails or text messages | The replies and notes the operator writes in conversations               |
-| User content: other user content      | Text the operator types, such as a workspace name or a contact note      |
+| User content: other user content      | Files the operator sends, and text such as a contact note                |
 | Identifiers: user ID                  | The operator's account ID on the Dinghy server                           |
 | Identifiers: device ID                | Push token for alerts and a random SDK identifier for optional analytics |
 | Usage data: product interaction       | Screen names and taps on Dinghy Cloud                                    |
@@ -194,9 +194,10 @@ The data safety answers match the App Privacy answers. PostHog processes optiona
 | Personal info: email address               | The email address the operator signs in with                             |
 | Personal info: user IDs                    | The operator's account ID on the Dinghy server                           |
 | Photos and videos: photos                  | The operator's profile picture, and images they send in a conversation   |
+| Files and docs                             | Files the operator sends in a conversation                               |
 | Messages: other in-app messages            | The replies and notes the operator writes in conversations               |
 | App activity: other user-generated content | Text the operator types, such as a workspace name or a contact note      |
 | App activity: app interactions             | Screen names, platform, taps and masked screen layouts on Dinghy Cloud   |
 | Device or other IDs                        | Push token for alerts and a random SDK identifier for optional analytics |
 
-Answer "No" for location, financial info, health and fitness, contacts, calendar, audio, files and docs, web browsing, app info and performance, and the other app activity types.
+Answer "No" for location, financial info, health and fitness, contacts, calendar, audio, web browsing, app info and performance, and the other app activity types.

@@ -25,7 +25,7 @@ import {
 } from "./errors.ts";
 import { emailAddressHash } from "./identity.ts";
 import { IMPORT_BODY_MAX_BYTES } from "./imports/index.ts";
-import { countWaiting } from "./inbox-queries.ts";
+import { waitingByWorkspace } from "./inbox-queries.ts";
 import { signInMail, signupMail } from "./letter.ts";
 import { SENT_PREVIEW_MAX_BYTES } from "./link-preview.ts";
 import { createLinkLimit, createNativeEmailCodeLimit, tooManyAttempts } from "./login-limit.ts";
@@ -465,17 +465,7 @@ export function registerOperatorRoutes(
   }
   // One short count per workspace, each in its own workspace's context. An operator has few.
   app.openapi(waitingRoute, async (c) => {
-    const operatorId = c.get("operatorId");
-    const memberships = await operatorWorkspaces(db, operatorId);
-    const workspaces = await Promise.all(
-      memberships.map(async ({ workspaceId }) => ({
-        workspaceId,
-        waiting: await withWorkspace(db, workspaceId, (tx) =>
-          countWaiting(tx, workspaceId, operatorId),
-        ),
-      })),
-    );
-    return c.json({ workspaces }, 200);
+    return c.json({ workspaces: await waitingByWorkspace(db, c.get("operatorId")) }, 200);
   });
 
   app.openapi(meRoute, async (c) => {

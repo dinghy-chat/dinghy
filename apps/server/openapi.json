@@ -5201,6 +5201,15 @@
           "email": {
             "type": "boolean"
           },
+          "scope": {
+            "type": "string",
+            "enum": ["all", "mine", "mentions"],
+            "description": "The conversations whose messages alert you: all of them, only those assigned to you or to no one (mine), or none, so only a teammate's mention does (mentions)."
+          },
+          "pauseAway": {
+            "type": "boolean",
+            "description": "While you are away, only a teammate's mention alerts you."
+          },
           "replyEmailDelayMinutes": {
             "type": "integer",
             "enum": [1, 5, 15, 30, 0],
@@ -5225,6 +5234,8 @@
         },
         "required": [
           "email",
+          "scope",
+          "pauseAway",
           "replyEmailDelayMinutes",
           "pushKey",
           "nativePushProviders",
@@ -28900,7 +28911,7 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Change personal email alerts or set the workspace's visitor email delay (owners and admins only)",
+        "summary": "Change your own alerts or set the workspace's visitor email delay (owners and admins only)",
         "parameters": [
           {
             "schema": {
@@ -28925,6 +28936,29 @@
                       }
                     },
                     "required": ["email"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "scope": {
+                        "type": "string",
+                        "enum": ["all", "mine", "mentions"],
+                        "description": "The conversations whose messages alert you: all of them, only those assigned to you or to no one (mine), or none, so only a teammate's mention does (mentions)."
+                      }
+                    },
+                    "required": ["scope"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "pauseAway": {
+                        "type": "boolean",
+                        "description": "While you are away, only a teammate's mention alerts you."
+                      }
+                    },
+                    "required": ["pauseAway"],
                     "additionalProperties": false
                   },
                   {

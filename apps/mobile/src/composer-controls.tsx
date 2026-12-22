@@ -1,7 +1,9 @@
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Image } from "expo-image";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { EnrichedTextInputInstance, OnChangeStateEvent } from "react-native-enriched-html";
 import { markdownText } from "../../../packages/widget/src/markdown.ts";
 import { t } from "../../operator/src/text.ts";
+import { messageImage } from "./attachments";
 import { fonts } from "./fonts";
 import { Icon } from "./icon";
 import type { InlineFormat } from "./rich-draft";
@@ -85,7 +87,7 @@ export function ReplyChip({
       {replyingTo.attachment?.type === "image" && !replyingTo.attachment.removed && (
         <Image
           accessibilityIgnoresInvertColors
-          source={{ uri: replyingTo.attachment.url }}
+          source={messageImage(replyingTo.id, replyingTo.attachment.url)}
           style={styles.replyImage}
         />
       )}
@@ -179,7 +181,9 @@ export function ComposerToolbar({
   styleState,
   showFormats,
   applyFormat,
-  pickPhoto,
+  pickFiles,
+  pickPhotos,
+  takePhoto,
   toggleSavedReplies,
 }: {
   palette: Palette;
@@ -190,7 +194,9 @@ export function ComposerToolbar({
   styleState: OnChangeStateEvent | null;
   showFormats(show: boolean): void;
   applyFormat(format: ComposerFormat): void;
-  pickPhoto(): void;
+  pickFiles(): void;
+  pickPhotos(): void;
+  takePhoto(): void;
   toggleSavedReplies(): void;
 }) {
   return (
@@ -217,14 +223,32 @@ export function ComposerToolbar({
       ) : (
         <>
           {!isNote && (
-            <ToolButton
-              disabled={isOffline}
-              icon="image"
-              label={t("mobilePhotoTool")}
-              onPress={pickPhoto}
-              palette={palette}
-              shown
-            />
+            <>
+              <ToolButton
+                disabled={isOffline}
+                icon="image"
+                label={t("mobilePhotoTool")}
+                onPress={pickPhotos}
+                palette={palette}
+                shown
+              />
+              <ToolButton
+                disabled={isOffline}
+                icon="camera"
+                label={t("mobileCameraTool")}
+                onPress={takePhoto}
+                palette={palette}
+                shown
+              />
+              <ToolButton
+                disabled={isOffline}
+                icon="file"
+                label={t("mobileFileTool")}
+                onPress={pickFiles}
+                palette={palette}
+                shown
+              />
+            </>
           )}
           <ToolButton
             expanded={listOpen}

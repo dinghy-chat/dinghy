@@ -28,6 +28,7 @@ import { AnchoredMenu, type MenuItem } from "./anchored-menu";
 import type { DinghyApi } from "./api";
 import { Avatar, elapsedLabel, readableError } from "./common";
 import { conversationPreview, countryName, detailRows, pageRuns } from "./contact-logic";
+import { ContactMessageSheet } from "./contact-message";
 import {
   CompactBar,
   CopiedToast,
@@ -36,10 +37,10 @@ import {
   PageLine,
   ShowAll,
   useCopy,
-  useHardwareBack,
 } from "./contact-parts";
 import { fonts } from "./fonts";
 import { Icon } from "./icon";
+import { useHardwareBack } from "./tab-pane";
 import type { Palette } from "./theme";
 import type { Rect } from "./thread-logic";
 
@@ -54,7 +55,10 @@ type OtherConversation = ContactConversation | ContactDetail["sameEmail"][number
 export type ContactSort = "lastSeen" | "firstSeen";
 export type ContactPage = { contacts: Contact[]; next: string | null };
 
-export type ContactsApi = Pick<DinghyApi, "changeContact" | "contact" | "setBlocked"> & {
+export type ContactsApi = Pick<
+  DinghyApi,
+  "changeContact" | "contact" | "sendOutbound" | "setBlocked"
+> & {
   contacts(query: {
     q: string;
     sort: ContactSort;
@@ -405,6 +409,7 @@ export function ContactView({
   const [full, setFull] = useState<"pages" | "details" | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<Rect | null>(null);
+  const [isMessaging, setMessaging] = useState(false);
   const [blockBusy, setBlockBusy] = useState(false);
   const moreButton = useRef<ComponentRef<typeof View>>(null);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -514,6 +519,15 @@ export function ContactView({
       { text: t("blockVisitor"), style: "destructive", onPress: () => void setBlocked(true) },
     ]);
   const menuItems: MenuItem[] = [
+    ...(!readOnly && !contact.blocked
+      ? [
+          {
+            label: t("outboundMessage"),
+            icon: (color: string) => <Icon name="send" size={19} color={color} />,
+            run: () => setMessaging(true),
+          },
+        ]
+      : []),
     ...(!contact.signedIn && !readOnly
       ? [
           {
@@ -610,6 +624,14 @@ export function ContactView({
         importantForAccessibility={full === null ? "auto" : "no-hide-descendants"}
       >
         {bar(name, moreAction)}
+        <ContactMessageSheet
+          api={api}
+          contactId={contactId}
+          name={name}
+          onClose={() => setMessaging(false)}
+          palette={palette}
+          visible={isMessaging}
+        />
         <ScrollView
           automaticallyAdjustKeyboardInsets
           keyboardDismissMode="interactive"

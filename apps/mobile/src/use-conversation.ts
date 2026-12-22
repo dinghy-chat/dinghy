@@ -1,28 +1,41 @@
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Keyboard } from "react-native";
 import type { LinkPreview } from "../../operator/src/link-preview.ts";
+import { mergeMessages } from "../../operator/src/message-history.ts";
 import { t } from "../../operator/src/text.ts";
-import { createOutbox, type PendingReply, type ReplyDraft } from "../outbox";
+import { createOutbox, type LocalCache, type PendingReply, type ReplyDraft } from "../outbox";
 import type { DeliveryIssue } from "../reply-queue";
 import { ApiError, ConnectionError, type DinghyApi } from "./api";
+import { deliveryIssueOf } from "./delivery-issue";
+import { dismissAlerts } from "./notifications";
 import { closeThreadRoute, openThreadRoute, type ThreadRoute } from "./thread-route";
-import type { Conversation, Session, Thread } from "./types";
+import type { BulkAction, Conversation, Message, Session, Thread } from "./types";
 import { useThreadRefresh } from "./use-thread-refresh";
 
+const NO_DRAFT: ReplyDraft = { body: "", removedLinks: [] };
 const THREAD_CACHE_LIMIT = 5;
-/**
- * The conversation on top of the tabs, with the draft it opened with, and the search's words when a
- * search found it by its messages.
- */
+/** The newest messages of a conversation that the phone keeps, so a long one stays quick to save. */
+const SAVED_MESSAGES = 200;
+
+/** What the phone keeps of a thread. A part of one loads again whole, so it keeps no cursor. */
+function savedThread(thread: Thread): Thread {
+  if (thread.messages.length <= SAVED_MESSAGES) return thread;
+  const { sync: _sync, ...rest } = thread;
+  return { ...rest, messages: thread.messages.slice(-SAVED_MESSAGES), hasMore: true };
+}
+
+/** The open conversation, and the search's words when a search found it by its messages. */
 type OpenThread = ThreadRoute & {
   conversation: Conversation;
-  initialDraft: ReplyDraft;
+  /** False while `conversation` only stands in for one that an alert or a link named. */
+  isLoaded: boolean;
   find: { words: string } | null;
 };
 
 export function useConversation({
   session,
   api,
+  cache,
   scopeKey,
   scopeRef,
   findConversation,
@@ -32,10 +45,12 @@ export function useConversation({
   setError,
   isForeground,
   isOffline,
+  isLive,
   setOffline,
 }: {
   session: Session;
   api: DinghyApi;
+  cache: LocalCache;
   scopeKey: string;
   scopeRef: RefObject<string>;
   findConversation(id: string): Conversation | undefined;
@@ -45,6 +60,7 @@ export function useConversation({
   setError(message: string): void;
   isForeground: boolean;
   isOffline: boolean;
+  isLive: boolean;
   setOffline(value: boolean): void;
 }) {
   const outbox = useMemo(
@@ -59,65 +75,104 @@ export function useConversation({
   const [opened, setOpened] = useState<OpenThread | null>(null);
   const openedRef = useRef(opened);
   openedRef.current = opened;
+  // The open conversation's reply draft, for a composer that mounts again, such as when a tablet turns.
+  const draft = useRef(NO_DRAFT);
   const threadSerial = useRef(0);
   const openedId = opened?.conversationId ?? null;
   const [thread, setThread] = useState<Thread | null>(null);
   const threadCache = useRef(new Map<string, Thread>());
+  // The newest message this phone marked read in each conversation.
+  const readUpTo = useRef(new Map<string, string>());
   const [threadLoading, setThreadLoading] = useState(false);
-  const [, setOutboxVersion] = useState(0);
+  // Goes up when a queued reply came, went or changed, and the queue is read again only then.
+  const [outboxVersion, setOutboxVersion] = useState(0);
   const [sendingId, setSendingId] = useState<string | null>(null);
   const [replyIssues, setReplyIssues] = useState<Record<string, DeliveryIssue | null>>({});
   const activeDelivery = useRef<PendingReply | null>(null);
   const threadRequest = useRef(0);
   const threadTarget = useRef<{ scope: string; conversationId: string } | null>(null);
+  const isSeen = useRef(isForeground);
+  isSeen.current = isForeground;
+
+  /** Drops the phone's copies of conversations that are gone, so no old alert shows them again. */
+  const forget = useCallback(
+    (conversationIds: string[]) => {
+      for (const id of conversationIds) {
+        threadCache.current.delete(id);
+        cache.dropThread(id);
+      }
+    },
+    [cache],
+  );
 
   const loadThread = useCallback(
     async (conversationId: string, showLoading = true) => {
       const request = ++threadRequest.current;
       const requestScope = scopeKey;
-      if (showLoading) setThreadLoading(true);
-      try {
-        const result = await api.thread(conversationId, threadCache.current.get(conversationId));
+      const isCurrent = () => {
         const target = threadTarget.current;
-        if (
-          scopeRef.current !== requestScope ||
-          threadRequest.current !== request ||
-          target?.scope !== requestScope ||
-          target.conversationId !== conversationId
-        ) {
-          return;
-        }
-        const cache = threadCache.current;
-        cache.delete(conversationId);
-        cache.set(conversationId, result);
-        const first = cache.keys().next().value;
-        if (cache.size > THREAD_CACHE_LIMIT && first !== undefined) cache.delete(first);
+        return (
+          scopeRef.current === requestScope &&
+          threadRequest.current === request &&
+          target?.scope === requestScope &&
+          target.conversationId === conversationId
+        );
+      };
+      const show = (result: Thread) => {
         setThread(result);
         setOpened((current) =>
           current?.conversationId === conversationId
-            ? { ...current, conversation: result.conversation }
+            ? { ...current, conversation: result.conversation, isLoaded: true }
             : current,
         );
+      };
+      if (showLoading) setThreadLoading(true);
+      try {
+        const kept = threadCache.current.get(conversationId);
+        let isDone = false;
+        if (kept === undefined) {
+          // A long conversation takes many requests, so its end shows first. A failure here is the
+          // whole load's to report.
+          void api.newestMessages(conversationId).then(
+            (newest) => {
+              if (!isDone && isCurrent()) show(newest);
+            },
+            () => undefined,
+          );
+        }
+        const result = await api.thread(conversationId, kept).finally(() => {
+          isDone = true;
+        });
+        if (!isCurrent()) return;
+        const threads = threadCache.current;
+        threads.delete(conversationId);
+        threads.set(conversationId, result);
+        const first = threads.keys().next().value;
+        if (threads.size > THREAD_CACHE_LIMIT && first !== undefined) threads.delete(first);
+        show(result);
+        if (result.messages !== kept?.messages || result.refreshedAt !== kept.refreshedAt) {
+          cache.saveThread(conversationId, savedThread(result));
+        }
         const newest = result.messages.at(-1)?.seq;
-        if (newest) {
+        // Nobody reads it in the background or under the app lock. The return loads it again.
+        if (newest === undefined || !isSeen.current) return;
+        // Also with nothing new: a note edited to mention the operator sends an alert.
+        void dismissAlerts(conversationId);
+        if (readUpTo.current.get(conversationId) !== newest) {
+          readUpTo.current.set(conversationId, newest);
           // The stream sends no event for a read, so the row loses its dot here.
           void api.markRead(conversationId, newest).then(
             () => {
               if (scopeRef.current === requestScope) markRead(conversationId);
             },
-            () => undefined,
+            // The next load tries again.
+            () => readUpTo.current.delete(conversationId),
           );
         }
       } catch (failure) {
-        const target = threadTarget.current;
-        if (
-          scopeRef.current === requestScope &&
-          threadRequest.current === request &&
-          target?.scope === requestScope &&
-          target.conversationId === conversationId
-        ) {
+        if (isCurrent()) {
           if (failure instanceof ApiError && [403, 404].includes(failure.status)) {
-            threadCache.current.delete(conversationId);
+            forget([conversationId]);
             setThread(null);
           }
           await handleFailure(failure);
@@ -129,13 +184,22 @@ export function useConversation({
         }
       }
     },
-    [api, handleFailure, markRead, scopeKey, scopeRef],
+    [api, cache, forget, handleFailure, markRead, scopeKey, scopeRef],
   );
+
+  /** Shows a message that the server just answered with, instead of loading the thread for it. */
+  const keepMessage = useCallback((message: Message) => {
+    const kept = threadCache.current.get(message.conversationId);
+    if (kept === undefined) return;
+    const next = { ...kept, messages: mergeMessages(kept.messages, [message]) };
+    threadCache.current.set(message.conversationId, next);
+    if (threadTarget.current?.conversationId === message.conversationId) setThread(next);
+  }, []);
 
   // The tabs stay mounted under the conversation, so their search, scroll and open contact are
   // still there after Back. A second open of the conversation on top refreshes it in place.
   const openConversation = useCallback(
-    (conversation: Conversation, find: { words: string } | null = null) => {
+    (conversation: Conversation, find: { words: string } | null = null, isLoaded = true) => {
       Keyboard.dismiss();
       const current = openedRef.current;
       const route = openThreadRoute(current, conversation.id, threadSerial.current + 1);
@@ -151,19 +215,22 @@ export function useConversation({
       }
       threadSerial.current += 1;
       threadRequest.current += 1;
-      let initialDraft: ReplyDraft = { body: "", removedLinks: [] };
+      draft.current = NO_DRAFT;
       try {
-        initialDraft = outbox.getDraft(conversation.id);
+        draft.current = outbox.getDraft(conversation.id);
       } catch {
         setError(t("mobileReplySaveFailed"));
       }
-      const next = { ...route, conversation, initialDraft, find };
+      const kept =
+        threadCache.current.get(conversation.id) ?? cache.thread<Thread>(conversation.id);
+      if (kept !== null) threadCache.current.set(conversation.id, kept);
+      const next = { ...route, conversation, isLoaded, find };
       openedRef.current = next;
       setOpened(next);
-      setThread(threadCache.current.get(conversation.id) ?? null);
+      setThread(kept);
       void loadThread(conversation.id);
     },
-    [loadThread, outbox, scopeKey, setError],
+    [cache, loadThread, outbox, scopeKey, setError],
   );
 
   // Back, Android's back button and a finished edge swipe all end here. A swipe that the operator
@@ -201,13 +268,14 @@ export function useConversation({
         handler: null,
         unread: !isSavedReply,
         snooze: null,
+        labelIds: [],
       };
-      openConversation(stub);
+      openConversation(stub, null, found !== undefined);
     },
     [knownConversation, openConversation],
   );
 
-  useThreadRefresh(openedId, !isOffline && isForeground, loadThread);
+  useThreadRefresh(openedId, !isOffline && isForeground, isLive, loadThread);
 
   const deliver = useCallback(
     async (reply: PendingReply) => {
@@ -218,15 +286,19 @@ export function useConversation({
       setSendingId(reply.clientId);
       try {
         await outbox.deliver(reply, async (pending) => {
-          await api.reply(
+          const sent = await api.reply(
             pending.conversationId,
             pending.clientId,
             pending.body,
             pending.replyToMessageId ?? undefined,
             pending.linkPreview ?? undefined,
           );
+          keepMessage(sent);
         });
+        setOutboxVersion((value) => value + 1);
         if (activeDelivery.current !== reply) return;
+        // The live feed brings this change to the thread and the Inbox.
+        if (isLive) return;
         if (threadTarget.current?.conversationId === reply.conversationId) {
           await loadThread(reply.conversationId, false);
         }
@@ -237,16 +309,11 @@ export function useConversation({
           await handleFailure(failure);
           return;
         }
-        let issue: DeliveryIssue | null = "retry";
-        if (failure instanceof ConnectionError) {
-          setOffline(true);
-          issue = null;
-        } else if (failure instanceof ApiError) {
-          if (failure.code === "conversation_closed") issue = "reopen";
-          else if ([400, 403, 404, 413, 422].includes(failure.status)) issue = "rejected";
-        }
+        const issue = deliveryIssueOf(failure);
+        if (failure instanceof ConnectionError) setOffline(true);
         try {
           outbox.setDeliveryIssue(reply, issue);
+          setOutboxVersion((value) => value + 1);
           setReplyIssues((current) => {
             if (!Object.hasOwn(current, reply.clientId)) return current;
             const next = { ...current };
@@ -270,7 +337,9 @@ export function useConversation({
       api,
       handleFailure,
       isForeground,
+      isLive,
       isOffline,
+      keepMessage,
       loadThread,
       outbox,
       refreshInbox,
@@ -280,13 +349,17 @@ export function useConversation({
     ],
   );
 
-  const pendingReplies = outbox
-    .list()
-    .map((reply) =>
-      Object.hasOwn(replyIssues, reply.clientId)
-        ? { ...reply, deliveryIssue: replyIssues[reply.clientId] ?? null }
-        : reply,
-    );
+  // biome-ignore lint/correctness/useExhaustiveDependencies: outboxVersion asks for a read.
+  const queued = useMemo(() => outbox.list(), [outbox, outboxVersion]);
+  const pendingReplies = useMemo(
+    () =>
+      queued.map((reply) =>
+        Object.hasOwn(replyIssues, reply.clientId)
+          ? { ...reply, deliveryIssue: replyIssues[reply.clientId] ?? null }
+          : reply,
+      ),
+    [queued, replyIssues],
+  );
   const nextReply = pendingReplies.find((reply) => reply.deliveryIssue === null);
   useEffect(() => {
     if (!isOffline && isForeground && !sendingId && nextReply) void deliver(nextReply);
@@ -304,6 +377,7 @@ export function useConversation({
     }
     try {
       const reply = outbox.enqueue(conversationId, body, replyToMessageId, preview);
+      draft.current = NO_DRAFT;
       setOutboxVersion((value) => value + 1);
       return reply.clientId;
     } catch {
@@ -311,17 +385,21 @@ export function useConversation({
     }
   };
 
-  const saveDraft = (conversationId: string, draft: ReplyDraft) => {
+  const saveDraft = (conversationId: string, next: ReplyDraft) => {
     const target = threadTarget.current;
     if (!target || target.scope !== scopeKey || target.conversationId !== conversationId) {
       return;
     }
+    draft.current = next;
     try {
-      outbox.saveDraft(conversationId, draft);
+      outbox.saveDraft(conversationId, next);
     } catch {
       setError(t("mobileReplySaveFailed"));
     }
   };
+
+  /** Reads the queue again after something outside this screen wrote to it. */
+  const reloadOutbox = useCallback(() => setOutboxVersion((value) => value + 1), []);
 
   const discard = (reply: PendingReply) => {
     Alert.alert(t("mobileDiscardTitle"), t("mobileDiscardText"), [
@@ -340,11 +418,17 @@ export function useConversation({
     ]);
   };
 
-  const assign = async (operatorId: string) => {
+  /**
+   * Changes the open conversation, then shows what the server made of it. A tapped alert can open
+   * another one behind a question, so `key` says which one the operator was asked about.
+   */
+  const change = async (key: string, work: (conversationId: string) => Promise<unknown>) => {
     const target = threadTarget.current;
-    if (!target || target.scope !== scopeKey) return;
+    if (!target || target.scope !== scopeKey || openedRef.current?.key !== key) {
+      throw new Error("The conversation is no longer open");
+    }
     try {
-      await api.assign(target.conversationId, operatorId);
+      await work(target.conversationId);
       if (threadTarget.current === target) await loadThread(target.conversationId);
       if (scopeRef.current === scopeKey) await refreshInbox();
     } catch (failure) {
@@ -355,20 +439,26 @@ export function useConversation({
     }
   };
 
-  const changeStatus = async () => {
-    const target = threadTarget.current;
-    if (!target || target.scope !== scopeKey || !opened) return;
+  /** Changes the conversations selected in the Inbox, in one request. */
+  const changeMany = async (conversationIds: string[], action: BulkAction) => {
+    const { results } = await api.bulk(conversationIds, action);
+    if (action.action === "delete") forget(conversationIds);
+    return results.map((one) => one.result);
+  };
+
+  /** Deletes the open conversation, and the phone's copy of it, and goes back to the tabs. */
+  const deleteOpened = async (key: string) => {
+    const open = openedRef.current;
+    if (open?.key !== key) return;
     try {
-      const status =
-        (thread?.conversation ?? opened.conversation).status === "open" ? "closed" : "open";
-      await api.setStatus(target.conversationId, status);
-      if (threadTarget.current === target) await loadThread(target.conversationId);
-      if (scopeRef.current === scopeKey) await refreshInbox();
+      await api.deleteConversation(open.conversationId);
     } catch (failure) {
-      if (scopeRef.current === scopeKey && threadTarget.current === target) {
-        await handleFailure(failure);
-      }
+      await handleFailure(failure);
+      return;
     }
+    forget([open.conversationId]);
+    closeThread(open.key);
+    await refreshInbox();
   };
 
   const resetConversation = useCallback(() => {
@@ -377,6 +467,7 @@ export function useConversation({
     openedRef.current = null;
     setOpened(null);
     threadCache.current.clear();
+    readUpTo.current.clear();
     setThread(null);
     setThreadLoading(false);
     activeDelivery.current = null;
@@ -397,9 +488,14 @@ export function useConversation({
     deliver,
     sendingId,
     send,
+    draft,
     saveDraft,
     discard,
-    assign,
-    changeStatus,
+    change,
+    changeMany,
+    deleteOpened,
+    keepMessage,
+    reloadOutbox,
+    outboxVersion,
   };
 }

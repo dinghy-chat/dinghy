@@ -38,11 +38,24 @@ export interface ReplyDraft {
 
 const NO_DRAFT: ReplyDraft = { body: "", removedLinks: [] };
 
-interface QueueDatabase {
+export interface QueueDatabase {
   execSync(sql: string): void;
   runSync(sql: string, ...values: (string | null)[]): unknown;
   getAllSync<T>(sql: string, ...values: (string | null)[]): T[];
 }
+
+/**
+ * A write waits for the disk only where losing it would lose a reply. Without this, each letter of
+ * a draft waited, 3 ms on a fast disk.
+ */
+export function tuneDatabase(db: QueueDatabase) {
+  db.execSync("PRAGMA journal_mode = WAL");
+  db.execSync("PRAGMA synchronous = NORMAL");
+}
+
+/** Identifies the rows of one operator in one workspace, on one server. */
+export const accountKey = (scope: ReplyScope) =>
+  JSON.stringify([scope.origin, scope.workspaceId, scope.operatorId]);
 
 const activeSends = new Map<string, Promise<void>>();
 
@@ -61,6 +74,21 @@ function runTransaction<T>(db: QueueDatabase, operation: () => T): T {
     throw failure;
   }
 }
+
+/** The workspaces where one operator has replies that wait to go out by themselves. */
+export const waitingWorkspaces = (
+  db: QueueDatabase,
+  { origin, operatorId }: Pick<ReplyScope, "origin" | "operatorId">,
+) =>
+  db
+    .getAllSync<{ id: string }>(
+      `SELECT DISTINCT json_extract(account, '$[1]') AS id FROM pending_reply
+       WHERE json_extract(account, '$[0]') = ? AND json_extract(account, '$[2]') = ?
+         AND deliveryIssue IS NULL`,
+      origin,
+      operatorId,
+    )
+    .map(({ id }) => id);
 
 export function openReplyQueue(db: QueueDatabase, scope: ReplyScope, newId: () => string) {
   db.execSync(`CREATE TABLE IF NOT EXISTS pending_reply (
@@ -94,7 +122,39 @@ export function openReplyQueue(db: QueueDatabase, scope: ReplyScope, newId: () =
   if (!draftColumns.some((column) => column.name === "removedLinks")) {
     db.execSync("ALTER TABLE public_reply_draft ADD COLUMN removedLinks TEXT");
   }
-  const account = JSON.stringify([scope.origin, scope.workspaceId, scope.operatorId]);
+  const account = accountKey(scope);
+  const add = (
+    conversationId: string,
+    body: string,
+    replyToMessageId: string | null,
+    linkPreview: LinkPreview | null,
+    clearsDraft: boolean,
+  ): PendingReply => {
+    const clientId = newId();
+    // The app shows the reply as kept from here on, so it must survive a power loss.
+    db.execSync("PRAGMA synchronous = FULL");
+    runTransaction(db, () => {
+      db.runSync(
+        `INSERT INTO pending_reply
+           (account, conversationId, clientId, body, replyToMessageId, linkPreview)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+        account,
+        conversationId,
+        clientId,
+        body,
+        replyToMessageId,
+        linkPreview === null ? null : JSON.stringify(linkPreview),
+      );
+      if (!clearsDraft) return;
+      db.runSync(
+        "DELETE FROM public_reply_draft WHERE account = ? AND conversationId = ?",
+        account,
+        conversationId,
+      );
+    });
+    db.execSync("PRAGMA synchronous = NORMAL");
+    return { conversationId, clientId, body, replyToMessageId, linkPreview, deliveryIssue: null };
+  };
   const select =
     "SELECT conversationId, clientId, body, replyToMessageId, linkPreview, deliveryIssue FROM pending_reply WHERE account = ?";
   return {
@@ -140,33 +200,16 @@ export function openReplyQueue(db: QueueDatabase, scope: ReplyScope, newId: () =
         JSON.stringify(removedLinks),
       );
     },
-    enqueue(
+    /** Queues the reply box's text, which leaves the draft with it. */
+    enqueue: (
       conversationId: string,
       body: string,
       replyToMessageId: string | null = null,
       linkPreview: LinkPreview | null = null,
-    ) {
-      const clientId = newId();
-      runTransaction(db, () => {
-        db.runSync(
-          `INSERT INTO pending_reply
-             (account, conversationId, clientId, body, replyToMessageId, linkPreview)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-          account,
-          conversationId,
-          clientId,
-          body,
-          replyToMessageId,
-          linkPreview === null ? null : JSON.stringify(linkPreview),
-        );
-        db.runSync(
-          "DELETE FROM public_reply_draft WHERE account = ? AND conversationId = ?",
-          account,
-          conversationId,
-        );
-      });
-      return { conversationId, clientId, body, replyToMessageId, linkPreview, deliveryIssue: null };
-    },
+    ) => add(conversationId, body, replyToMessageId, linkPreview, true),
+    /** Queues a reply typed in an alert. What waits in the reply box is another text, and stays. */
+    enqueueFromAlert: (conversationId: string, body: string) =>
+      add(conversationId, body, null, null, false),
     setDeliveryIssue(reply: PendingReply, issue: DeliveryIssue | null) {
       db.runSync(
         "UPDATE pending_reply SET deliveryIssue = ? WHERE account = ? AND clientId = ?",

@@ -42,6 +42,7 @@ import { Icon } from "./icon";
 import { usePinnedHeaderLayout } from "./pinned-header";
 import { Sheet } from "./sheet";
 import { useTabBarInset } from "./tab-bar-inset";
+import { useRefreshOnReturn } from "./tab-pane";
 import { night, type Palette } from "./theme";
 
 const PERIODS: AnalyticsDays[] = [7, 30, 90];
@@ -1006,6 +1007,8 @@ export function AnalyticsScreen({
       request.current += 1;
     };
   }, [load]);
+
+  useRefreshOnReturn(() => void load(false));
 
   const changeDays = useCallback((next: AnalyticsDays) => {
     setNumbers(null);

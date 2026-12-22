@@ -86,9 +86,13 @@ module.exports = {
       "expo-image-picker",
       {
         photosPermission: "Allow Dinghy to choose a photo or screenshot for a conversation.",
-        cameraPermission: false,
+        cameraPermission: "Allow Dinghy to take a photo for a conversation.",
         microphonePermission: false,
       },
+    ],
+    [
+      "expo-local-authentication",
+      { faceIDPermission: "Allow Dinghy to unlock the app with Face ID." },
     ],
     "expo-secure-store",
     "expo-sqlite",

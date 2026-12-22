@@ -90,7 +90,7 @@ describe("mobile conversation tools API", () => {
     for (const status of [503, 201]) {
       mockedFetch.mockResolvedValueOnce(new Response(bytes));
       mockedFetch.mockResolvedValueOnce(jsonResponse({ kind: "image" }, status));
-      const send = api.uploadPhoto("conversation-1", "photo-1", photo);
+      const send = api.upload("conversation-1", "photo-1", photo);
       if (status === 503) await expect(send).rejects.toMatchObject({ status });
       else await expect(send).resolves.toMatchObject({ kind: "image" });
     }
@@ -110,18 +110,30 @@ describe("mobile conversation tools API", () => {
     mockedFetch.mockResolvedValueOnce(new Response(new Uint8Array(MAX_IMAGE_BYTES + 1)));
     const photo = { uri: "file:///tmp/large.jpg", mimeType: "image/jpeg" };
     await expect(
-      new DinghyApi(session).uploadPhoto("conversation-1", "photo-2", photo),
+      new DinghyApi(session).upload("conversation-1", "photo-2", photo),
     ).rejects.toThrow();
     expect(mockedFetch).toHaveBeenCalledTimes(1);
     expect(mockedFetch).toHaveBeenCalledWith(photo.uri);
   });
 
-  test("writes a private note with an idempotent client ID and no mentions", async () => {
+  test("sends a file with its name", async () => {
+    mockedFetch.mockResolvedValueOnce(new Response(new Uint8Array([1])));
+    mockedFetch.mockResolvedValueOnce(jsonResponse({ kind: "file" }, 201));
+    await new DinghyApi(session).upload("conversation-1", "file-1", {
+      uri: "file:///tmp/offer.pdf",
+      mimeType: "application/pdf",
+      name: "Offer é.pdf",
+    });
+    const [url] = mockedFetch.mock.calls[1] ?? [];
+    expect(new URL(String(url)).searchParams.get("filename")).toBe("Offer é.pdf");
+  });
+
+  test("writes a private note with an idempotent client ID and the teammates it names", async () => {
     const message = { id: "message-1", kind: "note", body: "Team only" };
     mockedFetch.mockResolvedValue(jsonResponse(message, 201));
 
     await expect(
-      new DinghyApi(session).note("conversation-1", "note-client-1", "Team only"),
+      new DinghyApi(session).note("conversation-1", "note-client-1", "Team only", ["teammate-1"]),
     ).resolves.toEqual(message);
     expect(mockedFetch).toHaveBeenCalledWith(
       "https://chat.example.com/v1/operator/workspaces/workspace-1/conversations/conversation-1/messages",
@@ -131,7 +143,7 @@ describe("mobile conversation tools API", () => {
           clientId: "note-client-1",
           body: "Team only",
           note: true,
-          mentions: [],
+          mentions: ["teammate-1"],
         }),
         headers: expect.objectContaining({
           Cookie: session.session,

@@ -35,6 +35,23 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "alert-choices",
+    date: "2026-12-22",
+    kind: "feature",
+    title: "Choose which conversations alert you",
+    text: "In Settings > Notifications, get alerts for every conversation, for yours and unassigned ones, or only when a teammate mentions you. You can also pause them while you are away. Your alerts stay as they were until you change this.",
+    docs: "operator-guide#get-alerts",
+    opens: { settings: "notifications" },
+  },
+  {
+    id: "phone-app-daily-work",
+    date: "2026-12-22",
+    kind: "feature",
+    title: "Do more of your support from your phone",
+    text: "The next version of the iPhone and Android apps shows messages as they arrive. You can also send suggested replies, snooze, label and select conversations, send files and photos from the camera, mention teammates and lock the app with your face or fingerprint.",
+    docs: "operator-guide#answer-from-your-phone",
+  },
+  {
     id: "ask-to-change-zoom",
     date: "2026-12-22",
     kind: "fix",

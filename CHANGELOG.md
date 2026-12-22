@@ -4,8 +4,34 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Upgrading
+
+- If you build the mobile apps yourself, build them again: they use new native modules, the camera and Face ID. They still work with an older server, without the alert choices.
+
+### Added
+
+- Each operator chooses the conversations that alert them in a workspace: all, their own and unassigned, or only mentions. They can also pause alerts while they are away. Both are in **Settings > Notifications**, on the web and in the mobile apps, and `PATCH /v1/operator/workspaces/{workspaceId}/alerts` takes `scope` and `pauseAway`. Alerts stay as they were until an operator changes them.
+- The mobile apps show new messages, typing and teammates' changes at once, over the same stream as the web app.
+- The mobile apps show suggested replies, to edit, send, discard or send back with a request.
+- In the mobile apps, operators can snooze and label a conversation, hand it to the team, email its transcript and delete it. They see which teammates have it open.
+- The mobile inbox lists closed conversations and marks snoozed ones and labels. A long press selects conversations to close, assign, label, delete or mark read together.
+- The mobile apps send files, camera photos and up to 10 photos at once, mention teammates in notes, zoom into images and write to a contact outside a chat.
+- An iPhone alert has a Reply field. The icon of the mobile apps shows how many conversations wait for a reply.
+- The mobile apps can lock with Face ID, a fingerprint or the phone's passcode.
+- On a wide Android tablet, the app shows the list and the conversation side by side.
+
+### Changed
+
+- The mobile apps open to the last inbox and the chats on the phone, also without a connection, and a long conversation shows its newest messages first. Tabs keep their place.
+- The server keeps one connection to Apple for its push alerts, where it opened one for each alert.
+
 ### Fixed
 
+- An operator who answers in a mobile app counts as online in the widget.
+- A conversation opened from an alert no longer says that nobody owns it before it loads.
+- Push alerts group by conversation on an iPhone. The conversation on screen shows no alert, and reading one removes its alerts.
+- Signing out of a mobile app removes its drafts, unsent replies, saved chats and alerts from the phone. A member who leaves a workspace loses its chats there too.
+- The mobile apps shrink a photo that is too large to send. They refused it before.
 - On an iPhone, the operator web app no longer zooms in when you tap the field that asks a bot to change its draft.
 
 ## [0.86.0] - 2026-12-22

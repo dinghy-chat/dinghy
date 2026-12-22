@@ -1,12 +1,17 @@
 import { fetch } from "expo/fetch";
 import type { components } from "../../../packages/sdk/src/openapi.ts";
+import { retryAfterMs } from "../../../packages/widget/src/stream.ts";
 import { type InboxPage, type ListPosition, listQuery } from "../../operator/src/inbox-pages.ts";
 import { type LinkPreview, sentPreview } from "../../operator/src/link-preview.ts";
 import { mergeMessages, readMessageChanges } from "../../operator/src/message-history.ts";
 import { t } from "../../operator/src/text.ts";
+import type { InboxScope } from "./inbox-groups";
 import type {
+  AlertChange,
   AlertSettings,
+  BulkAction,
   Conversation,
+  FileUpload,
   FoundConversation,
   Label,
   LabelColor,
@@ -17,21 +22,28 @@ import type {
   PushProvider,
   SavedReply,
   Session,
+  Snooze,
+  SuggestedReply,
   Thread,
 } from "./types";
 
 export const INBOX_PAGE_SIZE = 100;
 const REQUEST_TIMEOUT_MS = 30_000;
 const THREAD_RELOAD_MS = 10 * 60_000;
+/** About two screens, which show while a long conversation's older messages still load. */
+const NEWEST_MESSAGES = 40;
 const UPLOAD_TIMEOUT_MS = 5 * 60_000;
 export const MAX_PROFILE_IMAGE_BYTES = 2 * 1024 * 1024;
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 
 export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly code: string | null,
     message: string,
+    /** How long the server asks a refused stream to wait. */
+    readonly retryMs?: number,
   ) {
     super(message);
   }
@@ -59,8 +71,28 @@ function normalizeOrigin(value: string): string {
 
 export { normalizeOrigin };
 
+// Goes up with each thing the phone learns about the operator's workspaces, whichever is open.
+let workspacesVersion = 0;
+
+/**
+ * An alert came from a workspace, so the operator is in it. An account asked for before that may
+ * miss the workspace, and must not clear a reply to the alert.
+ */
+export function outdateAccounts() {
+  workspacesVersion += 1;
+}
+
 export class DinghyApi {
-  constructor(private readonly auth: Session) {}
+  constructor(
+    private readonly auth: Session,
+    /** Hears of each account the server sends, also when the screen that asked is gone. */
+    private readonly onAccount?: (account: Me) => void,
+  ) {}
+
+  /** The headers of every request: the session goes in a cookie that no other code reads. */
+  private headers() {
+    return { Cookie: this.auth.session, Origin: this.auth.origin };
+  }
 
   private async call<T>(
     path: string,
@@ -77,8 +109,7 @@ export class DinghyApi {
         signal: controller.signal,
         headers: {
           Accept: "application/json",
-          Cookie: this.auth.session,
-          Origin: this.auth.origin,
+          ...this.headers(),
           ...(init.body === undefined ? {} : { "Content-Type": "application/json" }),
           ...(init.headers ?? {}),
         },
@@ -119,8 +150,25 @@ export class DinghyApi {
     }
   }
 
+  /**
+   * The operator's account. The app deletes what it keeps of a workspace that this does not name,
+   * so an answer that went out of date on the way is asked for again.
+   */
   async me(timeoutMs?: number): Promise<Me> {
-    const account = await this.call<Me>("/v1/operator/me", {}, timeoutMs);
+    const askedAt = workspacesVersion;
+    const { twoFactor, ...account } = await this.call<Me & { twoFactor?: string }>(
+      "/v1/operator/me",
+      {},
+      timeoutMs,
+    );
+    // The account turned two-step sign-in on elsewhere. The server names no workspace until this
+    // session passes the second step, which only a new sign-in here can do.
+    if (twoFactor === "required") {
+      throw new ApiError(401, "two_factor_required", t("mobileServerStatus", { status: 401 }));
+    }
+    if (workspacesVersion !== askedAt) return this.me(timeoutMs);
+    workspacesVersion += 1;
+    this.onAccount?.(account);
     return {
       ...account,
       pictureUrl: this.pictureUrl(account.pictureUrl),
@@ -215,17 +263,29 @@ export class DinghyApi {
 
   async conversations(
     position: ListPosition = { changesAfter: "0" },
-    scope: "all" | "mine" | "unassigned" = "all",
+    scope: InboxScope = "all",
   ): Promise<InboxPage<Conversation>> {
     const query = listQuery(INBOX_PAGE_SIZE, position);
-    if (scope !== "all") query.set("assignee", scope === "mine" ? "me" : "none");
+    query.set("status", scope === "closed" ? "closed" : "open");
+    if (scope === "mine") query.set("assignee", "me");
+    if (scope === "unassigned") query.set("assignee", "none");
     const page = await this.call<InboxPage<Conversation>>(
-      this.workspace(`/conversations?status=open&${query}`),
+      this.workspace(`/conversations?${query}`),
     );
     return {
       ...page,
       conversations: page.conversations.map((item) => this.withVisitorPicture(item)),
     };
+  }
+
+  /** The newest messages alone, to show while `thread` loads the rest. */
+  async newestMessages(conversationId: string): Promise<Thread> {
+    const query = new URLSearchParams({ before: "end", limit: String(NEWEST_MESSAGES) });
+    const { sync: _sync, ...page } = await this.call<Thread>(
+      this.workspace(`/conversations/${conversationId}/messages?${query}`),
+    );
+    // Without its cursor, the next load reads the conversation from its start.
+    return { ...page, conversation: this.withVisitorPicture(page.conversation) };
   }
 
   async thread(conversationId: string, previous?: Thread): Promise<Thread> {
@@ -295,33 +355,86 @@ export class DinghyApi {
     return answer.preview;
   }
 
-  async uploadPhoto(
+  async upload(
     conversationId: string,
     clientId: string,
-    photo: PhotoUpload,
+    file: FileUpload,
     replyToMessageId?: string,
   ): Promise<Message> {
-    const local = await fetch(photo.uri);
-    if (!local.ok) throw new Error(t("mobilePhotoReadFailed"));
+    const local = await fetch(file.uri);
+    if (!local.ok)
+      throw new Error(
+        t(file.name === undefined ? "mobilePhotoReadFailed" : "mobileFileReadFailed"),
+      );
     const body = await local.arrayBuffer();
-    if (body.byteLength > MAX_IMAGE_BYTES) throw new Error(t("imageTooLarge"));
+    if (file.name === undefined && body.byteLength > MAX_IMAGE_BYTES)
+      throw new Error(t("imageTooLarge"));
+    if (body.byteLength > MAX_FILE_BYTES) throw new Error(t("fileTooLarge"));
     return this.call(
       this.workspace(
         `/conversations/${conversationId}/uploads?${new URLSearchParams({
           clientId,
+          ...(file.name === undefined ? {} : { filename: file.name }),
           ...(replyToMessageId === undefined ? {} : { replyToMessageId }),
         })}`,
       ),
-      { method: "POST", headers: { "Content-Type": photo.mimeType }, body },
+      { method: "POST", headers: { "Content-Type": file.mimeType }, body },
       UPLOAD_TIMEOUT_MS,
     );
   }
 
-  note(conversationId: string, clientId: string, body: string): Promise<Message> {
+  note(
+    conversationId: string,
+    clientId: string,
+    body: string,
+    mentions: string[],
+  ): Promise<Message> {
     return this.call(this.workspace(`/conversations/${conversationId}/messages`), {
       method: "POST",
-      body: JSON.stringify({ clientId, body, note: true, mentions: [] }),
+      body: JSON.stringify({ clientId, body, note: true, mentions }),
     });
+  }
+
+  /** The suggested replies that wait in a conversation, oldest first as the thread reads. */
+  async drafts(conversationId: string): Promise<SuggestedReply[]> {
+    const { drafts } = await this.call<{ drafts: SuggestedReply[] }>(
+      this.workspace(`/conversations/${conversationId}/drafts`),
+    );
+    return drafts.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  }
+
+  private draft<T>(conversationId: string, draftId: string, path: string, body: object = {}) {
+    return this.call<T>(
+      this.workspace(`/conversations/${conversationId}/drafts/${draftId}/${path}`),
+      { method: "POST", body: JSON.stringify(body) },
+    );
+  }
+
+  /** Sends a draft as this operator's reply, with `body` in place of its text when edited. */
+  sendDraft(conversationId: string, draftId: string, body?: string): Promise<Message> {
+    return this.draft(conversationId, draftId, "send", { body });
+  }
+
+  discardDraft(conversationId: string, draftId: string): Promise<{ ok: true }> {
+    return this.draft(conversationId, draftId, "discard");
+  }
+
+  /** Asks the bot that wrote a draft for a new one. `clientId` makes a retry safe. */
+  askToChange(
+    conversationId: string,
+    draftId: string,
+    clientId: string,
+    instruction: string,
+  ): Promise<unknown> {
+    return this.draft(conversationId, draftId, "change-requests", { clientId, instruction });
+  }
+
+  cancelChangeRequest(
+    conversationId: string,
+    draftId: string,
+    changeRequestId: string,
+  ): Promise<unknown> {
+    return this.draft(conversationId, draftId, `change-requests/${changeRequestId}/cancel`);
   }
 
   editMessage(
@@ -444,6 +557,95 @@ export class DinghyApi {
     });
   }
 
+  /** Lets bots that send directly answer this conversation again. */
+  giveBack(conversationId: string): Promise<{ ok: true }> {
+    return this.call(this.workspace(`/conversations/${conversationId}/give-back`), {
+      method: "POST",
+      body: "{}",
+    });
+  }
+
+  /** Snoozes an open conversation, or ends its snooze with null. */
+  setSnooze(conversationId: string, snooze: Snooze | null): Promise<{ ok: true }> {
+    return this.call(this.workspace(`/conversations/${conversationId}`), {
+      method: "PATCH",
+      body: JSON.stringify({ snooze }),
+    });
+  }
+
+  setLabel(conversationId: string, labelId: string, added: boolean): Promise<{ ok: true }> {
+    return this.call(this.workspace(`/conversations/${conversationId}/labels/${labelId}`), {
+      method: added ? "PUT" : "DELETE",
+    });
+  }
+
+  bulk(
+    conversationIds: string[],
+    change: BulkAction,
+  ): Promise<{ results: { conversationId: string; result: "ok" | "not_found" | "unchanged" }[] }> {
+    return this.call(this.workspace("/conversations/bulk"), {
+      method: "POST",
+      body: JSON.stringify({ ...change, conversationIds }),
+    });
+  }
+
+  sendTranscript(conversationId: string): Promise<{ ok: true }> {
+    return this.call(this.workspace(`/conversations/${conversationId}/transcript`), {
+      method: "POST",
+    });
+  }
+
+  deleteConversation(conversationId: string): Promise<{ ok: true }> {
+    return this.call(this.workspace(`/conversations/${conversationId}`), { method: "DELETE" });
+  }
+
+  /** Writes to a contact outside a chat. Their answer starts a conversation. */
+  sendOutbound(visitorId: string, clientId: string, body: string): Promise<unknown> {
+    return this.call(this.workspace("/outbound-messages"), {
+      method: "POST",
+      body: JSON.stringify({ clientId, visitor: { id: visitorId }, body }),
+    });
+  }
+
+  /** Marks the operator online here, and says who has which conversation open. */
+  beat(
+    viewing: string | null,
+    left: string | null,
+  ): Promise<{ viewers: Record<string, string[]> }> {
+    return this.call(this.workspace("/presence"), {
+      method: "PUT",
+      body: JSON.stringify({ viewing, left, hidden: false }),
+    });
+  }
+
+  /** Ends the operator's mark on the conversation. A sign-out also ends their online mark. */
+  leave(conversationId: string | null, signingOut: boolean): Promise<{ ok: true }> {
+    return this.call(this.workspace("/presence/leave"), {
+      method: "POST",
+      body: JSON.stringify({ conversationId, signingOut }),
+    });
+  }
+
+  /** Opens the workspace's change feed after a cursor, or from now on. It stays open. */
+  async stream(after: string | null, signal: AbortSignal) {
+    const query = after === null ? "" : `?after=${encodeURIComponent(after)}`;
+    const response = await fetch(`${this.auth.origin}${this.workspace(`/stream${query}`)}`, {
+      credentials: "omit",
+      redirect: "error",
+      signal,
+      headers: { Accept: "text/event-stream", ...this.headers() },
+    });
+    if (!response.ok) {
+      throw new ApiError(
+        response.status,
+        null,
+        t("mobileServerStatus", { status: response.status }),
+        response.status === 429 ? retryAfterMs(response.headers.get("retry-after")) : undefined,
+      );
+    }
+    return response;
+  }
+
   async members(): Promise<{ members: Member[] }> {
     const team = await this.call<{ members: Member[] }>(this.workspace("/members"));
     return {
@@ -465,10 +667,10 @@ export class DinghyApi {
     return this.call(this.workspace("/alerts"));
   }
 
-  setAlerts(email: boolean): Promise<AlertSettings> {
+  setAlerts(change: AlertChange): Promise<AlertSettings> {
     return this.call(this.workspace("/alerts"), {
       method: "PATCH",
-      body: JSON.stringify({ email }),
+      body: JSON.stringify(change),
     });
   }
 

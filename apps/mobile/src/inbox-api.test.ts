@@ -1,6 +1,7 @@
 import { fetch } from "expo/fetch";
 import { beforeEach, expect, test, vi } from "vitest";
-import { DinghyApi } from "./api.ts";
+import { DinghyApi, outdateAccounts } from "./api.ts";
+import type { Me } from "./types.ts";
 import { inboxLists } from "./use-inbox.ts";
 
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
@@ -153,4 +154,68 @@ test("the waiting counts come back by workspace", async () => {
   expect(String(mockedFetch.mock.calls[0]?.[0])).toBe(
     "https://chat.example.com/v1/operator/waiting",
   );
+});
+
+test("each account is heard of, but not one that waits for the second sign-in step", async () => {
+  const onAccount = vi.fn();
+  const own = new DinghyApi(
+    {
+      origin: "https://chat.example.com",
+      session: "",
+      operator: { id: "operator", name: "Ana" },
+      workspace: { id: "workspace", name: "Support" },
+    },
+    onAccount,
+  );
+  // It names no workspace, which would clear every unsent reply on the phone.
+  mockedFetch.mockResolvedValueOnce(answer({ twoFactor: "required", workspaces: [] }));
+  await expect(own.me()).rejects.toMatchObject({ status: 401 });
+  expect(onAccount).not.toHaveBeenCalled();
+
+  mockedFetch.mockResolvedValueOnce(answer({ twoFactor: "on", workspaces: [] }));
+  await own.me();
+  expect(onAccount).toHaveBeenCalledOnce();
+});
+
+const support = { workspaceId: "support", name: "Support" };
+const sales = { workspaceId: "sales", name: "Sales" };
+const names = (account: Me) => account.workspaces.map((item) => item.workspaceId);
+
+/** Asks for the account, and answers without Sales only after `meanwhile`. */
+async function askTooEarly(meanwhile: (apiIn: (id: string) => DinghyApi) => Promise<unknown>) {
+  const heard: string[][] = [];
+  const apiIn = (id: string) =>
+    new DinghyApi(
+      {
+        origin: "https://chat.example.com",
+        session: "",
+        operator: { id: "operator", name: "Ana" },
+        workspace: { id, name: id },
+      },
+      (account) => heard.push(names(account)),
+    );
+  const own = apiIn("support");
+  const before = Promise.withResolvers<Response>();
+  mockedFetch.mockReturnValueOnce(before.promise as never);
+  mockedFetch.mockImplementation(async () => answer({ workspaces: [support, sales] }) as never);
+  const early = own.me();
+  await meanwhile(apiIn);
+  before.resolve(answer({ workspaces: [support] }));
+  return { account: names(await early), heard };
+}
+
+// Each open workspace has its own API, and the operator can open Sales before the answer comes.
+test.each(["support", "sales"])(
+  "an account that a newer one from %s overtook is asked for again, so nothing acts on the old one",
+  async (id) => {
+    const { account, heard } = await askTooEarly((apiIn) => apiIn(id).me());
+    expect(account).toEqual(["support", "sales"]);
+    expect(heard).not.toContainEqual(["support"]);
+  },
+);
+
+test("an account asked for before an alert's reply cannot clear that reply", async () => {
+  const { account, heard } = await askTooEarly(async () => outdateAccounts());
+  expect(account).toEqual(["support", "sales"]);
+  expect(heard).toEqual([["support", "sales"]]);
 });

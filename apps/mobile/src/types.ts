@@ -80,8 +80,45 @@ export type Conversation = {
   } | null;
   handler: Handler;
   unread: boolean;
-  snooze: { until: string | null } | null;
+  snooze: Snooze | null;
+  labelIds: string[];
 };
+
+/** With no time, the snooze ends when the visitor writes. */
+export type Snooze = { until: string | null };
+
+/** A reply that a bot in draft mode wrote. No visitor has seen it. */
+export type SuggestedReply = {
+  id: string;
+  conversationId: string;
+  authorName: string;
+  body: string;
+  /** `stale`: the visitor wrote after it. */
+  status: "open" | "stale" | "sent" | "discarded" | "replaced";
+  createdAt: string;
+  /** It is open, and its bot rewrites drafts. */
+  canAskToChange: boolean;
+  changeRequest: ChangeRequest | null;
+};
+
+/** An operator's "Ask to change" on a draft, which its bot answers with a new one. */
+export type ChangeRequest = {
+  id: string;
+  instruction: string;
+  createdAt: string;
+};
+
+/** One change to many conversations, which the server makes one by one. */
+export type BulkAction =
+  | { action: "close" | "mark_read" | "delete" }
+  | { action: "assign"; operatorId: string | null }
+  | { action: "label"; labelId: string };
+
+/** What the server says as it happens and stores nowhere. */
+export type LiveNotice =
+  | { kind: "typing"; conversationId: string; draft: string }
+  | { kind: "bot_typing"; conversationId: string; name: string; typing: boolean }
+  | { kind: "receipts"; visitorId: string };
 
 export type Message = {
   id: string;
@@ -117,6 +154,9 @@ export type PhotoUpload = {
   uri: string;
   mimeType: string;
 };
+
+/** A file to send. An image has no name: the server shows it in the chat, not as a download. */
+export type FileUpload = PhotoUpload & { name?: string };
 
 export type Thread = {
   conversation: Conversation;
@@ -157,8 +197,16 @@ export type Label = { id: string; name: string; color: LabelColor };
 
 export type PushProvider = "apns" | "fcm";
 
+export type AlertScope = "all" | "mine" | "mentions";
+
+/** One of the operator's own alert choices. */
+export type AlertChange = { email: boolean } | { scope: AlertScope } | { pauseAway: boolean };
+
 export type AlertSettings = {
   email: boolean;
+  /** Both are missing from a server older than 0.87. */
+  scope?: AlertScope;
+  pauseAway?: boolean;
   emailAvailable: boolean;
   pushKey: string | null;
   nativePushProviders?: PushProvider[];

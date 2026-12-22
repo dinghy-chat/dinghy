@@ -810,11 +810,20 @@ export type WebhookTest =
   | { delivered: false; status: number; error: string | null }
   | { delivered: false; status: null; error: string };
 
-export type AlertChange = { email: boolean } | { replyEmailDelayMinutes: ReplyEmailDelayMinutes };
+/** The conversations that alert an operator. A teammate's mention always does. */
+export type AlertScope = "all" | "mine" | "mentions";
+
+export type AlertChange =
+  | { email: boolean }
+  | { scope: AlertScope }
+  | { pauseAway: boolean }
+  | { replyEmailDelayMinutes: ReplyEmailDelayMinutes };
 
 export interface AlertSettings {
   replyEmailDelayMinutes: ReplyEmailDelayMinutes;
   email: boolean;
+  scope: AlertScope;
+  pauseAway: boolean;
   pushKey: string | null;
   telegramAvailable: boolean;
   emailAvailable: boolean;

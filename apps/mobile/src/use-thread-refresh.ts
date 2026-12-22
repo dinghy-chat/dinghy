@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
 
 const THREAD_REFRESH_MS = 15_000;
+/** While the live feed brings each message, only whether the visitor is online has no event. */
+const LIVE_THREAD_REFRESH_MS = 60_000;
 
 /**
  * Keeps an open conversation up to date while the app is online and in the foreground.
@@ -10,6 +12,7 @@ const THREAD_REFRESH_MS = 15_000;
 export function useThreadRefresh(
   openedId: string | null,
   active: boolean,
+  isLive: boolean,
   loadThread: (conversationId: string, showLoading: boolean) => Promise<void>,
 ) {
   const previous = useRef<{ openedId: string | null; active: boolean }>({ openedId, active });
@@ -18,7 +21,8 @@ export function useThreadRefresh(
     previous.current = { openedId, active };
     if (!openedId || !active) return;
     if (returning) void loadThread(openedId, false);
-    const timer = setInterval(() => void loadThread(openedId, false), THREAD_REFRESH_MS);
+    const every = isLive ? LIVE_THREAD_REFRESH_MS : THREAD_REFRESH_MS;
+    const timer = setInterval(() => void loadThread(openedId, false), every);
     return () => clearInterval(timer);
-  }, [active, loadThread, openedId]);
+  }, [active, isLive, loadThread, openedId]);
 }

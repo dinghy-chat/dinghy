@@ -3,7 +3,7 @@
 
 import { plainText } from "../../../packages/widget/src/markdown.ts";
 import { holdsWords } from "../../operator/src/find.ts";
-import type { Message, SavedReply } from "./types";
+import type { Member, Message, SavedReply } from "./types";
 
 export type Rect = { x: number; y: number; width: number; height: number };
 
@@ -19,7 +19,8 @@ export type MenuPlacement = {
 };
 
 const GAP = 8;
-const MARGIN = 16;
+/** The least space between a menu and the screen's edges, in points. */
+export const MENU_MARGIN = 16;
 
 /**
  * The menu opens 8 pt under the anchor, on the anchor's side. When it does not fit below, it opens
@@ -32,10 +33,10 @@ export function menuPlacement(
   screen: { width: number; height: number; top: number; bottom: number },
   side: "start" | "end",
 ): MenuPlacement {
-  const lowest = screen.height - screen.bottom - MARGIN;
-  const highest = screen.top + MARGIN;
+  const lowest = screen.height - screen.bottom - MENU_MARGIN;
+  const highest = screen.top + MENU_MARGIN;
   const preferred = side === "start" ? anchor.x : anchor.x + anchor.width - menu.width;
-  const left = Math.min(Math.max(preferred, MARGIN), screen.width - menu.width - MARGIN);
+  const left = Math.min(Math.max(preferred, MENU_MARGIN), screen.width - menu.width - MENU_MARGIN);
   const below = anchor.y + anchor.height + GAP;
   if (below + menu.height <= lowest) {
     return {
@@ -88,14 +89,14 @@ export function visitorContext(country: string | null, timeZone: string | null, 
   };
 }
 
-/** A trigger `/` at the start of a line or after a space, and the word typed after it. */
-const TYPED_SLASH = /(?:^|\s)\/([^\s/@]*)$/;
+/** A trigger `/` or `@` at the start of a line or after a space, and the word typed after it. */
+const TYPED_TRIGGER = { "/": /(?:^|\s)\/([^\s/@]*)$/, "@": /(?:^|\s)@([^\s/@]*)$/ };
 
-export type SlashWord = { from: number; to: number; word: string };
+export type TypedWord = { from: number; to: number; word: string };
 
-/** The `/word` that ends at the caret, or null. */
-export function typedSlash(text: string, caret: number): SlashWord | null {
-  const found = TYPED_SLASH.exec(text.slice(0, caret));
+/** The `/word` or `@word` that ends at the caret, or null. */
+export function typedAfter(trigger: "/" | "@", text: string, caret: number): TypedWord | null {
+  const found = TYPED_TRIGGER[trigger].exec(text.slice(0, caret));
   if (!found) return null;
   const word = found[1] ?? "";
   return { from: caret - word.length - 1, to: caret, word };
@@ -113,6 +114,14 @@ export function matchSavedReplies(replies: SavedReply[], word: string): SavedRep
         Number(b.shortcut.toLowerCase().startsWith(typed)) -
         Number(a.shortcut.toLowerCase().startsWith(typed)),
     )
+    .slice(0, SHOWN_MAX);
+}
+
+/** The teammates whose name holds the word typed after `@`, as on the web. */
+export function matchMembers(members: Member[], meId: string, word: string): Member[] {
+  const typed = word.toLowerCase();
+  return members
+    .filter((member) => member.id !== meId && member.name.toLowerCase().includes(typed))
     .slice(0, SHOWN_MAX);
 }
 
@@ -149,3 +158,16 @@ export const foundMessageIds = (messages: Message[], words: string): string[] =>
         holdsWords(message.body, words),
     )
     .map((message) => message.id);
+
+/** Who owns an open conversation. `unknown` until the app has read it, such as from an alert. */
+export type Ownership = "unknown" | "me" | "teammate" | "nobody";
+
+export function ownershipOf(
+  assigneeOperatorId: string | null,
+  meId: string,
+  isLoaded: boolean,
+): Ownership {
+  if (!isLoaded) return "unknown";
+  if (assigneeOperatorId === null) return "nobody";
+  return assigneeOperatorId === meId ? "me" : "teammate";
+}

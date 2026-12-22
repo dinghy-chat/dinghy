@@ -4,24 +4,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, vi } from "vitest";
-import { openReplyQueue } from "./reply-queue";
+import { forgetLeftWorkspaces, forgetOperator, openLocalCache } from "./local-cache";
+import { openReplyQueue, tuneDatabase, waitingWorkspaces } from "./reply-queue";
 
 const scope = { origin: "https://operator.example", workspaceId: "support", operatorId: "kim" };
 
 const draft = (body: string, removedLinks: string[] = []) => ({ body, removedLinks });
 
-function queue(db: DatabaseSync, account = scope) {
-  return openReplyQueue(
-    {
-      execSync: (sql) => db.exec(sql),
-      runSync: (sql, ...args) => db.prepare(sql).run(...args),
-      getAllSync: <T>(sql: string, ...args: (string | null)[]) =>
-        db.prepare(sql).all(...args) as T[],
-    },
-    account,
-    randomUUID,
-  );
-}
+const phone = (db: DatabaseSync) => ({
+  execSync: (sql: string) => db.exec(sql),
+  runSync: (sql: string, ...args: (string | null)[]) => db.prepare(sql).run(...args),
+  getAllSync: <T>(sql: string, ...args: (string | null)[]) => db.prepare(sql).all(...args) as T[],
+});
+
+const queue = (db: DatabaseSync, account = scope) => openReplyQueue(phone(db), account, randomUUID);
 
 test("a lost acknowledgement and app restart retry the stored reply with its original ID", async () => {
   const directory = mkdtempSync(join(tmpdir(), "dinghy-outbox-"));
@@ -121,6 +117,15 @@ test("enqueue stores the reply and clears its draft in one transaction", () => {
   } finally {
     db.close();
   }
+});
+
+test("a reply typed in an alert leaves the draft in the reply box alone", () => {
+  const db = new DatabaseSync(":memory:");
+  const outbox = queue(db);
+  outbox.saveDraft("conversation", draft("A longer answer"));
+  const reply = outbox.enqueueFromAlert("conversation", "On it");
+  expect(outbox.list()).toEqual([reply]);
+  expect(outbox.getDraft("conversation").body).toBe("A longer answer");
 });
 
 test("a failed enqueue rolls back without losing the draft", () => {
@@ -276,5 +281,93 @@ test("a reply that needs manual attention keeps that state when the app reopens"
     expect(queue(db).list()).toEqual([reply, next]);
   } finally {
     db.close();
+  }
+});
+
+test("a draft's write does not wait for the disk, and a queued reply's does", () => {
+  const directory = mkdtempSync(join(tmpdir(), "dinghy-outbox-"));
+  const db = new DatabaseSync(join(directory, "outbox.db"));
+  try {
+    tuneDatabase(phone(db));
+    const outbox = queue(db);
+    const level = () => db.prepare("PRAGMA synchronous").get() as { synchronous: number };
+    expect(db.prepare("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
+    expect(level().synchronous).toBe(1);
+    const ran = vi.spyOn(db, "exec");
+    outbox.enqueue("conversation", "Kept");
+    expect(ran.mock.calls[0]).toEqual(["PRAGMA synchronous = FULL"]);
+    expect(level().synchronous).toBe(1);
+  } finally {
+    db.close();
+    rmSync(directory, { recursive: true });
+  }
+});
+
+test("signing out deletes the operator's replies, drafts and cache in every workspace, and nobody else's", () => {
+  const db = new DatabaseSync(":memory:");
+  const accounts = {
+    support: scope,
+    sales: { ...scope, workspaceId: "sales" },
+    other: { ...scope, operatorId: "ben" },
+  };
+  const left = (account: typeof scope) => ({
+    pending: queue(db, account).list().length,
+    draft: queue(db, account).getDraft("chat").body,
+    inbox: openLocalCache(phone(db), account).inbox(),
+  });
+  for (const account of Object.values(accounts)) {
+    queue(db, account).enqueue("chat", "Unsent");
+    queue(db, account).saveDraft("chat", draft("Half"));
+    openLocalCache(phone(db), account).saveInbox({ rows: 1 });
+  }
+  const kept = { pending: 1, draft: "Half", inbox: { rows: 1 } };
+  const none = { pending: 0, draft: "", inbox: null };
+
+  // Leaving one workspace takes only its rows.
+  expect(forgetLeftWorkspaces(phone(db), scope, ["support", "new"])).toBe(true);
+  expect(forgetLeftWorkspaces(phone(db), scope, ["support", "new"])).toBe(false);
+  expect(left(accounts.sales)).toEqual(none);
+  expect(left(accounts.support)).toEqual(kept);
+  expect(left(accounts.other)).toEqual(kept);
+
+  // A session that ended by itself keeps what the operator wrote.
+  forgetOperator(phone(db), scope, { keepsReplies: true });
+  expect(left(accounts.support)).toEqual({ ...kept, inbox: null });
+  expect(left(accounts.other)).toEqual(kept);
+
+  forgetOperator(phone(db), scope, { keepsReplies: false });
+  expect(left(accounts.support)).toEqual(none);
+  expect(left(accounts.sales)).toEqual(none);
+  expect(left(accounts.other)).toEqual(kept);
+});
+
+test("the queue knows after a restart which workspaces have replies to send", () => {
+  const db = new DatabaseSync(":memory:");
+  const sales = { ...scope, workspaceId: "sales" };
+  queue(db).enqueue("chat", "Waits");
+  queue(db, sales).enqueueFromAlert("chat", "Waits too");
+  queue(db, { ...scope, operatorId: "ben" }).enqueue("chat", "Not Kim's");
+  expect(waitingWorkspaces(phone(db), scope).sort()).toEqual(["sales", "support"]);
+  // One that the server refused waits for the operator, not for the connection.
+  for (const reply of queue(db, sales).list()) queue(db, sales).setDeliveryIssue(reply, "rejected");
+  expect(waitingWorkspaces(phone(db), scope)).toEqual(["support"]);
+});
+
+test("the cache keeps the twenty threads opened last, and drops one the server refuses", () => {
+  vi.useFakeTimers();
+  try {
+    const cache = openLocalCache(phone(new DatabaseSync(":memory:")), scope);
+    cache.saveInbox({ rows: 1 });
+    for (let n = 0; n < 22; n += 1) {
+      vi.setSystemTime(n * 1000);
+      cache.saveThread(`chat-${n}`, { n });
+    }
+    expect(cache.thread("chat-1")).toBeNull();
+    expect(cache.thread("chat-2")).toEqual({ n: 2 });
+    expect(cache.inbox()).toEqual({ rows: 1 });
+    cache.dropThread("chat-21");
+    expect(cache.thread("chat-21")).toBeNull();
+  } finally {
+    vi.useRealTimers();
   }
 });

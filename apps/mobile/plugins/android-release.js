@@ -4,6 +4,8 @@
 // DINGHY_UPLOAD_KEY_PASSWORD open. Without it, the release build keeps Expo's debug signing.
 // Cleartext: a build for a loopback origin over http, such as the store screenshot build, may
 // use plain HTTP. Store builds never set EXPO_PUBLIC_DINGHY_ORIGIN, so they never allow it.
+// Camera: the camera permission makes Google Play hide the app from devices with no camera, unless
+// the manifest says that the app works without one.
 const { withAndroidManifest, withAppBuildGradle } = require("expo/config-plugins");
 
 const UPLOAD_SIGNING = `
@@ -45,4 +47,17 @@ function withLoopbackCleartext(config) {
   });
 }
 
-module.exports = (config) => withLoopbackCleartext(withUploadSigning(config));
+function withOptionalCamera(config) {
+  return withAndroidManifest(config, (manifest) => {
+    const root = manifest.modResults.manifest;
+    const name = "android.hardware.camera";
+    const others = (root["uses-feature"] ?? []).filter((one) => one.$["android:name"] !== name);
+    root["uses-feature"] = [
+      ...others,
+      { $: { "android:name": name, "android:required": "false" } },
+    ];
+    return manifest;
+  });
+}
+
+module.exports = (config) => withOptionalCamera(withLoopbackCleartext(withUploadSigning(config)));
