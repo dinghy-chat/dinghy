@@ -99,10 +99,21 @@ export function forgetOperator(
   }
 }
 
-/** Deletes what one operator left on the phone in a workspace that they are no longer in. */
-export function forgetWorkspace(db: QueueDatabase, scope: ReplyScope) {
+/** Deletes what one operator left on the phone in the workspaces that they are no longer in. */
+export function forgetLeftWorkspaces(
+  db: QueueDatabase,
+  { origin, operatorId }: Pick<ReplyScope, "origin" | "operatorId">,
+  workspaceIds: string[],
+) {
   createTable(db);
   for (const table of ALL_TABLES) {
-    db.runSync(`DELETE FROM ${table} WHERE account = ?`, accountKey(scope));
+    db.runSync(
+      `DELETE FROM ${table}
+       WHERE json_extract(account, '$[0]') = ? AND json_extract(account, '$[2]') = ?
+         AND json_extract(account, '$[1]') NOT IN (SELECT value FROM json_each(?))`,
+      origin,
+      operatorId,
+      JSON.stringify(workspaceIds),
+    );
   }
 }

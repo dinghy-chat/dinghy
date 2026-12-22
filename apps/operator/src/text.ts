@@ -264,6 +264,7 @@ const en = {
   mobilePhotoSendFailed: "Not everything was sent. Retry to send the rest.",
   mobileDraftGone: "A newer suggestion replaced this one, or a teammate sent or discarded it.",
   mobileWorkspaceLeft: "You are no longer in {name}.",
+  mobileReplyLeftWorkspace: "You are no longer in that workspace, so your reply was not sent.",
   mobileReplyOtherAccount:
     "That alert was for another account on this phone, so your reply was not sent.",
   mobileAlertReplyPlaceholder: "Write a reply",

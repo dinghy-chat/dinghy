@@ -1,4 +1,5 @@
 import { type RefObject, useCallback, useEffect, useRef } from "react";
+import { t } from "../../operator/src/text.ts";
 import type { DinghyApi } from "./api";
 import { saveSession } from "./auth";
 import {
@@ -9,7 +10,7 @@ import {
   openColdStartAlert,
   routeFromLink,
 } from "./notifications";
-import type { NotificationRoute, Session } from "./types";
+import type { Me, NotificationRoute, Session } from "./types";
 
 export function useNotificationRoutes({
   api,
@@ -21,7 +22,9 @@ export function useNotificationRoutes({
   openById,
   onReceived,
   onReply,
-  onForeignReply,
+  onReplyRefused,
+  onAccount,
+  isOffline,
   showWorkspace,
   handleFailure,
 }: {
@@ -35,14 +38,19 @@ export function useNotificationRoutes({
   onReceived(conversationId: string): void;
   /** Queues what the operator typed in an alert, whichever workspace it is for. */
   onReply(reply: AlertReply): void;
-  /** The alert was for another operator, who was signed in here before. */
-  onForeignReply(): void;
+  /** Says why a reply typed in an alert does not go out. */
+  onReplyRefused(message: string): void;
+  /** Drops what waits for a workspace that the operator left. */
+  onAccount(account: Me): void;
+  isOffline: boolean;
   showWorkspace(next: Session): void;
   handleFailure(failure: unknown): Promise<void>;
 }) {
   const pendingRoute = useRef<string | null>(null);
   const consumedColdStart = useRef(false);
   const routeRequest = useRef(0);
+  // A reply queued in another workspace, until the server says whether that one can open.
+  const waitingReply = useRef<AlertReply | null>(null);
 
   const openRoute = useCallback(
     async (route: NotificationRoute) => {
@@ -50,10 +58,14 @@ export function useNotificationRoutes({
       if (route.workspaceId && route.workspaceId !== session.workspace.id) {
         try {
           const account = await api.me();
+          onAccount(account);
           if (routeRequest.current !== request || scopeRef.current !== scopeKey) return;
           const workspace = account.workspaces.find(
             (item) => item.workspaceId === route.workspaceId,
           );
+          const isReply = waitingReply.current?.workspaceId === route.workspaceId;
+          waitingReply.current = null;
+          if (!workspace && isReply) onReplyRefused(t("mobileReplyLeftWorkspace"));
           if (!workspace || !route.conversationId) return;
           pendingRoute.current = route.conversationId;
           const next = {
@@ -75,7 +87,17 @@ export function useNotificationRoutes({
       if (!conversationId) return;
       openById(conversationId);
     },
-    [api, handleFailure, openById, scopeKey, scopeRef, session, showWorkspace],
+    [
+      api,
+      handleFailure,
+      onAccount,
+      onReplyRefused,
+      openById,
+      scopeKey,
+      scopeRef,
+      session,
+      showWorkspace,
+    ],
   );
 
   useEffect(() => {
@@ -89,8 +111,11 @@ export function useNotificationRoutes({
     const handlers = {
       onRoute: (route: NotificationRoute) => void openRoute(route),
       onReply(reply: AlertReply) {
-        if (reply.operatorId !== session.operator.id) return onForeignReply();
+        if (reply.operatorId !== session.operator.id) {
+          return onReplyRefused(t("mobileReplyOtherAccount"));
+        }
         onReply(reply);
+        waitingReply.current = reply.workspaceId === session.workspace.id ? null : reply;
         void openRoute(reply);
       },
     };
@@ -99,7 +124,12 @@ export function useNotificationRoutes({
       void openColdStartAlert(handlers);
     }
     return listenForAlerts(handlers);
-  }, [onForeignReply, onReply, openRoute, session.operator.id]);
+  }, [onReply, onReplyRefused, openRoute, session.operator.id, session.workspace.id]);
+
+  // Without a connection the other workspace could not open, so its reply waits for one.
+  useEffect(() => {
+    if (!isOffline && waitingReply.current !== null) void openRoute(waitingReply.current);
+  }, [isOffline, openRoute]);
 
   useEffect(() => {
     return listenForReceivedNotifications((route) => {
@@ -119,5 +149,6 @@ export function useNotificationRoutes({
   return () => {
     routeRequest.current += 1;
     pendingRoute.current = null;
+    waitingReply.current = null;
   };
 }

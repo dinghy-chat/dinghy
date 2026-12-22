@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, vi } from "vitest";
-import { forgetOperator, forgetWorkspace, openLocalCache } from "./local-cache";
+import { forgetLeftWorkspaces, forgetOperator, openLocalCache } from "./local-cache";
 import { openReplyQueue, tuneDatabase } from "./reply-queue";
 
 const scope = { origin: "https://operator.example", workspaceId: "support", operatorId: "kim" };
@@ -324,9 +324,10 @@ test("signing out deletes the operator's replies, drafts and cache in every work
   const none = { pending: 0, draft: "", inbox: null };
 
   // Leaving one workspace takes only its rows.
-  forgetWorkspace(phone(db), accounts.sales);
+  forgetLeftWorkspaces(phone(db), scope, ["support", "new"]);
   expect(left(accounts.sales)).toEqual(none);
   expect(left(accounts.support)).toEqual(kept);
+  expect(left(accounts.other)).toEqual(kept);
 
   // A session that ended by itself keeps what the operator wrote.
   forgetOperator(phone(db), scope, { keepsReplies: true });

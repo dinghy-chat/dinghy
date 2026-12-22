@@ -1,17 +1,18 @@
 import { useEffect, useState } from "react";
-import { AppState } from "react-native";
 import type { DinghyApi } from "./api";
+import { useForeground } from "./use-app-activity";
 
 const LIVE_COUNT_INTERVAL_MS = 30_000;
 
 export function useLiveCount(api: DinghyApi, showLiveBadge: boolean) {
   const [liveCount, setLiveCount] = useState<number | null>(null);
+  const isActive = useForeground() && showLiveBadge;
   useEffect(() => {
-    if (!showLiveBadge) return;
+    if (!isActive) return;
     let active = true;
     let pending = false;
     const read = async () => {
-      if (AppState.currentState !== "active" || pending) return;
+      if (pending) return;
       pending = true;
       try {
         const { count } = await api.liveVisitorCount();
@@ -24,14 +25,10 @@ export function useLiveCount(api: DinghyApi, showLiveBadge: boolean) {
     };
     void read();
     const timer = setInterval(read, LIVE_COUNT_INTERVAL_MS);
-    const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") void read();
-    });
     return () => {
       active = false;
       clearInterval(timer);
-      subscription.remove();
     };
-  }, [api, showLiveBadge]);
+  }, [api, isActive]);
   return { liveCount, setLiveCount };
 }

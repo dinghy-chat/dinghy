@@ -737,6 +737,41 @@ describe("which conversations alert a member", () => {
     await fanOutAll();
     expect(await alerted()).toEqual([paused, open].sort());
   });
+
+  test("an alert waiting for a retry stops when the member chooses fewer, and a mention goes out", async () => {
+    const quiet = await member();
+    const away = await member();
+    const open = await member();
+    const { message } = await visitorWrites(await addVisitor(), "Hello");
+    await withWorkspace(app, space.id, (tx) =>
+      appendMessage(
+        tx,
+        space.id,
+        { kind: "operator", operatorId: open, conversationId: message.conversationId },
+        { clientId: randomUUID(), body: "@Quiet look", note: true, mentions: [quiet] },
+      ),
+    );
+    await fanOutAll();
+    const choose = (id: string, change: Partial<typeof workspaceMember.$inferInsert>) =>
+      owner.update(workspaceMember).set(change).where(eq(workspaceMember.operatorId, id));
+    await choose(quiet, { alertScope: "mentions" });
+    await choose(away, { alertPauseAway: true });
+    await owner.update(operator).set({ away: true }).where(eq(operator.id, away));
+    runWorker();
+    await until(
+      async () => (await deliveries()).every((row) => row.finishedAt !== null),
+      "the deliveries",
+    );
+    const outcomes = (await deliveries()).map((row) => [row.operatorId, row.channel, row.outcome]);
+    expect(outcomes.sort()).toEqual(
+      [
+        [quiet, "push", "skipped"],
+        [quiet, "mention_push", "sent"],
+        [away, "push", "skipped"],
+        [open, "push", "sent"],
+      ].sort(),
+    );
+  });
 });
 
 describe("claims", () => {

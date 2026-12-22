@@ -1,7 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  AppState,
   FlatList,
   Linking,
   Pressable,
@@ -23,6 +22,7 @@ import { usePinnedHeaderLayout } from "./pinned-header";
 import { SceneHeader } from "./scene-header";
 import { useTabBarInset } from "./tab-bar-inset";
 import type { Palette } from "./theme";
+import { useForeground } from "./use-app-activity";
 import { useStableCallback } from "./use-stable-callback";
 
 const REFRESH_MS = 15_000;
@@ -335,7 +335,7 @@ export function VisitorsScreen({
   const [show, setShow] = useState<Show>("all");
   const [now, setNow] = useState(Date.now);
   const [refreshing, setRefreshing] = useState(false);
-  const [isActive, setActive] = useState(AppState.currentState === "active");
+  const isActive = useForeground();
   const [openError, setOpenError] = useState<string | null>(null);
   const refreshRef = useRef<(() => void) | null>(null);
   const listRef = useRef(list);
@@ -343,13 +343,6 @@ export function VisitorsScreen({
   const apiRef = useRef(api);
   listRef.current = list;
   onCountRef.current = onCount;
-
-  useEffect(() => {
-    const subscription = AppState.addEventListener("change", (state) => {
-      setActive(state === "active");
-    });
-    return () => subscription.remove();
-  }, []);
 
   useEffect(() => {
     if (apiRef.current !== api) {

@@ -13,7 +13,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ScreenStack, ScreenStackItem } from "react-native-screens";
 import { t } from "../../operator/src/text.ts";
-import { clearOperator, clearWorkspace, createCache, createOutbox } from "../outbox";
+import { clearLeftWorkspaces, clearOperator, createCache, createOutbox } from "../outbox";
 import { AnalyticsScreen } from "./analytics-screen";
 import { ApiError, ConnectionError, DinghyApi } from "./api";
 import { clearSession, saveSession } from "./auth";
@@ -23,7 +23,6 @@ import { fonts } from "./fonts";
 import { InboxScreen } from "./inbox-screen";
 import { useKeyboardVisible } from "./keyboard-motion";
 import { useLabels } from "./labels";
-import { openSession } from "./membership";
 import {
   type AlertReply,
   dismissAllAlerts,
@@ -41,6 +40,7 @@ import type { Me, Member, Session } from "./types";
 import { useForeground, useReconnect } from "./use-app-activity";
 import { useChanges } from "./use-changes";
 import { useConversation } from "./use-conversation";
+import { useFailure } from "./use-failure";
 import { useInbox, useInboxRefresh } from "./use-inbox";
 import { useLiveCount } from "./use-live-count";
 import { useNotificationRoutes } from "./use-notification-routes";
@@ -127,36 +127,35 @@ export function SignedInApp({
     () => ({ origin: session.origin, operatorId: session.operator.id }),
     [session.origin, session.operator.id],
   );
-  /** Closes this workspace when the operator is no longer in it, and says whether they still are. */
-  const checkMembership = useCallback(async () => {
-    const account = await api.me();
-    if (scopeRef.current !== scopeKey) return false;
-    const next = openSession(account, session);
-    if (next === session) return true;
-    await leaveWorkspace.current(next);
-    return false;
-  }, [api, scopeKey, scopeRef, session]);
-  const handleFailure = useCallback(
-    async (failure: unknown) => {
-      // A removed member gets the same answer as for a conversation that is gone.
-      if (failure instanceof ApiError && failure.status === 404) {
-        if (!(await checkMembership().catch(() => true))) return;
-      }
-      if (failure instanceof ApiError && failure.status === 401) {
-        endScope();
-        clearOperator(owner, { keepsReplies: true });
-        await clearSession();
-        onSignedOut();
-        return;
-      }
-      if (failure instanceof ConnectionError) {
-        setOffline(true);
-        return;
-      }
-      setError(readableError(failure));
-    },
-    [checkMembership, endScope, onSignedOut, owner],
+  // Every account the server sends says which workspaces' chats may stay on the phone.
+  const keepWorkspaces = useCallback(
+    (account: Me) =>
+      clearLeftWorkspaces(
+        owner,
+        account.workspaces.map((item) => item.workspaceId),
+      ),
+    [owner],
   );
+  const showAccount = useCallback(
+    (account: Me) => {
+      setMe(account);
+      keepWorkspaces(account);
+    },
+    [keepWorkspaces],
+  );
+  const { checkMembership, handleFailure } = useFailure({
+    api,
+    session,
+    owner,
+    scopeKey,
+    scopeRef,
+    endScope,
+    onAccount: keepWorkspaces,
+    leaveWorkspace,
+    onSignedOut,
+    setOffline,
+    setError,
+  });
 
   const loadMembers = useCallback(async () => {
     try {
@@ -187,7 +186,7 @@ export function SignedInApp({
     loadingMore,
     loadMore,
     snoozeEndsInMs,
-  } = useInbox(api, cache, scopeKey, scopeRef, setMe, handleFailure);
+  } = useInbox(api, cache, scopeKey, scopeRef, showAccount, handleFailure);
 
   const {
     opened,
@@ -335,6 +334,8 @@ export function SignedInApp({
       resetConversation();
       setLiveCount(null);
       setPage("inbox");
+      setInboxQuery("");
+      setContactsQuery("");
       setMe(null);
       setMembers([]);
       resetInbox();
@@ -366,7 +367,6 @@ export function SignedInApp({
     },
     [owner, reloadOutbox],
   );
-  const refuseAlertReply = useCallback(() => setError(t("mobileReplyOtherAccount")), []);
   const cancelRoute = useNotificationRoutes({
     api,
     session,
@@ -377,7 +377,9 @@ export function SignedInApp({
     openById,
     onReceived: onNotificationReceived,
     onReply: queueAlertReply,
-    onForeignReply: refuseAlertReply,
+    onReplyRefused: setError,
+    onAccount: keepWorkspaces,
+    isOffline,
     showWorkspace,
     handleFailure,
   });
@@ -392,8 +394,6 @@ export function SignedInApp({
   };
 
   const switchWorkspace = async (workspaceId: string) => {
-    setInboxQuery("");
-    setContactsQuery("");
     const workspace = me?.workspaces.find((item) => item.workspaceId === workspaceId);
     if (!workspace || workspace.workspaceId === session.workspace.id) return;
     const next = {
@@ -460,7 +460,6 @@ export function SignedInApp({
     }
     cancelRoute();
     showWorkspace(next);
-    clearWorkspace({ ...owner, workspaceId: left.id });
     setError(t("mobileWorkspaceLeft", { name: left.name }));
     await Promise.allSettled([saveSession(next), Image.clearDiskCache(), Image.clearMemoryCache()]);
   };

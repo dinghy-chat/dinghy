@@ -17,6 +17,7 @@ import { type ClaimedDelivery, recordCoverage } from "./alert-queue.ts";
 import type { HandledPayload } from "./bots.ts";
 import { chatLinkUrl, createChatLink, pruneChatLinks } from "./chat-link.ts";
 import {
+  type AlertScope,
   alertDelivery,
   conversation,
   type EventKind,
@@ -326,7 +327,7 @@ async function alertReach(
       email: channels.email ? workspaceMember.alertEmail : sql<boolean>`false`,
       push: sql<boolean>`${reachable ?? sql`false`}`,
       scope: workspaceMember.alertScope,
-      isPaused: sql<boolean>`${workspaceMember.alertPauseAway} and ${operator.away}`,
+      isPaused: alertsPaused(),
     })
     .from(workspaceMember)
     .innerJoin(operator, eq(operator.id, id))
@@ -334,6 +335,21 @@ async function alertReach(
       and(eq(workspaceMember.workspaceId, workspaceId), isNull(workspaceMember.removedAt), picked),
     );
 }
+
+interface AlertChoice {
+  operatorId: string;
+  scope: AlertScope;
+  isPaused: boolean;
+}
+
+/** They paused alerts and are away. */
+const alertsPaused = () => sql<boolean>`${workspaceMember.alertPauseAway} and ${operator.away}`;
+
+/** Whether a member chose alerts for a conversation with this assignee. Mentions do not ask. */
+const wantsAlert = ({ operatorId, scope, isPaused }: AlertChoice, assignee: string | null) =>
+  !isPaused &&
+  scope !== "mentions" &&
+  (scope === "all" || assignee === null || assignee === operatorId);
 
 /** A delivery about a conversation, with the member it is assigned to. */
 type AssignedBase = DeliveryBase & { assignee: string | null };
@@ -381,9 +397,9 @@ async function operatorAlertRows(
   // The gap is per operator and conversation, including emails made earlier in this batch.
   const emailed = new Set(recentEmails.map((row) => `${row.conversationId}:${row.operatorId}`));
   for (const { assignee, ...base } of bases) {
-    for (const { operatorId, push, email, scope, isPaused } of members) {
-      if (isPaused || scope === "mentions") continue;
-      if (scope === "mine" && assignee !== null && assignee !== operatorId) continue;
+    for (const member of members) {
+      if (!wantsAlert(member, assignee)) continue;
+      const { operatorId, push, email } = member;
       if (push) rows.push({ ...base, operatorId, channel: "push" });
       if (!email) continue;
       const key = `${base.conversationId}:${operatorId}`;
@@ -1084,9 +1100,16 @@ async function operatorPlan(
       email: operator.email,
       name: operator.name,
       wantsEmail: workspaceMember.alertEmail,
+      scope: workspaceMember.alertScope,
+      isPaused: alertsPaused(),
+      assignee: conversation.assigneeOperatorId,
     })
     .from(workspaceMember)
     .innerJoin(operator, eq(operator.id, workspaceMember.operatorId))
+    .innerJoin(
+      conversation,
+      and(eq(conversation.workspaceId, workspaceId), eq(conversation.id, conversationId)),
+    )
     .where(
       and(
         eq(workspaceMember.workspaceId, workspaceId),
@@ -1095,6 +1118,10 @@ async function operatorPlan(
       ),
     );
   if (member === undefined) return null;
+  // The choice may have changed while this row waited for a retry.
+  if (said.kind !== "mention" && !wantsAlert({ operatorId, ...member }, member.assignee)) {
+    return null;
+  }
   if (row.channel === "push" || row.channel === "mention_push") {
     const alerted = await alertVisitor(tx, workspaceId, conversationId);
     return {
