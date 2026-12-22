@@ -646,7 +646,6 @@ export const ThreadMessage = memo(function ThreadMessage({
             accessible={false}
             collapsable={false}
             importantForAccessibility="no-hide-descendants"
-            accessibilityLabel="ph-no-capture"
             ref={bubbleRef}
           >
             {bubble}

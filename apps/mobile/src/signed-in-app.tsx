@@ -29,12 +29,11 @@ import {
   setIconCount,
   setShownConversation,
 } from "./notifications";
-import { useReplayNotice } from "./replay-notice";
 import { SettingsScreen } from "./settings-screen";
 import { TabBarInsetContext } from "./tab-bar-inset";
 import { TabPane } from "./tab-pane";
 import { type Palette, styles, type ThemePreference } from "./theme";
-import { conversationBackEdge, threadAnimation } from "./thread-route";
+import { conversationBackEdge } from "./thread-route";
 import { ThreadScreen } from "./thread-screen";
 import type { Me, Member, Session } from "./types";
 import { useForeground, useReconnect } from "./use-app-activity";
@@ -85,6 +84,7 @@ export function SignedInApp({
 }) {
   const insets = useSafeAreaInsets();
   const reduceMotion = useReduceMotion();
+  const iosThreadAnimation = reduceMotion ? "fade" : "simple_push";
   const window = useWindowDimensions();
   const isWide =
     Math.min(window.width, window.height) >= TABLET_SIDE && window.width >= TWO_PANES_WIDTH;
@@ -222,15 +222,6 @@ export function SignedInApp({
   });
   const isThreadOpen = opened !== null;
   const openedId = opened?.conversationId ?? null;
-  const { notice, replayEnabled } = useReplayNotice(
-    session.origin,
-    me?.id,
-    isForeground,
-    isOffline,
-    page === "contacts" && contactOpen ? "contact" : page,
-    opened?.key,
-    palette,
-  );
   const isTabCovered = isThreadOpen && !isWide;
   const { liveCount, setLiveCount } = useLiveCount(api, page !== "visitors" && !isTabCovered);
 
@@ -464,7 +455,6 @@ export function SignedInApp({
 
   const banner = (
     <>
-      {notice}
       {isOffline && (
         <ConnectionBanner
           isChecking={isChecking}
@@ -751,7 +741,7 @@ export function SignedInApp({
           gestureEnabled={!editingMessage}
           fullScreenSwipeEnabled={Platform.OS === "ios"}
           gestureResponseDistance={{ end: conversationBackEdge }}
-          stackAnimation={threadAnimation(Platform.OS, reduceMotion, replayEnabled)}
+          stackAnimation={Platform.OS === "ios" ? iosThreadAnimation : "default"}
           headerConfig={HIDDEN_HEADER}
           hideKeyboardOnSwipe
           onDismissed={() => closeThread(opened.key)}

@@ -398,8 +398,8 @@ export const composerStyles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  field: { flex: 1 },
   input: {
+    flex: 1,
     minHeight: 38,
     // Six lines of 21 pt, then the field scrolls.
     maxHeight: 6 * 21 + 17,

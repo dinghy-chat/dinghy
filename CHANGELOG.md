@@ -22,6 +22,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - The inbox has an **Order** choice in its filter: newest activity, or longest wait first. `GET /conversations` takes `sort=wait`.
 - Saved replies take variables, such as `{{ firstName | default: "there" }}`, filled in for the visitor when you insert one.
 
+### Removed
+
+- Removed PostHog session replay and screen analytics from the iOS and Android apps.
+
 ### Changed
 
 - The README describes Dinghy Cloud as open, with its prices.

@@ -100,11 +100,9 @@ export function TypingLine({ palette, typing }: { palette: Palette; typing: Typi
       accessible
       style={[s.typing, isVisitor ? s.typingIn : s.typingOut, { backgroundColor: palette.wash }]}
     >
-      <View accessibilityLabel="ph-no-capture">
-        <Text style={[s.typingText, { color: palette.sub }]}>
-          {isVisitor ? `${typing.draft} …` : t("botTyping", { name: typing.name })}
-        </Text>
-      </View>
+      <Text style={[s.typingText, { color: palette.sub }]}>
+        {isVisitor ? `${typing.draft} …` : t("botTyping", { name: typing.name })}
+      </Text>
     </View>
   );
 }

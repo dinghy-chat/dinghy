@@ -3,7 +3,7 @@ title: Privacy-friendly live chat you can self-host | Dinghy
 nav: Privacy
 description: Compare the data stored by the chat widget, Dinghy Cloud, the Dinghy website and a self-hosted server.
 date: 2026-11-09
-updated: 2026-12-20
+updated: 2026-12-22
 order: 6
 card: Check where chat data goes and how long each copy stays.
 ---
@@ -14,8 +14,7 @@ card: Check where chat data goes and how long each copy stays.
 |---|---|---|
 | [Embedded widget](#what-the-widget-stores-in-the-browser) | A browser token lets a visitor return to a conversation. The widget sets no cookies. | After a year without a visit, the browser starts a new chat. [Site totals](#what-site-analytics-counts) stay on the server for 182 days. |
 | [Dinghy Cloud](#dinghy-cloud) | We store conversations and attachments for the workspace. | Messages stay during the subscription. Files stay for 12 months. See [retention after cancellation](/privacy#retention). |
-| [Dinghy website and web app](/privacy#site-analytics) | PostHog uses a cookie and browser ID for analytics and session replay. The embedded widget does not include PostHog. | Our policy gives no fixed replay period. [Ask about your data](/privacy#rights). |
-| [Dinghy Cloud on iOS and Android](/privacy#mobile-analytics) | If you allow session replay, PostHog receives masked snapshots, taps, screen names, the platform and your operator ID. | Our policy gives no fixed period for screen views or replays. [Ask about your data](/privacy#rights). |
+| [Dinghy website and web app](/privacy#site-analytics) | PostHog uses a cookie and browser ID for analytics and session replay. The embedded widget and mobile apps do not include PostHog. | Our policy gives no fixed replay period. [Ask about your data](/privacy#rights). |
 | [Self-hosted server](#self-hosting-keeps-the-data-with-you) | You choose where to store [messages, contacts and files](#what-the-server-keeps). | Local backups keep the newest 7 copies. Set a separate [retention rule for off-site backups](/docs/self-hosting#backups). |
 
 ## What the widget loads
