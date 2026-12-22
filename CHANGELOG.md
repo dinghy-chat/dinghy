@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- On an iPhone, the operator web app no longer zooms in when you tap the field that asks a bot to change its draft.
+
 ## [0.86.0] - 2026-12-22
 
 ### Added

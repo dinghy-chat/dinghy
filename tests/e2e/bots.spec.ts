@@ -161,6 +161,11 @@ test("an operator asks a bot to change its draft, and the new draft takes its pl
   await alice.locator(".row", { hasText: "Do you ship to Spain?" }).click();
   const card = alice.locator(".sugg");
   const ask = card.getByRole("textbox", { name: "Ask Rewrite bot to change this suggestion" });
+  // On a phone, a field under 16px makes iOS zoom the page when it takes the focus.
+  await expect(ask).toHaveCSS("font-size", "13.5px");
+  await alice.setViewportSize({ width: 390, height: 844 });
+  await expect(ask).toHaveCSS("font-size", "16px");
+  await alice.setViewportSize({ width: 1280, height: 720 });
   await ask.fill("shorter");
   await ask.press("Enter");
   await expect(card).toContainText("Waiting for Rewrite bot…");
