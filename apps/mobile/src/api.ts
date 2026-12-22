@@ -71,10 +71,16 @@ function normalizeOrigin(value: string): string {
 
 export { normalizeOrigin };
 
+// How many accounts the app has heard of, over every workspace it opened.
+let accountsHeard = 0;
+
 export class DinghyApi {
   constructor(
     private readonly auth: Session,
-    /** Hears of each account the server sends, also when the request that asked is out of date. */
+    /**
+     * Hears of each account the server sends, also when the screen that asked is gone. An answer
+     * that another one overtook is left out: it can miss a workspace that the operator just joined.
+     */
     private readonly onAccount?: (account: Me) => void,
   ) {}
 
@@ -140,6 +146,7 @@ export class DinghyApi {
   }
 
   async me(timeoutMs?: number): Promise<Me> {
+    const heardBefore = accountsHeard;
     const { twoFactor, ...account } = await this.call<Me & { twoFactor?: string }>(
       "/v1/operator/me",
       {},
@@ -150,7 +157,10 @@ export class DinghyApi {
     if (twoFactor === "required") {
       throw new ApiError(401, "two_factor_required", t("mobileServerStatus", { status: 401 }));
     }
-    this.onAccount?.(account);
+    if (accountsHeard === heardBefore) {
+      accountsHeard += 1;
+      this.onAccount?.(account);
+    }
     return {
       ...account,
       pictureUrl: this.pictureUrl(account.pictureUrl),

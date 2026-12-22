@@ -1,6 +1,7 @@
 import { fetch } from "expo/fetch";
 import { beforeEach, expect, test, vi } from "vitest";
 import { DinghyApi } from "./api.ts";
+import type { Me } from "./types.ts";
 import { inboxLists } from "./use-inbox.ts";
 
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
@@ -174,4 +175,28 @@ test("each account is heard of, but not one that waits for the second sign-in st
   mockedFetch.mockResolvedValueOnce(answer({ twoFactor: "on", workspaces: [] }));
   await own.me();
   expect(onAccount).toHaveBeenCalledOnce();
+});
+
+test("an account that a later one overtook is not heard of, as it can miss a new workspace", async () => {
+  const session = {
+    origin: "https://chat.example.com",
+    session: "",
+    operator: { id: "operator", name: "Ana" },
+    workspace: { id: "support", name: "Support" },
+  };
+  const heard: string[][] = [];
+  const onAccount = (account: Me) => {
+    heard.push(account.workspaces.map((item) => item.workspaceId));
+  };
+  const before = Promise.withResolvers<Response>();
+  mockedFetch.mockReturnValueOnce(before.promise as never);
+  const early = new DinghyApi(session, onAccount).me();
+  const support = { workspaceId: "support", name: "Support" };
+  const sales = { workspaceId: "sales", name: "Sales" };
+  mockedFetch.mockResolvedValueOnce(answer({ workspaces: [support, sales] }));
+  // The operator joined Sales, opened it and wrote there before the first answer came.
+  await new DinghyApi({ ...session, workspace: { id: "sales", name: "Sales" } }, onAccount).me();
+  before.resolve(answer({ workspaces: [support] }));
+  await early;
+  expect(heard).toEqual([["support", "sales"]]);
 });

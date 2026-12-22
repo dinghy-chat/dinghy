@@ -56,7 +56,9 @@ export function useOtherOutboxes({
               return;
             }
             outbox.setDeliveryIssue(reply, deliveryIssueOf(failure));
-            if (!isStopped) onIssue();
+            // It is gone when the operator left the workspace, and the app said so.
+            const isKept = outbox.list().some((row) => row.clientId === reply.clientId);
+            if (isKept && !isStopped) onIssue();
           }
         }
       }

@@ -82,3 +82,14 @@ test("a reply that the server refuses says so, and does not hold up the next", a
   expect(phone.queues.sales).toEqual([{ clientId: "first", deliveryIssue: "reopen" }]);
   expect(onIssue).toHaveBeenCalledOnce();
 });
+
+test("a refusal of a reply that went with its workspace says nothing more", async () => {
+  phone.send.mockImplementationOnce(async () => {
+    // The account came first, and cleared the workspace that the operator left.
+    phone.queues.sales = [];
+    throw new ApiError(404, "not_found", "Not found");
+  });
+  look();
+  await vi.waitFor(() => expect(phone.queues.ops).toEqual([]));
+  expect(onIssue).not.toHaveBeenCalled();
+});
