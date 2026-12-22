@@ -3,9 +3,11 @@ import {
   displayLink,
   fillsRow,
   foundMessageIds,
+  matchMembers,
   matchSavedReplies,
   menuPlacement,
-  typedSlash,
+  ownershipOf,
+  typedAfter,
   visitorContext,
 } from "./src/thread-logic.ts";
 import type { Message, SavedReply } from "./src/types.ts";
@@ -63,10 +65,10 @@ describe("saved replies in the composer", () => {
   });
 
   test("finds the slash word at the caret only at the start of a word", () => {
-    expect(typedSlash("/sig", 4)).toEqual({ from: 0, to: 4, word: "sig" });
-    expect(typedSlash("Hi /", 4)).toEqual({ from: 3, to: 4, word: "" });
-    expect(typedSlash("and/or", 6)).toBeNull();
-    expect(typedSlash("see https://a.example/x", 23)).toBeNull();
+    expect(typedAfter("/", "/sig", 4)).toEqual({ from: 0, to: 4, word: "sig" });
+    expect(typedAfter("/", "Hi /", 4)).toEqual({ from: 3, to: 4, word: "" });
+    expect(typedAfter("/", "and/or", 6)).toBeNull();
+    expect(typedAfter("/", "see https://a.example/x", 23)).toBeNull();
   });
 
   test("lists shortcuts that start with the word first", () => {
@@ -107,4 +109,25 @@ describe("fillsRow", () => {
     expect(fillsRow(180, 393)).toBe(false);
     expect(fillsRow(317.68, 700)).toBe(false);
   });
+});
+
+test("an @ after a space offers the teammates whose name holds the word, and never yourself", () => {
+  const text = "Ask @an";
+  expect(typedAfter("@", text, text.length)).toEqual({ from: 4, to: 7, word: "an" });
+  // An email address is not a mention.
+  expect(typedAfter("@", "ana@example", 11)).toBeNull();
+  const members = [
+    { id: "me", name: "Anders" },
+    { id: "ana", name: "Ana Ruiz" },
+    { id: "dan", name: "Dan" },
+    { id: "bob", name: "Bob" },
+  ] as Parameters<typeof matchMembers>[0];
+  expect(matchMembers(members, "me", "an").map((member) => member.id)).toEqual(["ana", "dan"]);
+});
+
+test("a conversation opened from an alert has no known owner until it loads", () => {
+  expect(ownershipOf(null, "me", false)).toBe("unknown");
+  expect(ownershipOf(null, "me", true)).toBe("nobody");
+  expect(ownershipOf("me", "me", true)).toBe("me");
+  expect(ownershipOf("ana", "me", true)).toBe("teammate");
 });

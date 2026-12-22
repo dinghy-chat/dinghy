@@ -18,10 +18,11 @@ import {
   type OnChangeStateEvent,
 } from "react-native-enriched-html";
 import { type LinkPreview, previewCard } from "../../operator/src/link-preview.ts";
+import { mentionsIn } from "../../operator/src/mentions.ts";
 import { t } from "../../operator/src/text.ts";
 import type { ReplyDraft } from "../outbox";
 import { ApiError, ConnectionError, type DinghyApi } from "./api";
-import { usePhotoComposer } from "./attachments";
+import { useAttachmentComposer } from "./attachments";
 import { readableError } from "./common";
 import {
   type ComposerFormat,
@@ -36,6 +37,7 @@ import { fonts } from "./fonts";
 import { Icon } from "./icon";
 import { animateControls } from "./keyboard-motion";
 import { LinkCardView, useLinkPreview } from "./link-card";
+import { MentionList } from "./mention-list";
 import {
   draftHtml,
   draftMarkdown,
@@ -47,8 +49,8 @@ import {
 } from "./rich-draft";
 import { SavedReplyList } from "./saved-reply-list";
 import type { Palette } from "./theme";
-import { matchSavedReplies, typedSlash } from "./thread-logic";
-import type { Message, SavedReply } from "./types";
+import { matchMembers, matchSavedReplies, typedAfter } from "./thread-logic";
+import type { Member, Message, SavedReply } from "./types";
 import { useReduceMotion } from "./use-reduce-motion";
 
 type ComposerProps = {
@@ -60,6 +62,8 @@ type ComposerProps = {
   isOffline: boolean;
   inputRef: RefObject<EnrichedTextInputInstance | null>;
   keyboardVisible: boolean;
+  meId: string;
+  members: Member[];
   /** The visitor's name, for the placeholder and the reply chip. */
   name: string;
   palette: Palette;
@@ -67,8 +71,8 @@ type ComposerProps = {
   onCancelReply(): void;
   onDraftChange(draft: ReplyDraft): void;
   onError(error: unknown): void;
-  onNoteAdded(): void;
-  onPhotoSent(message: Message): void;
+  /** A note, a photo or a file that the server has. A reply goes through `onSend`. */
+  onAdded(message: Message): void;
   onSend(body: string, replyToMessageId: string | null, preview: LinkPreview | null): boolean;
 };
 
@@ -89,14 +93,15 @@ export function ThreadComposer({
   isOffline,
   inputRef,
   keyboardVisible,
+  meId,
+  members,
   name,
   palette,
   replyingTo,
   onCancelReply,
   onDraftChange,
   onError,
-  onNoteAdded,
-  onPhotoSent,
+  onAdded,
   onSend,
 }: ComposerProps) {
   const [mode, setMode] = useState<Mode>("reply");
@@ -135,7 +140,12 @@ export function ThreadComposer({
   // A `/` in code is a path, not a saved reply.
   const inCode =
     styleState?.inlineCode.isActive === true || styleState?.codeBlock.isActive === true;
-  const typed = inCode ? null : typedSlash(fieldText, Math.min(caret, fieldText.length));
+  const typedEnd = Math.min(caret, fieldText.length);
+  const typed = inCode ? null : typedAfter("/", fieldText, typedEnd);
+  const mention = inCode || !isNote ? null : typedAfter("@", fieldText, typedEnd);
+  const mentionable = mention === null ? [] : matchMembers(members, meId, mention.word);
+  // The names picked in this note, as two teammates can have one name.
+  const picked = useRef(new Map<string, string>());
   const slashOpen = typed !== null && typed.from !== dismissedSlash;
   const listOpen = savedToolOpen || slashOpen;
   const showTools = focused || isNote || savedToolOpen || toolsOpen;
@@ -201,14 +211,17 @@ export function ThreadComposer({
     },
   });
 
-  const photo = usePhotoComposer({
+  const attachments = useAttachmentComposer({
     api,
     bottomInset,
     conversationId,
     isOffline,
     replyToMessageId: replyingTo?.id,
     onError,
-    onSent: onPhotoSent,
+    onSent(message) {
+      onAdded(message);
+      onCancelReply();
+    },
     palette,
   });
 
@@ -315,11 +328,18 @@ export function ThreadComposer({
     input.focus();
   };
 
-  const pickPhoto = () => {
-    // The system picker covers the screen, so the keyboard goes first and the row closes.
+  const attach = (open: () => Promise<void>) => () => {
+    // The system's screen covers this one, so the keyboard goes first and the row closes.
     inputRef.current?.blur();
     toggleTools(false);
-    photo.pick();
+    void open();
+  };
+
+  const pickMember = (member: Member) => {
+    if (mention === null) return;
+    picked.current.set(member.name, member.id);
+    const next = insertSaved(field.current.html, `@${member.name} `, mention);
+    changeText(showHtml(next.html, next.caret, next.ended));
   };
 
   const toggleSavedReplies = () => {
@@ -343,7 +363,9 @@ export function ThreadComposer({
     const clientId = noteClientId.current ?? Crypto.randomUUID();
     noteClientId.current = clientId;
     try {
-      await api.note(conversationId, clientId, body);
+      onAdded(
+        await api.note(conversationId, clientId, body, mentionsIn(body, members, picked.current)),
+      );
     } catch (failure) {
       if (
         failure instanceof ConnectionError ||
@@ -356,8 +378,8 @@ export function ThreadComposer({
       setNoteBusy(false);
     }
     noteClientId.current = null;
+    picked.current.clear();
     clearSent("note", body);
-    onNoteAdded();
   };
 
   const allReplies = [...(savedReplies ?? [])].sort((a, b) => a.shortcut.localeCompare(b.shortcut));
@@ -390,6 +412,9 @@ export function ThreadComposer({
           replies={shown}
           total={allReplies.length}
         />
+      )}
+      {mentionable.length > 0 && (
+        <MentionList members={mentionable} onPick={pickMember} palette={palette} />
       )}
       {replyingTo && !isNote && (
         <ReplyChip
@@ -430,7 +455,9 @@ export function ThreadComposer({
             styleState={styleState}
             showFormats={showFormats}
             applyFormat={applyFormat}
-            pickPhoto={pickPhoto}
+            pickFiles={attach(attachments.pickFiles)}
+            pickPhotos={attach(attachments.pickPhotos)}
+            takePhoto={attach(attachments.takePhoto)}
             toggleSavedReplies={toggleSavedReplies}
           />
         )}
@@ -531,7 +558,7 @@ export function ThreadComposer({
           )}
         </View>
       </View>
-      {photo.sheet}
+      {attachments.sheet}
     </View>
   );
 }

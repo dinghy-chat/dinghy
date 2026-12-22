@@ -3,7 +3,9 @@ import * as SplashScreen from "expo-splash-screen";
 import { useEffect, useState } from "react";
 import { Appearance, Linking, StatusBar, useColorScheme } from "react-native";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
+import { AppLock, changeAppLock, readAppLock } from "./src/app-lock";
 import { readSession } from "./src/auth";
+import { ErrorBoundary } from "./src/error-boundary";
 import { fontFiles } from "./src/fonts";
 import { SignInScreen } from "./src/sign-in-screen";
 import { SignedInApp } from "./src/signed-in-app";
@@ -24,6 +26,7 @@ function AppContent() {
   const insets = useSafeAreaInsets();
   const systemTheme = useColorScheme();
   const [theme, setTheme] = useState<ThemePreference | undefined>(undefined);
+  const [hasAppLock, setAppLock] = useState<boolean | undefined>(undefined);
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   // A link that the app claims waits here while the operator signs in.
   const [link, setLink] = useState<string | null>(null);
@@ -62,6 +65,20 @@ function AppContent() {
     };
   }, []);
   useEffect(() => {
+    let active = true;
+    void readAppLock().then(
+      (isOn) => {
+        if (active) setAppLock(isOn);
+      },
+      () => {
+        if (active) setAppLock(false);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, []);
+  useEffect(() => {
     void Linking.getInitialURL().then((url) => {
       if (url) setLink(url);
     });
@@ -69,13 +86,16 @@ function AppContent() {
     return () => subscription.remove();
   }, []);
   const isReady =
-    theme !== undefined && session !== undefined && (fontsLoaded || fontError !== null);
+    theme !== undefined &&
+    hasAppLock !== undefined &&
+    session !== undefined &&
+    (fontsLoaded || fontError !== null);
   useEffect(() => {
     if (isReady) SplashScreen.hide();
   }, [isReady]);
   if (!isReady) return null;
   return (
-    <>
+    <ErrorBoundary palette={palette}>
       <StatusBar barStyle={isNight ? "light-content" : "dark-content"} />
       {session === null ? (
         <SignInScreen
@@ -85,21 +105,27 @@ function AppContent() {
           palette={palette}
         />
       ) : (
-        <SignedInApp
-          key={`${session.origin}-${session.workspace.id}-${session.operator.id}`}
-          link={link}
-          onLinkOpened={() => setLink(null)}
-          onSignedOut={() => setSession(null)}
-          onTheme={(next) => {
-            setTheme(next);
-            void saveThemePreference(next).catch(() => undefined);
-          }}
-          palette={palette}
-          session={session}
-          theme={theme}
-        />
+        <AppLock isOn={hasAppLock} palette={palette}>
+          <SignedInApp
+            key={`${session.origin}-${session.workspace.id}-${session.operator.id}`}
+            hasAppLock={hasAppLock}
+            onAppLock={async (isOn) => {
+              if (await changeAppLock(isOn)) setAppLock(isOn);
+            }}
+            link={link}
+            onLinkOpened={() => setLink(null)}
+            onSignedOut={() => setSession(null)}
+            onTheme={(next) => {
+              setTheme(next);
+              void saveThemePreference(next).catch(() => undefined);
+            }}
+            palette={palette}
+            session={session}
+            theme={theme}
+          />
+        </AppLock>
       )}
-    </>
+    </ErrorBoundary>
   );
 }
 

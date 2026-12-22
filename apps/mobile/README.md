@@ -4,9 +4,7 @@ Download Dinghy Chat for [iPhone](https://apps.apple.com/app/id6836451908) or [A
 
 Operators sign in with a code sent by email. Operators with two-step verification then enter an authenticator or recovery code. Sign-in does not open a browser or WebView.
 
-The app opens the inbox, receives conversation alerts and keeps an unsent reply for each conversation on the phone. Sending moves the text into the local outbox until the server accepts it.
-
-Operators can insert a saved reply and edit it before sending. **Photo** opens the system picker and shows a preview before upload. **Private note** opens a separate composer for the team. Photos and private notes need a connection to send.
+The app follows the workspace's change stream, as the web app does, and reads its lists on a slower timer beside it. SQLite on the phone keeps the last inbox, the open chats, each conversation's draft and the outbox. Sending moves the text into the outbox until the server accepts it. Signing out clears all of it. Photos, files and private notes need a connection to send.
 
 ## Run a development build
 
@@ -30,4 +28,6 @@ For Android, set `GOOGLE_SERVICES_JSON` to the path of the Firebase Android conf
 2. Send a message from the widget. Tap its alert and check the visitor and message.
 3. Disconnect the network and send a reply. Quit and reopen the app.
 4. Reconnect with the app open. Check that the banner clears, the saved reply sends automatically, and the widget receives it once.
-5. Sign out. Send another visitor message and check that the signed-out phone receives no alert.
+5. On an iPhone, reply from the alert itself. Check that the app opens and the widget receives the reply once.
+6. Open a conversation and send a message to it from the widget. Check that no alert shows for it, and that its older alerts are gone.
+7. Sign out. Send another visitor message and check that the signed-out phone receives no alert.

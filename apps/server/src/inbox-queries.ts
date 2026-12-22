@@ -26,12 +26,7 @@ import {
   message,
   visitor,
 } from "./db/schema.ts";
-import {
-  type Database,
-  operatorWorkspaces,
-  type Transaction,
-  withWorkspace,
-} from "./db/tenant.ts";
+import { type Database, operatorWorkspaces, type Transaction, withWorkspace } from "./db/tenant.ts";
 import {
   containing,
   conversationHasTestVisitor,

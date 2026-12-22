@@ -1,5 +1,13 @@
 import * as Clipboard from "expo-clipboard";
-import { type ComponentRef, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  type ComponentRef,
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -16,7 +24,9 @@ import {
   View,
 } from "react-native";
 import type { EnrichedTextInputInstance } from "react-native-enriched-html";
+import { dayTime } from "../../operator/src/format.ts";
 import type { LinkPreview } from "../../operator/src/link-preview.ts";
+import { SNOOZE_CHOICES } from "../../operator/src/snooze.ts";
 import { plural, t } from "../../operator/src/text.ts";
 import type { PendingReply, ReplyDraft } from "../outbox";
 import { AnchoredMenu, type MenuItem } from "./anchored-menu";
@@ -25,25 +35,41 @@ import { Avatar, readableError, SheetCloseButton, visitorName } from "./common";
 import { ThreadComposer } from "./composer-tools";
 import { ConversationList, otherConversations } from "./contact-view";
 import { ControlEntrance } from "./control-entrance";
-import { EditComposer } from "./edit-composer";
+import { DraftCards } from "./draft-cards";
+import { EditComposer, TextEditor } from "./edit-composer";
 import { fonts } from "./fonts";
+import { doneFeedback } from "./haptics";
 import { Icon } from "./icon";
+import { LabelsSheet } from "./labels";
 import { MessageIcon } from "./message-icon";
 import { MessageMarkdown } from "./message-markdown";
-import { shownReceipts } from "./message-state";
+import { editAvailability, shownReceipts } from "./message-state";
 import { Sheet } from "./sheet";
 import type { Palette } from "./theme";
 import { FindBar, type Finding, NewestArrow, useNewestArrow, useThreadFind } from "./thread-find";
-import { type Rect, visitorContext } from "./thread-logic";
+import { ownershipOf, type Rect, visitorContext } from "./thread-logic";
 import { MessageQuote, ThreadMessage } from "./thread-message";
-import type { Conversation, Member, Message, Thread, Workspace } from "./types";
+import { ThreadLabels, ThreadNotice, TypingLine } from "./thread-notices";
+import type {
+  Conversation,
+  Label,
+  Member,
+  Message,
+  SuggestedReply,
+  Thread,
+  Workspace,
+} from "./types";
+import type { Typing } from "./use-changes";
 import { useReduceMotion } from "./use-reduce-motion";
+import { useStableCallback } from "./use-stable-callback";
+import { useSuggestedReplies } from "./use-suggested-replies";
 import { VisitorDetails } from "./visitor-sheet";
 
 /** How close to the newest message, in points, still follows a new message. */
 const NEWEST_SLACK = 80;
 /** How many times the find tries again to scroll to a row the list had not measured. */
 const SHOW_TRIES = 3;
+const NO_MESSAGES: Message[] = [];
 
 /** At the top of the log: the visitor's other conversations, which open in a sheet. */
 function OtherConversationsLink({
@@ -107,6 +133,105 @@ function OtherConversationsSheet({
   );
 }
 
+function HandoffRow({
+  detail,
+  face,
+  name,
+  onPress,
+  palette,
+  selected,
+}: {
+  detail: string;
+  face: ReactNode;
+  name: string;
+  onPress(): void;
+  palette: Palette;
+  selected: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={({ pressed }) => [
+        screenStyles.crewRow,
+        {
+          backgroundColor: selected ? palette.tint : palette.wash,
+          borderColor: selected ? palette.blue : palette.line,
+          opacity: pressed ? 0.72 : 1,
+        },
+      ]}
+    >
+      <View style={screenStyles.crewFace}>{face}</View>
+      <View style={screenStyles.crewCopy}>
+        <Text style={[screenStyles.crewName, { color: palette.ink, fontFamily: fonts.semibold }]}>
+          {name}
+        </Text>
+        <Text style={[screenStyles.crewMeta, { color: palette.sub, fontFamily: fonts.body }]}>
+          {detail}
+        </Text>
+      </View>
+      <View
+        style={[screenStyles.crewRadio, { borderColor: selected ? palette.blue : palette.sub }]}
+      >
+        {selected && (
+          <View style={[screenStyles.crewRadioDot, { backgroundColor: palette.blue }]} />
+        )}
+      </View>
+    </Pressable>
+  );
+}
+
+function SnoozeSheet({
+  bottomInset,
+  onClose,
+  onPick,
+  palette,
+  visible,
+}: {
+  bottomInset: number;
+  onClose(): void;
+  onPick(until: string | null): void;
+  palette: Palette;
+  visible: boolean;
+}) {
+  return (
+    <Sheet
+      bottomInset={bottomInset}
+      onClose={onClose}
+      palette={palette}
+      title={t("snooze")}
+      visible={visible}
+    >
+      <View style={screenStyles.choices}>
+        {SNOOZE_CHOICES.map(({ text, until }) => {
+          const end = until(new Date());
+          return (
+            <Pressable
+              accessibilityRole="button"
+              key={text}
+              onPress={() => onPick(end)}
+              style={({ pressed }) => [
+                screenStyles.choice,
+                { borderBottomColor: palette.line, opacity: pressed ? 0.6 : 1 },
+              ]}
+            >
+              <Text style={{ color: palette.ink, fontFamily: fonts.medium, fontSize: 16 }}>
+                {t(text)}
+              </Text>
+              {end !== null && (
+                <Text style={{ color: palette.sub, fontFamily: fonts.body, fontSize: 14 }}>
+                  {dayTime(end)}
+                </Text>
+              )}
+            </Pressable>
+          );
+        })}
+      </View>
+    </Sheet>
+  );
+}
+
 function HandoffSheet({
   bottomInset,
   busy,
@@ -128,8 +253,9 @@ function HandoffSheet({
   meId: string;
   onClose(): void;
   onConfirm(): void;
-  onSelect(operatorId: string): void;
+  onSelect(operatorId: string | null): void;
   palette: Palette;
+  /** Null for the whole team. */
   selectedId: string | null;
   subject?: string | null;
   visible: boolean;
@@ -161,83 +287,47 @@ function HandoffSheet({
         showsVerticalScrollIndicator={false}
         style={screenStyles.crewScroll}
       >
-        {members.length ? (
-          members.map((member) => {
-            const selected = member.id === selectedId;
-            return (
-              <Pressable
-                accessibilityRole="radio"
-                accessibilityState={{ selected }}
-                key={member.id}
-                onPress={() => onSelect(member.id)}
-                style={({ pressed }) => [
-                  screenStyles.crewRow,
-                  {
-                    backgroundColor: selected ? palette.tint : palette.wash,
-                    borderColor: selected ? palette.blue : palette.line,
-                    opacity: pressed ? 0.72 : 1,
-                  },
-                ]}
-              >
-                <Avatar
-                  name={member.name}
-                  picture={member.pictureUrl}
-                  size={40}
-                  palette={palette}
-                />
-                <View style={screenStyles.crewCopy}>
-                  <Text
-                    style={[
-                      screenStyles.crewName,
-                      { color: palette.ink, fontFamily: fonts.semibold },
-                    ]}
-                  >
-                    {member.id === meId ? t("mobileMemberYou", { name: member.name }) : member.name}
-                  </Text>
-                  <Text
-                    style={[screenStyles.crewMeta, { color: palette.sub, fontFamily: fonts.body }]}
-                  >
-                    {member.email}
-                  </Text>
-                </View>
-                <View
-                  style={[
-                    screenStyles.crewRadio,
-                    { borderColor: selected ? palette.blue : palette.sub },
-                  ]}
-                >
-                  {selected && (
-                    <View style={[screenStyles.crewRadioDot, { backgroundColor: palette.blue }]} />
-                  )}
-                </View>
-              </Pressable>
-            );
-          })
-        ) : (
-          <Text style={[screenStyles.noMembers, { color: palette.sub, fontFamily: fonts.body }]}>
-            {t("mobileNoWorkspaceMembers")}
-          </Text>
-        )}
+        <HandoffRow
+          detail={t("handlerTeamDetail")}
+          face={<Icon color={palette.sub} name="people" size={26} />}
+          name={t("handlerTeam")}
+          onPress={() => onSelect(null)}
+          palette={palette}
+          selected={selectedId === null}
+        />
+        {members.map((member) => (
+          <HandoffRow
+            detail={member.email}
+            face={
+              <Avatar name={member.name} picture={member.pictureUrl} size={40} palette={palette} />
+            }
+            key={member.id}
+            name={member.id === meId ? t("mobileMemberYou", { name: member.name }) : member.name}
+            onPress={() => onSelect(member.id)}
+            palette={palette}
+            selected={member.id === selectedId}
+          />
+        ))}
       </ScrollView>
       <View style={screenStyles.sheetAction}>
         <Pressable
           accessibilityRole="button"
-          disabled={!selectedId || busy}
+          disabled={busy}
           onPress={onConfirm}
           style={({ pressed }) => [
             screenStyles.handoffButton,
             {
               backgroundColor: palette.blue,
-              opacity: !selectedId || busy ? 0.45 : pressed ? 0.72 : 1,
+              opacity: busy ? 0.45 : pressed ? 0.72 : 1,
             },
           ]}
         >
           <Text style={[screenStyles.handoffButtonText, { fontFamily: fonts.semibold }]}>
             {busy
               ? t("mobileHandingOff")
-              : selectedMember
-                ? t("mobileConfirmHandoffTo", { name: selectedMember.name })
-                : t("mobileConfirmHandoff")}
+              : t("mobileConfirmHandoffTo", {
+                  name: selectedMember?.name ?? t("handoffToTeam"),
+                })}
           </Text>
         </Pressable>
       </View>
@@ -441,18 +531,23 @@ export function ThreadScreen({
   palette,
   meId,
   members,
+  labels,
   workspace,
+  viewers,
+  typing,
+  draftsVersion,
+  isLoaded,
   onBack,
+  onChange,
+  onDelete,
   onDiscard,
   onDraftChange,
-  onHandoff,
   onError,
+  onMessage,
   onReload,
   onSend,
   onRetry,
-  onAssign,
   onOpenConversation,
-  onStatus,
   onEditingChange,
   find,
 }: {
@@ -468,12 +563,24 @@ export function ThreadScreen({
   palette: Palette;
   meId: string;
   members: Member[];
+  labels: Label[];
   workspace: Workspace | null;
+  /** The other operators who have this conversation open. */
+  viewers: string[];
+  typing: Typing | null;
+  /** Goes up when a suggested reply here changed. */
+  draftsVersion: number;
+  /** False while the conversation only stands in for one that an alert or a link named. */
+  isLoaded: boolean;
   onBack(): void;
+  /** Changes the conversation on the server, then loads it again. It reports a failure itself. */
+  onChange(work: (conversationId: string) => Promise<unknown>): Promise<void>;
+  onDelete(): Promise<void>;
   onDiscard(reply: PendingReply): void;
   onDraftChange(draft: ReplyDraft): void;
-  onHandoff(operatorId: string): Promise<void>;
   onError(failure: unknown): void;
+  /** Shows a message that the server just answered with. */
+  onMessage(message: Message): void;
   onReload(): void;
   onSend(
     body: string,
@@ -481,9 +588,7 @@ export function ThreadScreen({
     preview: LinkPreview | null,
   ): string | undefined;
   onRetry(reply: PendingReply): Promise<void>;
-  onAssign(): Promise<void>;
   onOpenConversation(conversationId: string): void;
-  onStatus(): Promise<void>;
   onEditingChange(editing: boolean): void;
   keyboardVisible: boolean;
   /**
@@ -508,7 +613,8 @@ export function ThreadScreen({
     return () => back.remove();
   }, [keyboardVisible, onBack]);
   const [editing, setEditing] = useState<Message | null>(null);
-  const isEditing = editing !== null;
+  const [editingDraft, setEditingDraft] = useState<SuggestedReply | null>(null);
+  const isEditing = editing !== null || editingDraft !== null;
   useEffect(() => {
     if (!isEditing) return;
     onEditingChange(true);
@@ -517,11 +623,12 @@ export function ThreadScreen({
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [othersOpen, setOthersOpen] = useState(false);
   const [handoffOpen, setHandoffOpen] = useState(false);
-  const [handoffBusy, setHandoffBusy] = useState(false);
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [replyingTo, setReplyingTo] = useState<Message | null>(null);
+  const [snoozeOpen, setSnoozeOpen] = useState(false);
+  const [labelsOpen, setLabelsOpen] = useState(false);
   const [statusBusy, setStatusBusy] = useState(false);
-  const [assignBusy, setAssignBusy] = useState(false);
+  const [isBusy, setBusy] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<Rect | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [loadedContact, setContact] = useState<ContactDetail | null>(null);
@@ -544,13 +651,16 @@ export function ThreadScreen({
   const contact = loadedContact?.id === visitorId ? loadedContact : null;
   const owner = current.assigneeOperatorId;
   const assignee = members.find((member) => member.id === owner);
-  const messages = thread?.messages ?? [];
+  const messages = thread?.messages ?? NO_MESSAGES;
   // Newest first: the log is inverted, so it opens at the newest message without scrolling there.
-  const deliveredIds = new Set(messages.map((message) => message.clientId));
-  const rows: (Message | PendingReply)[] = [
-    ...messages,
-    ...pending.filter((reply) => !deliveredIds.has(reply.clientId)),
-  ].reverse();
+  const rows = useMemo(() => {
+    const deliveredIds = new Set(messages.map((message) => message.clientId));
+    const all: (Message | PendingReply)[] = [
+      ...messages,
+      ...pending.filter((reply) => !deliveredIds.has(reply.clientId)),
+    ];
+    return all.reverse();
+  }, [messages, pending]);
   const shouldFollowSend =
     followClientId !== undefined && rows.some((row) => row.clientId === followClientId);
   useLayoutEffect(() => {
@@ -583,16 +693,18 @@ export function ThreadScreen({
   };
   const found = useThreadFind(finding, messages, thread !== null && !loading, showMessage);
   const foundIds = useMemo(() => new Set(found.ids), [found.ids]);
+  const marks = useMemo(
+    () => ({
+      found: { words: found.words, style: { backgroundColor: palette.mark } },
+      shown: {
+        words: found.words,
+        style: { backgroundColor: palette.markNow, color: palette.markNowInk },
+      },
+    }),
+    [found.words, palette],
+  );
   const markOf = (id: string) =>
-    !foundIds.has(id)
-      ? null
-      : {
-          words: found.words,
-          style:
-            id === found.shown
-              ? { backgroundColor: palette.markNow, color: palette.markNowInk }
-              : { backgroundColor: palette.mark },
-        };
+    !foundIds.has(id) ? null : id === found.shown ? marks.shown : marks.found;
   const newestArrow = useNewestArrow(messages.at(-1)?.seq ?? null);
 
   const receiptByMessage = shownReceipts(messages, thread?.receipts ?? null);
@@ -646,18 +758,50 @@ export function ThreadScreen({
     setContactRequest((value) => value + 1);
     setDetailsOpen(true);
   };
-  const replyTo = (message: Message) => {
+  const suggested = useSuggestedReplies({
+    api,
+    conversationId: current.id,
+    version: draftsVersion,
+    isOffline,
+    onError,
+    onMessage(message) {
+      setFollowClientId(message.clientId);
+      onMessage(message);
+    },
+  });
+
+  // One function each for the life of the screen, so the memoized rows keep still.
+  const replyTo = useStableCallback((message: Message) => {
     setReplyingTo(message);
     requestAnimationFrame(() => input.current?.focus());
+  });
+  const editMessage = useStableCallback((message: Message) => {
+    input.current?.blur();
+    centerEdit.current = message.id;
+    setEditing(message);
+  });
+  const reload = useStableCallback(onReload);
+  const reportError = useStableCallback(onError);
+
+  /** Changes the conversation, one change at a time. The app shows a failure. */
+  const run = async (work: (conversationId: string) => Promise<unknown>) => {
+    if (isBusy) return false;
+    setBusy(true);
+    try {
+      await onChange(work);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      setBusy(false);
+    }
   };
   const changeStatus = async () => {
     if (statusBusy) return;
     setStatusBusy(true);
-    try {
-      await onStatus();
-    } finally {
-      setStatusBusy(false);
-    }
+    const status = isClosed ? "open" : "closed";
+    if (await run((id) => api.setStatus(id, status))) doneFeedback();
+    setStatusBusy(false);
   };
   const confirmStatus = () => {
     if (statusBusy) return;
@@ -674,19 +818,11 @@ export function ThreadScreen({
       ],
     );
   };
-  const assignToMe = async () => {
-    if (assignBusy) return;
-    setAssignBusy(true);
-    try {
-      await onAssign();
-    } finally {
-      setAssignBusy(false);
-    }
-  };
+  const assignToMe = () => void run((id) => api.assign(id, meId));
   // Taking a chat a teammate owns asks first. An unowned chat is yours at once.
   const confirmAssign = () => {
     if (!owner) {
-      void assignToMe();
+      assignToMe();
       return;
     }
     Alert.alert(
@@ -694,7 +830,7 @@ export function ThreadScreen({
       t("mobileTakeOverText", { name: assignee?.name ?? t("aTeammate") }),
       [
         { text: t("cancel"), style: "cancel" },
-        { text: t("keysAssignMe"), onPress: () => void assignToMe() },
+        { text: t("keysAssignMe"), onPress: assignToMe },
       ],
     );
   };
@@ -702,90 +838,106 @@ export function ThreadScreen({
     setSelectedMemberId(
       owner && members.some((member) => member.id === owner)
         ? owner
-        : (members.find((member) => member.id !== meId)?.id ?? members[0]?.id ?? null),
+        : (members.find((member) => member.id !== meId)?.id ?? null),
     );
     setHandoffOpen(true);
   };
   const handoff = async () => {
-    if (!selectedMemberId || handoffBusy) return;
-    setHandoffBusy(true);
-    try {
-      await onHandoff(selectedMemberId);
-      setHandoffOpen(false);
-    } catch {
-      // The parent shows the server error. Keep the selection open so the operator can retry.
-    } finally {
-      setHandoffBusy(false);
-    }
+    // A failure keeps the selection open, so the operator can retry.
+    if (await run((id) => api.assign(id, selectedMemberId))) setHandoffOpen(false);
   };
+  const snoozeFor = (until: string | null) => {
+    setSnoozeOpen(false);
+    void run((id) => api.setSnooze(id, { until }));
+  };
+  const endSnooze = () => void run((id) => api.setSnooze(id, null));
+  const giveBack = async () => {
+    if (await run((id) => api.giveBack(id))) Alert.alert(t("giveBackDone"));
+  };
+  const sendTranscript = async () => {
+    if (await run((id) => api.sendTranscript(id))) Alert.alert(t("transcriptSent"));
+  };
+  const confirmDelete = () =>
+    Alert.alert(t("deleteTitle"), t("deleteConfirm"), [
+      { text: t("cancel"), style: "cancel" },
+      { text: t("deleteYes"), style: "destructive", onPress: () => void onDelete() },
+    ]);
   const openMenu = () => {
     moreButton.current?.measureInWindow((x, y, width, height) => {
       setMenuAnchor({ x, y, width, height });
       setMenuOpen(true);
     });
   };
+  const icon = (name: Parameters<typeof Icon>[0]["name"]) => (color: string) => (
+    <Icon color={color} name={name} size={19} />
+  );
+  // Until it loads, the app does not know who has it, so it offers no change of that.
+  const ownership = ownershipOf(owner, meId, isLoaded);
+  const canChange = canWrite && isLoaded;
+  const isOpen = canChange && !isClosed;
+  // A person handles it and a bot took part, so the bot can have it back.
+  const canGiveBack = isOpen && current.bot != null && current.handler?.kind !== "bot";
   const menuItems: MenuItem[] = [
     {
       label: t("findLabel"),
-      icon: (color: string) => <Icon color={color} name="search" size={19} />,
-      run: () => {
-        setFinding((current) => current ?? { query: "", opening: {}, focus: true });
-      },
+      icon: icon("search"),
+      run: () => setFinding((now) => now ?? { query: "", opening: {}, focus: true }),
     },
-    ...(!isClosed && owner !== meId
-      ? [
-          {
-            label: t("keysAssignMe"),
-            icon: (color: string) => <Icon color={color} name="person" size={19} />,
-            run: confirmAssign,
-          },
-        ]
-      : []),
-    ...(!isClosed
-      ? [
-          {
-            label: t("mobileHandoff"),
-            icon: (color: string) => <Icon color={color} name="hand" size={19} />,
-            run: openHandoff,
-          },
-        ]
-      : []),
+  ];
+  if (isOpen) {
+    if (ownership !== "me") {
+      menuItems.push({ label: t("keysAssignMe"), icon: icon("person"), run: confirmAssign });
+    }
+    menuItems.push({ label: t("mobileHandoff"), icon: icon("hand"), run: openHandoff });
+    if (canGiveBack) {
+      menuItems.push({ label: t("giveBack"), icon: icon("bot"), run: () => void giveBack() });
+    }
+    menuItems.push(
+      current.snooze === null
+        ? { label: t("snooze"), icon: icon("clock"), run: () => setSnoozeOpen(true) }
+        : { label: t("unsnooze"), icon: icon("clock"), run: endSnooze },
+    );
+  }
+  if (canChange) {
+    menuItems.push({ label: t("labelsButton"), icon: icon("tag"), run: () => setLabelsOpen(true) });
+  }
+  menuItems.push(
     {
       label: t("mobileVisitorDetails"),
-      icon: (color: string) => <MessageIcon color={color} name="info" size={20} />,
+      icon: (color) => <MessageIcon color={color} name="info" size={20} />,
       run: openDetails,
     },
     {
       label: t("messageCopyLink"),
-      icon: (color: string) => <MessageIcon color={color} name="link" size={20} />,
+      icon: (color) => <MessageIcon color={color} name="link" size={20} />,
       run: () => {
         void Clipboard.setStringAsync(api.conversationLink(current.id))
           .then(() => AccessibilityInfo.announceForAccessibility(t("linkCopied")))
           .catch(() => {});
       },
     },
-    ...(isClosed
-      ? [
-          {
-            label: t("reopen"),
-            icon: (color: string) => <Icon color={color} name="reopen" size={19} />,
-            run: confirmStatus,
-          },
-        ]
-      : []),
-  ];
-  const ownership =
-    isClosed || owner === meId
-      ? null
-      : owner
-        ? {
-            text: assignee
-              ? t("mobileTeammateOwns", { name: assignee.name })
-              : t("mobileSomeoneOwns"),
-            action: t("mobileHandoff"),
-            run: openHandoff,
-          }
-        : { text: t("mobileNobodyOwns"), action: t("keysAssignMe"), run: confirmAssign };
+  );
+  if (canChange) {
+    menuItems.push({
+      label: t("emailTranscript"),
+      icon: icon("mail"),
+      disabled: current.visitor.email === null ? t("transcriptNoEmail") : undefined,
+      run: () => void sendTranscript(),
+    });
+  }
+  if (canChange && isClosed) {
+    menuItems.push({ label: t("reopen"), icon: icon("reopen"), run: confirmStatus });
+  }
+  if (canChange && mayDeleteAnyone) {
+    menuItems.push({
+      label: t("deleteConversation"),
+      icon: icon("trash"),
+      danger: true,
+      group: 1,
+      run: confirmDelete,
+    });
+  }
+  const shownLabels = labels.filter((label) => current.labelIds.includes(label.id));
 
   return (
     // Android draws edge to edge and no longer resizes the window for the keyboard, so both
@@ -913,44 +1065,49 @@ export function ThreadScreen({
             )}
           </Pressable>
         </View>
-        {ownership && (
-          <View
-            style={[
-              screenStyles.ownership,
-              { backgroundColor: palette.warm, borderTopColor: palette.line },
-            ]}
-          >
-            <Icon color={palette.amber} name="person" size={15} />
-            <Text
-              numberOfLines={1}
-              style={[
-                screenStyles.ownershipText,
-                { color: palette.amber, fontFamily: fonts.medium },
-              ]}
-            >
-              {ownership.text}
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ disabled: assignBusy }}
-              disabled={assignBusy}
-              hitSlop={{ top: 2, bottom: 2, left: 8, right: 8 }}
-              onPress={ownership.run}
-              style={({ pressed }) => [
-                screenStyles.ownershipAction,
-                { opacity: assignBusy ? 0.45 : pressed ? 0.6 : 1 },
-              ]}
-            >
-              <Text
-                style={[
-                  screenStyles.ownershipLink,
-                  { color: palette.blue, fontFamily: fonts.semibold },
-                ]}
-              >
-                {ownership.action}
-              </Text>
-            </Pressable>
-          </View>
+        <ThreadLabels labels={shownLabels} onPress={() => setLabelsOpen(true)} palette={palette} />
+        {isOpen && ownership === "nobody" && (
+          <ThreadNotice
+            action={{ label: t("keysAssignMe"), run: confirmAssign }}
+            icon="person"
+            isBusy={isBusy}
+            palette={palette}
+            text={t("mobileNobodyOwns")}
+          />
+        )}
+        {isOpen && ownership === "teammate" && (
+          <ThreadNotice
+            action={{ label: t("mobileHandoff"), run: openHandoff }}
+            icon="person"
+            isBusy={isBusy}
+            palette={palette}
+            text={
+              assignee ? t("mobileTeammateOwns", { name: assignee.name }) : t("mobileSomeoneOwns")
+            }
+          />
+        )}
+        {viewers.length > 0 && (
+          <ThreadNotice
+            icon="people"
+            palette={palette}
+            text={t(viewers.length === 1 ? "isReplying" : "areReplying", {
+              names: viewers.join(", "),
+            })}
+          />
+        )}
+        {isOpen && current.snooze !== null && (
+          <ThreadNotice
+            action={{ label: t("unsnooze"), run: endSnooze }}
+            icon="clock"
+            isBusy={isBusy}
+            isCalm
+            palette={palette}
+            text={
+              current.snooze.until === null
+                ? t("snoozed")
+                : t("snoozedUntil", { time: dayTime(current.snooze.until) })
+            }
+          />
         )}
       </View>
 
@@ -996,6 +1153,22 @@ export function ThreadScreen({
           contentContainerStyle={screenStyles.log}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
+          // And its header shows under the newest one.
+          ListHeaderComponent={
+            <>
+              {typing !== null && !isClosed && <TypingLine palette={palette} typing={typing} />}
+              <DraftCards
+                canSend={!isClosed && canWrite && !isOffline && !isEditing}
+                onEdit={(draft) => {
+                  input.current?.blur();
+                  setEditingDraft(draft);
+                }}
+                palette={palette}
+                replies={suggested}
+                visitorName={name}
+              />
+            </>
+          }
           // The log is inverted, so its footer shows above the oldest message.
           ListFooterComponent={
             thread === null && isOffline ? (
@@ -1075,26 +1248,27 @@ export function ThreadScreen({
                 )}
                 <ThreadMessage
                   api={api}
+                  availability={editAvailability(
+                    item,
+                    meId,
+                    thread?.receipts ?? null,
+                    !isEditing && canWrite,
+                  )}
                   bottomInset={bottomInset}
-                  canReply={!editing && !isClosed && canWrite}
-                  canWrite={!editing && canWrite}
+                  canReply={!isEditing && !isClosed && canWrite}
+                  canWrite={!isEditing && canWrite}
                   conversationId={current.id}
                   mayDeleteAnyone={mayDeleteAnyone}
                   meId={meId}
                   message={item}
                   meta={messageMeta(messages, index, meId)}
-                  onAttachmentError={onReload}
-                  onChanged={onReload}
-                  onEdit={(message) => {
-                    input.current?.blur();
-                    centerEdit.current = message.id;
-                    setEditing(message);
-                  }}
-                  onError={onError}
+                  onAttachmentError={reload}
+                  onChanged={reload}
+                  onEdit={editMessage}
+                  onError={reportError}
                   onReply={replyTo}
                   palette={palette}
                   receipt={receiptByMessage.get(item.id) ?? null}
-                  receipts={thread?.receipts ?? null}
                   visitorName={name}
                   marked={markOf(item.id)}
                 />
@@ -1121,15 +1295,42 @@ export function ThreadScreen({
             current={messages.find((message) => message.id === editing.id)}
             receipts={thread?.receipts ?? null}
             meId={meId}
+            members={members}
             canWrite={canWrite}
             palette={palette}
             onChanged={onReload}
             onClose={() => setEditing(null)}
             onError={onError}
+            onSaved={onMessage}
           />
         </ControlEntrance>
       )}
-      {isClosed && !editing && (
+      {editingDraft && (
+        <ControlEntrance reduceMotion={reduceMotion}>
+          <TextEditor
+            ref={cancelEdit}
+            action={t("draftSend")}
+            bodyOf={(draft) => draft.trim() || null}
+            bottomInset={keyboardVisible ? 6 : Math.max(bottomInset, 8)}
+            busyText={t("mobileReplySending")}
+            conflict={
+              suggested.drafts.some((draft) => draft.id === editingDraft.id)
+                ? ""
+                : t("mobileDraftGone")
+            }
+            icon="bot"
+            initial={editingDraft.body}
+            onClose={() => setEditingDraft(null)}
+            onSave={async (body) => {
+              if ((await suggested.send(editingDraft, body)) === "done") setEditingDraft(null);
+              return null;
+            }}
+            palette={palette}
+            title={t("draftEditing", { name: editingDraft.authorName })}
+          />
+        </ControlEntrance>
+      )}
+      {isClosed && !isEditing && (
         <Pressable
           accessibilityRole="button"
           onPress={confirmStatus}
@@ -1166,16 +1367,16 @@ export function ThreadScreen({
           isOffline={isOffline}
           inputRef={input}
           keyboardVisible={keyboardVisible}
+          meId={meId}
+          members={members}
           name={name}
+          onAdded={(message) => {
+            setFollowClientId(message.clientId);
+            onMessage(message);
+          }}
           onCancelReply={() => setReplyingTo(null)}
           onDraftChange={onDraftChange}
           onError={onError}
-          onNoteAdded={onReload}
-          onPhotoSent={(message) => {
-            setFollowClientId(message.clientId);
-            setReplyingTo(null);
-            onReload();
-          }}
           onSend={(body, replyToMessageId, preview) => {
             const clientId = onSend(body, replyToMessageId, preview);
             if (clientId !== undefined) setFollowClientId(clientId);
@@ -1225,12 +1426,12 @@ export function ThreadScreen({
       />
       <HandoffSheet
         bottomInset={bottomInset}
-        busy={handoffBusy}
+        busy={isBusy}
         conversationName={name}
         meId={meId}
         members={members}
         onClose={() => {
-          if (!handoffBusy) setHandoffOpen(false);
+          if (!isBusy) setHandoffOpen(false);
         }}
         onConfirm={() => void handoff()}
         onSelect={setSelectedMemberId}
@@ -1238,6 +1439,23 @@ export function ThreadScreen({
         selectedId={selectedMemberId}
         subject={current.subject ?? null}
         visible={handoffOpen}
+      />
+      <SnoozeSheet
+        bottomInset={bottomInset}
+        onClose={() => setSnoozeOpen(false)}
+        onPick={snoozeFor}
+        palette={palette}
+        visible={snoozeOpen}
+      />
+      <LabelsSheet
+        bottomInset={bottomInset}
+        isBusy={isBusy || !canWrite}
+        labels={labels}
+        onClose={() => setLabelsOpen(false)}
+        onToggle={(label, added) => void run((id) => api.setLabel(id, label.id, added))}
+        palette={palette}
+        selected={current.labelIds}
+        visible={labelsOpen}
       />
     </KeyboardAvoidingView>
   );
@@ -1270,6 +1488,15 @@ const screenStyles = StyleSheet.create({
     alignItems: "center",
     gap: 11,
   },
+  crewFace: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
+  choices: { paddingHorizontal: 20, paddingBottom: 12 },
+  choice: {
+    minHeight: 54,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
   crewCopy: { flex: 1, minWidth: 0 },
   crewName: { fontSize: 15, lineHeight: 19 },
   crewMeta: { fontSize: 12, lineHeight: 17, marginTop: 2 },
@@ -1282,7 +1509,6 @@ const screenStyles = StyleSheet.create({
     justifyContent: "center",
   },
   crewRadioDot: { width: 12, height: 12, borderRadius: 6 },
-  noMembers: { textAlign: "center", fontSize: 13, paddingVertical: 24 },
   sheetAction: { paddingHorizontal: 20, paddingTop: 2 },
   handoffButton: {
     minHeight: 46,
@@ -1363,18 +1589,6 @@ const screenStyles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  ownership: {
-    minHeight: 40,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingLeft: 16,
-    paddingRight: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  ownershipText: { flex: 1, fontSize: 13.5, lineHeight: 18 },
-  ownershipAction: { minHeight: 40, justifyContent: "center", paddingHorizontal: 8 },
-  ownershipLink: { fontSize: 13.5, lineHeight: 18 },
   reopen: {
     minHeight: 50,
     flexDirection: "row",

@@ -1,11 +1,11 @@
-import { type ComponentRef, useEffect, useRef, useState } from "react";
+import { type ComponentRef, memo, useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  FlatList,
   Keyboard,
   Platform,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -31,6 +31,7 @@ import { NativeSearchField, nativeSearchFieldAvailable } from "./native-tab-bar"
 import { usePinnedHeaderLayout } from "./pinned-header";
 import { SceneHeader } from "./scene-header";
 import { useTabBarInset } from "./tab-bar-inset";
+import { useRefreshOnReturn } from "./tab-pane";
 import { night, type Palette } from "./theme";
 import type { Rect } from "./thread-logic";
 
@@ -203,13 +204,13 @@ function ContactSearch({
   );
 }
 
-function ContactRow({
+const ContactRow = memo(function ContactRow({
   contact,
-  onPress,
+  onOpen,
   palette,
 }: {
   contact: Contact;
-  onPress(): void;
+  onOpen(id: string): void;
   palette: Palette;
 }) {
   const name = contactName(contact);
@@ -225,7 +226,10 @@ function ContactRow({
         .filter(Boolean)
         .join(", ")}
       accessibilityHint={t("mobileOpenVisitorDetails", { name })}
-      onPress={onPress}
+      onPress={() => {
+        Keyboard.dismiss();
+        onOpen(contact.id);
+      }}
       style={({ pressed }) => [
         s.contactRow,
         { backgroundColor: pressed ? palette.wash : palette.paper },
@@ -258,7 +262,10 @@ function ContactRow({
       <View style={[s.rowDivider, { backgroundColor: palette.line }]} />
     </Pressable>
   );
-}
+});
+
+const NO_CONTACTS: Contact[] = [];
+const contactKey = (contact: Contact) => contact.id;
 
 function ContactsList({
   api,
@@ -325,6 +332,8 @@ function ContactsList({
     };
   }, [api, hasChatted, query, reload, revision, sort]);
 
+  useRefreshOnReturn(() => setReload((value) => value + 1));
+
   async function loadMore() {
     if (page?.next === null || page === null || moreBusy) return;
     setMoreBusy(true);
@@ -343,6 +352,12 @@ function ContactsList({
     }
   }
 
+  const renderContact = useCallback(
+    ({ item }: { item: Contact }) => (
+      <ContactRow contact={item} onOpen={onOpen} palette={palette} />
+    ),
+    [onOpen, palette],
+  );
   const empty = page !== null && page.contacts.length === 0;
   const subtitle =
     page === null || (empty && !query) ? t("contactsContext") : countLine(page, hasChatted, query);
@@ -363,11 +378,71 @@ function ContactsList({
         <FilterChips hasChatted={hasChatted} onChange={setHasChatted} palette={palette} />
         <SortButton onChange={setSort} palette={palette} sort={sort} />
       </View>
-      <ScrollView
+      <FlatList
         alwaysBounceVertical
         automaticallyAdjustKeyboardInsets
+        contentContainerStyle={[s.listContent, { paddingBottom: 16 + dockInset }]}
+        data={error ? NO_CONTACTS : (page?.contacts ?? NO_CONTACTS)}
         keyboardDismissMode="on-drag"
         keyboardShouldPersistTaps="handled"
+        keyExtractor={contactKey}
+        ListEmptyComponent={
+          loading && page === null ? (
+            <ActivityIndicator
+              accessibilityLabel={t("loading")}
+              color={palette.blue}
+              style={s.loader}
+            />
+          ) : error ? (
+            <ScreenError
+              error={error}
+              onRetry={() => setReload((value) => value + 1)}
+              palette={palette}
+            />
+          ) : (
+            <View style={s.centerState}>
+              <Text style={[s.stateTitle, { color: palette.ink }]}>
+                {t(query ? "contactsNone" : "contactsEmpty")}
+              </Text>
+              {!query && (
+                <Text style={[s.stateCopy, { color: palette.sub }]}>{t("contactsEmptyHint")}</Text>
+              )}
+            </View>
+          )
+        }
+        ListFooterComponent={
+          page === null || error ? undefined : (
+            <>
+              {page.next !== null && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ busy: moreBusy, disabled: moreBusy }}
+                  disabled={moreBusy}
+                  onPress={() => void loadMore()}
+                  style={s.moreButton}
+                >
+                  {moreBusy ? (
+                    <ActivityIndicator color={palette.blue} />
+                  ) : (
+                    <Text style={[s.moreText, { color: palette.blue }]}>{t("loadMore")}</Text>
+                  )}
+                </Pressable>
+              )}
+              {moreError && (
+                <View accessibilityRole="alert" style={s.moreError}>
+                  <Text style={[s.stateCopy, { color: palette.amber }]}>{moreError}</Text>
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => void loadMore()}
+                    style={s.textButton}
+                  >
+                    <Text style={[s.moreText, { color: palette.blue }]}>{t("mobileRetry")}</Text>
+                  </Pressable>
+                </View>
+              )}
+            </>
+          )
+        }
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -378,74 +453,10 @@ function ContactsList({
             tintColor={palette.blue}
           />
         }
+        renderItem={renderContact}
         scrollIndicatorInsets={{ bottom: dockInset }}
         style={s.list}
-        contentContainerStyle={[s.listContent, { paddingBottom: 16 + dockInset }]}
-      >
-        {loading && page === null ? (
-          <ActivityIndicator
-            accessibilityLabel={t("loading")}
-            color={palette.blue}
-            style={s.loader}
-          />
-        ) : error ? (
-          <ScreenError
-            error={error}
-            onRetry={() => setReload((value) => value + 1)}
-            palette={palette}
-          />
-        ) : empty ? (
-          <View style={s.centerState}>
-            <Text style={[s.stateTitle, { color: palette.ink }]}>
-              {t(query ? "contactsNone" : "contactsEmpty")}
-            </Text>
-            {!query && (
-              <Text style={[s.stateCopy, { color: palette.sub }]}>{t("contactsEmptyHint")}</Text>
-            )}
-          </View>
-        ) : (
-          <View>
-            {page?.contacts.map((contact) => (
-              <ContactRow
-                contact={contact}
-                key={contact.id}
-                onPress={() => {
-                  Keyboard.dismiss();
-                  onOpen(contact.id);
-                }}
-                palette={palette}
-              />
-            ))}
-            {page?.next !== null && (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ busy: moreBusy, disabled: moreBusy }}
-                disabled={moreBusy}
-                onPress={() => void loadMore()}
-                style={s.moreButton}
-              >
-                {moreBusy ? (
-                  <ActivityIndicator color={palette.blue} />
-                ) : (
-                  <Text style={[s.moreText, { color: palette.blue }]}>{t("loadMore")}</Text>
-                )}
-              </Pressable>
-            )}
-            {moreError && (
-              <View accessibilityRole="alert" style={s.moreError}>
-                <Text style={[s.stateCopy, { color: palette.amber }]}>{moreError}</Text>
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => void loadMore()}
-                  style={s.textButton}
-                >
-                  <Text style={[s.moreText, { color: palette.blue }]}>{t("mobileRetry")}</Text>
-                </Pressable>
-              </View>
-            )}
-          </View>
-        )}
-      </ScrollView>
+      />
     </View>
   );
 }

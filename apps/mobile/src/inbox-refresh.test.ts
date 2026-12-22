@@ -5,28 +5,37 @@ import { useInboxRefresh } from "./use-inbox.ts";
 const hooks = vi.hoisted(() => ({
   refs: [] as { current: unknown }[],
   index: 0,
-  cleanup: undefined as (() => void) | undefined,
+  effects: 0,
+  cleanups: [] as ((() => void) | undefined)[],
 }));
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
 vi.mock("react", () => ({
   useRef: (current: unknown) => (hooks.refs[hooks.index++] ??= { current }),
   useEffect: (effect: () => (() => void) | undefined) => {
-    hooks.cleanup?.();
-    hooks.cleanup = effect();
+    const at = hooks.effects++;
+    hooks.cleanups[at]?.();
+    hooks.cleanups[at] = effect();
   },
 }));
 
 afterEach(() => {
-  hooks.cleanup?.();
-  hooks.cleanup = undefined;
+  for (const cleanup of hooks.cleanups) cleanup?.();
+  hooks.cleanups = [];
   hooks.refs = [];
   vi.useRealTimers();
 });
 
-function show(visible: boolean, refresh: (loading: boolean) => Promise<void>, loaded: boolean) {
+function show(
+  visible: boolean,
+  refresh: (loading: boolean) => Promise<void>,
+  loaded: boolean,
+  isLive = false,
+  snoozeEndsInMs: number | null = null,
+) {
   hooks.index = 0;
+  hooks.effects = 0;
   // biome-ignore lint/correctness/useHookAtTopLevel: the test runs the effect with the refs above.
-  useInboxRefresh(visible, refresh, loaded);
+  useInboxRefresh(visible, refresh, loaded, isLive, snoozeEndsInMs);
 }
 
 test("reconnecting after a filter change immediately loads the missing inbox", () => {
@@ -54,4 +63,16 @@ test("visible filter changes avoid duplicate requests and returning refreshes ca
   expect(mine).toHaveBeenCalledExactlyOnceWith(false);
   vi.advanceTimersByTime(30_000);
   expect(mine).toHaveBeenCalledTimes(2);
+});
+
+test("with the live feed, the timer slows down, and a snooze that ends still refreshes on time", () => {
+  vi.useFakeTimers();
+  const refresh = vi.fn(async () => {});
+  show(true, refresh, true, true, 45_000);
+  vi.advanceTimersByTime(44_000);
+  expect(refresh).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1_000);
+  expect(refresh).toHaveBeenCalledExactlyOnceWith(false);
+  vi.advanceTimersByTime(75_000);
+  expect(refresh).toHaveBeenCalledTimes(2);
 });

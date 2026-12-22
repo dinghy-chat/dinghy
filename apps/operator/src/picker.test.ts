@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { Member, SavedReply } from "./api.ts";
-import { chosenIndex, composerPicks, matchesReply, mentionsIn } from "./picker.tsx";
+import { mentionsIn } from "./mentions.ts";
+import { chosenIndex, composerPicks, matchesReply } from "./picker.tsx";
 
 const member = (id: string, name: string): Member => ({
   id,

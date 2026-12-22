@@ -182,6 +182,11 @@ Open **Settings > Notifications**. The first four settings control your own aler
 - **Email** is set per workspace, so turn it on in each workspace where you want emails. It needs a mail server on your Dinghy install. A burst of messages in one conversation sends one email. A note that mentions you sends its own email each time.
 - **Sound** is set per browser. Select **Preview** to hear the chime without changing the setting. It plays a short chime when a visitor writes in a conversation you don't have open, or while the app's window is in the background. It is on unless you turn it off. The browser plays it only after your first click or key press in the app. A tab you are not on holds no live connection, so it stays silent: turn on notifications for that.
 
+Two more settings choose what alerts you by browser, phone, Telegram and email. They are per workspace, and only yours. A teammate's mention always alerts you.
+
+- **Conversations that alert you** is **All conversations** unless you change it. **Mine and unassigned** leaves out the ones assigned to a teammate. **Only my mentions** leaves out every visitor message.
+- **Pause alerts while I'm away** stops visitor messages from alerting you while your status is **Away**. It is off unless you turn it on.
+
 ### Visitor emails
 
 If your server sends email, owners and admins can choose when to email visitors about unread replies. In **Settings > Notifications > Visitor emails**, select **After 1 minute**, **After 5 minutes** (the default), **After 15 minutes**, **After 30 minutes** or **Never**. The choice applies to the whole workspace.
@@ -214,6 +219,21 @@ Dinghy Cloud handles push notifications for both apps. If you host Dinghy yourse
 
 - **iPhone**. Use Apple Push Notification service (APNs) credentials for your app's bundle ID.
 - **Android**. Use the same Firebase project for the app and the server.
+
+### Answer from your phone
+
+Dinghy Chat shows new messages, what a visitor is typing and your teammates' changes as they happen. The app keeps your last inbox and the chats you opened, so you can read them without a connection. A reply you send without one waits and goes out when you are back.
+
+- **Alerts.** Alerts from one conversation stay together, and reading the conversation removes them. On an iPhone, press and hold an alert to reply from it. On Android, **Reply** shows only on an alert that arrives while the app is open. The app opens to send your reply. The app's icon shows how many conversations wait for a reply.
+- **Suggested replies.** A conversation marked **Draft ready** shows the suggestion above the message box, to edit, send or discard. **Ask** sends it back with what to change.
+- **Photos and files.** Tap **+** beside the message box, then **Photo**, **Camera** or **File**. Choose up to 10 at once. Open an image to zoom with two fingers or a double tap.
+- **Notes.** Type **@** in a note to mention a teammate.
+- **The menu of a conversation** has snooze, labels, handoff to a teammate or the team, the transcript and, for owners and admins, delete.
+- **Several conversations at once.** Press and hold a conversation in the inbox, then tap others. The bar at the bottom closes, assigns, labels, deletes or marks them read. **Closed** at the top lists closed conversations.
+- **Contacts.** Open a contact and choose **Send a message** in the menu to write to someone outside a chat.
+- **App lock.** Turn it on in **Settings > Privacy** to ask for Face ID, your fingerprint or the phone's passcode when you open the app, and after a minute away.
+
+Signing out removes the inbox, the chats, the drafts and the unsent replies from the phone.
 
 ### iPhone web app
 

@@ -3,6 +3,7 @@ import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 
 import { REPLY_EMAIL_DELAYS_MINUTES } from "../../../packages/widget/src/shared.ts";
 import {
   type AlertChange,
+  type AlertScope,
   cancelTelegramPairing,
   connectTelegram,
   deleteDevice,
@@ -46,6 +47,8 @@ const CHANNELS = {
     setup: "telegramSetup",
     guide: "self-hosting#telegram-alerts",
   },
+  scope: { title: "alertScope", scope: "scopeWorkspace", help: "alertScopeHelp" },
+  away: { title: "alertPauseAway", scope: "scopeWorkspace", help: "alertPauseAwayHelp" },
   visitor: {
     title: "visitorEmails",
     scope: "visitorEmailScope",
@@ -75,11 +78,27 @@ const CHANNELS = {
 
 type Channel = keyof typeof CHANNELS;
 
+const SCOPE_CHOICES: { value: AlertScope; label: string }[] = [
+  { value: "all", label: t("alertScopeAll") },
+  { value: "mine", label: t("alertScopeMine") },
+  { value: "mentions", label: t("alertScopeMentions") },
+];
+
+/** The channels that show one of the app's icons. The others have a drawing of their own. */
+const CHANNEL_ICONS: Partial<Record<Channel, Parameters<typeof Icon>[0]["name"]>> = {
+  browser: "monitor",
+  email: "envelope",
+  visitor: "envelope",
+  scope: "inbox",
+  away: "moon",
+};
+
 function ChannelIcon({ channel }: { channel: Channel }) {
+  const icon = CHANNEL_ICONS[channel];
   return (
     <span className={`notification-icon ${channel}`}>
-      {channel === "browser" || channel === "email" || channel === "visitor" ? (
-        <Icon name={channel === "browser" ? "monitor" : "envelope"} size={23} />
+      {icon !== undefined ? (
+        <Icon name={icon} size={23} />
       ) : (
         <svg
           width="23"
@@ -134,7 +153,7 @@ function SetupRow({
   channel,
   browserIssue,
 }: {
-  channel: Exclude<Channel, "sound" | "visitor">;
+  channel: "browser" | "telegram" | "email";
   browserIssue?: "pushDenied" | "pushUnsupported";
 }) {
   const [open, setOpen] = useState(false);
@@ -570,6 +589,14 @@ function TelegramRow({ status }: { status: Loaded<TelegramStatus> }) {
   );
 }
 
+type SavedChannel = "email" | "scope" | "away" | "visitor";
+
+function channelOf(change: AlertChange): SavedChannel {
+  if ("email" in change) return "email";
+  if ("scope" in change) return "scope";
+  return "pauseAway" in change ? "away" : "visitor";
+}
+
 export function NotificationsPage({
   api,
   canManageWorkspace,
@@ -578,9 +605,7 @@ export function NotificationsPage({
   canManageWorkspace: boolean;
 }) {
   const alerts = useLoad(() => api.alerts(), [api]);
-  const [failure, setFailure] = useState<{ channel: "email" | "visitor"; text: TextId } | null>(
-    null,
-  );
+  const [failure, setFailure] = useState<{ channel: SavedChannel; text: TextId } | null>(null);
   const [sound, setSound] = useState(soundOn);
   const { isBusy, run } = useOneAtATime();
 
@@ -591,7 +616,7 @@ export function NotificationsPage({
         alerts.setData(await api.setAlerts(change));
       } catch (error) {
         setFailure({
-          channel: "email" in change ? "email" : "visitor",
+          channel: channelOf(change),
           text: failureText(error, {}, "actionFailed"),
         });
       }
@@ -671,6 +696,32 @@ export function NotificationsPage({
             ) : (
               <SetupRow channel="email" />
             )}
+          </div>
+          <div className="notification-channels">
+            <ChannelRow
+              channel="scope"
+              failure={failure?.channel === "scope" ? failure.text : null}
+            >
+              <Select
+                label={t("alertScope")}
+                side="end"
+                disabled={isBusy}
+                value={settings.scope}
+                choices={SCOPE_CHOICES}
+                onChange={(scope) => void save({ scope })}
+              />
+            </ChannelRow>
+            <ChannelRow channel="away" failure={failure?.channel === "away" ? failure.text : null}>
+              <label className="check">
+                <input
+                  aria-label={t("alertPauseAway")}
+                  type="checkbox"
+                  disabled={isBusy}
+                  checked={settings.pauseAway}
+                  onChange={(event) => void save({ pauseAway: event.target.checked })}
+                />
+              </label>
+            </ChannelRow>
           </div>
           {canManageWorkspace && settings.emailAvailable && (
             <div className="notification-channels">

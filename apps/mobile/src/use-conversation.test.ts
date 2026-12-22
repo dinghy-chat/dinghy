@@ -1,0 +1,130 @@
+import { beforeEach, expect, test, vi } from "vitest";
+import type { DinghyApi } from "./api";
+import type { Conversation, Message, Thread } from "./types";
+import { useConversation } from "./use-conversation.ts";
+
+// The hook runs once, and the test reads what it stores: every value a setter got, in order.
+const hooks = vi.hoisted(() => ({ stored: [] as unknown[] }));
+vi.mock("react", () => ({
+  useState: (initial: unknown) => [initial, (value: unknown) => hooks.stored.push(value)],
+  useRef: (current: unknown) => ({ current }),
+  useMemo: (make: () => unknown) => make(),
+  useCallback: (callback: unknown) => callback,
+  useEffect: () => undefined,
+}));
+vi.mock("react-native", () => ({
+  Alert: { alert: vi.fn() },
+  Keyboard: { dismiss: vi.fn() },
+  Platform: { OS: "ios" },
+}));
+vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
+vi.mock("./notifications", () => ({ dismissAlerts: vi.fn(async () => undefined) }));
+vi.mock("../outbox", () => ({
+  createOutbox: () => ({
+    getDraft: () => ({ body: "", removedLinks: [] }),
+    list: () => [],
+  }),
+}));
+
+const conversation = { id: "chat" } as Conversation;
+const messages = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    id: `message-${index}`,
+    seq: String(index),
+    conversationId: "chat",
+  })) as Message[];
+const threadOf = (list: Message[], hasMore: boolean) =>
+  ({ conversation, messages: list, hasMore, visitorOnline: null }) as Thread;
+
+const saved = vi.fn();
+const markRead = vi.fn();
+
+function open(api: Partial<DinghyApi>) {
+  // biome-ignore lint/correctness/useHookAtTopLevel: the mocked hooks above run anywhere.
+  return useConversation({
+    session: {
+      origin: "https://chat.example.com",
+      session: "",
+      operator: { id: "me", name: "Me" },
+      workspace: { id: "workspace", name: "Support" },
+    },
+    api: api as DinghyApi,
+    cache: { thread: () => null, saveThread: saved, dropThread: vi.fn() } as never,
+    scopeKey: "scope",
+    scopeRef: { current: "scope" },
+    findConversation: () => conversation,
+    markRead,
+    refreshInbox: async () => undefined,
+    handleFailure: async (failure) => {
+      throw failure;
+    },
+    setError: vi.fn(),
+    isForeground: true,
+    isOffline: false,
+    isLive: true,
+    setOffline: vi.fn(),
+  });
+}
+
+const shownThreads = () =>
+  hooks.stored
+    .filter(
+      (value): value is Thread =>
+        typeof value === "object" && value !== null && "messages" in value,
+    )
+    .map((thread) => thread.messages.length);
+
+beforeEach(() => {
+  hooks.stored = [];
+  vi.clearAllMocks();
+});
+
+test("a long conversation shows its newest messages before the rest has loaded", async () => {
+  const all = messages(500);
+  const whole = Promise.withResolvers<Thread>();
+  const hook = open({
+    newestMessages: async () => threadOf(all.slice(-50), true),
+    thread: () => whole.promise,
+    markRead: vi.fn(async () => undefined) as never,
+  });
+  hook.openConversation(conversation);
+  await vi.waitFor(() => expect(shownThreads()).toEqual([50]));
+
+  whole.resolve(threadOf(all, false));
+  await vi.waitFor(() => expect(shownThreads()).toEqual([50, 500]));
+  // The phone keeps the end of it, which a later offline start can show.
+  const [, kept] = saved.mock.calls[0] as [string, Thread];
+  expect(kept.messages).toHaveLength(200);
+  expect(kept.messages.at(-1)?.id).toBe("message-499");
+  expect(kept.hasMore).toBe(true);
+});
+
+test("a refresh with nothing new marks nothing read again", async () => {
+  const read = vi.fn(async () => undefined);
+  const answer = threadOf(messages(3), false);
+  const hook = open({
+    newestMessages: async () => answer,
+    thread: async () => answer,
+    markRead: read as never,
+  });
+  hook.openConversation(conversation);
+  await vi.waitFor(() => expect(markRead).toHaveBeenCalledOnce());
+  await hook.loadThread("chat", false);
+  await hook.loadThread("chat", false);
+  expect(read).toHaveBeenCalledExactlyOnceWith("chat", "2");
+});
+
+test("a read mark that failed goes out again with the next refresh", async () => {
+  const read = vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValue(undefined);
+  const answer = threadOf(messages(3), false);
+  const hook = open({
+    newestMessages: async () => answer,
+    thread: async () => answer,
+    markRead: read as never,
+  });
+  hook.openConversation(conversation);
+  await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+  await hook.loadThread("chat", false);
+  await vi.waitFor(() => expect(markRead).toHaveBeenCalledOnce());
+  expect(read).toHaveBeenCalledTimes(2);
+});

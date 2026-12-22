@@ -1,12 +1,33 @@
 import { randomUUID } from "expo-crypto";
 import { openDatabaseSync, type SQLiteDatabase } from "expo-sqlite";
-import { openReplyQueue, type ReplyScope } from "./reply-queue";
+import { forgetOperator, openLocalCache } from "./local-cache";
+import { openReplyQueue, type ReplyScope, tuneDatabase } from "./reply-queue";
 
+export type { LocalCache } from "./local-cache";
 export type { PendingReply, ReplyDraft, ReplyScope } from "./reply-queue";
 
-let database: SQLiteDatabase | undefined;
+let opened: SQLiteDatabase | undefined;
 
-export function createOutbox(scope: ReplyScope) {
-  database ??= openDatabaseSync("operator-outbox.db");
-  return openReplyQueue(database, scope, randomUUID);
+function database() {
+  if (opened === undefined) {
+    opened = openDatabaseSync("operator-outbox.db");
+    tuneDatabase(opened);
+  }
+  return opened;
+}
+
+export const createOutbox = (scope: ReplyScope) => openReplyQueue(database(), scope, randomUUID);
+
+export const createCache = (scope: ReplyScope) => openLocalCache(database(), scope);
+
+/** Clears an operator's rows. A storage failure must not keep them from signing out. */
+export function clearOperator(
+  operator: Pick<ReplyScope, "origin" | "operatorId">,
+  options: { keepsReplies: boolean },
+) {
+  try {
+    forgetOperator(database(), operator, options);
+  } catch {
+    // The rows stay under this operator's key, and no other operator reads them.
+  }
 }

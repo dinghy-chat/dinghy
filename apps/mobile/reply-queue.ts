@@ -38,11 +38,24 @@ export interface ReplyDraft {
 
 const NO_DRAFT: ReplyDraft = { body: "", removedLinks: [] };
 
-interface QueueDatabase {
+export interface QueueDatabase {
   execSync(sql: string): void;
   runSync(sql: string, ...values: (string | null)[]): unknown;
   getAllSync<T>(sql: string, ...values: (string | null)[]): T[];
 }
+
+/**
+ * A write waits for the disk only where losing it would lose a reply. Without this, each letter of
+ * a draft waited, 3 ms on a fast disk.
+ */
+export function tuneDatabase(db: QueueDatabase) {
+  db.execSync("PRAGMA journal_mode = WAL");
+  db.execSync("PRAGMA synchronous = NORMAL");
+}
+
+/** Identifies the rows of one operator in one workspace, on one server. */
+export const accountKey = (scope: ReplyScope) =>
+  JSON.stringify([scope.origin, scope.workspaceId, scope.operatorId]);
 
 const activeSends = new Map<string, Promise<void>>();
 
@@ -94,7 +107,7 @@ export function openReplyQueue(db: QueueDatabase, scope: ReplyScope, newId: () =
   if (!draftColumns.some((column) => column.name === "removedLinks")) {
     db.execSync("ALTER TABLE public_reply_draft ADD COLUMN removedLinks TEXT");
   }
-  const account = JSON.stringify([scope.origin, scope.workspaceId, scope.operatorId]);
+  const account = accountKey(scope);
   const select =
     "SELECT conversationId, clientId, body, replyToMessageId, linkPreview, deliveryIssue FROM pending_reply WHERE account = ?";
   return {
@@ -147,6 +160,8 @@ export function openReplyQueue(db: QueueDatabase, scope: ReplyScope, newId: () =
       linkPreview: LinkPreview | null = null,
     ) {
       const clientId = newId();
+      // The app shows the reply as kept from here on, so it must survive a power loss.
+      db.execSync("PRAGMA synchronous = FULL");
       runTransaction(db, () => {
         db.runSync(
           `INSERT INTO pending_reply
@@ -165,6 +180,7 @@ export function openReplyQueue(db: QueueDatabase, scope: ReplyScope, newId: () =
           conversationId,
         );
       });
+      db.execSync("PRAGMA synchronous = NORMAL");
       return { conversationId, clientId, body, replyToMessageId, linkPreview, deliveryIssue: null };
     },
     setDeliveryIssue(reply: PendingReply, issue: DeliveryIssue | null) {

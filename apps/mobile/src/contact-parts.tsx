@@ -1,9 +1,8 @@
 import * as Clipboard from "expo-clipboard";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import {
   AccessibilityInfo,
   Alert,
-  BackHandler,
   Linking,
   Platform,
   Pressable,
@@ -26,6 +25,7 @@ import {
 } from "./contact-logic";
 import { fonts } from "./fonts";
 import { Icon } from "./icon";
+import { useHardwareBack } from "./tab-pane";
 import type { Palette } from "./theme";
 
 // The parts of a contact's page that show pages and details: one line each, then everything on
@@ -78,19 +78,6 @@ export function CopiedToast({ palette, visible }: { palette: Palette; visible: b
       </View>
     </View>
   );
-}
-
-/** Android's back button steps back inside the tab before it leaves the app. */
-export function useHardwareBack(onBack: () => void) {
-  const latest = useRef(onBack);
-  latest.current = onBack;
-  useEffect(() => {
-    const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
-      latest.current();
-      return true;
-    });
-    return () => subscription.remove();
-  }, []);
 }
 
 /** The bar on top of a contact and of its full lists: back, the title and an optional action. */

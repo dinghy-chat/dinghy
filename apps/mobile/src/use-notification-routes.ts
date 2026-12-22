@@ -2,10 +2,11 @@ import { type RefObject, useCallback, useEffect, useRef } from "react";
 import type { DinghyApi } from "./api";
 import { saveSession } from "./auth";
 import {
-  coldStartRoute,
+  type AlertReply,
   conversationFromRoute,
-  listenForNotificationRoutes,
+  listenForAlerts,
   listenForReceivedNotifications,
+  openColdStartAlert,
   routeFromLink,
 } from "./notifications";
 import type { NotificationRoute, Session } from "./types";
@@ -19,6 +20,7 @@ export function useNotificationRoutes({
   onLinkOpened,
   openById,
   onReceived,
+  onReply,
   showWorkspace,
   handleFailure,
 }: {
@@ -30,6 +32,8 @@ export function useNotificationRoutes({
   onLinkOpened(): void;
   openById(id: string): void;
   onReceived(conversationId: string): void;
+  /** Queues what the operator typed in an alert, whichever workspace it is for. */
+  onReply(reply: AlertReply): void;
   showWorkspace(next: Session): void;
   handleFailure(failure: unknown): Promise<void>;
 }) {
@@ -79,14 +83,19 @@ export function useNotificationRoutes({
   }, [openRoute, session.workspace.id]);
 
   useEffect(() => {
+    const handlers = {
+      onRoute: (route: NotificationRoute) => void openRoute(route),
+      onReply(reply: AlertReply) {
+        onReply(reply);
+        void openRoute(reply);
+      },
+    };
     if (!consumedColdStart.current) {
       consumedColdStart.current = true;
-      void coldStartRoute().then((route) => {
-        if (route) void openRoute(route);
-      });
+      void openColdStartAlert(handlers);
     }
-    return listenForNotificationRoutes((route) => void openRoute(route));
-  }, [openRoute]);
+    return listenForAlerts(handlers);
+  }, [onReply, openRoute]);
 
   useEffect(() => {
     return listenForReceivedNotifications((route) => {

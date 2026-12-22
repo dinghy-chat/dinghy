@@ -23,6 +23,7 @@ import { readableError } from "./common";
 import { fonts } from "./fonts";
 import { Icon } from "./icon";
 import { inboxStyles as screen } from "./inbox-styles";
+import { LabelPill, labelTone, sortedLabels } from "./labels";
 import { Sheet } from "./sheet";
 import { night, type Palette } from "./theme";
 import type { Label, LabelColor, Session } from "./types";
@@ -37,33 +38,6 @@ const labelColors: LabelColor[] = [
   "blue",
   "purple",
 ];
-
-type Tone = { soft: string; ink: string };
-
-// The web's label pills (`[data-color]` in apps/operator/public/app.css), so a label looks the same
-// on both.
-const labelTones: Record<"day" | "night", Record<LabelColor, Tone>> = {
-  day: {
-    gray: { soft: "#eceae4", ink: "#4a5565" },
-    red: { soft: "#fde3e1", ink: "#a8261d" },
-    orange: { soft: "#fde8d6", ink: "#9a4a0b" },
-    yellow: { soft: "#faf0c8", ink: "#7a5b00" },
-    green: { soft: "#dcf1e4", ink: "#17703f" },
-    teal: { soft: "#d8f0ef", ink: "#0f6a68" },
-    blue: { soft: "#e0eaff", ink: "#1d55c4" },
-    purple: { soft: "#ece4fb", ink: "#6237b3" },
-  },
-  night: {
-    gray: { soft: "#26323f", ink: "#c3ccd6" },
-    red: { soft: "#4a2226", ink: "#ff9d95" },
-    orange: { soft: "#4a2f1b", ink: "#ffb77a" },
-    yellow: { soft: "#43391a", ink: "#ffd96b" },
-    green: { soft: "#1c3a2b", ink: "#7fdca5" },
-    teal: { soft: "#183a3a", ink: "#7fd8d4" },
-    blue: { soft: "#1b2f50", ink: "#9cc3ff" },
-    purple: { soft: "#33264d", ink: "#c9adff" },
-  },
-};
 
 const colorName: Record<LabelColor, string> = {
   gray: t("colorGray"),
@@ -93,10 +67,6 @@ const COPIED_MS = 1800;
 
 type LabelDraft = { id: string | null; name: string; color: LabelColor };
 type InstallSnippet = Awaited<ReturnType<DinghyApi["installSnippet"]>>;
-
-function sorted(labels: Label[]): Label[] {
-  return [...labels].sort((left, right) => left.name.localeCompare(right.name));
-}
 
 function failureText(failure: unknown): string {
   if (failure instanceof ApiError && failure.code === "label_name_taken") {
@@ -168,26 +138,6 @@ function LoadState({
       >
         <Text style={[s.buttonText, { color: palette.ink }]}>{t("mobileRetry")}</Text>
       </Pressable>
-    </View>
-  );
-}
-
-function LabelPill({
-  color,
-  name,
-  palette,
-  large = false,
-}: {
-  color: LabelColor;
-  name: string;
-  palette: Palette;
-  large?: boolean;
-}) {
-  const tone = labelTones[palette === night ? "night" : "day"][color];
-  return (
-    <View style={[s.pill, large && s.pillLarge, { backgroundColor: tone.soft }]}>
-      <View style={[s.pillDot, { backgroundColor: tone.ink }]} />
-      <Text style={[s.pillText, large && s.pillTextLarge, { color: tone.ink }]}>{name}</Text>
     </View>
   );
 }
@@ -303,7 +253,7 @@ function LabelForm({
         <View accessibilityRole="radiogroup" style={s.swatches}>
           {labelColors.map((color) => {
             const selected = draft.color === color;
-            const tone = labelTones[palette === night ? "night" : "day"][color];
+            const tone = labelTone(palette, color);
             return (
               <Pressable
                 accessibilityLabel={colorName[color]}
@@ -399,7 +349,7 @@ function LabelSheet({
       const input = { name: draft.name.trim(), color: draft.color };
       const saved =
         draft.id === null ? await api.addLabel(input) : await api.changeLabel(draft.id, input);
-      onChange(sorted([...(labels ?? []).filter((item) => item.id !== saved.id), saved]));
+      onChange(sortedLabels([...(labels ?? []).filter((item) => item.id !== saved.id), saved]));
       setDraft(null);
     } catch (failure) {
       setError(failureText(failure));
@@ -827,7 +777,7 @@ export function AdminTools({
     setLoadError(null);
     void api.labels().then(
       (result) => {
-        if (id === request.current) setLabels(sorted(result.labels));
+        if (id === request.current) setLabels(sortedLabels(result.labels));
       },
       (failure) => {
         if (id === request.current) setLoadError(readableError(failure));
@@ -969,20 +919,6 @@ const s = StyleSheet.create({
   },
   labelPillWrap: { flex: 1, minWidth: 0, alignItems: "flex-start" },
   addText: { flex: 1, fontFamily: fonts.semibold, fontSize: 16, lineHeight: 21 },
-  pill: {
-    maxWidth: "100%",
-    minHeight: 28,
-    borderRadius: 14,
-    paddingHorizontal: 11,
-    paddingVertical: 4,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 7,
-  },
-  pillLarge: { minHeight: 38, borderRadius: 19, paddingHorizontal: 15, gap: 9 },
-  pillDot: { width: 8, height: 8, borderRadius: 4 },
-  pillText: { flexShrink: 1, fontFamily: fonts.semibold, fontSize: 14.5, lineHeight: 19 },
-  pillTextLarge: { fontSize: 17, lineHeight: 22 },
   preview: { alignItems: "center", paddingVertical: 14 },
   fieldRow: {
     minHeight: 50,

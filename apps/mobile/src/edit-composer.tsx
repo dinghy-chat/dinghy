@@ -2,6 +2,7 @@ import { PostHogMaskView } from "posthog-react-native";
 import { type Ref, useImperativeHandle, useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { EnrichedTextInput } from "react-native-enriched-html";
+import { mentionsIn } from "../../operator/src/mentions.ts";
 import { t } from "../../operator/src/text.ts";
 import { ApiError, type DinghyApi } from "./api";
 import { readableError } from "./common";
@@ -11,56 +12,53 @@ import { Icon } from "./icon";
 import { editAvailability, editBody } from "./message-state";
 import { draftMarkdown, editableHtml } from "./rich-draft";
 import type { Palette } from "./theme";
-import type { Message, ReplyReceipts } from "./types";
+import type { Member, Message, ReplyReceipts } from "./types";
 
-export function EditComposer({
+/** The edit field has no list of names, so it mentions by the names in its text. */
+const NO_PICKS: ReadonlyMap<string, string> = new Map();
+
+/** A text to change over the composer: Cancel, what it is, and the button that saves or sends it. */
+export function TextEditor({
   ref,
-  api,
+  action,
+  bodyOf,
   bottomInset,
-  original,
-  current,
-  receipts,
-  meId,
-  canWrite,
-  palette,
-  onChanged,
+  busyText,
+  conflict,
+  icon,
+  initial,
+  isNote = false,
   onClose,
-  onError,
+  onSave,
+  palette,
+  title,
 }: {
+  /** Closes the editor, after asking about a change that would be lost. */
   ref: Ref<(afterClose?: () => void) => void>;
-  api: DinghyApi;
+  action: string;
+  /** What to save for the text in the field, or null while there is nothing to save. */
+  bodyOf(draft: string): string | null;
   bottomInset: number;
-  original: Message;
-  current: Message | undefined;
-  receipts: ReplyReceipts | null;
-  meId: string;
-  canWrite: boolean;
-  palette: Palette;
-  onChanged(): void;
+  busyText: string;
+  /** Why the text cannot be saved any more, or empty. The button then copies it. */
+  conflict: string;
+  icon: "lock" | "pencil" | "bot";
+  initial: string;
+  isNote?: boolean;
   onClose(): void;
-  onError(error: unknown): void;
+  /** Saves, and says what went wrong, or null. */
+  onSave(body: string): Promise<string | null>;
+  palette: Palette;
+  title: string;
 }) {
-  const initial = original.body ?? "";
   const [draft, setDraft] = useState(initial);
   const [html] = useState(() => editableHtml(initial));
   const { copy, copied } = useCopy();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [tooLate, setTooLate] = useState(false);
-  const availability = current
-    ? editAvailability(current, meId, receipts, canWrite)
-    : "unavailable";
-  const conflict =
-    tooLate || availability === "read" || availability === "emailed"
-      ? t("mobileEditTooLate")
-      : availability === "unavailable" || current?.body !== initial
-        ? t("mobileEditChanged")
-        : "";
-  const body = editBody(initial, current?.body ?? null, draft);
-  const blocked = saving || body === null || Boolean(conflict);
-  const note = original.kind === "note";
-  const title = t(note ? "mobileEditNoteTitle" : "mobileEditMessageTitle");
-  const ink = note ? palette.noteInk : palette.ink;
+  const body = bodyOf(draft);
+  const blocked = saving || body === null || conflict !== "";
+  const ink = isNote ? palette.noteInk : palette.ink;
   const change = (value: string) => {
     setDraft(value);
     setError("");
@@ -79,35 +77,25 @@ export function EditComposer({
   };
   useImperativeHandle(ref, () => cancel);
   const save = async () => {
-    if (blocked || !current) return;
+    if (blocked) return;
     setSaving(true);
     setError("");
-    try {
-      await api.editMessage(current.conversationId, current.id, body, note ? current.mentions : []);
-      onClose();
-      onChanged();
-    } catch (failure) {
-      if (failure instanceof ApiError && failure.status === 401) onError(failure);
-      else if (failure instanceof ApiError && failure.code === "message_seen") {
-        setTooLate(true);
-        onChanged();
-      } else setError(readableError(failure));
-    } finally {
-      setSaving(false);
-    }
+    const problem = await onSave(body);
+    setSaving(false);
+    if (problem !== null) setError(problem);
   };
   const field = {
     accessibilityLabel: title,
     autoFocus: true,
     editable: !saving,
-    style: { ...s.field, color: ink, borderColor: note ? palette.noteInk : palette.line },
+    style: { ...s.field, color: ink, borderColor: isNote ? palette.noteInk : palette.line },
   };
   return (
     <View
       style={[
         s.editor,
         {
-          backgroundColor: note ? palette.note : palette.paper,
+          backgroundColor: isNote ? palette.note : palette.paper,
           borderTopColor: palette.line,
           paddingBottom: bottomInset,
         },
@@ -123,7 +111,7 @@ export function EditComposer({
           <Text style={[s.cancel, { color: palette.blue }]}>{t("cancel")}</Text>
         </Pressable>
         <View style={s.heading}>
-          <Icon name={note ? "lock" : "pencil"} color={ink} size={16} />
+          <Icon name={icon} color={ink} size={16} />
           <Text accessibilityRole="header" style={[s.title, { color: ink }]}>
             {title}
           </Text>
@@ -138,11 +126,7 @@ export function EditComposer({
           ]}
         >
           <Text style={[s.save, { color: palette.onBlue, backgroundColor: palette.blue }]}>
-            {conflict
-              ? t(copied ? "copied" : "copy")
-              : saving
-                ? t("mobileSavingChanges")
-                : t("saveEdit")}
+            {conflict ? t(copied ? "copied" : "copy") : saving ? busyText : action}
           </Text>
         </Pressable>
       </View>
@@ -170,6 +154,85 @@ export function EditComposer({
         </Text>
       )}
     </View>
+  );
+}
+
+export function EditComposer({
+  ref,
+  api,
+  bottomInset,
+  original,
+  current,
+  receipts,
+  meId,
+  members,
+  canWrite,
+  palette,
+  onChanged,
+  onClose,
+  onError,
+  onSaved,
+}: {
+  ref: Ref<(afterClose?: () => void) => void>;
+  api: DinghyApi;
+  bottomInset: number;
+  original: Message;
+  current: Message | undefined;
+  receipts: ReplyReceipts | null;
+  meId: string;
+  members: Member[];
+  canWrite: boolean;
+  palette: Palette;
+  /** The message is not what the thread shows, so the thread loads again. */
+  onChanged(): void;
+  onClose(): void;
+  onError(error: unknown): void;
+  onSaved(message: Message): void;
+}) {
+  const initial = original.body ?? "";
+  const isNote = original.kind === "note";
+  const [tooLate, setTooLate] = useState(false);
+  const availability = current
+    ? editAvailability(current, meId, receipts, canWrite)
+    : "unavailable";
+  const conflict =
+    tooLate || availability === "read" || availability === "emailed"
+      ? t("mobileEditTooLate")
+      : availability === "unavailable" || current?.body !== initial
+        ? t("mobileEditChanged")
+        : "";
+  const save = async (body: string) => {
+    if (!current) return null;
+    try {
+      const mentions = isNote ? mentionsIn(body, members, NO_PICKS, current.mentions) : [];
+      const saved = await api.editMessage(current.conversationId, current.id, body, mentions);
+      onClose();
+      onSaved(saved);
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.status === 401) onError(failure);
+      else if (failure instanceof ApiError && failure.code === "message_seen") {
+        setTooLate(true);
+        onChanged();
+      } else return readableError(failure);
+    }
+    return null;
+  };
+  return (
+    <TextEditor
+      ref={ref}
+      action={t("saveEdit")}
+      bodyOf={(draft) => editBody(initial, current?.body ?? null, draft)}
+      bottomInset={bottomInset}
+      busyText={t("mobileSavingChanges")}
+      conflict={conflict}
+      icon={isNote ? "lock" : "pencil"}
+      initial={initial}
+      isNote={isNote}
+      onClose={onClose}
+      onSave={save}
+      palette={palette}
+      title={t(isNote ? "mobileEditNoteTitle" : "mobileEditMessageTitle")}
+    />
   );
 }
 

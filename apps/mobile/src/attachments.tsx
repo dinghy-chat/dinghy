@@ -1,33 +1,32 @@
 import { randomUUID } from "expo-crypto";
+import { getDocumentAsync } from "expo-document-picker";
 import { File, Paths } from "expo-file-system";
+import { Image, type ImageSource } from "expo-image";
+import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import * as Sharing from "expo-sharing";
 import { useState } from "react";
-import {
-  Alert,
-  Image,
-  Linking,
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { fileExtension } from "../../../packages/widget/src/compose.ts";
 import { t } from "../../operator/src/text.ts";
-import { type DinghyApi, MAX_IMAGE_BYTES } from "./api";
+import { type DinghyApi, MAX_FILE_BYTES, MAX_IMAGE_BYTES } from "./api";
 import { fonts } from "./fonts";
 import { Icon } from "./icon";
+import { MAX_IMAGE_EDGE_PX, needsShrinking } from "./image-size";
+import { ImageViewer } from "./image-viewer";
 import { Sheet } from "./sheet";
 import type { Palette } from "./theme";
-import type { Message, MessageAttachment, PhotoUpload } from "./types";
+import type { FileUpload, Message, MessageAttachment } from "./types";
 
-type PickedPhoto = PhotoUpload & {
-  name: string;
-  size: number | null;
-  width: number;
-  height: number;
-};
+/** The most photos or files that one pick adds. */
+const PICK_MAX = 10;
+const JPEG_QUALITY = 0.85;
+
+/**
+ * A photo or a file to look at before it goes to the visitor. A retry reuses its `clientId`, so the
+ * server keeps one message however many times the upload is sent.
+ */
+type Picked = { clientId: string; label: string; size: number | null; upload: FileUpload };
 
 function pickedMimeType(asset: ImagePicker.ImagePickerAsset): string {
   const reported = asset.mimeType?.toLowerCase();
@@ -47,12 +46,85 @@ function sizeLabel(bytes: number | null): string | null {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** A photo saved again no larger than what the server keeps, so a full camera photo goes too. */
+async function shrinkPhoto(uri: string, mimeType: string) {
+  const limits = { maxWidth: MAX_IMAGE_EDGE_PX, maxHeight: MAX_IMAGE_EDGE_PX };
+  const image = await ImageManipulator.manipulate(uri, limits).renderAsync();
+  // A PNG keeps its sharp text and clear background, unless that makes it too large.
+  const formats = mimeType === "image/png" ? [SaveFormat.PNG, SaveFormat.JPEG] : [SaveFormat.JPEG];
+  for (const format of formats) {
+    const saved = await image.saveAsync({ format, compress: JPEG_QUALITY });
+    const size = new File(saved.uri).size;
+    if (size <= MAX_IMAGE_BYTES) {
+      return { size, upload: { uri: saved.uri, mimeType: `image/${format}` } };
+    }
+  }
+  throw new Error(t("imageTooLarge"));
+}
+
+async function preparePhoto(asset: ImagePicker.ImagePickerAsset): Promise<Picked> {
+  const size = asset.fileSize ?? null;
+  const mimeType = pickedMimeType(asset);
+  const photo = needsShrinking(asset, size)
+    ? await shrinkPhoto(asset.uri, mimeType)
+    : { size, upload: { uri: asset.uri, mimeType } };
+  return { clientId: randomUUID(), label: asset.fileName || t("image"), ...photo };
+}
+
+const PHOTO_OPTIONS = {
+  allowsEditing: false,
+  mediaTypes: ["images"],
+  preferredAssetRepresentationMode:
+    ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+  quality: 1,
+} satisfies ImagePicker.ImagePickerOptions;
+
+async function pickPhotos(): Promise<Picked[]> {
+  const result = await ImagePicker.launchImageLibraryAsync({
+    ...PHOTO_OPTIONS,
+    allowsMultipleSelection: true,
+    orderedSelection: true,
+    selectionLimit: PICK_MAX,
+  });
+  if (result.canceled) return [];
+  // One at a time: a few decoded camera photos at once can use all of the app's memory.
+  const picked: Picked[] = [];
+  for (const asset of result.assets.slice(0, PICK_MAX)) picked.push(await preparePhoto(asset));
+  return picked;
+}
+
+async function takePhoto(): Promise<Picked[]> {
+  const { granted } = await ImagePicker.requestCameraPermissionsAsync();
+  if (!granted) throw new Error(t("mobileCameraDenied"));
+  const result = await ImagePicker.launchCameraAsync(PHOTO_OPTIONS);
+  const photo = result.assets?.[0];
+  return photo === undefined ? [] : [await preparePhoto(photo)];
+}
+
+async function pickFiles(): Promise<Picked[]> {
+  const result = await getDocumentAsync({ multiple: true });
+  if (result.canceled) return [];
+  const picked: Picked[] = [];
+  for (const { mimeType = "", name, size, uri } of result.assets.slice(0, PICK_MAX)) {
+    const file = { clientId: randomUUID(), label: name };
+    // An image in the phone's files goes as a photo, which the chat shows.
+    if (mimeType.startsWith("image/")) {
+      picked.push({ ...file, ...(await shrinkPhoto(uri, mimeType)) });
+      continue;
+    }
+    if (fileExtension(name) === null) throw new Error(t("fileWrongType"));
+    if ((size ?? 0) > MAX_FILE_BYTES) throw new Error(t("fileTooLarge"));
+    const upload = { uri, mimeType: "application/octet-stream", name };
+    picked.push({ ...file, size: size ?? null, upload });
+  }
+  return picked;
+}
+
 /**
- * The photo flow of the composer: `pick` opens the system picker at once, and `sheet` shows the
- * chosen photo for one last look before it goes to the visitor. A retry reuses the photo's clientId,
- * so the server keeps one message however many times the upload is sent.
+ * The photos and files of the composer: each function opens the system's own screen, and `sheet`
+ * shows what was chosen for one last look before it goes to the visitor.
  */
-export function usePhotoComposer({
+export function useAttachmentComposer({
   api,
   bottomInset,
   conversationId,
@@ -68,61 +140,43 @@ export function usePhotoComposer({
   isOffline: boolean;
   replyToMessageId?: string | undefined;
   onError(error: unknown): void;
-  onSent(message: Message): void | Promise<void>;
+  onSent(message: Message): void;
   palette: Palette;
 }) {
-  const [photo, setPhoto] = useState<PickedPhoto | null>(null);
-  const [clientId, setClientId] = useState<string | null>(null);
+  const [picked, setPicked] = useState<Picked[]>([]);
+  // What the sheet shows while it closes, after the last one went.
+  const [shown, setShown] = useState<Picked[]>([]);
   const [sending, setSending] = useState(false);
   const [sendFailed, setSendFailed] = useState(false);
 
-  const close = () => {
-    if (sending) return;
-    setPhoto(null);
-    setClientId(null);
-    setSendFailed(false);
+  const show = (next: Picked[]) => {
+    setPicked(next);
+    if (next.length > 0) setShown(next);
   };
-
-  const pick = async () => {
+  const open = (pick: () => Promise<Picked[]>) => async () => {
     try {
-      const result = await ImagePicker.launchImageLibraryAsync({
-        allowsEditing: false,
-        allowsMultipleSelection: false,
-        mediaTypes: ["images"],
-        preferredAssetRepresentationMode:
-          ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
-        quality: 1,
-      });
-      if (result.canceled) return;
-      const asset = result.assets[0];
-      if (!asset) return;
-      if (asset.fileSize !== undefined && asset.fileSize > MAX_IMAGE_BYTES) {
-        onError(new Error(t("imageTooLarge")));
-        return;
-      }
-      setPhoto({
-        uri: asset.uri,
-        mimeType: pickedMimeType(asset),
-        name: asset.fileName || t("image"),
-        size: asset.fileSize ?? null,
-        width: asset.width,
-        height: asset.height,
-      });
-      setClientId(randomUUID());
+      const chosen = await pick();
+      if (chosen.length === 0) return;
       setSendFailed(false);
+      show(chosen);
     } catch (failure) {
       onError(failure);
     }
   };
 
   const send = async () => {
-    if (!photo || !clientId || sending || isOffline) return;
+    if (sending || isOffline) return;
     setSending(true);
     setSendFailed(false);
+    let rest = picked;
     try {
-      const message = await api.uploadPhoto(conversationId, clientId, photo, replyToMessageId);
-      await onSent(message);
-      close();
+      // In order, as the visitor reads them. What went leaves the sheet, so a retry sends the rest.
+      for (const { clientId, upload } of picked) {
+        const quoted = rest === picked ? replyToMessageId : undefined;
+        onSent(await api.upload(conversationId, clientId, upload, quoted));
+        rest = rest.slice(1);
+        show(rest);
+      }
     } catch (failure) {
       setSendFailed(true);
       onError(failure);
@@ -131,79 +185,119 @@ export function usePhotoComposer({
     }
   };
 
+  const areImages = shown.every(({ upload }) => upload.name === undefined);
   const sheet = (
     <Sheet
-      visible={photo !== null}
-      onClose={close}
+      visible={picked.length > 0}
+      onClose={() => {
+        if (!sending) show([]);
+      }}
       dismissible={!sending}
       bottomInset={bottomInset}
       palette={palette}
-      title={t("mobilePhotoPreview")}
+      title={t(areImages ? "mobilePhotoPreview" : "mobileFilePreview")}
     >
-      {photo && (
-        <ScrollView
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={attachmentStyles.photoSheet}
-        >
-          <Image
-            accessibilityLabel={t("imageAlt")}
-            resizeMode="contain"
-            source={{ uri: photo.uri }}
-            style={[attachmentStyles.pickedImage, { backgroundColor: palette.wash }]}
-          />
-          <View style={attachmentStyles.photoMeta}>
-            <Text
-              numberOfLines={1}
-              style={[attachmentStyles.photoName, { color: palette.ink, fontFamily: fonts.medium }]}
-            >
-              {photo.name}
-            </Text>
-            {sizeLabel(photo.size) && (
-              <Text style={{ color: palette.sub, fontFamily: fonts.body, fontSize: 12 }}>
-                {sizeLabel(photo.size)}
-              </Text>
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={attachmentStyles.photoSheet}
+      >
+        {shown.map((one) => (
+          <View key={one.clientId}>
+            {one.upload.name === undefined && (
+              <Image
+                accessibilityLabel={t("imageAlt")}
+                contentFit="contain"
+                source={{ uri: one.upload.uri }}
+                style={[
+                  attachmentStyles.pickedImage,
+                  shown.length > 1 && attachmentStyles.pickedSmall,
+                  { backgroundColor: palette.wash },
+                ]}
+              />
             )}
+            <View style={attachmentStyles.photoMeta}>
+              {one.upload.name !== undefined && <Icon color={palette.blue} name="file" size={20} />}
+              <Text
+                numberOfLines={1}
+                style={[
+                  attachmentStyles.photoName,
+                  { color: palette.ink, fontFamily: fonts.medium },
+                ]}
+              >
+                {one.label}
+              </Text>
+              <Text style={{ color: palette.sub, fontFamily: fonts.body, fontSize: 12 }}>
+                {sizeLabel(one.size)}
+              </Text>
+              {shown.length > 1 && (
+                <Pressable
+                  accessibilityLabel={t("mobileRemoveAttachment", { name: one.label })}
+                  accessibilityRole="button"
+                  disabled={sending}
+                  hitSlop={8}
+                  onPress={() => show(picked.filter(({ clientId }) => clientId !== one.clientId))}
+                >
+                  <Icon color={palette.sub} name="x" size={18} />
+                </Pressable>
+              )}
+            </View>
           </View>
-          {(isOffline || sendFailed) && (
-            <Text
-              accessibilityRole="alert"
-              style={[attachmentStyles.sendError, { color: palette.sub, fontFamily: fonts.body }]}
-            >
-              {t(isOffline ? "mobileOfflinePhotoHint" : "mobilePhotoSendFailed")}
-            </Text>
-          )}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ disabled: sending || isOffline, busy: sending }}
-            disabled={sending || isOffline}
-            onPress={() => void send()}
-            style={({ pressed }) => [
-              attachmentStyles.sendButton,
-              {
-                backgroundColor: palette.blue,
-                opacity: sending || isOffline ? 0.5 : pressed ? 0.72 : 1,
-              },
+        ))}
+        {(isOffline || sendFailed) && (
+          <Text
+            accessibilityRole="alert"
+            style={[attachmentStyles.sendError, { color: palette.sub, fontFamily: fonts.body }]}
+          >
+            {t(isOffline ? "mobileOfflinePhotoHint" : "mobilePhotoSendFailed")}
+          </Text>
+        )}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: sending || isOffline, busy: sending }}
+          disabled={sending || isOffline}
+          onPress={() => void send()}
+          style={({ pressed }) => [
+            attachmentStyles.sendButton,
+            {
+              backgroundColor: palette.blue,
+              opacity: sending || isOffline ? 0.5 : pressed ? 0.72 : 1,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              attachmentStyles.sendText,
+              { color: palette.onBlue, fontFamily: fonts.semibold },
             ]}
           >
-            <Text
-              style={[
-                attachmentStyles.sendText,
-                { color: palette.onBlue, fontFamily: fonts.semibold },
-              ]}
-            >
-              {sending
-                ? t("mobileSendingPhoto")
-                : sendFailed
-                  ? t("mobileRetryPhoto")
-                  : t("mobileSendPhoto")}
-            </Text>
-          </Pressable>
-        </ScrollView>
-      )}
+            {sending
+              ? t("fileSending")
+              : sendFailed
+                ? t("mobileRetry")
+                : shown.length > 1
+                  ? t("mobileSendMany", { count: shown.length })
+                  : t("outboundSend")}
+          </Text>
+        </Pressable>
+      </ScrollView>
     </Sheet>
   );
-  return { pick: () => void pick(), sheet };
+  return {
+    pickPhotos: open(pickPhotos),
+    takePhoto: open(takePhoto),
+    pickFiles: open(pickFiles),
+    sheet,
+  };
 }
+
+/**
+ * An image of a message by its signed address, which changes with every load. The key stays, so the
+ * phone downloads the image once.
+ */
+export const messageImage = (messageId: string, url: string): ImageSource => ({
+  uri: url,
+  cacheKey: `message-${messageId}`,
+});
 
 type VisibleAttachment = Exclude<MessageAttachment, null>;
 
@@ -227,12 +321,14 @@ export function imageRatio({ width, height }: { width: number; height: number })
 export function MessageAttachmentView({
   attachment,
   fromVisitor,
+  messageId,
   onLongPress,
   onReload,
   palette,
 }: {
   attachment: VisibleAttachment;
   fromVisitor: boolean;
+  messageId: string;
   onLongPress(): void;
   onReload(): void | Promise<void>;
   palette: Palette;
@@ -310,6 +406,16 @@ export function MessageAttachmentView({
     );
   }
 
+  const source = messageImage(messageId, attachment.url);
+  const share = async () => {
+    setSharing(true);
+    const shared = await shareImage(attachment.url);
+    setSharing(false);
+    if (shared) return;
+    // The signed address may have expired: fetch a new one for the next try.
+    Alert.alert(t("imageSaveFailed"));
+    void onReload();
+  };
   return (
     <>
       <Pressable
@@ -323,58 +429,22 @@ export function MessageAttachmentView({
         <Image
           accessibilityLabel={t("imageAlt")}
           onError={() => setFailedUrl(attachment.url)}
-          resizeMode="cover"
-          source={{ uri: attachment.url }}
+          source={source}
           style={[attachmentStyles.messageImage, { aspectRatio: imageRatio(attachment) }]}
         />
       </Pressable>
-      <Modal
-        animationType="fade"
-        onRequestClose={() => setViewing(false)}
-        presentationStyle="overFullScreen"
-        transparent
-        visible={viewing}
-      >
-        <View style={attachmentStyles.previewRoot}>
-          <Image
-            accessibilityLabel={t("imageAlt")}
-            onError={() => {
-              setViewing(false);
-              setFailedUrl(attachment.url);
-            }}
-            resizeMode="contain"
-            source={{ uri: attachment.url }}
-            style={attachmentStyles.previewImage}
-          />
-          <View style={attachmentStyles.previewActions}>
-            <Pressable
-              accessibilityLabel={t("imageSave")}
-              accessibilityRole="button"
-              disabled={sharing}
-              onPress={async () => {
-                setSharing(true);
-                const shared = await shareImage(attachment.url);
-                setSharing(false);
-                if (shared) return;
-                // The signed address may have expired: fetch a new one for the next try.
-                Alert.alert(t("imageSaveFailed"));
-                void onReload();
-              }}
-              style={[attachmentStyles.previewAction, sharing && { opacity: 0.5 }]}
-            >
-              <Icon color="#ffffff" name="share" size={22} />
-            </Pressable>
-            <Pressable
-              accessibilityLabel={t("mobileDismiss")}
-              accessibilityRole="button"
-              onPress={() => setViewing(false)}
-              style={attachmentStyles.previewAction}
-            >
-              <Icon color="#ffffff" name="x" size={24} />
-            </Pressable>
-          </View>
-        </View>
-      </Modal>
+      {viewing && (
+        <ImageViewer
+          isSharing={sharing}
+          onClose={() => setViewing(false)}
+          onError={() => {
+            setViewing(false);
+            setFailedUrl(attachment.url);
+          }}
+          onShare={() => void share()}
+          source={source}
+        />
+      )}
     </>
   );
 }
@@ -382,6 +452,7 @@ export function MessageAttachmentView({
 const attachmentStyles = StyleSheet.create({
   photoSheet: { paddingHorizontal: 20, paddingBottom: 8 },
   pickedImage: { width: "100%", height: 330, borderRadius: 15 },
+  pickedSmall: { height: 170 },
   photoMeta: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 11 },
   photoName: { flex: 1, fontSize: 13 },
   sendError: { fontSize: 13, lineHeight: 18, marginBottom: 10 },
@@ -418,15 +489,4 @@ const attachmentStyles = StyleSheet.create({
   reloadButton: { alignSelf: "flex-start", minHeight: 40, justifyContent: "center", marginTop: 2 },
   imageButton: { width: 248, overflow: "hidden", marginBottom: 11 },
   messageImage: { width: "100%" },
-  previewRoot: { flex: 1, backgroundColor: "rgba(0, 0, 0, 0.94)" },
-  previewImage: { flex: 1, width: "100%" },
-  previewActions: { position: "absolute", top: 48, right: 14, flexDirection: "row", gap: 10 },
-  previewAction: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(0, 0, 0, 0.5)",
-  },
 });

@@ -4,13 +4,28 @@ import { t } from "../../operator/src/text.ts";
 import type { DinghyApi } from "./api";
 import type { NotificationRoute, PushProvider } from "./types";
 
+/** The category of a conversation's alert, which the server names in each one it sends. */
+const CONVERSATION_CATEGORY = "conversation";
+const REPLY_ACTION = "reply";
+
+// The conversation on the screen, whose messages the operator already sees arrive.
+let shownConversation: string | null = null;
+
+export function setShownConversation(conversationId: string | null) {
+  shownConversation = conversationId;
+}
+
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-    shouldShowBanner: true,
-    shouldShowList: true,
-  }),
+  async handleNotification(notification) {
+    const { conversationId } = routeFromNotification(notification);
+    const isNew = conversationId === undefined || conversationId !== shownConversation;
+    return {
+      shouldPlaySound: isNew,
+      shouldSetBadge: true,
+      shouldShowBanner: isNew,
+      shouldShowList: isNew,
+    };
+  },
 });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -71,6 +86,39 @@ export function conversationFromRoute(
   return normalized.conversationId ?? null;
 }
 
+/** Removes the alerts of a conversation that the operator just read. */
+export async function dismissAlerts(conversationId: string): Promise<void> {
+  try {
+    const presented = await Notifications.getPresentedNotificationsAsync();
+    await Promise.all(
+      presented
+        .filter((alert) => routeFromNotification(alert).conversationId === conversationId)
+        .map((alert) => Notifications.dismissNotificationAsync(alert.request.identifier)),
+    );
+  } catch {
+    // An alert that stays only takes a swipe.
+  }
+}
+
+/** The count on the app's icon. Without the permission for it, the phone shows none. */
+export function setIconCount(count: number) {
+  void Notifications.setBadgeCountAsync(count).catch(() => undefined);
+}
+
+/** What the operator typed in an alert's Reply field. */
+export type AlertReply = { workspaceId: string; conversationId: string; body: string };
+
+/** A reply typed in the alert, `"empty"` when it has no words, or null when the alert was opened. */
+function replyFromResponse(
+  response: Notifications.NotificationResponse,
+): AlertReply | "empty" | null {
+  if (response.actionIdentifier !== REPLY_ACTION) return null;
+  const { workspaceId, conversationId } = routeFromResponse(response);
+  const body = response.userText?.trim();
+  if (!workspaceId || !conversationId || !body) return "empty";
+  return { workspaceId, conversationId, body };
+}
+
 export type PushRegistration = {
   refresh(requestPermission?: boolean): Promise<PushStatus>;
   unregister(): Promise<void>;
@@ -98,6 +146,17 @@ export async function registerForPush(
       vibrationPattern: [0, 180, 100, 180],
     });
   }
+  await Notifications.setNotificationCategoryAsync(CONVERSATION_CATEGORY, [
+    {
+      identifier: REPLY_ACTION,
+      buttonTitle: t("messageReply"),
+      textInput: {
+        submitButtonTitle: t("draftSend"),
+        placeholder: t("mobileAlertReplyPlaceholder"),
+      },
+      // Sending opens the app. In the background, iOS drops the reply when the app is not running.
+    },
+  ]);
   const tokens = new Set<string>();
   const register = async (token: Notifications.DevicePushToken): Promise<boolean> => {
     if (typeof token.data !== "string" || token.data.length === 0 || token.data.length > 4096)
@@ -139,19 +198,39 @@ export async function registerForPush(
   return { status: "enabled", registration };
 }
 
-export async function coldStartRoute(): Promise<NotificationRoute | null> {
-  const response = await Notifications.getLastNotificationResponseAsync();
-  if (response === null) return null;
-  await Notifications.clearLastNotificationResponseAsync();
-  return routeFromResponse(response);
+/** What the operator did with an alert: opened it, or answered in it. */
+type AlertHandlers = {
+  onRoute(route: NotificationRoute): void;
+  onReply(reply: AlertReply): void;
+};
+
+// A cold start gives the same response to the listener and as the last one.
+const handledAlerts = new Set<string>();
+
+function handleResponse(
+  response: Notifications.NotificationResponse,
+  { onRoute, onReply }: AlertHandlers,
+) {
+  const { identifier } = response.notification.request;
+  if (handledAlerts.has(identifier)) return;
+  handledAlerts.add(identifier);
+  const reply = replyFromResponse(response);
+  if (reply === null) onRoute(routeFromResponse(response));
+  else if (reply !== "empty") onReply(reply);
 }
 
-export function listenForNotificationRoutes(
-  onRoute: (route: NotificationRoute) => void,
-): () => void {
-  const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
-    onRoute(routeFromResponse(response));
-  });
+/** The alert that started the app, if one did. */
+export async function openColdStartAlert(handlers: AlertHandlers): Promise<void> {
+  const response = await Notifications.getLastNotificationResponseAsync();
+  if (response === null) return;
+  await Notifications.clearLastNotificationResponseAsync();
+  handleResponse(response, handlers);
+}
+
+export function listenForAlerts(handlers: AlertHandlers): () => void {
+  const subscription = Notifications.addNotificationResponseReceivedListener((response) =>
+    handleResponse(response, handlers),
+  );
   return () => subscription.remove();
 }
 

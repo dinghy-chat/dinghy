@@ -1,9 +1,4 @@
-import {
-  type ClientHttp2Session,
-  connect,
-  constants,
-  type IncomingHttpHeaders,
-} from "node:http2";
+import { type ClientHttp2Session, connect, constants, type IncomingHttpHeaders } from "node:http2";
 import { importPKCS8, SignJWT } from "jose";
 import type { NativePushProvider } from "./db/schema.ts";
 import { type PushPayload, type PushResult, sendSignal } from "./push.ts";

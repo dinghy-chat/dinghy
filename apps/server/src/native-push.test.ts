@@ -50,7 +50,9 @@ describe("native push", () => {
 
   test("an APNs alert carries the count for the app's icon, and a test alert has no Reply button", () => {
     expect(JSON.parse(apnsBody({ ...payload, badge: 0 })).aps.badge).toBe(0);
-    const { aps } = JSON.parse(apnsBody({ title: "Dinghy", body: "Works", tag: "test:1", url: "/" }));
+    const { aps } = JSON.parse(
+      apnsBody({ title: "Dinghy", body: "Works", tag: "test:1", url: "/" }),
+    );
     expect(aps).toEqual({
       alert: { title: "Dinghy", body: "Works" },
       sound: "default",

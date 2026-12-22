@@ -6,6 +6,7 @@ import {
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
@@ -15,7 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { t } from "../../operator/src/text.ts";
 import { fonts } from "./fonts";
 import type { Palette } from "./theme";
-import { menuPlacement, type Rect } from "./thread-logic";
+import { MENU_MARGIN, menuPlacement, type Rect } from "./thread-logic";
 
 export type MenuItem = {
   label: string;
@@ -200,51 +201,64 @@ export function AnchoredMenu({
             },
           ]}
         >
-          {items.map((item, index) => {
-            const divider = shownGroup !== undefined && (item.group ?? 0) !== shownGroup;
-            shownGroup = item.group ?? 0;
-            const color = item.disabled ? palette.sub : item.danger ? palette.danger : palette.ink;
-            const last = index === items.length - 1;
-            return (
-              <View key={item.label}>
-                {divider && (
-                  <View style={[menuStyles.divider, { backgroundColor: palette.wash }]} />
-                )}
-                <Pressable
-                  accessibilityHint={item.disabled}
-                  accessibilityRole="menuitem"
-                  accessibilityState={{ disabled: Boolean(item.disabled) }}
-                  disabled={Boolean(item.disabled)}
-                  onPress={() => select(item)}
-                  style={({ pressed }) => [
-                    menuStyles.item,
-                    {
-                      backgroundColor: pressed ? palette.wash : "transparent",
-                      borderBottomColor: palette.line,
-                      borderBottomWidth:
-                        last || items[index + 1]?.group !== item.group
-                          ? 0
-                          : StyleSheet.hairlineWidth,
-                    },
-                  ]}
-                >
-                  <View style={menuStyles.itemCopy}>
-                    <Text style={[menuStyles.itemLabel, { color, fontFamily: fonts.medium }]}>
-                      {item.label}
-                    </Text>
-                    {item.disabled && (
-                      <Text
-                        style={[menuStyles.reason, { color: palette.sub, fontFamily: fonts.body }]}
-                      >
-                        {item.disabled}
+          {/* A long menu on a small screen or with large text scrolls. */}
+          <ScrollView
+            alwaysBounceVertical={false}
+            style={{ maxHeight: screen.height - insets.top - insets.bottom - 2 * MENU_MARGIN }}
+          >
+            {items.map((item, index) => {
+              const divider = shownGroup !== undefined && (item.group ?? 0) !== shownGroup;
+              shownGroup = item.group ?? 0;
+              const color = item.disabled
+                ? palette.sub
+                : item.danger
+                  ? palette.danger
+                  : palette.ink;
+              const last = index === items.length - 1;
+              return (
+                <View key={item.label}>
+                  {divider && (
+                    <View style={[menuStyles.divider, { backgroundColor: palette.wash }]} />
+                  )}
+                  <Pressable
+                    accessibilityHint={item.disabled}
+                    accessibilityRole="menuitem"
+                    accessibilityState={{ disabled: Boolean(item.disabled) }}
+                    disabled={Boolean(item.disabled)}
+                    onPress={() => select(item)}
+                    style={({ pressed }) => [
+                      menuStyles.item,
+                      {
+                        backgroundColor: pressed ? palette.wash : "transparent",
+                        borderBottomColor: palette.line,
+                        borderBottomWidth:
+                          last || items[index + 1]?.group !== item.group
+                            ? 0
+                            : StyleSheet.hairlineWidth,
+                      },
+                    ]}
+                  >
+                    <View style={menuStyles.itemCopy}>
+                      <Text style={[menuStyles.itemLabel, { color, fontFamily: fonts.medium }]}>
+                        {item.label}
                       </Text>
-                    )}
-                  </View>
-                  {item.icon(color)}
-                </Pressable>
-              </View>
-            );
-          })}
+                      {item.disabled && (
+                        <Text
+                          style={[
+                            menuStyles.reason,
+                            { color: palette.sub, fontFamily: fonts.body },
+                          ]}
+                        >
+                          {item.disabled}
+                        </Text>
+                      )}
+                    </View>
+                    {item.icon(color)}
+                  </Pressable>
+                </View>
+              );
+            })}
+          </ScrollView>
         </Animated.View>
       </View>
     </Modal>
