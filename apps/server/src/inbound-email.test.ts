@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, sql } from "drizzle-orm";
 import { Redis } from "iovalkey";
 import { pino } from "pino";
 import sharp from "sharp";
@@ -10,11 +10,28 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { MESSAGE_MAX } from "../../../packages/widget/src/shared.ts";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, DATABASE_URL, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
+import { fanOutAlerts, planDelivery } from "./alerts.ts";
 import { type App, createApp } from "./app.ts";
 import { inboundEmailFromConfig, loadConfig } from "./config.ts";
-import { conversation, event, message, replyAddress, visitor, workspace } from "./db/schema.ts";
+import {
+  alertDelivery,
+  conversation,
+  event,
+  message,
+  operator,
+  replyAddress,
+  visitor,
+  workspace,
+  workspaceMember,
+} from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
-import { createReplyAddress, pruneReplyAddresses, replyText, textParts } from "./inbound-email.ts";
+import {
+  createReplyAddress,
+  inboundAddress,
+  pruneReplyAddresses,
+  replyText,
+  textParts,
+} from "./inbound-email.ts";
 import { listConversationMessages } from "./message-history.ts";
 import { appendMessage, setConversationStatus } from "./messages.ts";
 import { createRateLimit } from "./rate-limit.ts";
@@ -28,6 +45,7 @@ import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 const DOMAIN = "reply.example.com";
 const SECRET = "an-inbound-secret-of-at-least-32-characters";
 const VISITOR_EMAIL = "ada@example.com";
+const OWN_ADDRESS = "chat@dinghy.example";
 const logger = pino({ level: "silent" });
 const ok = async () => {};
 
@@ -55,7 +73,7 @@ beforeAll(async () => {
   app = createApp({
     db,
     uploads,
-    inboundEmail: { domain: DOMAIN, secret: SECRET },
+    inboundEmail: { domain: DOMAIN, secret: SECRET, ownAddress: OWN_ADDRESS },
     logger,
     valkey,
     checks: { postgres: ok, valkey: ok },
@@ -218,9 +236,10 @@ describe("the settings", () => {
           ...base,
           INBOUND_EMAIL_DOMAIN: "Reply.Example.com",
           INBOUND_EMAIL_SECRET: SECRET,
+          MAIL_FROM: "Acme <Chat@Dinghy.example>",
         }),
       ),
-    ).toEqual({ domain: DOMAIN, secret: SECRET });
+    ).toEqual({ domain: DOMAIN, secret: SECRET, ownAddress: OWN_ADDRESS });
   });
 });
 
@@ -576,6 +595,190 @@ describe("attachments", () => {
     expect((await messagesOf(chat.conversationId)).map((line) => line.body)).toEqual([
       "1 attachment was left out. The chat takes up to 5 per email, of the types and sizes it allows.",
     ]);
+  });
+});
+
+describe("an email to the workspace's own address", () => {
+  const TOKEN = "0123456789abcdefghijklmno";
+
+  /** A workspace of its own that takes email, and the address. */
+  async function inbox() {
+    const space = await createWorkspace(db, "Acme", ["https://a.example.com"]);
+    await owner.update(workspace).set({ emailInboxToken: TOKEN }).where(eq(workspace.id, space.id));
+    return { space, to: inboundAddress(space.id, TOKEN, DOMAIN) };
+  }
+
+  const visitorsOf = (space: NewWorkspace) =>
+    owner.select().from(visitor).where(eq(visitor.workspaceId, space.id));
+  const chatsOf = (space: NewWorkspace) =>
+    owner.select().from(conversation).where(eq(conversation.workspaceId, space.id));
+  /** A forwarded email: To still names the team's address, and a header the one it went on to. */
+  const forwarded = (to: string, mail: Omit<Mail, "to"> = {}, header = "Delivered-To") =>
+    mime({
+      to: "support@acme.example",
+      subject: "Broken login",
+      text: "I cannot sign in.",
+      ...mail,
+      headers: { [header]: to, ...mail.headers },
+    });
+
+  test("starts a chat with a new contact, under its subject", async () => {
+    const { space, to } = await inbox();
+    expect((await post(forwarded(to))).status).toBe(200);
+    expect(await visitorsOf(space)).toMatchObject([
+      { email: VISITOR_EMAIL, name: "Ada", userId: null },
+    ]);
+    const [chat] = await chatsOf(space);
+    expect(chat?.status).toBe("open");
+    expect(await messagesOf(chat?.id ?? "")).toMatchObject([
+      {
+        body: "Broken login\n\nI cannot sign in.",
+        fromVisitor: true,
+        metadata: { via: "email" },
+      },
+    ]);
+  });
+
+  test.each(["X-Forwarded-To", "X-Original-To", "Received"])(
+    "is found by its %s header",
+    async (header) => {
+      const { space, to } = await inbox();
+      const value = header === "Received" ? `from mx.example by mail.example for <${to}>` : to;
+      expect((await post(forwarded(value, {}, header))).status).toBe(200);
+      expect(await chatsOf(space)).toHaveLength(1);
+    },
+  );
+
+  test("a second one from the same person goes in the open chat, without the subject of an answer", async () => {
+    const { space, to } = await inbox();
+    await post(forwarded(to));
+    const answer = forwarded(to, {
+      from: VISITOR_EMAIL.toUpperCase(),
+      subject: "Re: Broken login",
+      text: "It works now.",
+      headers: { "In-Reply-To": "<one@mail.example.com>" },
+    });
+    // The forwarder's retry adds nothing.
+    for (const raw of [answer, answer]) expect((await post(raw)).status).toBe(200);
+    expect(await visitorsOf(space)).toHaveLength(1);
+    const [chat, ...others] = await chatsOf(space);
+    expect(others).toEqual([]);
+    expect((await messagesOf(chat?.id ?? "")).map((line) => line.body)).toEqual([
+      "Broken login\n\nI cannot sign in.",
+      "It works now.",
+    ]);
+  });
+
+  test("never joins a visitor with the same email, because From can be faked", async () => {
+    const { space, to } = await inbox();
+    const known = await newChat(space);
+    await post(forwarded(to));
+    expect(await visitorsOf(space)).toHaveLength(2);
+    expect(await messagesOf(known.conversationId)).toEqual([]);
+  });
+
+  test("a wrong or turned-off address, and one of another workspace, adds nothing", async () => {
+    const { space, to } = await inbox();
+    const moved = to.replace(space.id.replaceAll("-", ""), b.id.replaceAll("-", ""));
+    expect((await post(forwarded(moved))).status).toBe(404);
+    expect((await post(forwarded(to.replace(TOKEN, "a".repeat(25))))).status).toBe(404);
+    await owner.update(workspace).set({ emailInboxToken: null }).where(eq(workspace.id, space.id));
+    expect((await post(forwarded(to))).status).toBe(404);
+    expect(await visitorsOf(space)).toEqual([]);
+  });
+
+  test("mail from Dinghy itself and automatic mail start nothing, but Gmail's code does", async () => {
+    const { space, to } = await inbox();
+    const bulk = { headers: { Precedence: "bulk" } };
+    for (const mail of [
+      { from: OWN_ADDRESS },
+      bulk,
+      { headers: { "Auto-Submitted": "auto-replied" } },
+    ]) {
+      expect((await post(forwarded(to, mail))).status).toBe(200);
+    }
+    expect(await visitorsOf(space)).toEqual([]);
+    await post(
+      forwarded(to, { from: "forwarding-noreply@google.com", text: "Code: 123", ...bulk }),
+    );
+    expect(await chatsOf(space)).toHaveLength(1);
+  });
+
+  test("from a blocked person, or to a closed workspace, is refused", async () => {
+    const { space, to } = await inbox();
+    await post(forwarded(to));
+    await owner
+      .update(visitor)
+      .set({ blockedAt: new Date() })
+      .where(eq(visitor.workspaceId, space.id));
+    expect((await post(forwarded(to))).status).toBe(403);
+    await owner
+      .update(workspace)
+      .set({ suspendedAt: new Date() })
+      .where(eq(workspace.id, space.id));
+    const closed = await post(forwarded(to, { from: "new@example.com" }));
+    expect(await closed.json()).toMatchObject({ error: { code: "suspended" } });
+    // A closed workspace gets no contact without a chat.
+    expect(await visitorsOf(space)).toHaveLength(1);
+  });
+
+  test("one sender's emails are limited, and another's still arrive", async () => {
+    const { space, to } = await inbox();
+    for (let sent = 0; sent < 20; sent += 1) await post(forwarded(to));
+    const over = await post(forwarded(to));
+    expect(over.status).toBe(429);
+    expect(over.headers.get("retry-after")).not.toBeNull();
+    expect((await post(forwarded(to, { from: "bob@example.com" }))).status).toBe(200);
+    expect(await visitorsOf(space)).toHaveLength(2);
+  });
+
+  test("the team's reply goes out by email even when the workspace emails no visitor", async () => {
+    const { space, to } = await inbox();
+    await owner
+      .update(workspace)
+      .set({ replyEmailDelayMinutes: 0 })
+      .where(eq(workspace.id, space.id));
+    await post(forwarded(to));
+    const [chat] = await chatsOf(space);
+    const [person] = await owner
+      .insert(operator)
+      .values({ name: "Maya", email: `${randomUUID()}@example.com` })
+      .returning({ id: operator.id });
+    const operatorId = person?.id ?? "";
+    await owner
+      .insert(workspaceMember)
+      .values({ workspaceId: space.id, operatorId, role: "owner" });
+    const inWidget = await newChat(space);
+    for (const conversationId of [chat?.id ?? "", inWidget.conversationId]) {
+      await withWorkspace(db, space.id, (tx) =>
+        appendMessage(
+          tx,
+          space.id,
+          { kind: "operator", operatorId, conversationId },
+          { clientId: randomUUID(), body: "Try again now." },
+        ),
+      );
+    }
+    while (await fanOutAlerts(workerDb, { push: false, telegram: false, email: true }));
+    const rows = await owner
+      .select()
+      .from(alertDelivery)
+      .where(and(eq(alertDelivery.workspaceId, space.id), isNotNull(alertDelivery.visitorId)));
+    // Only the person who has no widget. The other visitor has the chat.
+    expect(rows.map((row) => row.conversationId)).toEqual([chat?.id]);
+    const [row] = rows;
+    if (row === undefined) throw new Error("There is no email");
+    const plan = await planDelivery(
+      workerDb,
+      { ...row, eventSeq: String(row.eventSeq) },
+      {
+        publicUrl: PUBLIC_URL,
+        secret: AUTH_SECRET,
+        uploadsOrigin: PUBLIC_URL,
+        inboundDomain: DOMAIN,
+      },
+    );
+    expect(plan).toMatchObject({ channel: "email", to: VISITOR_EMAIL });
   });
 });
 

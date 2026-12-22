@@ -72,7 +72,7 @@ import {
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import { errorAnswer, failure, MEMBER_ERRORS } from "./errors.ts";
 import { allowedFileName, FILE_TYPE, FILENAME_INPUT_MAX } from "./files.ts";
-import { EMAIL_IDENTITY, emailIdentity, sha256Hex } from "./identity.ts";
+import { sha256Hex } from "./identity.ts";
 import { IMPORT_KINDS, SKIP_REASONS } from "./imports/types.ts";
 import { ClientId, CONTACT_ATTRIBUTES_MAX_BYTES, DedupeKey } from "./inputs.ts";
 import { PAGE_PATH_MAX, PAGE_TITLE_MAX, PageContextSchema } from "./journey.ts";
@@ -1332,11 +1332,7 @@ async function insertWorkspace(
         workspaceId,
         id: row.id,
         userId: row.userId,
-        // The hash names the workspace, whose ID changes with an import.
-        tokenHash:
-          row.tokenHash?.startsWith(EMAIL_IDENTITY) && row.email !== null
-            ? emailIdentity(workspaceId, row.email)
-            : row.tokenHash,
+        tokenHash: row.tokenHash,
         email: row.email,
         name: row.name,
         attributes: row.attributes,

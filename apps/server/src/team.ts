@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { createRoute, z } from "@hono/zod-openapi";
-import { and, asc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { Logger } from "pino";
@@ -669,7 +669,7 @@ async function changeMember(
   const by = { operatorId: actorId };
   if (change.kind === "remove") {
     await recordAudit(tx, workspaceId, by, "member.removed", { targetId });
-  } else {
+  } else if (change.role !== target.role) {
     await recordAudit(tx, workspaceId, by, "member.role_changed", { targetId, role: change.role });
   }
   return "ok";
@@ -1178,9 +1178,16 @@ export function registerTeamRoutes(
     const { name } = c.req.valid("json");
     // Open apps read `me` again on the event.
     const renamed = await changeWorkspace(db, live, id, async (tx) => {
-      await tx.update(workspace).set({ name }).where(eq(workspace.id, id));
-      // The team sees the name anyway, so the history keeps it.
-      await recordAudit(tx, id, { operatorId: c.get("operatorId") }, "workspace.renamed", { name });
+      const renamedRows = await tx
+        .update(workspace)
+        .set({ name })
+        .where(and(eq(workspace.id, id), ne(workspace.name, name)))
+        .returning({ id: workspace.id });
+      if (renamedRows.length > 0) {
+        // The team sees the name anyway, so the history keeps it.
+        const by = { operatorId: c.get("operatorId") };
+        await recordAudit(tx, id, by, "workspace.renamed", { name });
+      }
       return { name };
     });
     auditChange("workspace.renamed", id, c.get("operatorId"));

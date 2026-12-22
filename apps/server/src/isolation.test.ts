@@ -19,7 +19,9 @@ import { type App, createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
 import {
   apiKey,
+  article,
   attachment,
+  automation,
   businessHours,
   campaign,
   campaignDay,
@@ -150,6 +152,8 @@ interface World {
   hookB: { id: string; secret: string; url: string };
   /** A saved reply in the other workspace. */
   replyB: { id: string; body: string };
+  /** A published help article in the other workspace. */
+  articleB: { id: string; title: string };
   /** A label in each workspace. */
   labelA: { id: string; name: string };
   labelB: { id: string; name: string };
@@ -663,7 +667,133 @@ const IMPORT_ATTACKS: Record<string, Attack> = {
   },
 };
 
+const articleRow = (id: string) => owner.select().from(article).where(eq(article.id, id));
+
+/** The routes of help articles, automations, the email address, the history and the update check. */
+const SUPPORT_ATTACKS: Record<string, Attack> = {
+  "GET /v1/operator/workspaces/:workspaceId/articles": async (world) => {
+    const { operator: as, withKey, anna, a, b, keyA, articleB } = world;
+    expect((await as(anna, "GET", inWorkspace(b.id, "/articles"))).status).toBe(404);
+    expect((await withKey(keyA.token, "GET", inWorkspace(b.id, "/articles"))).status).toBe(404);
+    for (const query of ["", "?q=secret"]) {
+      const own = await as(anna, "GET", inWorkspace(a.id, `/articles${query}`));
+      expect(own.status).toBe(200);
+      expect(await own.text()).not.toContain(articleB.title);
+    }
+  },
+  "POST /v1/operator/workspaces/:workspaceId/articles": async ({ operator: as, anna, b }) => {
+    const body = { title: "Crossing", body: "planted across", isPublished: true };
+    expect((await as(anna, "POST", inWorkspace(b.id, "/articles"), body)).status).toBe(404);
+    const rows = await owner.select().from(article).where(eq(article.workspaceId, b.id));
+    expect(rows.map((row) => row.title)).not.toContain("Crossing");
+  },
+  "GET /v1/operator/workspaces/:workspaceId/articles/:articleId": async (world) => {
+    const { articleB } = world;
+    await refusedInBoth(world, "GET", `/articles/${articleB.id}`, () => articleRow(articleB.id));
+  },
+  "PATCH /v1/operator/workspaces/:workspaceId/articles/:articleId": async (world) => {
+    const { articleB } = world;
+    await refusedInBoth(world, "PATCH", `/articles/${articleB.id}`, () => articleRow(articleB.id), {
+      title: "changed across",
+    });
+  },
+  "DELETE /v1/operator/workspaces/:workspaceId/articles/:articleId": async (world) => {
+    const { articleB } = world;
+    await refusedInBoth(world, "DELETE", `/articles/${articleB.id}`, () => articleRow(articleB.id));
+  },
+  "GET /v1/widget/:key/articles": async ({ widget, a, b, articleB }) => {
+    // The articles are public on the sites of their own workspace, and nowhere else.
+    expect((await widget(b.publicKey, "GET", "articles", null, SITE_A)).status).toBe(403);
+    for (const query of ["", "?q=secret"]) {
+      const own = await widget(a.publicKey, "GET", `articles${query}`, null, SITE_A);
+      expect(own.status).toBe(200);
+      expect(await own.text()).not.toContain(articleB.title);
+    }
+  },
+  "GET /v1/widget/:key/articles/:id": async ({ widget, a, articleB }) => {
+    const path = `articles/${articleB.id}`;
+    expect((await widget(a.publicKey, "GET", path, null, SITE_A)).status).toBe(404);
+  },
+  "POST /v1/widget/:key/ratings": async ({ widget, a, b, one, two }) => {
+    const [line] = await owner
+      .select({ id: message.id, metadata: message.metadata })
+      .from(message)
+      .where(eq(message.conversationId, two.conversationId))
+      .limit(1);
+    const body = { messageId: line?.id, rating: "bad" };
+    expect((await widget(a.publicKey, "POST", "ratings", one.token, SITE_A, body)).status).toBe(
+      404,
+    );
+    expect((await widget(b.publicKey, "POST", "ratings", one.token, SITE_B, body)).status).toBe(
+      401,
+    );
+    const [after] = await owner
+      .select({ metadata: message.metadata })
+      .from(message)
+      .where(eq(message.id, line?.id ?? ""));
+    expect(after?.metadata).toEqual(line?.metadata);
+  },
+  "GET /v1/operator/workspaces/:workspaceId/automations": async (world) => {
+    const { operator: as, anna, a, b } = world;
+    expect((await as(anna, "GET", inWorkspace(b.id, "/automations"))).status).toBe(404);
+    expect((await as(anna, "GET", inWorkspace(a.id, "/automations"))).status).toBe(200);
+  },
+  "PUT /v1/operator/workspaces/:workspaceId/automations": async (world) => {
+    const { operator: as, anna, a, b, labelB } = world;
+    const body = {
+      assignInTurn: false,
+      waitAlertMinutes: null,
+      pageLabels: [{ page: "*", labelId: labelB.id }],
+    };
+    expect((await as(anna, "PUT", inWorkspace(b.id, "/automations"), body)).status).toBe(404);
+    expect(await owner.select().from(automation).where(eq(automation.workspaceId, b.id))).toEqual(
+      [],
+    );
+    // Another workspace's label is no label here, so its page is left out.
+    const own = await as(anna, "PUT", inWorkspace(a.id, "/automations"), body);
+    expect(await own.json()).toMatchObject({ pageLabels: [] });
+  },
+  "GET /v1/operator/workspaces/:workspaceId/email-inbox": async (world) => {
+    const { operator: as, anna, a, b } = world;
+    expect((await as(anna, "GET", inWorkspace(b.id, "/email-inbox"))).status).toBe(404);
+    expect((await as(anna, "GET", inWorkspace(a.id, "/email-inbox"))).status).toBe(200);
+  },
+  ...Object.fromEntries(
+    ["POST", "DELETE"].map((method): [string, Attack] => [
+      `${method} /v1/operator/workspaces/:workspaceId/email-inbox`,
+      async ({ operator: as, anna, b }) => {
+        const token = async () =>
+          (
+            await owner
+              .select({ token: workspace.emailInboxToken })
+              .from(workspace)
+              .where(eq(workspace.id, b.id))
+          )[0]?.token;
+        await owner
+          .update(workspace)
+          .set({ emailInboxToken: "their-address" })
+          .where(eq(workspace.id, b.id));
+        expect((await as(anna, method, inWorkspace(b.id, "/email-inbox"))).status).toBe(404);
+        expect(await token()).toBe("their-address");
+      },
+    ]),
+  ),
+  "GET /v1/operator/workspaces/:workspaceId/audit": async (world) => {
+    const { operator: as, anna, a, b, inviteB, hookB } = world;
+    expect((await as(anna, "GET", inWorkspace(b.id, "/audit"))).status).toBe(404);
+    const own = await as(anna, "GET", inWorkspace(a.id, "/audit"));
+    expect(own.status).toBe(200);
+    const text = await own.text();
+    expect(text).not.toContain(inviteB.email);
+    expect(text).not.toContain(new URL(hookB.url).host);
+  },
+  "GET /v1/operator/workspaces/:workspaceId/update": async ({ operator: as, anna, b }) => {
+    expect((await as(anna, "GET", inWorkspace(b.id, "/update"))).status).toBe(404);
+  },
+};
+
 const ATTACKS: Record<string, Attack> = {
+  ...SUPPORT_ATTACKS,
   ...CAMPAIGN_ATTACKS,
   ...IMPORT_ATTACKS,
   "GET /v1/meta": async ({ server, secrets }) => {
@@ -3119,6 +3249,11 @@ async function buildWorld(db: Database): Promise<World> {
     shortcut: "secret-offer",
     body: "The other workspace's secret offer",
   });
+  const madeArticle = await operatorCall(bea, "POST", inWorkspace(b.id, "/articles"), {
+    title: "The other workspace's secret article",
+    body: "A secret",
+    isPublished: true,
+  });
   const madeLabel = async (as: { cookie: string }, space: NewWorkspace, name: string) =>
     (await (await operatorCall(as, "POST", inWorkspace(space.id, "/labels"), { name })).json()) as {
       id: string;
@@ -3174,6 +3309,7 @@ async function buildWorld(db: Database): Promise<World> {
     grantB: await madeGrant(bea, b),
     hookB: (await madeHook.json()) as { id: string; secret: string; url: string },
     replyB: (await madeReply.json()) as { id: string; body: string },
+    articleB: (await madeArticle.json()) as { id: string; title: string },
     labelA: await madeLabel(anna, a, "Ours"),
     labelB,
     outboundTwo: await madeOutbound(anna, a, two.id),

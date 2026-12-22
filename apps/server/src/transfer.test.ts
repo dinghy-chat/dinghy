@@ -18,7 +18,9 @@ import { createAuth } from "./auth.ts";
 import { newGeneration } from "./db/migrate.ts";
 import {
   apiKey,
+  article,
   attachment,
+  automation,
   businessHours,
   campaign,
   conversation,
@@ -273,6 +275,12 @@ async function makeSource(): Promise<Source> {
     id: string;
   };
   await write("POST", "/labels", { name: "Unused" });
+  await write("POST", "/articles", { title: "Refunds", body: "Open Billing.", isPublished: true });
+  await write("PUT", "/automations", {
+    assignInTurn: true,
+    waitAlertMinutes: 30,
+    pageLabels: [{ page: "/pricing*", labelId: billing.id }],
+  });
   await write("PUT", `/conversations/${conversationId}/labels/${billing.id}`, {});
   // Assigned after the bot's turn, as giving it back clears the assignee.
   await write("PUT", `/conversations/${conversationId}/assignee`, { operatorId: agent.id });
@@ -546,6 +554,28 @@ describe("a round trip onto a fresh install", () => {
       .from(savedReply)
       .where(eq(savedReply.workspaceId, source.space.id));
     expect(replies).toMatchObject([{ shortcut: "hello", body: "Hi there!" }]);
+  });
+
+  test("keeps the help articles and the automations, with their labels", async () => {
+    const [kept] = await target.owner
+      .select()
+      .from(article)
+      .where(eq(article.workspaceId, source.space.id));
+    expect(kept).toMatchObject({ title: "Refunds", body: "Open Billing." });
+    expect(kept?.publishedAt).not.toBeNull();
+    const [billing] = await target.owner
+      .select({ id: label.id })
+      .from(label)
+      .where(and(eq(label.workspaceId, source.space.id), eq(label.name, "Billing")));
+    const [rules] = await target.owner
+      .select()
+      .from(automation)
+      .where(eq(automation.workspaceId, source.space.id));
+    expect(rules).toMatchObject({
+      assignInTurn: true,
+      waitAlertMinutes: 30,
+      pageLabels: [{ page: "/pricing*", labelId: billing?.id }],
+    });
   });
 
   test("keeps the labels and the conversations' labels", async () => {

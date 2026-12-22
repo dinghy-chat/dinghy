@@ -1,0 +1,321 @@
+import { randomUUID } from "node:crypto";
+import { and, eq, sql } from "drizzle-orm";
+import { Redis } from "iovalkey";
+import { pino } from "pino";
+import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { createTestDatabase, type TestDatabase } from "../test/database.ts";
+import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
+import { signedInOperator } from "../test/operators.ts";
+import { asOperator, fromOwnAddress, type Server } from "../test/requests.ts";
+import { SITE, visitorSays, visitorStarts } from "../test/visitors.ts";
+import { planDelivery } from "./alerts.ts";
+import { createApp } from "./app.ts";
+import { type Auth, createAuth } from "./auth.ts";
+import { labelsFor } from "./automations.ts";
+import {
+  alertDelivery,
+  automation,
+  conversation,
+  conversationLabel,
+  message,
+  visitor,
+  workspaceMember,
+} from "./db/schema.ts";
+import { type Database, withWorkspace } from "./db/tenant.ts";
+import { setConversationStatus } from "./messages.ts";
+import { MINUTE_MS } from "./time.ts";
+import { alertLongWaits } from "./wait-alerts.ts";
+import { createWorkspace } from "./workspaces.ts";
+
+const logger = pino({ level: "silent" });
+const OFF = { assignInTurn: false, waitAlertMinutes: null, pageLabels: [] };
+
+let database: TestDatabase;
+let db: Database;
+let workerDb: Database;
+let owner: Database;
+let auth: Auth;
+let valkey: Redis;
+let app: Server;
+
+beforeAll(async () => {
+  database = await createTestDatabase();
+  await database.migrate();
+  db = database.connect("app", 10).db;
+  workerDb = database.connect("worker").db;
+  owner = database.connect("migrator").db;
+  valkey = new Redis(VALKEY_URL, { maxRetriesPerRequest: 1 });
+  auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
+  const ok = async () => {};
+  app = fromOwnAddress(
+    createApp({
+      db,
+      logger,
+      auth,
+      valkey,
+      trustedProxyHops: 1,
+      checks: { postgres: ok, valkey: ok },
+    }),
+  );
+}, 30_000);
+
+afterAll(async () => {
+  valkey.disconnect();
+  await database.drop();
+});
+
+/** A workspace of its own, with an owner and the calls the tests make in it. */
+async function team() {
+  const space = await createWorkspace(owner, "Acme", [SITE]);
+  const base = `/v1/operator/workspaces/${space.id}`;
+  const person = (role: "owner" | "member" = "member") =>
+    signedInOperator({ app, auth, owner, workspaceId: space.id, role });
+  const boss = await person("owner");
+  const save = async (change: Record<string, unknown>) => {
+    const saved = await asOperator(app, boss.cookie, "PUT", `${base}/automations`, {
+      ...OFF,
+      ...change,
+    });
+    expect(saved.status).toBe(200);
+    return saved.json();
+  };
+  const goOnline = async (who: { cookie: string }) => {
+    const beat = { viewing: null, left: null, hidden: false };
+    expect((await asOperator(app, who.cookie, "PUT", `${base}/presence`, beat)).status).toBe(200);
+  };
+  const addLabel = async (name: string) =>
+    (
+      (await (await asOperator(app, boss.cookie, "POST", `${base}/labels`, { name })).json()) as {
+        id: string;
+      }
+    ).id;
+  const assigneeOf = async (conversationId: string) => {
+    const [row] = await owner
+      .select({ assignee: conversation.assigneeOperatorId })
+      .from(conversation)
+      .where(eq(conversation.id, conversationId));
+    return row?.assignee;
+  };
+  return { space, base, person, boss, save, goOnline, addLabel, assigneeOf };
+}
+
+describe("the settings", () => {
+  test("everything is off until an owner saves it, and a member cannot", async () => {
+    const { base, person, boss, save, addLabel } = await team();
+    const read = async () =>
+      (await asOperator(app, boss.cookie, "GET", `${base}/automations`)).json();
+    expect(await read()).toEqual(OFF);
+    const labelId = await addLabel("sales");
+    const kept = { page: "/pricing*", labelId };
+    const saved = await save({
+      assignInTurn: true,
+      waitAlertMinutes: 15,
+      // The other label does not exist, so its page goes.
+      pageLabels: [kept, { page: "/docs*", labelId: randomUUID() }],
+    });
+    const expected = { assignInTurn: true, waitAlertMinutes: 15, pageLabels: [kept] };
+    expect(saved).toEqual(expected);
+    expect(await read()).toEqual(expected);
+    const { cookie } = await person();
+    expect((await asOperator(app, cookie, "GET", `${base}/automations`)).status).toBe(403);
+    expect((await asOperator(app, cookie, "PUT", `${base}/automations`, OFF)).status).toBe(403);
+    expect(await read()).toEqual(expected);
+  });
+});
+
+describe("a new chat", () => {
+  test("goes to the online members in turn, and to nobody while none is online", async () => {
+    const { space, person, save, goOnline, assigneeOf } = await team();
+    await save({ assignInTurn: true });
+    const start = async () =>
+      assigneeOf((await visitorStarts(app, space.publicKey, "Hello")).conversationId);
+    expect(await start()).toBeNull();
+    const [ann, ben] = [await person(), await person()];
+    await person(); // Offline, so never picked.
+    await goOnline(ann);
+    await goOnline(ben);
+    const first = [await start(), await start()];
+    expect(new Set(first)).toEqual(new Set([ann.id, ben.id]));
+    expect([await start(), await start()]).toEqual(first);
+  });
+
+  test("is not assigned again by a later message, nor while the setting is off", async () => {
+    const { space, person, save, goOnline, assigneeOf } = await team();
+    const ann = await person();
+    await goOnline(ann);
+    const chat = await visitorStarts(app, space.publicKey, "Hello");
+    expect(await assigneeOf(chat.conversationId)).toBeNull();
+    await save({ assignInTurn: true });
+    await visitorSays(app, space.publicKey, chat.token, "Are you there?");
+    expect(await assigneeOf(chat.conversationId)).toBeNull();
+  });
+
+  test("gets the labels of the page it starts on", async () => {
+    const { space, save, addLabel } = await team();
+    const [sales, docs] = [await addLabel("sales"), await addLabel("docs")];
+    await save({
+      pageLabels: [
+        { page: "/pricing*", labelId: sales },
+        { page: "/docs*", labelId: docs },
+      ],
+    });
+    const chat = await visitorStarts(app, space.publicKey, "Which plan?", {
+      page: `${SITE}/pricing/teams`,
+    });
+    const rows = await owner
+      .select({ labelId: conversationLabel.labelId })
+      .from(conversationLabel)
+      .where(eq(conversationLabel.conversationId, chat.conversationId));
+    expect(rows).toEqual([{ labelId: sales }]);
+  });
+
+  test("gets a label once when two of its pages match", () => {
+    const labels = [
+      { page: "/pricing*", labelId: "sales" },
+      { page: "*", labelId: "sales" },
+      { page: "/docs*", labelId: "docs" },
+    ];
+    expect(labelsFor(labels, "https://a.example.com/pricing")).toEqual(["sales"]);
+  });
+});
+
+describe("the wait alert", () => {
+  const channels = { push: false, telegram: false, email: true };
+
+  /** A chat whose visitor wrote this many minutes ago. */
+  async function waiting(publicKey: string, minutes: number) {
+    const chat = await visitorStarts(app, publicKey, "Is anyone there?");
+    await owner
+      .update(message)
+      .set({ createdAt: new Date(Date.now() - minutes * MINUTE_MS) })
+      .where(eq(message.id, chat.first.id));
+    return chat;
+  }
+
+  /** The alerts made for the workspace, after one pass. */
+  async function alerted(workspaceId: string, now?: number) {
+    await alertLongWaits(workerDb, channels, now);
+    return owner
+      .select()
+      .from(alertDelivery)
+      .where(
+        and(eq(alertDelivery.workspaceId, workspaceId), eq(alertDelivery.channel, "wait_email")),
+      );
+  }
+
+  /** The alert turned on long ago, so the chats that wait now are new to it. */
+  async function teamWithAlert(minutes = 10) {
+    const made = await team();
+    const withEmail = async (who: { id: string; cookie: string }) => {
+      await owner
+        .update(workspaceMember)
+        .set({ alertEmail: true })
+        .where(eq(workspaceMember.operatorId, who.id));
+      return who;
+    };
+    await withEmail(made.boss);
+    await made.save({ waitAlertMinutes: minutes });
+    await owner
+      .update(automation)
+      .set({ waitAlertSince: sql`now() - interval '1 day'` })
+      .where(eq(automation.workspaceId, made.space.id));
+    return { ...made, person: async () => withEmail(await made.person()) };
+  }
+
+  test("goes once to each member who wants it, for a wait past the limit only", async () => {
+    const { space, boss, person } = await teamWithAlert();
+    const quiet = await person();
+    await owner
+      .update(workspaceMember)
+      .set({ alertEmail: false })
+      .where(eq(workspaceMember.operatorId, quiet.id));
+    const long = await waiting(space.publicKey, 11);
+    await waiting(space.publicKey, 9);
+    const rows = await alerted(space.id);
+    expect(rows).toMatchObject([{ operatorId: boss.id, conversationId: long.conversationId }]);
+    expect(await alerted(space.id)).toHaveLength(1);
+  });
+
+  test("says how long the visitor waits, and is dropped once someone replied", async () => {
+    const { space, base, boss } = await teamWithAlert();
+    const chat = await waiting(space.publicKey, 12);
+    const [row] = await alerted(space.id);
+    if (row === undefined) throw new Error("There is no alert");
+    const plan = () =>
+      planDelivery(
+        workerDb,
+        { ...row, eventSeq: String(row.eventSeq) },
+        {
+          publicUrl: PUBLIC_URL,
+          secret: AUTH_SECRET,
+          uploadsOrigin: PUBLIC_URL,
+        },
+      );
+    expect(await plan()).toMatchObject({
+      channel: "email",
+      subject: "A visitor has waited 12 minutes for a reply in Acme",
+      text: expect.stringContaining("Is anyone there?"),
+    });
+    await asOperator(
+      app,
+      boss.cookie,
+      "POST",
+      `${base}/conversations/${chat.conversationId}/messages`,
+      { clientId: randomUUID(), body: "Here I am." },
+    );
+    expect(await plan()).toBeNull();
+  });
+
+  test("leaves out closed chats, blocked visitors and waits from before it was on", async () => {
+    const { space, save } = await team();
+    await waiting(space.publicKey, 60);
+    await save({ waitAlertMinutes: 10 });
+    expect(await alerted(space.id)).toEqual([]);
+
+    const other = await teamWithAlert();
+    const closed = await waiting(other.space.publicKey, 60);
+    await withWorkspace(db, other.space.id, (tx) =>
+      setConversationStatus(tx, other.space.id, closed.conversationId, "closed", {
+        kind: "operator",
+        operatorId: other.boss.id,
+      }),
+    );
+    const blocked = await waiting(other.space.publicKey, 60);
+    await owner
+      .update(visitor)
+      .set({ blockedAt: new Date() })
+      .where(eq(visitor.id, blocked.visitorId));
+    expect(await alerted(other.space.id)).toEqual([]);
+  });
+
+  test("a member who gets alerts for their own chats gets none for a teammate's", async () => {
+    const { space, boss, person } = await teamWithAlert();
+    const mate = await person();
+    await owner
+      .update(workspaceMember)
+      .set({ alertScope: "mine" })
+      .where(eq(workspaceMember.operatorId, boss.id));
+    const chat = await waiting(space.publicKey, 60);
+    await owner
+      .update(conversation)
+      .set({ assigneeOperatorId: mate.id })
+      .where(eq(conversation.id, chat.conversationId));
+    expect((await alerted(space.id)).map((row) => row.operatorId)).toEqual([mate.id]);
+  });
+
+  test("waits for the business hours, and for the whole wait inside them", async () => {
+    const { space, base, boss } = await teamWithAlert(30);
+    const day: [string, string][] = [["09:00", "17:00"]];
+    const saved = await asOperator(app, boss.cookie, "PUT", `${base}/business-hours`, {
+      enabled: true,
+      timeZone: "UTC",
+      week: { mon: day, tue: day, wed: day, thu: day, fri: day, sat: day, sun: day },
+    });
+    expect(saved.status).toBe(200);
+    await waiting(space.publicKey, 120);
+    const at = (time: string) => Date.parse(`2026-12-22T${time}:00Z`);
+    expect(await alerted(space.id, at("08:00"))).toEqual([]);
+    expect(await alerted(space.id, at("09:10"))).toEqual([]);
+    expect(await alerted(space.id, at("09:31"))).toHaveLength(1);
+  });
+});
