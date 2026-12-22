@@ -87,6 +87,10 @@ h2 ~ .plan-cards {
   margin-top: auto;
 }
 
+.plan-card .btn-white:hover {
+  background: var(--tile-blue);
+}
+
 .plan-note {
   max-width: 62em;
   margin-top: 20px;
