@@ -32,6 +32,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Push alerts group by conversation on an iPhone. The conversation on screen shows no alert, and reading one removes its alerts.
 - Signing out of a mobile app removes its drafts, unsent replies, saved chats and alerts from the phone. A member who leaves a workspace loses its chats there too.
 - The mobile apps shrink a photo that is too large to send. They refused it before.
+- On an iPhone, the operator web app no longer zooms in when you tap the field that asks a bot to change its draft.
 
 ## [0.86.0] - 2026-12-22
 

@@ -7551,7 +7551,7 @@ button.quote:hover {
   gap: 6px;
   width: min(100%, 420px);
 }
-.sugg-ask input:not([type="checkbox"]) {
+.sugg-ask input {
   flex: 1 1 200px;
   width: auto;
   min-height: 34px;

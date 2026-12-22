@@ -52,6 +52,14 @@ export const UPDATES: Update[] = [
     docs: "operator-guide#answer-from-your-phone",
   },
   {
+    id: "ask-to-change-zoom",
+    date: "2026-12-22",
+    kind: "fix",
+    title: "Ask a bot to change its draft without the page zooming",
+    text: "On an iPhone, the web app no longer zooms in when you tap the field under a bot's suggested reply.",
+    docs: "agents#ask-to-change",
+  },
+  {
     id: "quoted-images",
     date: "2026-12-22",
     kind: "fix",
