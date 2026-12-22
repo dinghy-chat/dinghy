@@ -14,6 +14,7 @@ Start each path with `/v1/widget/{key}`. For example, the visitor's first reques
 - [`GET /messages`](#read-message-history), [`POST /messages`](#sending-without-duplicates), [`POST /uploads`](#images-and-files) and [`GET /stream`](#live-updates)
 - [`POST /beat`, `POST /page`, `POST /context` and `POST /typing`](#visitors)
 - [`GET /outbound-messages`](#the-widgets-part) and [`POST /campaigns/{id}/show`](#campaigns)
+- [`GET /articles` and `GET /articles/{id}`](#help-articles), [`POST /ratings`](#ratings)
 
 ### Inbox methods
 
@@ -21,6 +22,7 @@ Start each path with `/v1/operator/workspaces/{workspaceId}`. See [API keys](#ap
 
 - [`GET /conversations` and `GET /conversations/search`](#visitors), [`GET /stream`](#live-updates)
 - [`POST /conversations/bulk`](#bulk-actions) and [`GET /saved-replies`](#saved-replies)
+- [`GET /articles` and `GET /articles/{articleId}`](#help-articles)
 - [`PATCH /conversations/{conversationId}`](#close-reopen-and-snooze) to close, reopen or snooze
 
 For a single conversation, append these paths to `/v1/operator/workspaces/{workspaceId}/conversations/{conversationId}`.
@@ -40,6 +42,8 @@ Start each path with `/v1/operator/workspaces/{workspaceId}`.
 - [`PUT /contacts/by-user/{userId}` and `POST /outbound-messages`](#outbound-messages-and-contacts)
 - [`POST /campaigns`, `PUT /campaigns/by-key/{key}` and `POST /track`](#campaigns)
 - [`POST /api-keys`](#api-keys), [`POST /webhooks`](#webhooks) and [`PUT /bots-paused`](#pause-all-bots)
+- [`GET /automations` and `PUT /automations`](#automations), [`POST /email-inbox`](#email-that-starts-a-conversation)
+- [`GET /audit`](#audit-history) and [`GET /update`](#check-for-updates)
 
 ### Integration methods
 
@@ -85,9 +89,11 @@ Branch on `code`, which is stable, and show `message` only to people. The OpenAP
 | 409 | `campaign_key_taken`, `campaign_ended`, `campaign_not_live`, `campaign_live`, `campaign_sent` | For a [campaign](#campaigns): another campaign has the key, the campaign ended, a send names a campaign that is not live, or a delete names one that is live or sent messages |
 | 409 | `human_handling`, `bots_paused`, `drafts_text_only` | For an API key: a person handles the conversation and the key sends directly, an owner or admin paused every bot, or a key in draft mode sent an image or a file. See [Bots](#bots-reply-modes-drafts-notes-and-handoff) |
 | 409 | `draft_not_waiting`, `rewrites_off`, `change_request_pending`, `change_request_closed`, `client_id_reused` | For [Ask to change](#ask-to-change): the draft no longer waits or is stale, its key does not rewrite drafts, another request waits on it, a key's answer came after the request ended, or its `clientId` made another draft |
+| 409 | `article_limit`, `email_not_available` | The workspace has 200 [help articles](#help-articles) already, or the server receives no email, so it has no [support address](#email-that-starts-a-conversation) |
 | 413 | `too_large` | The body is too large |
 | 429 | `too_many_requests`, `too_many_streams` | A rate limit. Wait for the `Retry-After` header's seconds |
 | 429 | `too_many_waiting` | The visitor has 5 [outbound messages](#outbound-messages-and-contacts) that wait. Cancel one, or wait for them to end |
+| 502 | `update_check_failed` | GitHub did not answer the [check for updates](#check-for-updates) |
 | 503 | `busy`, `check_unavailable` | The server is overloaded for a moment, or it cannot count [two-step sign-in](#two-step-sign-in) attempts. Try again |
 
 In a read-only or suspended workspace, operators can read and export, and a write answers 402 `read_only` or 403 `suspended`. A route whose OpenAPI entry has `x-workspace-access: closed` still works then: presence, removing a member, revoking an invite, and the bulk route, which allows only `mark_read` then. Deleting the workspace, with `x-workspace-access: always`, works in every state, also while a cloud workspace waits for its first payment. On Dinghy Cloud, an operator of a read-only workspace can still send a text reply in its welcome chat, which is the route with `x-workspace-access: welcome`; anywhere else it answers 402 `read_only`.
@@ -160,6 +166,12 @@ A message's `body` is plain text that the widget, the operator app and reply ema
 
 A message's `kind` is `text`, `image` or `file` for what people wrote, and `note` for a [note](#notes) that only the team sees. Closing or reopening a conversation writes a status line in the same transaction as its `conversation.closed` or `conversation.reopened` event and with the event's position, so the widget and the operator app show it in order: `kind` is `closed` or `reopened`, `body` is null, and the author is whoever made the change (an operator, an API key, or no one shown on Dinghy Cloud's welcome chat). A status line has no `message.created` event, so it raises no alert, no push and no webhook, it is never a conversation's `lastMessage`, and it counts toward neither unread replies nor first replies. A client that shows only chat skips these kinds.
 
+### Ratings
+
+`POST /v1/widget/{key}/ratings` with `{ "messageId", "rating" }` rates a conversation that was closed. `messageId` is the ID of its `closed` line, `rating` is `good` or `bad`, and a later answer replaces the earlier one. It takes the visitor's token, as a send does, and answers 404 when the line is not in this visitor's conversations. A visitor who comes back and has the conversation closed again gets a new `closed` line, with a rating of its own.
+
+Every message has `rating`, `good` or `bad` on a rated `closed` line and null on any other, in the widget API, the operator API and MCP. A rating writes a `message.updated` event on both streams, and no webhook. The [analytics](#visitors) count them as `ratings`. The widget asks when a conversation closes after a reply, while its [look](#the-widgets-look) has `rating` on, and the route takes a rating either way.
+
 ### Images and files
 
 `POST /v1/widget/{key}/uploads` and `POST /v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/uploads` take an image or a file as the raw request body, with `clientId` in the query. One message carries one image or one file, as its `attachment`, which is null on any other message. The widget's route takes 10 uploads a minute from one address, and in a day up to 100 MB from one visitor, 500 MB from one address and 5 GB for one workspace. Over any of them it answers 429 with `Retry-After`.
@@ -174,7 +186,7 @@ An operator's first reply in a conversation with no assignee assigns it to them,
 
 ### Labels
 
-Labels sort conversations, such as billing or bugs. `GET /v1/operator/workspaces/{workspaceId}/labels` lists them by name, each `{ id, name, color }`. `color` is one of `gray`, `red`, `orange`, `yellow`, `green`, `teal`, `blue` and `purple`. Every `Conversation` has `labelIds`, the IDs of its labels, and `GET .../conversations?label={labelId}` lists only the conversations with that label. Any member, and any API key, reads them.
+Labels sort conversations, such as billing or bugs. `GET /v1/operator/workspaces/{workspaceId}/labels` lists them by name, each `{ id, name, color }`. `color` is one of `gray`, `red`, `orange`, `yellow`, `green`, `teal`, `blue` and `purple`. Every `Conversation` has `labelIds`, the IDs of its labels, and `GET .../conversations?label={labelId}` lists only the conversations with that label. Any member, and any API key, reads them. A label can also go on by itself, by the [page](#automations) a conversation starts on.
 
 With a session, any member adds a label with `POST .../labels` and `{ "name", "color" }`, where `color` defaults to `gray`. Owners and admins change one with `PATCH .../labels/{labelId}` and either field, and delete one with `DELETE`, which takes it off every conversation. A name is 1 to 40 characters on one line, and unique in the workspace whatever its case: a second one answers 409 `label_name_taken`. A workspace keeps up to 100, and the next answers 409 `label_limit`. Each of these changes writes a `workspace.changed` change to the operator stream.
 
@@ -214,11 +226,31 @@ A note can mention members: pass their operator IDs, from `GET .../members` or t
 - An edit takes `mentions` too, and replaces the list. Only the members it did not mention before get an alert, and removing a mention sends nothing. An edit with no `mentions` keeps them.
 - A workspace export keeps them, and an import maps them to the operators of the new server.
 
+### Automations
+
+`GET /v1/operator/workspaces/{workspaceId}/automations` answers what the workspace does with a new conversation by itself, and `PUT` on the same address replaces it. Both need a session of an owner or admin. Every field is required:
+
+| Field | Value |
+|---|---|
+| `assignInTurn` | Whether a new conversation goes to the member who is online and whose last turn is the oldest. It writes a `conversation.assigned` event. With nobody online, or an assignee already, nothing changes |
+| `waitAlertMinutes` | 5, 10, 15, 30, 60, 120 or 240: how long a visitor waits for a reply before the team gets an alert, once for each wait. Null turns it off |
+| `pageLabels` | Up to 20 of `{ page, labelId }`. A conversation that starts on a page that matches gets the label. `page` is a pattern as in a [page campaign](campaigns.md#page). One whose label does not exist is left out |
+
+They run in the transaction of the conversation's first message. A reopened conversation is not a new one.
+
 ### Saved replies
 
 Saved replies are the team's own answers to common questions, which an operator inserts in the composer by typing `/`. `GET /v1/operator/workspaces/{workspaceId}/saved-replies` lists them by `shortcut`, with `id`, `body` in Markdown and `updatedAt`. Any member, and any API key, reads them, and MCP has `list_saved_replies`, so a bot can answer in the team's words. A body can hold variables such as `{{ firstName | default: "there" }}`, which the operator app fills in for the visitor and the API returns as written.
 
 With a session, any member adds one with `POST .../saved-replies` and `{ "shortcut", "body" }`, changes one with `PATCH .../saved-replies/{savedReplyId}` and either field, and deletes one with `DELETE`. A shortcut is 1 to 32 lowercase letters, digits and dashes, starts with a letter or a digit, and is unique in the workspace: a second one answers 409 `saved_reply_shortcut_taken`. A body is 1 to 5,000 characters. A workspace keeps up to 200, and the next answers 409 `saved_reply_limit`. API keys cannot change them.
+
+### Help articles
+
+Help articles are the team's answers that visitors search and read in the widget. `GET /v1/operator/workspaces/{workspaceId}/articles` lists them by title, each with `id`, `title`, `isPublished` and `updatedAt`, and `GET .../articles/{articleId}` adds `body` in Markdown. `?q=`, up to 200 characters, answers at most 10 that hold at least one of its words, the best match first. Any member reads them all. An API key gets the published ones only, and a draft answers it 404. MCP has `search_help_articles` and `get_help_article`.
+
+With a session, owners and admins add one with `POST .../articles` and `{ "title", "body", "isPublished" }`, change one with `PATCH .../articles/{articleId}` and any of these, and delete one with `DELETE`. A title is 1 to 120 characters and a body 1 to 20,000. A workspace keeps up to 200, and the next answers 409 `article_limit`. API keys cannot change them.
+
+The widget reads the published ones with `GET /v1/widget/{key}/articles`, with `?q=` for a search, and `GET /v1/widget/{key}/articles/{id}`. They need an allowed `Origin` and no visitor token, so reading an article creates no visitor. The appearance has `hasArticles`, which shows the help button, so the first published article shows within 5 minutes.
 
 ### Quotes, edits and deletes
 
@@ -238,7 +270,7 @@ The operator API's `Conversation` describes the visitor: `name`, `email`, `userI
 
 `POST /v1/widget/{key}/page` with `{ "page", "title" }` reports the page the visitor is on. The widget sends it only for a visitor who has chatted, when it loads and when the address changes. The server keeps the origin and path, never the query string or `#` part, up to 2,000 characters, and the title on one line, up to 200 characters. It stores nothing for a visitor with no conversation, and a host token sent here never creates a visitor. Each report adds a row to the visitor's page journey, unless it repeats the newest row's address, in which case it only fills in a new title. A visitor keeps the newest 100 rows, and the worker deletes rows after 90 days. The widget's `GET /v1/widget/{key}/me` answers `chatted`, true once the visitor has a conversation.
 
-`POST /v1/widget/{key}/context` with `{ "locale", "context": { ... } }` sends the widget's language, `en`, `fr` or `es`, and what the page set with `Dinghy.setContext()`. Either may be left out, but not both. `context` holds at most 20 keys of 1 to 40 characters, each with a string of up to 200 characters, a number, `true`, `false` or `null`. Each report replaces the last one. The widget sends it on each page load for a visitor who has chatted, and again after the first message, and the server keeps it only for a visitor who has a conversation. It goes with the visitor's last conversation, as the page journey does. The visitor's `locale` sets the language of their reply emails, transcripts and chat page, and the inbox shows it on the conversation's `visitor`.
+`POST /v1/widget/{key}/context` with `{ "locale", "context": { ... } }` sends the widget's language, `en`, `fr`, `es`, `de` or `pt`, and what the page set with `Dinghy.setContext()`. Either may be left out, but not both. `context` holds at most 20 keys of 1 to 40 characters, each with a string of up to 200 characters, a number, `true`, `false` or `null`. Each report replaces the last one. The widget sends it on each page load for a visitor who has chatted, and again after the first message, and the server keeps it only for a visitor who has a conversation. It goes with the visitor's last conversation, as the page journey does. The visitor's `locale` sets the language of their reply emails, transcripts and chat page, and the inbox shows it on the conversation's `visitor`.
 
 `POST /v1/widget/{key}/beat` with `{ "tab", "page", "title", "referrer", "timeZone" }` says a tab of the site is open, for the live view. The loader sends it on load, once a minute while the tab shows, and when a chat starts, with the visitor's token when they have one. `tab` is 6 to 32 lowercase letters and digits that the page keeps in memory only. The server keeps the page's origin and path, the title, the referrer's origin unless it is the site's own and a known time zone, looks up the country of the request's address and drops the address, and keeps the tab in Valkey for 90 seconds after its last beat, at most 2,000 tabs a workspace. For a visitor with a token, it saves `country` and `timeZone` on the visitor. It answers `{ "ok": true, "waiting", "pages" }`, where `waiting` counts the visitor's [outbound messages](#outbound-messages-and-contacts) that wait to show, so the loader fetches the chat only when one waits, and `pages` lists the live [page campaigns](campaigns.md#page) for this visitor, each `{ id, url, seconds }`. A beat never creates a visitor. `POST /v1/widget/{key}/leave?tab=` drops a tab at once, and the loader sends it with `sendBeacon`. `GET /v1/operator/workspaces/{workspaceId}/visitors/live` lists the open tabs, newest first, with `visitor` (`id`, `name`, `email`, `userId` and `conversationId`) for a visitor who has chatted, as `visitors`, and the most tabs open at once in each of the last 60 minutes, oldest first, as `lastHour`. `/visitors/live/count` counts the open tabs. Each answers null when Valkey cannot tell. A chatting visitor's `waitingSince` is the time of their message when their open, unsnoozed conversation's newest message is theirs, else null. `GET .../visitors/stats?days=7|30|90&tz=` (default 30 days and UTC) answers the site's numbers for a period, which the Analytics page shows. A period runs from the start of the day, `days - 1` days ago, in `tz`, to now, as for analytics below. It holds `visits`, `pageViews` and `chats` (the conversations visitors started, without the welcome chat and test visitors), and `previous` with the same three counts for a period of the same length just before, or null when the stored hours do not reach back to its start, `peak` (`{ count, at }`, the minute with the most tabs open at once, or null), `series` (the visits per day in `tz`, oldest first), and the top 8 `pages` (`{ page, title, count }`) and `referrers` (`{ referrer, count }`, with null for none). A visit is a new tab with no referrer or one from another origin, and a page view a new tab or a page change in one. The beats count each hour in Valkey, at most 200 distinct pages and 200 referrers an hour, and the worker copies the hours to Postgres within about a minute and keeps them 182 days.
 
@@ -262,7 +294,7 @@ Each operator has their own read position in each conversation. A `Conversation`
 
 `GET /v1/operator/workspaces/{workspaceId}/conversations/search?q=` searches open and closed conversations by the visitor's name, email or user ID and by message text, ignoring case. `q` has 3 to 100 characters, and the answer has at most 50 conversations, newest activity first. A conversation found by a message has that message's text as `lastMessage.body` and `text` as its `kind`, while `fromVisitor` and `createdAt` stay those of the newest message. `matchCount` counts the messages and notes that hold the text, and is 0 for a conversation found only by the visitor's details.
 
-`GET /v1/operator/workspaces/{workspaceId}/analytics?days=30&tz=Europe/Paris` answers support numbers for any member and any API key. `days` is 7, 30 or 90, and `tz` is an IANA time zone, by default `UTC`. The period runs from the start of the day, `days - 1` days ago, in `tz`, to now, and every number is about the conversations that started in it: `started`, `startedByTeam` (those of `started` that an outbound message started), `closed` (closed now), `answered`, `firstReply` with `medianSeconds`, `p90Seconds` and `fast` (how many of `started` got a first reply within 5 minutes), `perDay` (one `{ date, conversations }` per day, oldest first), `repliers` (conversations by who sent the first reply, most first: `{ kind: "operator", operatorId, name }`, `{ kind: "api_key", apiKeyId, name }`, or one `{ kind: "former" }` for deleted operators, each with `conversations`) `hours` (7 rows, Monday first, of 24 counts by the hour each conversation started) and `labels` (conversations by each [label](#labels) they have now, most first: `{ labelId, name, color, conversations }`, leaving out labels on none), and `previous`, with `started` and `firstReply` (`medianSeconds` and `fast`) for a period of the same length just before, which ends `days` days ago, to compare with. A first reply is the first message from an operator or an API key after the visitor's first message, timed from that message, so a conversation the team started waits only once the visitor writes. The numbers come from the stored conversations and messages; nothing tracks visitors for them. On Dinghy Cloud, the welcome chat counts nowhere, and [test visitors](#install-and-test-visitors) count nowhere either.
+`GET /v1/operator/workspaces/{workspaceId}/analytics?days=30&tz=Europe/Paris` answers support numbers for any member and any API key. `days` is 7, 30 or 90, and `tz` is an IANA time zone, by default `UTC`. The period runs from the start of the day, `days - 1` days ago, in `tz`, to now, and every number is about the conversations that started in it: `started`, `startedByTeam` (those of `started` that an outbound message started), `closed` (closed now), `answered`, `firstReply` with `medianSeconds`, `p90Seconds` and `fast` (how many of `started` got a first reply within 5 minutes), `perDay` (one `{ date, conversations }` per day, oldest first), `repliers` (conversations by who sent the first reply, most first: `{ kind: "operator", operatorId, name }`, `{ kind: "api_key", apiKeyId, name }`, or one `{ kind: "former" }` for deleted operators, each with `conversations`) `hours` (7 rows, Monday first, of 24 counts by the hour each conversation started) and `labels` (conversations by each [label](#labels) they have now, most first: `{ labelId, name, color, conversations }`, leaving out labels on none), `ratings`, `{ good, bad }`, the conversations by their newest [rating](#ratings), and `previous`, with `started` and `firstReply` (`medianSeconds` and `fast`) for a period of the same length just before, which ends `days` days ago, to compare with. A first reply is the first message from an operator or an API key after the visitor's first message, timed from that message, so a conversation the team started waits only once the visitor writes. The numbers come from the stored conversations and messages; nothing tracks visitors for them. On Dinghy Cloud, the welcome chat counts nowhere, and [test visitors](#install-and-test-visitors) count nowhere either.
 
 ## Replies by email
 
@@ -271,9 +303,21 @@ On a server with `INBOUND_EMAIL_DOMAIN` and a receiver set (see [Self-hosting](s
 The mail forwarder posts each email to `POST /v1/inbound-email` as the raw message, up to 25 MB, with a `Content-Length` and `Dinghy-Inbound-Signature: t=<unix seconds>,v1=<hex>`. The hex is the HMAC-SHA256 of the time, a dot and the body's bytes under `INBOUND_EMAIL_SECRET`, as [webhooks](#webhooks) sign, and the time must be within 5 minutes of the server's. The server refuses a request without a `Content-Length` with 411 `length_required` and a larger one with 413 `too_large`, and checks the signature's age and how many emails it holds, all before it reads the body. It checks the signature itself before it parses the email. It answers:
 
 - 200 `{ "ok": true }` when it took the email, when it had already taken it, and when it dropped an automatic answer (one with `Auto-Submitted` other than `no`, `Precedence: bulk` or `list`, or a common out-of-office subject) or an email with no sender.
-- 401 `bad_signature`, 411 `length_required`, 413 `too_large` for an email over 25 MB or with more than 100,000 characters of text, 404 `not_found` when no recipient in `To`, `Cc` or `Delivered-To` is a current reply address or its workspace was deleted, 403 `blocked` for a blocked visitor and `suspended` for a suspended workspace, 402 `payment_required` or `read_only` for a workspace that waits for payment or is read-only, 429 `too_many_requests` past 20 emails to one address in an hour, and 503 `busy` when 4 emails are being received or the image queue is full. A forwarder retries on 429 and 503, and refuses the email on the other errors.
+- 401 `bad_signature`, 411 `length_required`, 413 `too_large` for an email over 25 MB or with more than 100,000 characters of text, 404 `not_found` when no recipient in `To`, `Cc` or a delivery header (`Delivered-To`, `X-Forwarded-To`, `X-Original-To`, `Envelope-To` or `Received`) is a current reply address or a workspace's support address, or its workspace was deleted, 403 `blocked` for a blocked visitor and `suspended` for a suspended workspace, 402 `payment_required` or `read_only` for a workspace that waits for payment or is read-only, 429 `too_many_requests` past 20 emails to one address in an hour, and 503 `busy` when 4 emails are being received or the image queue is full. A forwarder retries on 429 and 503, and refuses the email on the other errors.
 
 The email becomes the visitor's messages in the address's conversation, never in another, and reopens it when it is closed, as a widget message does. They alert the team and go to webhooks like any visitor message, with `via: "email"`. Up to 5 attachments come first, one message each, with the same checks and limits as `POST /v1/widget/{key}/uploads`, and `visitorFiles` decides whether files other than images go in. An inline image under 16 KB, one inside the HTML such as a signature logo, is skipped, because it would come with every answer. A larger one, such as a pasted screenshot, counts as an attachment. The text comes last: the plain text part, or the HTML part made into text with its entities decoded. It is cut where the quote of the marker starts: the marker as a whole line, once quote marks go, and the block of lines just above it when that block names the quote, such as "On Monday, Acme wrote:" or Outlook's `From:` and `Sent:` lines, in any language the widget speaks. Any other block, such as "Order: 1042", is the visitor's text and stays. Without the marker it stays whole. Text longer than a message goes in as consecutive messages of up to 10,000 characters each, split at a paragraph or line break when one is near, and at most 10 of them. When an attachment is left out, a note in the visitor's language says so at the end of the text, as part of its `body`. Their `clientId` is `email:` and the SHA-256 of the email's `Message-ID`, or of the whole email when it has none, with `:1` to `:5` for the attachments and `:text1`, `:text2` and on for the text, so the sender's retry adds nothing. A `From` other than the visitor's email is taken, and goes in `fromAddress`.
+
+### Email that starts a conversation
+
+A workspace can have one support address, `reply+<workspace>.<token>@<INBOUND_EMAIL_DOMAIN>` too, which a team forwards its support mailbox to. `GET /v1/operator/workspaces/{workspaceId}/email-inbox` answers `{ isAvailable, address }`: `isAvailable` is false on a server without `INBOUND_EMAIL_DOMAIN`, and `address` is null while it is off. `POST` on the same address makes a new one, and an earlier one stops working. It answers 409 `email_not_available` on a server that receives no email. `DELETE` turns it off. All three need a session of an owner or admin. The address does not expire.
+
+An email to it comes in through the same two routes and with the same rules for its text and attachments. The sender's address decides whose conversation it is: Dinghy makes a contact for it on the first email, and later emails go to that contact's open conversation, or reopen the newest closed one. The contact is never a visitor who gave that email in the chat or a signed-in user, because anyone can write any address in `From`. The subject goes first in the text, unless the email answers another one. Beyond the errors above:
+
+- An email from the address in `MAIL_FROM` is dropped with a 200, so the server's own alerts start nothing.
+- One sender gets 20 emails an hour, and a workspace 300. The next answers 429.
+- Gmail's email that confirms a forwarding address goes in, though it is automatic.
+
+Replies to that contact go by email even while the workspace's email delay is Never, after 5 minutes then.
 
 ### Through Shipmail
 
@@ -296,6 +340,7 @@ For that event, the server downloads the raw email with `GET /mailboxes/{id}/inb
 | `mascot` | Whether an empty chat shows the gull |
 | `emailAsk` | `off`, `after_first` or `before_first`: when a signed-out visitor is asked for an email |
 | `transcript` | Whether a visitor with an email gets the conversation by email 5 minutes after it closes, when someone on the team replied since the last transcript. A reopen within the 5 minutes cancels it, and a later close sends only the messages since the last transcript the visitor got |
+| `rating` | Whether the widget asks a visitor for a [rating](#ratings) when a conversation closes after a reply |
 | `sound` | Whether the widget plays a short sound for a reply that arrives while the chat is closed or its tab is hidden |
 | `language` | `en`, `fr`, `es`, `de` or `pt` for the widget's own words, or `visitor` for the first of the browser's languages that it speaks. The tag's `data-locale` wins over it |
 
@@ -343,7 +388,7 @@ A key works in its own workspace only, at the access level chosen when it was ma
 - close, reopen, snooze, assign and label a conversation,
 - send [outbound messages](#outbound-messages-and-contacts) and create or update contacts by user ID,
 - read [campaigns](#campaigns) and their results, send a live campaign to one person, and track server events,
-- read contacts and the visitors on the site now, through [MCP](#mcp), and the analytics, the [saved replies](#saved-replies) and the [labels](#labels), and stream events from [`GET /v1/events`](#events-for-api-keys).
+- read contacts and the visitors on the site now, through [MCP](#mcp), and the analytics, the [saved replies](#saved-replies), the published [help articles](#help-articles) and the [labels](#labels), and stream events from [`GET /v1/events`](#events-for-api-keys).
 
 **Full access** can do all of that, and set the workspace up: the [campaigns](#campaigns) and their settings, the [webhooks](#webhooks) (list, add, change, delete, replace a secret, send a test, read and replay the deliveries), the widget's look, and the [install routes and test visitors](#install-and-test-visitors). It lets an agent, such as a coding agent working on your site, connect Dinghy by itself. To let an agent set up Dinghy, create a Full access key.
 
@@ -731,6 +776,16 @@ Answer with any 2xx status within 10 seconds. Dinghy follows no redirect. Any ot
 
 A webhook goes only to an `https` address on the public internet. Dinghy checks every address the name resolves to each time it sends, not only when you save it, and refuses this host, private networks and link-local addresses such as cloud metadata. A self-hosted install that sends to its own network can allow `http` and private addresses with [`WEBHOOK_ALLOW_PRIVATE`](self-hosting.md#settings).
 
+## Audit history
+
+`GET /v1/operator/workspaces/{workspaceId}/audit` lists the changes to the workspace's access, newest first, with a session of an owner. It answers `{ entries, next }`, up to 50 at a time. Pass `next` as `before` for the page after. It is null on the last one.
+
+Each entry has `id`, `event`, `createdAt`, `actor`, `target` and `detail`. `actor` is `{ kind, name }`, with `kind` `operator` or `key`. The names are the ones people and keys have now, or null for one that is gone. The events are `member.joined`, `member.role_changed`, `member.removed`, `two_factor.reset_by_member`, `invite.created`, `invite.revoked`, `workspace.renamed`, `workspace.exported`, `origins.changed`, `signing_secret.rotated`, `email_inbox.created`, `email_inbox.deleted`, `api_key.created`, `api_key.updated`, `api_key.revoked`, `webhook.created`, `webhook.changed`, `webhook.secret_rotated` and `webhook.deleted`. An export leaves the history out.
+
+## Check for updates
+
+`GET /v1/operator/workspaces/{workspaceId}/update` asks GitHub for the newest release, with a session of an owner, and answers `{ current, latest, isNewer, url }`. `url` is the release's notes. The server keeps GitHub's answer for an hour, and asks nothing until someone calls this route. It answers 502 `update_check_failed` when GitHub does not answer. Dinghy Cloud does not have the route.
+
 ## MCP
 
 Dinghy is an [MCP](https://modelcontextprotocol.io) server, so an AI agent can install Dinghy on a site, and read and answer your conversations. It lives at `/v1/mcp`, over Streamable HTTP. It takes an [OAuth](#oauth) access token or an [API key](#api-keys). The token's workspace is the one it works in, and its replies show the key's or the app's name.
@@ -774,6 +829,8 @@ Every key and connected app gets the Chats tools. A Full access one also gets th
 | `hand_off` | Chats | Hands a conversation to people, with a reason, a summary and an optional last message to the visitor |
 | `list_members` | Chats | Lists the members: `id`, `name`, `role` and whether they are `online`. The `id` is what `assign_conversation`, `hand_off` and the `mentions` of `add_note` take |
 | `list_saved_replies` | Chats | Lists the team's saved replies: `shortcut` and `body`, to answer in the team's words |
+| `search_help_articles` | Chats | Finds the published [help articles](#help-articles) with a `query`, or lists them all without one: `id` and `title` |
+| `get_help_article` | Chats | Reads a published help article by `articleId`, with its `body` in Markdown |
 | `set_typing` | Chats | Shows the visitor that the bot is typing, for 6 seconds |
 | `wait_for_events` | Chats | Waits up to 30 seconds for events from a cursor: new visitor messages, and the `draft.change_requested` of the key's own drafts, each with its `type`. With no cursor it answers the cursor for now, and no earlier events |
 | `close_conversation` | Chats | Closes a conversation. Marked destructive |

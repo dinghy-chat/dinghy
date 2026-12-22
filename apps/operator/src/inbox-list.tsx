@@ -24,17 +24,8 @@ import { rowHandler } from "./handler.tsx";
 import { Icon } from "./icons.tsx";
 import { fromTool } from "./import-tools.ts";
 import { ImportedThread, importedTitle } from "./imported.tsx";
-import {
-  ALL_OPEN,
-  emptyLook,
-  type Filter,
-  filterName,
-  InboxViews,
-  isFiltered,
-  ListFilters,
-  NEEDS_REPLY,
-  type Status,
-} from "./inbox-filters.tsx";
+import { ALL_OPEN, type Filter, isFiltered, type Status } from "./inbox-address.ts";
+import { emptyLook, filterName, InboxViews, ListFilters, NEEDS_REPLY } from "./inbox-filters.tsx";
 import { InboxRows } from "./inbox-rows.tsx";
 import { BulkBar, type Selection, useSelection, useTouchSelect } from "./inbox-select.tsx";
 import { LabelPills } from "./labels.tsx";

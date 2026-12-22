@@ -53,7 +53,7 @@ Self-host it if you want the data on your own machine or don't want to pay $9 a 
 
 - You want to pay nothing and don't want to run a server. Some tools have free plans with their branding on the chat. [See the prices](/compare/).
 - You can't check messages for days at a time. A contact form sets better expectations than a chat button.
-- You want a ready-made bot that answers first with no setup, or a help center for common questions. Dinghy has neither. It only works with an agent you bring.
+- You want a ready-made bot that answers first with no setup, or a public help center. Dinghy has neither. It works with an agent you bring, and its help articles show in the chat only.
 
 ## Get started
 

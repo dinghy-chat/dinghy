@@ -59,7 +59,7 @@ Dinghy has no conversation quota for billing. On Dinghy Cloud a busy month costs
 - Lyro, a hosted AI agent that answers by itself.
 - Flows: a visual builder for automated messages and chatbots. Dinghy has [triggered chat campaigns](/blog/proactive-live-chat).
 - E-commerce tools and integrations, including store platforms. Dinghy has an API and webhooks instead.
-- Other channels, like an email inbox and social messengers. Dinghy only emails your reply to a visitor who left.
+- Social messengers, and a full email inbox. Dinghy takes support email you forward to it, and answers from its own address.
 
 ## What Dinghy does differently
 

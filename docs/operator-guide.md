@@ -22,6 +22,8 @@ The red number counts people waiting for a reply in conversations assigned to yo
 
 Open the filter beside the search box. Choose **Open** or **Closed**. Teams of more than one can also choose **All**, **Mine** or **Unassigned**. If your team uses labels, **Label** filters by one label. A dot marks an active filter. The address keeps those choices when you reload or share the link.
 
+**Order** in the same menu sorts the open conversations. **Newest activity** is the usual order. **Longest wait** puts the visitors who wait for a reply first, longest wait at the top, then the rest.
+
 If your site sends details with `setContext()`, they show in italics under **Details**. Visitors can change these details in their browser, so do not use them to verify identity or account access.
 
 ### Format a reply or send a file
@@ -157,6 +159,8 @@ Under a number, a change compares it with the period of the same length just bef
 
 A first reply can come from a person on your team or from software that uses an [API key](api.md#api-keys). Both count. On Dinghy Cloud, the welcome chat counts nowhere.
 
+**Rated good** is the share of ratings that were good, with both counts beside it. It shows once a visitor rated a conversation from the period. If someone rated a conversation more than once, the newest rating counts.
+
 Below are the conversations per day, **Who sent the first reply**, by person or API key, the busiest hours, as a grid of weekdays by hours where a darker square means more conversations started then, and **Conversations by label**, which counts the period's conversations by each label they have now. Hold the pointer over a bar, a square or a point of a small line to see its number. With no conversation in the period, the tab says so. To turn your busiest hours into the number of people you need on shift, use the [staffing calculator](https://dinghy.chat/tools/staffing-calculator).
 
 The **Your site** tab shows the same period for the site: the visits with their chart per day, page views, the chat rate (chats that visitors started per visit) and the busiest moment, the most people on the site at once. Each compares with the period just before once Dinghy has counted the site for that long. **Top pages** and **Top sources** list the pages people saw most and the sites they came from. A visit is a page opened from another site or from nowhere, so a click from one of your pages to the next is not a new one. Dinghy counts each hour with no cookie and no stored ID, and keeps the hours 182 days.
@@ -187,6 +191,8 @@ Two more settings choose what alerts you by browser, phone, Telegram and email. 
 - **Conversations that alert you** is **All conversations** unless you change it. **Mine and unassigned** leaves out the ones assigned to a teammate. **Only my mentions** leaves out every visitor message.
 - **Pause alerts while I'm away** stops visitor messages from alerting you while your status is **Away**. It is off unless you turn it on.
 
+Owners and admins can also turn on an alert for a visitor who waits too long: see [Automations](#automations). It follows both of these settings.
+
 ### Visitor emails
 
 If your server sends email, owners and admins can choose when to email visitors about unread replies. In **Settings > Notifications > Visitor emails**, select **After 1 minute**, **After 5 minutes** (the default), **After 15 minutes**, **After 30 minutes** or **Never**. The choice applies to the whole workspace.
@@ -196,6 +202,8 @@ Dinghy groups unread replies into one email. Each new reply gets the full wait. 
 One email address gets at most 10 emails a day from a workspace, with transcripts and messages you send counted too. Dinghy skips the ones past that. All of a workspace's visitors get at most 5,000 a day, and the ones past that wait until there is room.
 
 A new delay applies to new replies. While **Never** is selected, Dinghy also skips reminders that come due. **Settings > Appearance** still controls transcripts when a conversation closes.
+
+Someone who wrote to your [support email](#support-email) has no chat to come back to. They always get your replies by email, after 5 minutes when this is **Never**.
 
 ## Phone notifications
 
@@ -320,11 +328,11 @@ Everyone can open **Settings**. A list on its left groups the pages:
 | Group | Pages |
 |---|---|
 | **You** | **Profile**, **Notifications** |
-| **Workspace** | **Workspace**, **Team**, **Saved replies**, **Labels** |
-| **Chat widget** | **Appearance**, **Install** |
+| **Workspace** | **Workspace**, **Team**, **Saved replies**, **Labels**, **Automations**, **Import**, **History** |
+| **Chat widget** | **Appearance**, **Help articles**, **Business hours**, **Install** |
 | **Developers** | **API & webhooks** |
 
-Each page has its own address, such as `/settings/team?workspace=<id>`, so a reload, a bookmark or a shared link opens the same page of the same workspace. On a phone, the list is its own screen, and **Back** on a page returns to it. A member sees **Profile**, **Notifications**, **Team**, **Saved replies** and **Appearance**, and cannot change the team or the chat's look. Owners and admins see every page, **Labels** too.
+Each page has its own address, such as `/settings/team?workspace=<id>`, so a reload, a bookmark or a shared link opens the same page of the same workspace. On a phone, the list is its own screen, and **Back** on a page returns to it. A member sees **Profile**, **Notifications**, **Team**, **Saved replies** and **Appearance**, and cannot change the team or the chat's look. Admins see every page but **History**, and owners see them all.
 
 To invite someone, open **Settings > Team**, select **Invite someone** at the top of the page, enter their email, pick a role, and select **Send invite**. Dinghy emails them a link to join. Without a mail server, select **Create invite link** instead, and send the link to that one person. Pending invites show in the team list with their email and the days they have left. Select the trash icon, then **Cancel invite**, to cancel one. To send an invite again, invite the same email again: the old link stops working. A link works once and lasts 7 days, and only that email can use it.
 
@@ -334,7 +342,7 @@ Someone new opens the link, enters a name and selects **Join**. That creates the
 |---|---|
 | **Member** | Answer, assign, close and block |
 | **Admin** | The above, and delete conversations, change settings, and invite or remove members |
-| **Owner** | The above, and invite admins, change roles, and download exports |
+| **Owner** | The above, and invite admins, change roles, download exports and read the history |
 
 A workspace always keeps an owner. While you are the only one, your role stays **Owner** and you cannot leave: make someone else an owner first.
 
@@ -347,7 +355,7 @@ Someone in two workspaces switches between them with the workspace name at the t
 - **Chat text**: the chat's title, its greeting before the first message and its message for when nobody is online. An empty field keeps Dinghy's own text. **Language** sets the widget's own words, such as its buttons, in English, French, Spanish, German or Portuguese, or **Visitor's language**, the first of the visitor's browser languages that the widget speaks, else English. Your title, greeting and away message stay as you wrote them. The preview shows the language this browser would get.
 - **Colors and layout**: the main color and the accent color, the side of the page, the theme (light, dark, or **Use device setting**, which follows the visitor's device), the chat button (a bubble, a label with the chat's title, a square, a boat, or hidden so your own button opens the chat), the corner rounding, and whether an empty chat shows the interactive gull.
 - **Header**: whose faces show beside the chat's title: **Online now** (the members online at the moment, or the members who replied last when nobody is), **Latest repliers**, **Members you choose** (in your order; a member who leaves the team is skipped), or **None**. Then how many, 1 to 5, and whether a green dot marks each member who is online. The **Status line** under the title says **Online** or your away message, or with **Usual reply time**, "Usually replies in 2 min" while someone is online, from the median first reply time over the last 30 days. Before the first reply, it says **Online**. The preview marks two members online, so you see the dots.
-- **Files, email and sound**: when to ask visitors for their email, so you can reply after they leave: never, after their first message, or before it. Dinghy never asks a signed-in user, nor anyone when your server sends no email.
+- **Files, email and sound**: when to ask visitors for their email, so you can reply after they leave: never, after their first message, or before it. Dinghy never asks a signed-in user, nor anyone when your server sends no email. **Ask how the conversation went** asks a visitor for good or bad when a conversation closes after your team replied. The visitor can change the answer. You see it in the conversation, under the line that says it closed, and in [Analytics](#see-how-support-is-going). It is on for a new workspace, and off for one from before this setting.
 
 **Save** sends the form. Pages of your site that open after the save show the change within 5 minutes, and a page already open keeps the look it loaded with. The browser asks before you leave the page with a change you did not save. The top of the chat shows the workspace's logo, which you change in **Settings > Workspace**. It also shows the faces that **Header** picks, by first name and picture. Attributes in your site's tag win over these settings: see [Add the chat to your website](add-to-your-site.md#change-how-it-looks).
 
@@ -377,6 +385,43 @@ The hours repeat every week. For a holiday, change that week's ranges and the aw
 **Settings > Saved replies** holds the replies your team writes once and inserts with **/**. Every member can add, change and delete them. **New saved reply** asks for a **Shortcut**, of lowercase letters, digits and dashes, such as `refund-policy`, and the **Text**, with the same formatting as a message. A workspace keeps up to 200, and no two saved replies share a shortcut. Bots read them too, through the API and MCP, so they can answer in your team's words.
 
 A saved reply can hold details of the person you're writing to. `Hi {{ firstName | default: "there" }},` becomes "Hi Ada," when you insert it, or "Hi there," for a visitor who gave no name. It takes the contact's `firstName`, `name`, `email`, `userId`, `language`, `country`, `timeZone` and `attributes.<key>`, with the same [filters as a campaign](campaigns.md#variables). You see the filled text in the message box before you send it. A name that Dinghy does not know stays as written, and the form says so. A bot gets the text with its variables, not filled in. To start from examples, copy a few [canned responses](https://dinghy.chat/templates/canned-responses) and change the facts to yours.
+
+### Help articles
+
+**Settings > Help articles** holds answers that visitors can find by themselves, for owners and admins. Once one is published, the chat has a help button. A visitor searches the articles, reads one in the chat, and can start a conversation from there. The button shows on your site within 5 minutes of the first one. After that, each change shows at once.
+
+**New article** asks for a **Title**, up to 120 characters, and the **Text**, up to 20,000, with the same formatting as a message. Turn **Published** off to keep a draft that only your team sees. A workspace keeps up to 200 articles. The search looks for the visitor's words in titles and texts, so use the words your customers use.
+
+Dinghy makes no separate help site, and search engines do not see the articles. Bots can search and read the published ones, through the API and MCP. Each article is in one language, the one you write it in.
+
+### Automations
+
+**Settings > Automations** says what Dinghy does with a new conversation by itself. Owners and admins see it. Everything is off until you turn it on.
+
+- **Assign new conversations in turn** gives each new conversation to the next person who is online, the one whose last turn is the oldest. When nobody is online, it stays unassigned. A conversation that has someone already keeps them, such as an answer to a campaign sent as a member.
+- **Alert when a visitor waits too long** sends an alert after 5, 10, 15 or 30 minutes, or 1, 2 or 4 hours with no reply. It goes to the people whose [alert settings](#get-alerts) cover that conversation, on their channels, once for each wait. While [business hours](#business-hours) are on, it goes out only during them, and only when your team was open a full wait ago too, so messages from the night do not all alert you when you open.
+- **Label by page** puts a label on a conversation that starts on a page. Enter a path such as `/pricing`, or a full address, and use `*` for any text, as in `/docs/*`. A conversation gets the label of each page that matches. You can have 20. A conversation that starts by email has no page.
+
+### Support email
+
+With a support email address, an email to your team starts a conversation in the inbox, beside the chats. Your server must [receive email](self-hosting.md#replies-by-email). On one that does not, the page says so.
+
+1. In **Settings > Workspace**, under **Support email**, select **Create an address**. Owners and admins see it.
+2. Copy the address. It is long and random, so nobody guesses it.
+3. In your mail provider, forward your support address, such as `support@example.com`, to it. If the provider sends a code to confirm the forwarding, as Gmail does, the code arrives as a conversation in your inbox.
+4. Send an email to your support address from another account, and check that it shows in the inbox.
+
+The subject is the first line of the conversation. Attachments come in as they do in a chat, if visitors can send files. Your replies go back by email, and the person's answers land in the same conversation. They come from your Dinghy server's address with the workspace's name, not from your support address.
+
+Anyone can write any name and address in an email, so Dinghy never treats the sender as a signed-in customer. They become a contact of their own, and the side panel shows other contacts with the same email. Blocking them stops their emails. Out-of-office answers and other automatic emails are dropped. One sender can start or continue at most 20 emails an hour, and a workspace takes at most 300. There is no spam filter, so forward a mailbox that filters spam already.
+
+**Turn off** stops the address for good. If you turn it on again, you get a new one to forward to. People can still answer the replies you sent.
+
+### History
+
+**Settings > History** lists who changed what in the workspace, newest first. Only owners see it. It covers members who joined, left or got another role, invites, two-step sign-in that a teammate reset, the workspace's name, the allowed sites, the signing secret, the support email address, API keys, webhooks and exports. Each line has the date and the person or the API key.
+
+It starts with the changes made from version 0.88 on. An export leaves it out.
 
 ### Labels
 
@@ -414,6 +459,8 @@ If your tool's user IDs are the ones your app signs in for [signed-in users](add
 - **Workspace name**: owners and admins change it here, and the sidebar shows the new name at once.
 - **Logo**: it shows in the workspace menu and at the top of the chat. Use a square PNG, JPEG or WebP of up to 2 MB. It saves as soon as you pick it.
 - **Plan and usage**, on Dinghy Cloud. When the cloud takes payments, an owner finds it in **Settings > Billing** instead. See [Plan and usage](#plan-and-usage).
+- **Support email**: an address that turns email into conversations. See [Support email](#support-email).
+- **Version**, for owners on a self-hosted server: the version it runs, and **Check for updates**. See [Upgrading](self-hosting.md#upgrading).
 - **Blocked visitors**, once someone is blocked, with **Unblock** for each one.
 - **Export workspace**, for owners: **Download an export** saves the workspace's conversations, images, files, team and settings as one file, which imports into another Dinghy server. See [Moving a workspace](self-hosting.md#moving-a-workspace).
 - **Delete workspace**, for owners. See [Deleting a workspace](self-hosting.md#deleting-a-workspace).

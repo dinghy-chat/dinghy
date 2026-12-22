@@ -50,7 +50,7 @@ You can also set the look in the tag. These attributes win over the saved settin
 | `data-position` | `left` or `right` | The corner for the button and the chat |
 | `data-offset-x` | Pixels, such as `24` | The distance from the side of the window. The default is `16` |
 | `data-offset-y` | Pixels, such as `80` | The distance from the bottom of the window. The default is `16` |
-| `data-locale` | `en`, `fr` or `es`, or a tag such as `fr-CA` | The language of the widget's own words, over the **Language** setting |
+| `data-locale` | `en`, `fr`, `es`, `de` or `pt`, or a tag such as `fr-CA` | The language of the widget's own words, over the **Language** setting |
 
 A color in any other form, such as `red` or `#123`, is ignored. So is an offset that is not a whole number of 0 or more.
 
@@ -377,12 +377,14 @@ If your Dinghy serves images and files from a separate origin (`UPLOADS_ORIGIN`)
 - Send text and images. They can paste, drag or pick an image, check its preview, and remove it before sending. Send posts the attachments in order, followed by any text. An image must be PNG, JPEG or WebP, under 5 MB and under 16 megapixels.
 - Send files, while **Visitors can send files** is on in **Settings > Appearance**. It is on for a new workspace, and off for one from before the release that added files. A file can be a PDF, TXT, CSV, LOG, JSON, ZIP, DOC, DOCX, XLS, XLSX, PPT, PPTX, ODT, ODS, MP4 or MOV, up to 10 MB. The chat shows its name and size, and it only downloads, never opens in the page. Dinghy does not scan files for viruses.
 - Read the chat again after a refresh and resume an unfinished message in the same tab. Signing out through `reset()` clears the draft.
+- Search and read your [help articles](operator-guide.md#help-articles), once you publish one. Reading them creates no visitor and stores nothing in the browser.
 - Scroll up to read earlier messages. A **New reply** button takes them to the first unread reply.
 - See an unread count on the button.
 - Leave an email, if they are not signed in and your Dinghy install has a mail server. They then get your reply by email if they left the page. With no mail server, the widget does not ask.
 - Write outside your [business hours](operator-guide.md#business-hours). The chat then says when your team is back, on the visitor's own clock, and asks for their email before the first message.
 - Continue from the reply email. Its link opens the conversation on a page of your Dinghy server, at `https://chat.example.com/chat/...`, where they can read and reply. The link works for 30 days, and each email has a new one. The email still has the link that stops these emails.
 - Answer the reply email from their mail app, if your server has [replies by email](self-hosting.md#replies-by-email) on. The answer goes into the same conversation and reopens it if it was closed.
+- Say if a conversation was good or bad when it closes, while **Ask how the conversation went** is on in **Settings > Appearance**.
 
 ## What operators see about a visitor
 

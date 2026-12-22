@@ -73,9 +73,7 @@ export function HistoryPage({ api }: { api: WorkspaceApi }) {
                 </strong>
                 <span className="item-line">
                   <span>{t("historyBy", { name: actorName(entry) })}</span>
-                  {entry.detail !== null && (
-                    <span>{detailText(entry.detail)}</span>
-                  )}
+                  {entry.detail !== null && <span>{detailText(entry.detail)}</span>}
                 </span>
               </div>
               <time dateTime={entry.createdAt}>{timeOrDate(entry.createdAt)}</time>

@@ -76,7 +76,7 @@ Intercom earns its price when you want a hosted AI agent that learns from your h
 
 ## Dinghy, if you only need website chat
 
-Dinghy is a small open-source live chat with a shared inbox. Dinghy Cloud is $9 a month for the workspace, for up to 5 people, with no per-seat or per-outcome billing. You can also run it free on your own server. It has no hosted bot, help center, product tours or phone, so it's no replacement for a team that uses those. You can connect your own AI agent through the API or MCP, and you pay your model provider directly. See [Dinghy vs Intercom](/compare/intercom).
+Dinghy is a small open-source live chat with a shared inbox. Dinghy Cloud is $9 a month for the workspace, for up to 5 people, with no per-seat or per-outcome billing. You can also run it free on your own server. It has no hosted bot, public help center, product tours or phone, so it's no replacement for a team that uses those. You can connect your own AI agent through the API or MCP, and you pay your model provider directly. See [Dinghy vs Intercom](/compare/intercom).
 
 ## FAQ
 

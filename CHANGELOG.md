@@ -4,7 +4,27 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Upgrading
+
+- To use the new support email address with the Cloudflare Worker, replace the Worker's code with the one in [Self-hosting](docs/self-hosting.md#receive-replies-through-cloudflare). It now names the address each email came to. Replies by email work with the old code too.
+- Existing workspaces do not ask visitors for a rating after the upgrade. Turn it on in **Settings > Appearance** with **Ask how the conversation went**. The automations are off everywhere.
+- A script that replaces the widget's look with `PUT /v1/operator/workspaces/{workspaceId}/widget` must send the new field `rating`, because the route takes every field.
+
+### Added
+
+- Help articles: owners and admins write them in **Settings > Help articles**, and visitors search and read them in the chat before they write. Bots read the published ones through `GET /articles` and the MCP tools `search_help_articles` and `get_help_article`. An export holds them.
+- A support email address: forward `support@` to the address in **Settings > Workspace**, and each email starts a conversation. Replies go back by email. It needs a server that receives email.
+- Ratings: when a conversation closes after a reply, the chat asks the visitor for good or bad. The answer shows in the conversation and in **Analytics**, and is in the API as `rating` on a `closed` message and `ratings` in the analytics.
+- Automations, in **Settings > Automations**: assign new conversations in turn to the people online, label a conversation by the page it starts on, and alert the team when a visitor waits too long for a reply.
+- History, in **Settings > History**, for owners: who changed the team, the allowed sites, the API keys and the webhooks, and who exported the workspace. `GET /audit` answers it too.
+- **Check for updates**, in **Settings > Workspace**, for owners of a self-hosted server. The server asks GitHub for the newest release only when an owner presses it.
+- The widget speaks German and Portuguese.
+- The inbox has an **Order** choice in its filter: newest activity, or longest wait first. `GET /conversations` takes `sort=wait`.
+- Saved replies take variables, such as `{{ firstName | default: "there" }}`, filled in for the visitor when you insert one.
+
 ### Changed
+
+- The README describes Dinghy Cloud as open, with its prices.
 
 - The website footer shows the boat at sunset. Its line sways with the waves and stays tied to the anchor.
 - The website uses a thin scrollbar with a transparent track.

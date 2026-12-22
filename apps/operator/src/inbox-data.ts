@@ -11,7 +11,8 @@ import {
   type OpenCounts,
   type WorkspaceApi,
 } from "./api.ts";
-import { type Filter, WHO_ASSIGNEE, type Who } from "./inbox-filters.tsx";
+import type { Filter, Who } from "./inbox-address.ts";
+import { WHO_ASSIGNEE } from "./inbox-filters.tsx";
 import {
   type InboxSnapshot,
   type ListPosition,

@@ -9,7 +9,7 @@ order: 6
 card: Website chat, self-hosting and other support channels
 stat: $19/agent
 versus: Chatwoot
-verdict: Chatwoot brings email, WhatsApp and website chat into one inbox. Dinghy only does website chat, and runs as one app with Postgres and Valkey.
+verdict: Chatwoot brings email, WhatsApp and website chat into one inbox. Dinghy does website chat, and runs as one app with Postgres and Valkey.
 prices: 1 person = $0 | 3 people = $57 | 5 people = $95
 ---
 
@@ -25,7 +25,7 @@ prices: 1 person = $0 | 3 people = $57 | 5 people = $95
 ## Pick Chatwoot if
 
 - The same people answer email, WhatsApp, Facebook or Telegram.
-- You need a help center and automation rules.
+- You need a public help center, or automation rules you build yourself.
 - You want a built-in AI assistant.
 - You are 1 or 2 people, and 500 conversations a month is enough. Its Hacker plan is free.
 
@@ -53,15 +53,16 @@ Chatwoot publishes its [server requirements](https://www.chatwoot.com/docs/self-
 | 3 people | $9 a month | $57 a month on Startups |
 | 5 people | $9 a month | $95 a month on Startups |
 | On a phone | [iPhone](https://apps.apple.com/app/id6836451908), [Android](https://play.google.com/store/apps/details?id=chat.dinghy.operator) or the [web app with alerts](/docs/operator-guide#phone-notifications) | Native mobile apps |
-| Channels | Website chat, and replies by email to visitors who left | Website chat, email, WhatsApp and more |
+| Channels | Website chat, and support email you forward to it | Website chat, email, WhatsApp and more |
 | AI | None built in. Your own agent connects through MCP or the API, and its replies wait as drafts | Captain, its AI assistant |
 
 See [Chatwoot’s pricing page](https://www.chatwoot.com/pricing/) or [all prices side by side](/compare/).
 
 ## What Chatwoot does that Dinghy doesn't
 
-- Lots of channels in one inbox: email, WhatsApp, Facebook, Telegram.
-- A help center and automation rules.
+- Lots of channels in one inbox: WhatsApp, Facebook, Telegram, and email sent from your own address. Dinghy takes forwarded email and answers from its own address.
+- A public help center. Dinghy's help articles show in the chat only.
+- Automation rules you build yourself. Dinghy has three fixed ones: assign in turn, label by page and an alert for a long wait.
 - Captain, a built-in AI assistant.
 
 ## What Dinghy does differently

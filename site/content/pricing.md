@@ -48,7 +48,7 @@ Dinghy never upgrades your plan automatically. There are no overage charges. Tex
 <details id="whats-included">
 <summary>What’s included in every plan?</summary>
 
-Every plan includes the widget, shared inbox, saved replies, notes, labels, files, business hours, campaigns, outbound messages, analytics, API, webhooks and MCP server. There are no paid add-ons. The widget shows “Live chat by Dinghy” on every plan.
+Every plan includes the widget, shared inbox, help articles, saved replies, notes, labels, files, business hours, automations, ratings, campaigns, outbound messages, analytics, API, webhooks and MCP server. There are no paid add-ons. The widget shows “Live chat by Dinghy” on every plan.
 
 Get [phone alerts](/docs/operator-guide#phone-notifications) in the web app or in Dinghy Chat for [iPhone](https://apps.apple.com/app/id6836451908) or [Android](https://play.google.com/store/apps/details?id=chat.dinghy.operator). Cloud includes push notifications for both apps. On your own server, native alerts require Apple Push Notification service for iPhone or Firebase for Android.
 

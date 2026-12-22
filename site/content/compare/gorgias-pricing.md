@@ -69,7 +69,7 @@ Gorgias is worth it for an e-commerce store on Shopify that wants order details 
 
 ## Dinghy, if you only need website chat
 
-Dinghy is a small open-source live chat with a shared inbox. Dinghy Cloud is $9 a month for the workspace, for up to 5 people, with no ticket or conversation count. It's free on your own server. It has no Shopify order actions, no email inbox, no social channels and no built-in bot, so it doesn't replace Gorgias for a store that relies on those. There's a [Shopify guide](/guides/shopify) to add the widget. See [Dinghy vs Gorgias](/compare/gorgias).
+Dinghy is a small open-source live chat with a shared inbox. Dinghy Cloud is $9 a month for the workspace, for up to 5 people, with no ticket or conversation count. It's free on your own server. It has no Shopify order actions, no full email inbox, no social channels and no built-in bot, so it doesn't replace Gorgias for a store that relies on those. There's a [Shopify guide](/guides/shopify) to add the widget. See [Dinghy vs Gorgias](/compare/gorgias).
 
 ## FAQ
 

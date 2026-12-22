@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { ALL_OPEN, filterAddress, filterInAddress, isFiltered } from "./inbox-filters.tsx";
+import { ALL_OPEN, filterAddress, filterInAddress, isFiltered } from "./inbox-address.ts";
 
 const INBOX = "https://chat.example/inbox?conversation=1";
 

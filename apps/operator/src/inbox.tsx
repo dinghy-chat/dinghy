@@ -11,16 +11,17 @@ import { NO_DRAFT, useDrafts } from "./drafts.ts";
 import type { PaneLook } from "./empty-look.ts";
 import { GetStarted, isStepsSettled } from "./get-started.tsx";
 import { GullPane } from "./gull.tsx";
-import { InboxBanners } from "./inbox-banners.tsx";
-import { useInboxData } from "./inbox-data.ts";
 import {
   type Filter,
   filterAddress,
   filterInAddress,
-  NEEDS_REPLY,
   type Status,
   sameFilter,
-} from "./inbox-filters.tsx";
+} from "./inbox-address.ts";
+import { InboxBanners } from "./inbox-banners.tsx";
+import { useInboxData } from "./inbox-data.ts";
+import { NEEDS_REPLY } from "./inbox-filters.tsx";
+
 import { InboxList } from "./inbox-list.tsx";
 import { useLoad } from "./load.ts";
 import { leave, NAVIGATE_EVENT, navigate, pushAddress, replaceAddress } from "./nav.ts";

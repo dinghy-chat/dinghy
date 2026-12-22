@@ -84,7 +84,7 @@ If you need more than 50 teammates or 100 GB of storage on Cloud, [contact us](m
 
 - You want a hosted AI agent that learns from your help center and answers with no setup. You bring the agent and run it. Intercom's Fin or Tidio's Lyro do the whole job, for a fee on top of the plan.
 - You want a visual chatbot flow builder with buttons and branches. Dinghy doesn't have one.
-- You want the bot on WhatsApp, email or social messages too. Dinghy is website chat only.
+- You want the bot on WhatsApp or social messages too. Dinghy does website chat, and support email you forward to it.
 
 ## Get started
 

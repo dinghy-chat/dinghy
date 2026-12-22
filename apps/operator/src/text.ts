@@ -414,7 +414,8 @@ const en = {
   pageArticles: "Help articles",
   articlesContext:
     "Visitors search and read these in the chat, before they write to you. Bots can search them too.",
-  articlesNone: "No articles yet. The chat offers them within 5 minutes of your first published one.",
+  articlesNone:
+    "No articles yet. The chat offers them within 5 minutes of your first published one.",
   articleNew: "New article",
   articleTitle: "Title",
   articleTitlePlaceholder: "How to get a refund",
