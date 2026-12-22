@@ -1,0 +1,61 @@
+name: Mobile check
+
+# Compiles both mobile apps when a pull request can break their native build, which the tests and
+# the types do not see. It signs and uploads nothing, so it needs no secret: the Mobile workflow
+# does that from main. The repository is public, so the hosted runners cost nothing.
+on:
+  pull_request:
+    paths:
+      - "apps/mobile/**"
+      - "!apps/mobile/**/*.md"
+      - "bun.lock"
+      - ".github/workflows/mobile-pr.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-pr-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    # The bot's release pull request changes only version numbers and the changelog.
+    if: github.head_ref != 'release' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      # A release build also bundles the JavaScript. One processor type is enough to compile.
+      - name: Build the app
+        working-directory: apps/mobile
+        run: |
+          bun x expo prebuild --platform android --clean
+          cd android
+          ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a
+
+  ios:
+    if: github.head_ref != 'release' || github.event.pull_request.head.repo.full_name != github.repository
+    # The image that the Mobile workflow builds the store version on.
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      # The simulator's build needs no signing.
+      - name: Build the app
+        working-directory: apps/mobile
+        run: |
+          bun x expo prebuild --platform ios --clean
+          xcodebuild build -workspace ios/DinghyChat.xcworkspace -scheme DinghyChat \
+            -configuration Release -destination "generic/platform=iOS Simulator" \
+            ARCHS=arm64 CODE_SIGNING_ALLOWED=NO -quiet
