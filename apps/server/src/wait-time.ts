@@ -1,27 +1,36 @@
-import { hoursState, isOpenAt } from "../../../packages/widget/src/hours.ts";
-import { readBusinessHours } from "./business-hours.ts";
+import { hoursState } from "../../../packages/widget/src/hours.ts";
+import { readBusinessHours, type SavedHours } from "./business-hours.ts";
 import type { Transaction } from "./db/tenant.ts";
 import { alertedWait } from "./inbox-queries.ts";
 import { MINUTE_MS } from "./time.ts";
 
 /**
- * When the team has had the whole wait to answer in, which is now when it has. Hours that just
- * opened start the wait again, so the night's messages do not all alert at 9:00. Null for hours that
- * never open.
+ * When to alert about a wait: now, or the later time at which it lasts long enough. While the
+ * business hours are on, only the time inside them counts, and the alert goes out during them, so
+ * the night's messages do not all alert at 9:00. Null for hours that never open.
  */
-export async function teamHadTime(
-  tx: Transaction,
-  workspaceId: string,
-  minutes: number,
+export function alertTime(
+  hours: SavedHours | undefined,
+  wait: { startedAt: Date; minutes: number },
   now: number,
-): Promise<number | null> {
-  const hours = await readBusinessHours(tx, workspaceId);
-  if (hours === undefined || !hours.enabled) return now;
-  const wait = minutes * MINUTE_MS;
-  const closedAt = [now, now - wait].find((at) => !isOpenAt(hours, at));
-  if (closedAt === undefined) return now;
-  const state = hoursState(hours, closedAt);
-  return state.open || state.reopensAt === null ? null : state.reopensAt.getTime() + wait;
+): number | null {
+  let left = wait.minutes * MINUTE_MS;
+  let at = wait.startedAt.getTime();
+  if (!hours?.enabled) return Math.max(now, at + left);
+  for (;;) {
+    const state = hoursState(hours, at);
+    if (state.open) {
+      const openFor = (state.closesAt?.getTime() ?? Number.POSITIVE_INFINITY) - at;
+      // Past the wait and still open: now, or the end of the wait.
+      const due = Math.max(now, at + left);
+      if (openFor > due - at) return due;
+      left = Math.max(0, left - openFor);
+      at += openFor;
+    } else {
+      if (state.reopensAt === null) return null;
+      at = state.reopensAt.getTime();
+    }
+  }
 }
 
 /**
@@ -35,7 +44,5 @@ export async function waitAlertTime(
   now: number,
 ): Promise<number | null> {
   const wait = await alertedWait(tx, alert);
-  if (wait === null) return null;
-  const due = wait.startedAt.getTime() + wait.minutes * MINUTE_MS;
-  return due > now ? due : teamHadTime(tx, alert.workspaceId, wait.minutes, now);
+  return wait && alertTime(await readBusinessHours(tx, alert.workspaceId), wait, now);
 }

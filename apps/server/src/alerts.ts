@@ -1,6 +1,6 @@
 import {
   and,
-  asc,
+  count,
   desc,
   eq,
   exists,
@@ -69,7 +69,6 @@ import type { TelegramBot } from "./telegram-bot.ts";
 import { MINUTE_MS } from "./time.ts";
 import { requestedTranscriptRows, transcriptPlan, transcriptRows } from "./transcripts.ts";
 import {
-  ADDRESS_EMAILS_PER_DAY,
   emailRoom,
   emailStopped,
   emailStopUrl,
@@ -93,7 +92,7 @@ const OPERATOR_EMAIL_GAP_MS = 15 * MINUTE_MS;
 // The gap between reply emails, because anyone can type someone else's address into the widget.
 const REPLY_EMAIL_GAP_MS = 15 * MINUTE_MS;
 const REPLIES_IN_EMAIL = 5;
-// For someone who has only email. A team writes fewer before the email goes out.
+// For someone who has only email. The email says how many older ones are in the chat.
 const REPLIES_IN_ONLY_EMAIL = 100;
 // A reply email due while a transcript waits looks again this long after the transcript is due.
 const AFTER_TRANSCRIPT_MS = 30_000;
@@ -452,9 +451,6 @@ const replyDelay = sql<number>`case
   when ${workspace.replyEmailDelayMinutes} = 0 and ${isEmailOnly()}
   then ${DEFAULT_REPLY_EMAIL_DELAY_MINUTES}::int else ${workspace.replyEmailDelayMinutes} end`;
 
-const repliesPerDay = (isOnlyByEmail: boolean) =>
-  isOnlyByEmail ? ADDRESS_EMAILS_PER_DAY : VISITOR_EMAILS_PER_DAY;
-
 /** An operator wrote: one delayed email to the visitor, within the limits on reply emails. */
 async function replyEmailRows(tx: Transaction, base: DeliveryBase): Promise<DeliveryRow[]> {
   const { workspaceId, conversationId } = base;
@@ -499,7 +495,8 @@ async function replyEmailRows(tx: Transaction, base: DeliveryBase): Promise<Deli
   // Transcripts count toward the daily limit, as the planner counts them, and only reply emails
   // set the gap.
   const sent = await sentToday(tx, workspaceId, target.id);
-  if (sent.length + sending >= repliesPerDay(target.isEmailOnly)) return [];
+  // Someone who has only email gets the reply once their address has room again.
+  if (!target.isEmailOnly && sent.length + sending >= VISITOR_EMAILS_PER_DAY) return [];
   const lastReplyEmail = sent.find((row) => row.channel === "email");
   const last = sending > 0 ? now : (lastReplyEmail?.finishedAt.getTime() ?? 0);
   const row: DeliveryRow = {
@@ -780,7 +777,7 @@ export function planDelivery(
     };
     if (row.visitorId !== null) {
       const [target] = await tx
-        .select({ email: visitor.email, delay: replyDelay })
+        .select({ email: visitor.email, delay: replyDelay, isEmailOnly: isEmailOnly() })
         .from(visitor)
         .innerJoin(workspace, eq(workspace.id, visitor.workspaceId))
         .where(and(eq(visitor.workspaceId, workspaceId), eq(visitor.id, row.visitorId)));
@@ -789,8 +786,10 @@ export function planDelivery(
       if (target === undefined || target.email === null) return null;
       const recipientHash = emailAddressHash(target.email);
       const room = await emailRoom(tx, workspaceId, recipientHash);
-      if (room === "never") return null;
-      if (room !== null) return { channel: "later", until: room };
+      // The chat has a reply that is skipped, unless the visitor has only email.
+      const canSkip = row.channel === "transcript" || !target.isEmailOnly;
+      if (room?.isAddressFull && canSkip) return null;
+      if (room !== null) return { channel: "later", until: room.until };
       // A reply email is not skipped when its own reply was deleted: it carries every unread one.
       const plan =
         row.channel === "transcript"
@@ -885,6 +884,21 @@ async function otherReplyEmail(tx: Transaction, row: ClaimedDelivery, visitorId:
   return other?.until ?? null;
 }
 
+const joinConversation = () =>
+  and(
+    eq(conversation.workspaceId, message.workspaceId),
+    eq(conversation.id, message.conversationId),
+  );
+
+async function countReplies(tx: Transaction, unread: SQL | undefined): Promise<number> {
+  const [found] = await tx
+    .select({ total: count() })
+    .from(message)
+    .innerJoin(conversation, joinConversation())
+    .where(unread);
+  return found?.total ?? 0;
+}
+
 /**
  * The email to a visitor with every reply they have not read, unless a limit says later. A transcript
  * still waiting goes first, and the replies a sent transcript carried are left out, so the visitor
@@ -916,6 +930,24 @@ async function replyEmailPlan(
   if (transcriptDue !== null) {
     return { channel: "later", until: new Date(transcriptDue.getTime() + AFTER_TRANSCRIPT_MS) };
   }
+  const unread = and(
+    eq(message.workspaceId, workspaceId),
+    eq(conversation.visitorId, visitorId),
+    isNull(message.authorVisitorId),
+    isChat(),
+    isNull(message.deletedAt),
+    isNull(message.readAt),
+    gt(message.seq, sql`greatest(${target.lastReadSeq}::bigint, ${conversation.visitorReadSeq})`),
+    // Nothing marks a reply read for someone who has only email, so the positions that their
+    // emails reached say what they have. The rows behind carriedByTranscript are pruned.
+    target.isEmailOnly
+      ? gt(
+          message.seq,
+          sql`greatest(${target.emailedSeq}::bigint, coalesce(${conversation.transcriptSentSeq}, 0))`,
+        )
+      : notExists(carriedByTranscript(workspaceId, visitorId)),
+    mayGoByEmail(),
+  );
   // Every unread reply to this visitor, because other replies waited for this row to send. The key
   // share lock makes an edit or a delete wait until this email's range is recorded. It is no
   // stronger, so a read or a resent quote, which update other columns, never waits in a cycle.
@@ -932,50 +964,25 @@ async function replyEmailPlan(
       authorApiKeyId: message.authorApiKeyId,
     })
     .from(message)
-    .innerJoin(
-      conversation,
-      and(
-        eq(conversation.workspaceId, message.workspaceId),
-        eq(conversation.id, message.conversationId),
-      ),
-    )
-    .where(
-      and(
-        eq(message.workspaceId, workspaceId),
-        eq(conversation.visitorId, visitorId),
-        isNull(message.authorVisitorId),
-        isChat(),
-        isNull(message.deletedAt),
-        isNull(message.readAt),
-        gt(
-          message.seq,
-          sql`greatest(${target.lastReadSeq}::bigint, ${conversation.visitorReadSeq})`,
-        ),
-        // Nothing marks a reply read for someone who has only email, so the positions that their
-        // emails reached say what they have. The rows behind carriedByTranscript are pruned.
-        target.isEmailOnly
-          ? gt(
-              message.seq,
-              sql`greatest(${target.emailedSeq}::bigint, coalesce(${conversation.transcriptSentSeq}, 0))`,
-            )
-          : notExists(carriedByTranscript(workspaceId, visitorId)),
-        mayGoByEmail(),
-      ),
-    )
-    // The chat shows what does not fit. Someone who has only email gets the oldest first, so any
-    // that do not fit go in the next one.
-    .orderBy(target.isEmailOnly ? asc(message.seq) : desc(message.seq))
+    .innerJoin(conversation, joinConversation())
+    .where(unread)
+    // The chat shows what does not fit.
+    .orderBy(desc(message.seq))
     .limit(target.isEmailOnly ? REPLIES_IN_ONLY_EMAIL : REPLIES_IN_EMAIL)
     .for("key share", { of: message });
   // The visitor came back and read everything, or a transcript carried it.
   if (replies.length === 0) return null;
   // Fan-out set the due time, but a slow retry of an earlier row can have sent since then.
   const sent = await sentToday(tx, workspaceId, visitorId);
-  if (sent.length >= repliesPerDay(target.isEmailOnly)) return null;
+  if (!target.isEmailOnly && sent.length >= VISITOR_EMAILS_PER_DAY) return null;
   const lastReplyEmail = sent.find((one) => one.channel === "email");
   const earliest = (lastReplyEmail?.finishedAt.getTime() ?? 0) + REPLY_EMAIL_GAP_MS;
   if (earliest > Date.now()) return { channel: "later", until: new Date(earliest) };
-  if (!target.isEmailOnly) replies.reverse();
+  replies.reverse();
+  const leftOut =
+    target.isEmailOnly && replies.length === REPLIES_IN_ONLY_EMAIL
+      ? (await countReplies(tx, unread)) - replies.length
+      : 0;
   const stopUrl = emailStopUrl(publicUrl, secret, workspaceId, target.email);
   // The email can carry replies from several of the visitor's conversations, and its one link and
   // one reply address both go to the conversation of the newest.
@@ -1001,7 +1008,13 @@ async function replyEmailPlan(
   return {
     channel: "email",
     to: target.email,
-    ...replyLetter(place, written, { chatUrl, stopUrl, canReply: replyTo !== undefined }, words),
+    ...replyLetter(
+      place,
+      written,
+      { chatUrl, stopUrl, canReply: replyTo !== undefined },
+      words,
+      leftOut,
+    ),
     stopUrl,
     replyTo,
     carries: { fromSeq: replies[0]?.seq ?? 0n, toSeq: replies.at(-1)?.seq ?? 0n },
@@ -1054,16 +1067,25 @@ export function replyLetter(
   replies: Written[],
   links: VisitorLinks,
   words: VisitorWords,
+  /** The older replies that did not fit, for someone who sees no chat. */
+  leftOut = 0,
 ): { subject: string; text: string; html: string } {
   const written = replies.map((reply) => ({
     ...reply,
     body: messageText(reply, words),
   }));
+  const older = leftOut > 0 ? [words.leftOut(leftOut)] : [];
   const plain = written.map((reply) => quotedText(reply.quote, reply.body, words)).join("\n\n");
-  const paragraphs = [words.repliedTo(place.name), plain, words.answerHere(links.chatUrl)];
-  const html = written
-    .map((reply, index) => replyHtml(reply, written[index - 1], links.chatUrl, words))
-    .join("");
+  const paragraphs = [
+    words.repliedTo(place.name),
+    ...older,
+    plain,
+    words.answerHere(links.chatUrl),
+  ];
+  const html = [
+    ...older.map((line) => `<p style="margin:0 0 16px">${escapeHtml(line)}</p>`),
+    ...written.map((reply, index) => replyHtml(reply, written[index - 1], links.chatUrl, words)),
+  ].join("");
   return {
     subject: words.replySubject(place.name),
     text: visitorLetterText(place.name, paragraphs, links, words),

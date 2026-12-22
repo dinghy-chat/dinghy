@@ -26,7 +26,7 @@ import { type Database, withWorkspace } from "./db/tenant.ts";
 import { appendMessage, setConversationStatus } from "./messages.ts";
 import { MINUTE_MS } from "./time.ts";
 import { alertLongWaits, WAITS_PER_PASS } from "./wait-alerts.ts";
-import { waitAlertTime } from "./wait-time.ts";
+import { alertTime, waitAlertTime } from "./wait-time.ts";
 import { createWorkspace } from "./workspaces.ts";
 
 const logger = pino({ level: "silent" });
@@ -301,8 +301,8 @@ describe("the wait alert", () => {
     expect(await planOf(row)).toBeNull();
   });
 
-  test("sent late, it follows the wait and the hours of that moment", async () => {
-    const { space, base, boss, save } = await teamWithAlert();
+  test("sent late, it follows the wait the team chose since", async () => {
+    const { space, save } = await teamWithAlert();
     const chat = await waiting(space.publicKey, 12);
     const [row] = await alerted(space.id);
     const now = Date.now();
@@ -311,16 +311,6 @@ describe("the wait alert", () => {
     const [first] = await owner.select().from(message).where(eq(message.id, chat.first.id));
     await save({ waitAlertMinutes: 60 });
     expect(await timeOf(row, now)).toBe((first?.createdAt.getTime() ?? 0) + 60 * MINUTE_MS);
-
-    await save({ waitAlertMinutes: 10 });
-    const week = Object.fromEntries(WEEKDAYS.map((day) => [day, [["09:00", "17:00"]]]));
-    const hours = { enabled: true, timeZone: "UTC", week };
-    await asOperator(app, boss.cookie, "PUT", `${base}/business-hours`, hours);
-    const tomorrow = new Date(now + 24 * 60 * MINUTE_MS).toISOString().slice(0, 10);
-    const at = (time: string) => Date.parse(`${tomorrow}T${time}:00Z`);
-    // Open for two minutes is not the whole wait.
-    expect(await timeOf(row, at("09:02"))).toBe(at("09:10"));
-    expect(await timeOf(row, at("09:10"))).toBe(at("09:10"));
   });
 
   test("is dropped for a blocked visitor, and when it was turned off and on again", async () => {
@@ -416,17 +406,44 @@ describe("the wait alert", () => {
 
   test("waits for the business hours, and for the whole wait inside them", async () => {
     const { space, base, boss } = await teamWithAlert(30);
-    const day: [string, string][] = [["09:00", "17:00"]];
+    const tomorrow = new Date(Date.now() + 24 * 60 * MINUTE_MS);
+    const open = WEEKDAYS[(tomorrow.getUTCDay() + 6) % 7];
     const saved = await asOperator(app, boss.cookie, "PUT", `${base}/business-hours`, {
       enabled: true,
       timeZone: "UTC",
-      week: { mon: day, tue: day, wed: day, thu: day, fri: day, sat: day, sun: day },
+      week: Object.fromEntries(
+        WEEKDAYS.map((day) => [day, day === open ? [["09:00", "17:00"]] : []]),
+      ),
     });
     expect(saved.status).toBe(200);
     await waiting(space.publicKey, 120);
-    const at = (time: string) => Date.parse(`2026-12-22T${time}:00Z`);
+    const at = (time: string) => Date.parse(`${tomorrow.toISOString().slice(0, 10)}T${time}:00Z`);
     expect(await alerted(space.id, at("08:00"))).toEqual([]);
     expect(await alerted(space.id, at("09:10"))).toEqual([]);
     expect(await alerted(space.id, at("09:31"))).toHaveLength(1);
+  });
+
+  test("counts only the time inside the hours, across a lunch break and a night", () => {
+    const day: [string, string][] = [
+      ["09:00", "12:00"],
+      ["13:00", "17:00"],
+    ];
+    const week = { mon: day, tue: day, wed: day, thu: day, fri: day, sat: day, sun: day };
+    const hours = { enabled: true, timeZone: "UTC", week };
+    const at = (time: string, date = 22) => Date.parse(`2026-12-${date}T${time}:00Z`);
+    const due = (start: number, minutes: number, now = start) =>
+      alertTime(hours, { startedAt: new Date(start), minutes }, now);
+    expect(due(at("10:30"), 120, at("13:05"))).toBe(at("13:30"));
+    expect(due(at("10:30"), 120, at("13:31"))).toBe(at("13:31"));
+    // Longer than each half of the day.
+    expect(due(at("09:00"), 240)).toBe(at("14:00"));
+    expect(due(at("22:00"), 10)).toBe(at("09:10", 23));
+    expect(due(at("16:55"), 10)).toBe(at("09:05", 23));
+    // The wait was over, and the team is out: it goes out when they are back.
+    expect(due(at("11:00"), 30, at("12:20"))).toBe(at("13:00"));
+    const never = { mon: [], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] };
+    expect(
+      alertTime({ ...hours, week: never }, { startedAt: new Date(at("10:00")), minutes: 5 }, 0),
+    ).toBeNull();
   });
 });

@@ -1676,7 +1676,10 @@ describe("email", () => {
       const batch = sent(Math.min(1000, rest - done), "many@example.com", 5000 + done);
       await owner.insert(alertDelivery).values(batch);
     }
-    expect(await room("free@example.com")).toEqual(new Date(sentAt.getTime() + 24 * 3_600_000));
+    expect(await room("free@example.com")).toEqual({
+      isAddressFull: false,
+      until: new Date(sentAt.getTime() + 24 * 3_600_000),
+    });
   });
 
   test("transcripts count toward the daily limit", async () => {

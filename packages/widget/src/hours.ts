@@ -49,7 +49,7 @@ const offsetAt = (at: number, timeZone: string) =>
   wallClock(at, timeZone).wall - (at - (at % MINUTE_MS));
 
 /** Whether the clock at a moment reads a time inside one of that weekday's ranges. */
-export function isOpenAt({ timeZone, week, holidays }: BusinessHours, at: number): boolean {
+function isOpenAt({ timeZone, week, holidays }: BusinessHours, at: number): boolean {
   const { wall, day } = wallClock(at, timeZone);
   if (holidays?.includes(new Date(wall).toISOString().slice(0, 10))) return false;
   const time = wall % DAY_MS;

@@ -199,7 +199,7 @@ If your server sends email, owners and admins can choose when to email visitors 
 
 Dinghy groups unread replies into one email. Each new reply gets the full wait. If the visitor reads all the replies first, Dinghy skips the email. It waits at least 15 minutes between reminders to the same visitor.
 
-One email address gets at most 10 emails a day from a workspace, with transcripts and messages you send counted too. Dinghy skips the ones past that. All of a workspace's visitors get at most 5,000 a day, and the ones past that wait until there is room.
+One email address gets at most 10 emails a day from a workspace, with transcripts and messages you send counted too. Dinghy skips the ones past that, but a reply to someone who has only email waits until there is room. All of a workspace's visitors get at most 5,000 a day, and the ones past that wait until there is room.
 
 A new delay applies to new replies. While **Never** is selected, Dinghy also skips reminders that come due. **Settings > Appearance** still controls transcripts when a conversation closes.
 
@@ -399,7 +399,7 @@ Dinghy makes no separate help site, and search engines do not see the articles. 
 **Settings > Automations** says what Dinghy does with a new conversation by itself. Owners and admins see it. Everything is off until you turn it on.
 
 - **Assign new conversations in turn** gives each new conversation to the next person who is online, the one whose last turn is the oldest. When nobody is online, it stays unassigned. A conversation that has someone already keeps them, such as an answer to a campaign sent as a member.
-- **Alert when a visitor waits too long** sends an alert after 5, 10, 15 or 30 minutes, or 1, 2 or 4 hours with no reply. It goes to the people whose [alert settings](#get-alerts) cover that conversation, on their channels, once for each wait. While [business hours](#business-hours) are on, it goes out only during them, and only when your team was open a full wait ago too, so messages from the night do not all alert you when you open.
+- **Alert when a visitor waits too long** sends an alert after 5, 10, 15 or 30 minutes, or 1, 2 or 4 hours with no reply. It goes to the people whose [alert settings](#get-alerts) cover that conversation, on their channels, once for each wait. While [business hours](#business-hours) are on, only the time inside them counts. A message from the night alerts you 10 minutes after you open, if you chose 10 minutes.
 - **Label by page** puts a label on a conversation that starts on a page. Enter a path such as `/pricing`, or a full address, and use `*` for any text, as in `/docs/*`. A conversation gets the label of each page that matches. You can have 20. A conversation that starts by email has no page.
 
 ### Support email

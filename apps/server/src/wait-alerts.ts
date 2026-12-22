@@ -8,10 +8,11 @@ import {
   wantsAlert,
 } from "./alerts.ts";
 import { readAutomations } from "./automations.ts";
+import { readBusinessHours } from "./business-hours.ts";
 import { automation } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import { longWaits } from "./inbox-queries.ts";
-import { teamHadTime } from "./wait-time.ts";
+import { alertTime } from "./wait-time.ts";
 
 /** One pass alerts about this many chats of a workspace, and the next one about the rest. */
 export const WAITS_PER_PASS = 100;
@@ -24,7 +25,7 @@ async function alertWorkspace(
   now: number,
 ): Promise<number> {
   const { waitAlertMinutes: minutes } = await readAutomations(tx, workspaceId);
-  if (minutes === null || (await teamHadTime(tx, workspaceId, minutes, now)) !== now) return 0;
+  if (minutes === null) return 0;
   const members = (await alertReach(tx, channels, workspaceId, undefined)).filter(
     ({ push, email, scope, isPaused }) => (push || email) && !isPaused && scope !== "mentions",
   );
@@ -34,9 +35,13 @@ async function alertWorkspace(
     ? undefined
     : members.map(({ operatorId }) => operatorId);
   const since = sql`(select ${automation.waitAlertSince} from ${automation} where ${eq(automation.workspaceId, workspaceId)})`;
+  const hours = await readBusinessHours(tx, workspaceId);
+  // The oldest come first, so a wait that is not due yet never hides one that is.
   const waits: AssignedBase[] = (
     await longWaits(tx, workspaceId, { minutes, since, assignees, limit: WAITS_PER_PASS })
-  ).map((wait) => ({ workspaceId, ...wait }));
+  )
+    .filter(({ startedAt }) => alertTime(hours, { startedAt, minutes }, now) === now)
+    .map(({ startedAt: _, ...wait }) => ({ workspaceId, ...wait }));
   const rows = waits.flatMap(({ assignee, ...base }) =>
     members
       .filter((member) => wantsAlert(member, assignee))

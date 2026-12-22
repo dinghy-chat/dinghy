@@ -2,7 +2,7 @@
 // authors' names, the quote above a reply, and the layout with the sentences at the end.
 
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { and, count, desc, eq, gt, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
 import { escapeHtml } from "../../../packages/widget/src/markdown.ts";
 import { quoteStandIn } from "../../../packages/widget/src/quote.ts";
 import { firstName } from "../../../packages/widget/src/shared.ts";
@@ -61,33 +61,36 @@ export const ADDRESS_EMAILS_PER_DAY = 10;
 export const WORKSPACE_EMAILS_PER_DAY = 5000;
 
 /**
- * When an email to a visitor's address may go: now (null), at a later time once the workspace has
- * room again, or never, when the address had its emails of the day.
+ * Whether the address or the workspace had its emails of the day, and when it has room again. Null
+ * when an email to the address may go now.
  */
 export async function emailRoom(
   tx: Transaction,
   workspaceId: string,
   recipientHash: string,
-): Promise<null | Date | "never"> {
+): Promise<{ isAddressFull: boolean; until: Date } | null> {
   const sent = and(
     eq(alertDelivery.workspaceId, workspaceId),
     isNotNull(alertDelivery.recipientHash),
     eq(alertDelivery.outcome, "sent"),
     gt(alertDelivery.finishedAt, new Date(Date.now() - DAY_MS)),
   );
-  const [toAddress] = await tx
-    .select({ total: count() })
-    .from(alertDelivery)
-    .where(and(sent, eq(alertDelivery.recipientHash, recipientHash)));
-  if ((toAddress?.total ?? 0) >= ADDRESS_EMAILS_PER_DAY) return "never";
-  const [oldest] = await tx
-    .select({ finishedAt: alertDelivery.finishedAt })
-    .from(alertDelivery)
-    .where(sent)
-    .orderBy(desc(alertDelivery.finishedAt))
-    .offset(WORKSPACE_EMAILS_PER_DAY - 1)
-    .limit(1);
-  return oldest?.finishedAt == null ? null : new Date(oldest.finishedAt.getTime() + DAY_MS);
+  /** With this many emails in the last day, there is room once the oldest of them is a day old. */
+  const roomAfter = async (which: SQL | undefined, perDay: number) => {
+    const [oldest] = await tx
+      .select({ finishedAt: alertDelivery.finishedAt })
+      .from(alertDelivery)
+      .where(which)
+      .orderBy(desc(alertDelivery.finishedAt))
+      .offset(perDay - 1)
+      .limit(1);
+    return oldest?.finishedAt == null ? null : new Date(oldest.finishedAt.getTime() + DAY_MS);
+  };
+  const toAddress = and(sent, eq(alertDelivery.recipientHash, recipientHash));
+  const address = await roomAfter(toAddress, ADDRESS_EMAILS_PER_DAY);
+  if (address !== null) return { isAddressFull: true, until: address };
+  const all = await roomAfter(sent, WORKSPACE_EMAILS_PER_DAY);
+  return all && { isAddressFull: false, until: all };
 }
 
 /** The address followed a stop link in this workspace's emails. */

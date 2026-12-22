@@ -39,6 +39,7 @@ import { createRateLimit } from "./rate-limit.ts";
 import { localStore } from "./storage.ts";
 import { DAY_MS } from "./time.ts";
 import { createUploads } from "./uploads.ts";
+import { ADDRESS_EMAILS_PER_DAY } from "./visitor-email.ts";
 import { spendVisitorUpload } from "./visitor-uploads.ts";
 import { signature } from "./webhooks.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
@@ -823,6 +824,47 @@ describe("an email to the workspace's own address", () => {
     if (next?.plan?.channel !== "email") throw new Error("There is no second email");
     expect(next.plan.text).toContain("Glad to hear it.");
     expect(next.plan.text).not.toContain("of the fix.");
+  });
+
+  test("says how many older replies did not fit, and counts them as handled", async () => {
+    const { space, to } = await inbox();
+    const { say, emails, sent } = await answered(space, to);
+    for (let n = 1; n <= 102; n += 1) await say(`Step ${n} of the fix.`);
+    const [first] = await emails();
+    if (first?.plan?.channel !== "email") throw new Error("There is no email");
+    expect(first.plan.text).toContain("2 earlier messages are not in this email.");
+    expect(first.plan.html).toContain("2 earlier messages are not in this email.");
+    expect(first.plan.text).not.toContain("Step 2 of the fix.");
+    expect(first.plan.text).toContain("Step 3 of the fix.");
+    expect(first.plan.text).toContain("Step 102 of the fix.");
+    await sent(first.row);
+    await say("Glad it works.");
+    const [next] = await emails();
+    expect(next?.plan).toMatchObject({ text: expect.not.stringContaining("of the fix.") });
+  });
+
+  test("a reply past the address's emails of the day waits for room", async () => {
+    const { space, to } = await inbox();
+    const { say, emails, sent } = await answered(space, to);
+    await say("Reply 0");
+    const [first] = await emails();
+    if (first === undefined) throw new Error("There is no email");
+    await sent(first.row);
+    const [row] = await owner
+      .select()
+      .from(alertDelivery)
+      .where(eq(alertDelivery.id, first.row.id));
+    if (row?.finishedAt == null) throw new Error("The email did not finish");
+    await owner.insert(alertDelivery).values(
+      Array.from({ length: ADDRESS_EMAILS_PER_DAY - 1 }, (_, index) => ({
+        ...row,
+        id: randomUUID(),
+        eventSeq: BigInt(1000 + index),
+      })),
+    );
+    await say("One more thing.");
+    const until = new Date(row.finishedAt.getTime() + DAY_MS);
+    expect(await emails()).toMatchObject([{ plan: { channel: "later", until } }]);
   });
 
   test("two emails to one person never go at the same time", async () => {

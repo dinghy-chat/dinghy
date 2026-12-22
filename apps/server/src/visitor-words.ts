@@ -42,7 +42,7 @@ const en = {
   transcriptIntro: (name: string) => `Here is your conversation with ${name}, for your records.`,
   transcriptSince: (name: string) =>
     `Here is your conversation with ${name} since the last transcript we sent you, for your records.`,
-  transcriptLeftOut: (count: number) =>
+  leftOut: (count: number) =>
     count === 1
       ? "1 earlier message is not in this email. Open the chat to read it."
       : `${count} earlier messages are not in this email. Open the chat to read them.`,
@@ -87,7 +87,7 @@ const fr: VisitorWords = {
   transcriptIntro: (name) => `Voici votre conversation avec ${name}, pour vos archives.`,
   transcriptSince: (name) =>
     `Voici votre conversation avec ${name} depuis la dernière transcription envoyée, pour vos archives.`,
-  transcriptLeftOut: (count) =>
+  leftOut: (count) =>
     count === 1
       ? "1 message précédent n'est pas dans cet e-mail. Ouvrez le chat pour le lire."
       : `${count} messages précédents ne sont pas dans cet e-mail. Ouvrez le chat pour les lire.`,
@@ -126,7 +126,7 @@ const es: VisitorWords = {
   transcriptIntro: (name) => `Esta es tu conversación con ${name}, para que la guardes.`,
   transcriptSince: (name) =>
     `Esta es tu conversación con ${name} desde la última transcripción que te enviamos, para que la guardes.`,
-  transcriptLeftOut: (count) =>
+  leftOut: (count) =>
     count === 1
       ? "1 mensaje anterior no está en este correo. Abre el chat para leerlo."
       : `${count} mensajes anteriores no están en este correo. Abre el chat para leerlos.`,
@@ -165,7 +165,7 @@ const de: VisitorWords = {
   transcriptIntro: (name) => `Hier ist Ihre Unterhaltung mit ${name} für Ihre Unterlagen.`,
   transcriptSince: (name) =>
     `Hier ist Ihre Unterhaltung mit ${name} seit dem letzten Protokoll, das wir Ihnen gesendet haben, für Ihre Unterlagen.`,
-  transcriptLeftOut: (count) =>
+  leftOut: (count) =>
     count === 1
       ? "1 frühere Nachricht ist nicht in dieser E-Mail. Öffnen Sie den Chat, um sie zu lesen."
       : `${count} frühere Nachrichten sind nicht in dieser E-Mail. Öffnen Sie den Chat, um sie zu lesen.`,
@@ -204,7 +204,7 @@ const pt: VisitorWords = {
   transcriptIntro: (name) => `Aqui está a sua conversa com ${name}, para você guardar.`,
   transcriptSince: (name) =>
     `Aqui está a sua conversa com ${name} desde a última transcrição que enviamos, para você guardar.`,
-  transcriptLeftOut: (count) =>
+  leftOut: (count) =>
     count === 1
       ? "1 mensagem anterior não está neste e-mail. Abra o chat para ler."
       : `${count} mensagens anteriores não estão neste e-mail. Abra o chat para ler.`,

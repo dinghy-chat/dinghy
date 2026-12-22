@@ -404,9 +404,11 @@ export async function longWaits(
     assignee: string | null;
     messageId: string;
     eventSeq: string;
+    startedAt: string;
   }>(sql`
     select c.id as "conversationId", c.assignee_operator_id as assignee,
-      started.id as "messageId", started.seq as "eventSeq"
+      started.id as "messageId", started.seq as "eventSeq",
+      started.created_at as "startedAt"
     from ${conversation} as c
     join ${visitor} as p on p.workspace_id = c.workspace_id and p.id = c.visitor_id
     cross join lateral (${unanswered(sql`c`, sql`v.id, v.seq, v.created_at`)}) as started
@@ -421,7 +423,11 @@ export async function longWaits(
           and d.channel in ('wait_push', 'wait_email'))
     order by started.seq
     limit ${limit}`);
-  return waits.rows.map((row) => ({ ...row, eventSeq: BigInt(row.eventSeq) }));
+  return waits.rows.map((row) => ({
+    ...row,
+    eventSeq: BigInt(row.eventSeq),
+    startedAt: new Date(row.startedAt),
+  }));
 }
 
 const canAnswer = (row: SQLWrapper, operatorId: string | null) =>

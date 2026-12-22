@@ -78,7 +78,7 @@ export const BusinessHoursSchema = z
     },
   });
 
-type SavedHours = z.infer<typeof BusinessHoursSchema>;
+export type SavedHours = z.infer<typeof BusinessHoursSchema>;
 
 const answer = jsonAnswer(
   "The business hours, or null when nobody saved them, which means off",

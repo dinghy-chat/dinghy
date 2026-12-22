@@ -364,7 +364,7 @@ export function transcriptLetter(
   const view = { place, authors, chatUrl, words };
   const intro = [
     part.sinceLastSent ? words.transcriptSince(place.name) : words.transcriptIntro(place.name),
-    ...(part.leftOut > 0 ? [words.transcriptLeftOut(part.leftOut)] : []),
+    ...(part.leftOut > 0 ? [words.leftOut(part.leftOut)] : []),
   ];
   const plain = lines
     .map(
