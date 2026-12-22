@@ -232,3 +232,22 @@ export function quotedHtml(quote: Quote | null, html: string, words: VisitorWord
     `<strong>${escapeHtml(who)}</strong><br>${escapeHtml(text).replace(/\n/g, "<br>")}</div>${html}`
   );
 }
+
+// Gmail clips an email at 102 KB and hides the footer with the stop link. This is for the messages'
+// HTML, which Gmail counts, and leaves room for the header, the intro and the footer.
+const MESSAGES_HTML_BYTES = 80_000;
+
+/**
+ * The newest messages whose HTML fits in an email, oldest first. The newest one is kept even when it
+ * alone is over the limit.
+ */
+export function newestThatFit<T>(newestFirst: T[], htmlOf: (line: T) => string): T[] {
+  const kept: T[] = [];
+  let bytes = 0;
+  for (const line of newestFirst) {
+    bytes += Buffer.byteLength(htmlOf(line));
+    if (kept.length > 0 && bytes > MESSAGES_HTML_BYTES) break;
+    kept.push(line);
+  }
+  return kept.reverse();
+}

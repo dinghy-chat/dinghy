@@ -37,6 +37,7 @@ import {
   joinVisitor,
   previewBody,
 } from "./messages.ts";
+import { RETENTION_MS } from "./time.ts";
 
 type ChatKind = (typeof CHAT_KINDS)[number];
 
@@ -381,13 +382,11 @@ export async function alertedWait(
     : { startedAt: row.startedAt, minutes: row.minutes };
 }
 
-/** An older wait gets no alert: its alert is pruned by then, and would go out again. */
-const WAIT_ALERT_DAYS = 7;
-
 /**
  * The visitors who have waited this many minutes for a reply, since `since`, and whom no alert
  * told of yet, the longest wait first. Each has the message that started the wait. With `assignees`,
- * only the conversations of these members and of nobody.
+ * only the conversations of these members and of nobody. A wait older than RETENTION_MS gets no
+ * alert: the row of its first one can be pruned by then, and it would go out again.
  */
 export async function longWaits(
   tx: Transaction,
@@ -416,7 +415,7 @@ export async function longWaits(
       and not p.is_test and p.blocked_at is null
       ${assignees === undefined ? sql`` : sql`and (c.assignee_operator_id is null or c.assignee_operator_id in ${assignees})`}
       and started.created_at <= now() - make_interval(mins => ${minutes})
-      and started.created_at > greatest(${since}, now() - make_interval(days => ${WAIT_ALERT_DAYS}))
+      and started.created_at > greatest(${since}, now() - ${RETENTION_MS}::float8 * interval '1 millisecond')
       and not exists (
         select 1 from ${alertDelivery} as d
         where d.workspace_id = c.workspace_id and d.event_seq = started.seq

@@ -17,20 +17,21 @@ export function alertTime(
   let left = wait.minutes * MINUTE_MS;
   let at = wait.startedAt.getTime();
   if (!hours?.enabled) return Math.max(now, at + left);
-  for (;;) {
+  while (left > 0) {
     const state = hoursState(hours, at);
+    const next = state.open ? state.closesAt : state.reopensAt;
     if (state.open) {
-      const openFor = (state.closesAt?.getTime() ?? Number.POSITIVE_INFINITY) - at;
-      // Past the wait and still open: now, or the end of the wait.
-      const due = Math.max(now, at + left);
-      if (openFor > due - at) return due;
-      left = Math.max(0, left - openFor);
-      at += openFor;
+      const counted = Math.min(left, next === null ? left : next.getTime() - at);
+      left -= counted;
+      at += counted;
     } else {
-      if (state.reopensAt === null) return null;
-      at = state.reopensAt.getTime();
+      if (next === null) return null;
+      at = next.getTime();
     }
   }
+  const due = Math.max(now, at);
+  const state = hoursState(hours, due);
+  return state.open ? due : (state.reopensAt?.getTime() ?? null);
 }
 
 /**

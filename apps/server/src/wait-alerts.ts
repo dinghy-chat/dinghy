@@ -1,4 +1,5 @@
 import { eq, sql } from "drizzle-orm";
+import { isOpenAt } from "../../../packages/widget/src/hours.ts";
 import {
   type AssignedBase,
   alertReach,
@@ -26,6 +27,8 @@ async function alertWorkspace(
 ): Promise<number> {
   const { waitAlertMinutes: minutes } = await readAutomations(tx, workspaceId);
   if (minutes === null) return 0;
+  const hours = await readBusinessHours(tx, workspaceId);
+  if (hours?.enabled && !isOpenAt(hours, now)) return 0;
   const members = (await alertReach(tx, channels, workspaceId, undefined)).filter(
     ({ push, email, scope, isPaused }) => (push || email) && !isPaused && scope !== "mentions",
   );
@@ -35,7 +38,6 @@ async function alertWorkspace(
     ? undefined
     : members.map(({ operatorId }) => operatorId);
   const since = sql`(select ${automation.waitAlertSince} from ${automation} where ${eq(automation.workspaceId, workspaceId)})`;
-  const hours = await readBusinessHours(tx, workspaceId);
   // The oldest come first, so a wait that is not due yet never hides one that is.
   const waits: AssignedBase[] = (
     await longWaits(tx, workspaceId, { minutes, since, assignees, limit: WAITS_PER_PASS })

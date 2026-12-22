@@ -423,6 +423,32 @@ describe("the wait alert", () => {
     expect(await alerted(space.id, at("09:31"))).toHaveLength(1);
   });
 
+  test("goes out after a closure of eight days", async () => {
+    const { space, base, boss } = await teamWithAlert();
+    await owner
+      .update(automation)
+      .set({ waitAlertSince: sql`now() - interval '20 days'` })
+      .where(eq(automation.workspaceId, space.id));
+    const day = (ago: number) => new Date(Date.now() - ago * 24 * 60 * MINUTE_MS);
+    const allDay = Object.fromEntries(WEEKDAYS.map((one) => [one, [["00:00", "24:00"]]]));
+    await asOperator(app, boss.cookie, "PUT", `${base}/business-hours`, {
+      enabled: true,
+      timeZone: "UTC",
+      week: allDay,
+      holidays: Array.from({ length: 8 }, (_, ago) =>
+        day(ago + 1)
+          .toISOString()
+          .slice(0, 10),
+      ),
+    });
+    // Written on the first closed day, and read after midnight on the day the team is back.
+    const written = Date.parse(`${day(8).toISOString().slice(0, 10)}T00:30:00Z`);
+    await waiting(space.publicKey, (Date.now() - written) / MINUTE_MS);
+    const back = Date.parse(`${day(0).toISOString().slice(0, 10)}T00:00:00Z`);
+    expect(await alerted(space.id, back + 5 * MINUTE_MS)).toEqual([]);
+    expect(await alerted(space.id, back + 11 * MINUTE_MS)).toHaveLength(1);
+  });
+
   test("counts only the time inside the hours, across a lunch break and a night", () => {
     const day: [string, string][] = [
       ["09:00", "12:00"],

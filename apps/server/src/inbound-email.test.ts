@@ -843,6 +843,20 @@ describe("an email to the workspace's own address", () => {
     expect(next?.plan).toMatchObject({ text: expect.not.stringContaining("of the fix.") });
   });
 
+  test("stays under Gmail's 102 KB, and says how many replies that left out", async () => {
+    const { space, to } = await inbox();
+    const { say, emails } = await answered(space, to);
+    for (let n = 1; n <= 30; n += 1) await say(`Step ${n}. ${"x".repeat(3500)}`);
+    const [email] = await emails();
+    if (email?.plan?.channel !== "email") throw new Error("There is no email");
+    const { text, html } = email.plan;
+    expect(Buffer.byteLength(html ?? "")).toBeLessThan(102_000);
+    const held = text.match(/^Step \d+/gm) ?? [];
+    expect(held.at(-1)).toBe("Step 30");
+    expect(held.length).toBeLessThan(30);
+    expect(text).toContain(`${30 - held.length} earlier messages are not in this email.`);
+  });
+
   test("a reply past the address's emails of the day waits for room", async () => {
     const { space, to } = await inbox();
     const { say, emails, sent } = await answered(space, to);

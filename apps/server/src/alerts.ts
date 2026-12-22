@@ -73,6 +73,7 @@ import {
   emailStopped,
   emailStopUrl,
   isEmailOnly,
+  newestThatFit,
   quotedHtml,
   quotedText,
   sentToday,
@@ -978,15 +979,10 @@ async function replyEmailPlan(
   const lastReplyEmail = sent.find((one) => one.channel === "email");
   const earliest = (lastReplyEmail?.finishedAt.getTime() ?? 0) + REPLY_EMAIL_GAP_MS;
   if (earliest > Date.now()) return { channel: "later", until: new Date(earliest) };
-  replies.reverse();
-  const leftOut =
-    target.isEmailOnly && replies.length === REPLIES_IN_ONLY_EMAIL
-      ? (await countReplies(tx, unread)) - replies.length
-      : 0;
   const stopUrl = emailStopUrl(publicUrl, secret, workspaceId, target.email);
   // The email can carry replies from several of the visitor's conversations, and its one link and
   // one reply address both go to the conversation of the newest.
-  const newest = replies.at(-1)?.conversationId ?? conversationId;
+  const newest = replies[0]?.conversationId ?? conversationId;
   // A new link for each email. Older ones keep working until they expire.
   const chatUrl = chatLinkUrl(publicUrl, await createChatLink(tx, workspaceId, visitorId, newest));
   const replyTo =
@@ -998,26 +994,35 @@ async function replyEmailPlan(
         };
   const authors = await messageAuthors(tx, workspaceId, replies);
   const words = visitorWords(target.locale);
-  const written = replies.map((reply) => ({
+  const asWritten = (reply: (typeof replies)[number]) => ({
     author: visitorAuthorName(reply, authors, place.name, words),
     body: reply.body,
     kind: reply.kind,
     filename: reply.filename,
     quote: visitorQuote(reply.replyTo),
-  }));
+  });
+  // Someone who has only email is told what the email leaves out. The chat shows it to the others.
+  const kept = target.isEmailOnly
+    ? newestThatFit(replies, (reply) => {
+        const written = asWritten(reply);
+        const body = messageText(written, words);
+        return replyHtml({ ...written, body }, undefined, chatUrl, words);
+      })
+    : replies.reverse();
+  const leftOut = target.isEmailOnly ? (await countReplies(tx, unread)) - kept.length : 0;
   return {
     channel: "email",
     to: target.email,
     ...replyLetter(
       place,
-      written,
+      kept.map(asWritten),
       { chatUrl, stopUrl, canReply: replyTo !== undefined },
       words,
       leftOut,
     ),
     stopUrl,
     replyTo,
-    carries: { fromSeq: replies[0]?.seq ?? 0n, toSeq: replies.at(-1)?.seq ?? 0n },
+    carries: { fromSeq: kept[0]?.seq ?? 0n, toSeq: kept.at(-1)?.seq ?? 0n },
   };
 }
 
