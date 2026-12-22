@@ -247,12 +247,7 @@ h3 {
 }
 
 .logo-word {
-  display: inline-flex;
-}
-
-.logo-word i {
   display: inline-block;
-  font-style: normal;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -273,28 +268,8 @@ h3 {
     animation: logo-sea 1s linear infinite;
   }
 
-  .logo:is(:hover, :focus-visible) .logo-word i {
-    animation: logo-wave .62s ease-in-out both;
-  }
-
-  .logo-word i:nth-child(2) {
-    animation-delay: .06s !important;
-  }
-
-  .logo-word i:nth-child(3) {
-    animation-delay: .12s !important;
-  }
-
-  .logo-word i:nth-child(4) {
-    animation-delay: .18s !important;
-  }
-
-  .logo-word i:nth-child(5) {
-    animation-delay: .24s !important;
-  }
-
-  .logo-word i:nth-child(6) {
-    animation-delay: .3s !important;
+  .logo:is(:hover, :focus-visible) .logo-word {
+    animation: logo-float 3s ease-in-out infinite;
   }
 }
 
@@ -323,12 +298,9 @@ h3 {
   }
 }
 
-@keyframes logo-wave {
-  40% {
-    transform: translateY(-6px) rotate(-5deg);
-  }
-  75% {
-    transform: translateY(1px);
+@keyframes logo-float {
+  50% {
+    transform: translateY(-1.5px);
   }
 }
 
