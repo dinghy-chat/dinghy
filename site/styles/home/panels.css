@@ -1731,7 +1731,7 @@
 }
 
 .is-animated .is-playing .press.press-early {
-  animation-delay: 2.4s;
+  animation-delay: 1.3s;
 }
 
 .is-animated .is-playing .typing-dots i,
@@ -1926,6 +1926,11 @@
 
   .email-art .widget-log {
     padding-bottom: calc(18 * var(--u));
+  }
+
+  /* The phone layout skips the address form. */
+  .email-art .mail-body {
+    --d: 0s;
   }
 
   .phones {

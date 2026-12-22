@@ -70,6 +70,16 @@ export function siteChatTests(site: string) {
     await expect(rating).toHaveCSS("background-color", background);
   });
 
+  test("the email preview is visible while the visitor types their address", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto(site);
+    const preview = page.locator(".email-art");
+    await preview.scrollIntoViewIfNeeded();
+    await expect(preview.locator(".email-box .caret")).toBeAttached();
+    await expect(preview.locator(".mail")).toHaveCSS("opacity", "1", { timeout: 1000 });
+    await expect(preview.locator(".mail-body")).toHaveCSS("opacity", "1");
+  });
+
   test("the customer quotes appear even in a short window", async ({ page }) => {
     await page.setViewportSize({ width: 1060, height: 300 });
     await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -82,6 +92,15 @@ export function siteChatTests(site: string) {
 
   test.describe("chat on phones", () => {
     test.use({ viewport: { width: 320, height: 800 } });
+
+    test("the email reply does not wait for the hidden address form", async ({ page }) => {
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.goto(site);
+      const email = page.locator(".email-art");
+      await email.scrollIntoViewIfNeeded();
+      await expect(email.locator(".widget")).toBeHidden();
+      await expect(email.locator(".mail-body")).toHaveCSS("opacity", "1", { timeout: 1500 });
+    });
 
     test("the homepage still offers signup when the chat loader is blocked", async ({ page }) => {
       await page.goto(site);
