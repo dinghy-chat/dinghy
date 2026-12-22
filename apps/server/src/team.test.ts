@@ -1355,6 +1355,7 @@ describe("presence routes", () => {
     expect(await widget.json()).toEqual({
       online: null,
       members: [],
+      canEmail: false,
       emailReplies: false,
       replySeconds: null,
     });

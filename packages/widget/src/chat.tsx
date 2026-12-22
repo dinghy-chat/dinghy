@@ -386,7 +386,7 @@ function Chat({
     return () => clearTimeout(timer);
   }, [savedHours]);
 
-  const { online, members, emailReplies, replySeconds } = usePresence(
+  const { online, members, canEmail, emailReplies, replySeconds } = usePresence(
     client,
     fullPage ? token : null,
     open && visible,
@@ -949,7 +949,7 @@ function Chat({
     // first message, or after it for a visitor who has chatted.
     closed ? (everChatted ? "after_first" : "before_first") : saved.emailAsk,
     {
-      mayAsk: emailReplies && identity === null && emailState !== "saved" && hasEmail !== true,
+      mayAsk: canEmail && identity === null && emailState !== "saved" && hasEmail !== true,
       chatted: everChatted,
       known: token === null || hasEmail !== undefined || emailState !== "idle",
     },
@@ -957,7 +957,8 @@ function Chat({
   const emailCard = (
     <EmailCard
       face={saved.team[0] ?? null}
-      lead={email.composer ? "emailAfterFirst" : "emailBeforeFirst"}
+      emailReplies={emailReplies}
+      afterFirst={email.composer}
       email={emailDraft}
       bad={emailState === "idle" || emailState === "saved" ? null : emailState}
       onInput={setEmailDraft}
@@ -971,7 +972,7 @@ function Chat({
       view={emailState === "saved" ? "saved" : email.form && email.composer ? "ask" : "empty"}
     >
       {emailState === "saved" ? (
-        <EmailSaved email={emailDraft.trim()} />
+        <EmailSaved email={emailDraft.trim()} emailReplies={emailReplies} />
       ) : (
         email.form && email.composer && emailCard
       )}

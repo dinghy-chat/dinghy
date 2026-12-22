@@ -4,17 +4,18 @@ import type { Client, Presence } from "./client.ts";
 const PRESENCE_EVERY_MS = 30_000;
 
 /**
- * Whether the team is online, who is, whether this server sends reply emails, and the header's
+ * Whether the team is online, who is, what it does with email, and the header's
  * usual reply time, asked again every 30 seconds while `asking`. Only an open panel asks, so a page
  * view costs the server nothing more. `token` goes only on the chat page, where it is what lets the
  * request in.
  */
 export function usePresence(client: Client, token: string | null, asking: boolean): Presence {
-  // emailReplies is false until the server says, so the form never promises an email that this
-  // server cannot send.
+  // Both email answers are false until the server says, so the form never promises an email that
+  // the visitor would not get.
   const [state, setState] = useState<Presence>({
     online: null,
     members: [],
+    canEmail: false,
     emailReplies: false,
     replySeconds: null,
   });

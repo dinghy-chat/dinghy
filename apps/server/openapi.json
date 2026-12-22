@@ -8424,6 +8424,9 @@
                         "type": "string"
                       }
                     },
+                    "canEmail": {
+                      "type": "boolean"
+                    },
                     "emailReplies": {
                       "type": "boolean"
                     },
@@ -8431,7 +8434,7 @@
                       "type": ["number", "null"]
                     }
                   },
-                  "required": ["online", "members", "emailReplies", "replySeconds"]
+                  "required": ["online", "members", "canEmail", "emailReplies", "replySeconds"]
                 }
               }
             }

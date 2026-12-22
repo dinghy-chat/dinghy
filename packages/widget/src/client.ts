@@ -9,7 +9,9 @@ export interface Presence {
   online: boolean | null;
   /** The members online now, by the hash on their faces. */
   members: string[];
-  /** Whether this server sends reply emails. */
+  /** Whether this server sends email, so the chat may ask for an address. */
+  canEmail: boolean;
+  /** Whether the team's unread replies go by email. */
   emailReplies: boolean;
   /** The header's usual reply time, in seconds, while it shows and someone is online. */
   replySeconds: number | null;

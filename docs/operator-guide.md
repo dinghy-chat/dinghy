@@ -201,7 +201,7 @@ Dinghy groups unread replies into one email. Each new reply gets the full wait. 
 
 A workspace can send up to 10 emails a day to one address, including transcripts and messages you send. After that, Dinghy skips further emails to that address. Replies to people who wrote to your support address wait instead. Once the workspace sends 5,000 emails in a day, all further emails to visitors wait.
 
-A new delay applies to new replies. While **Never** is selected, Dinghy also skips reminders that come due. **Settings > Appearance** still controls transcripts when a conversation closes.
+A new delay applies to new replies. While **Never** is selected, Dinghy also skips reminders that come due. The widget then says you reply in the chat, and still asks for an email address if **Settings > Appearance** says so. **Settings > Appearance** still controls transcripts when a conversation closes.
 
 If someone writes to your [support email](#support-email), Dinghy sends your replies by email even when you select **Never**. In that case, the delay is 5 minutes.
 

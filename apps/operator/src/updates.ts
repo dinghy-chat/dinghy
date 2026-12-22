@@ -35,6 +35,15 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "widget-email-never",
+    date: "2026-12-22",
+    kind: "fix",
+    title: "The chat no longer promises emails you turned off",
+    text: "If Visitor emails is set to Never, the chat now says you reply there. It still asks for an email address, so you can reach the visitor.",
+    docs: "operator-guide#visitor-emails",
+    opens: { settings: "notifications" },
+  },
+  {
     id: "mobile-icon-count",
     date: "2026-12-22",
     kind: "fix",

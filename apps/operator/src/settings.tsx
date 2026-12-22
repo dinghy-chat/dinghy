@@ -320,6 +320,9 @@ export function Settings({
         return (
           <AppearancePage
             emailAvailable={alerts.data?.emailAvailable === true}
+            emailReplies={
+              alerts.data?.emailAvailable === true && alerts.data.replyEmailDelayMinutes !== 0
+            }
             api={api}
             me={me}
             workspaceId={workspaceId}

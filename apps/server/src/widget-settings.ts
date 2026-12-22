@@ -319,25 +319,37 @@ const REPLY_TIME_CACHE_MAX = 10_000;
 const replyTimes = createCache<number | null>(REPLY_TIME_CACHE_MS, REPLY_TIME_CACHE_MAX);
 
 /**
- * The 30-day median first reply time, in seconds, for a header that shows it, up to 5 minutes old.
- * Null when the header shows "Online" instead, or with no reply in those days.
+ * What an open panel says about replies. `emailsReplies` is false when the workspace never emails
+ * unread replies. `replySeconds` is the 30-day median first reply time for a header that shows it,
+ * up to 5 minutes old: null when nobody is online, when the header shows "Online" instead, or with
+ * no reply in those days.
  */
-export async function headerReplySeconds(
+export async function replyFacts(
   db: Database,
   workspaceId: string,
-): Promise<number | null> {
+  isOnline: boolean,
+): Promise<{ emailsReplies: boolean; replySeconds: number | null }> {
   const [row] = await withWorkspace(db, workspaceId, (tx) =>
     tx
-      .select({ headerStatus: widgetSettings.headerStatus })
+      .select({
+        headerStatus: widgetSettings.headerStatus,
+        emailDelay: workspace.replyEmailDelayMinutes,
+      })
       .from(widgetSettings)
+      .innerJoin(workspace, eq(workspace.id, widgetSettings.workspaceId))
       .where(eq(widgetSettings.workspaceId, workspaceId)),
   );
-  if (row?.headerStatus !== "reply_time") return null;
-  return replyTimes(workspaceId, () =>
-    withWorkspace(db, workspaceId, (tx) =>
-      medianFirstReplySeconds(tx, workspaceId, REPLY_TIME_DAYS),
-    ),
-  );
+  const showsTime = isOnline && row?.headerStatus === "reply_time";
+  return {
+    emailsReplies: row !== undefined && row.emailDelay !== 0,
+    replySeconds: showsTime
+      ? await replyTimes(workspaceId, () =>
+          withWorkspace(db, workspaceId, (tx) =>
+            medianFirstReplySeconds(tx, workspaceId, REPLY_TIME_DAYS),
+          ),
+        )
+      : null,
+  };
 }
 
 /**

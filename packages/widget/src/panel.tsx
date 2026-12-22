@@ -673,7 +673,8 @@ export function RateChat({ rating, onRate }: { rating: Rating | null; onRate(to:
  */
 export function EmailCard({
   face,
-  lead,
+  emailReplies,
+  afterFirst,
   email,
   bad,
   onInput,
@@ -681,20 +682,25 @@ export function EmailCard({
 }: {
   /** The team member the card comes from, or null when no face is available. */
   face: TeamFace | null;
-  lead: TextId;
+  /** The team's unread replies go by email. If not, the card only asks how to reach the visitor. */
+  emailReplies: boolean;
+  /** The visitor has written, so the message box stays. */
+  afterFirst: boolean;
   email: string;
   /** Why the last save failed, or null. */
   bad: TextId | null;
   onInput(email: string): void;
   onSubmit(event: Event): void;
 }) {
+  const title = t(emailReplies ? "emailTitle" : "emailLabel");
+  const lead = afterFirst ? "emailAfterFirst" : "emailBeforeFirst";
   return (
-    <form class="card" aria-label={t("emailTitle")} onSubmit={onSubmit}>
+    <form class="card" aria-label={title} onSubmit={onSubmit}>
       <b class="who">
         {face && <Face {...face} />}
-        {t("emailTitle")}
+        {title}
       </b>
-      <p>{t(lead)}</p>
+      <p>{t(emailReplies ? lead : "emailContact")}</p>
       <div class="row">
         <input
           type="email"
@@ -719,8 +725,8 @@ export function EmailCard({
 }
 
 /** Where the email card stood once the email is saved: one quiet line with the address. */
-export function EmailSaved({ email }: { email: string }) {
-  const [before, after] = t("emailSavedTo").split("{email}");
+export function EmailSaved({ email, emailReplies }: { email: string; emailReplies: boolean }) {
+  const [before, after] = t(emailReplies ? "emailSavedTo" : "emailSaved").split("{email}");
   return (
     <p class="note" role="status">
       {before}

@@ -40,6 +40,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - An email whose subject only starts like an out-of-office answer, such as "Automatic reply does not work", now reaches the inbox. Dinghy dropped it before.
 - A reply by email keeps the visitor's own line right above the quote, and more of the lines that German and Portuguese mail apps add there are removed.
 - An emailed transcript says when an image or a file is no longer available. It told the visitor to open the chat for it before.
+- When **Visitor emails** is set to **Never**, the widget no longer says that you reply by email. It still asks for an email address, so you can reach the visitor.
 - The widget's header shows the away text on two lines when it doesn't fit on one.
 
 ## [0.87.0] - 2026-12-22

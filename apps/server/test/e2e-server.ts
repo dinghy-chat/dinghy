@@ -540,6 +540,13 @@ export async function startE2EServer(
         .where(eq(widgetSettings.workspaceId, workspace.id));
       forgetAppearances();
     },
+    /** Sets how long an unread reply waits before its email, in minutes. 0 is never. */
+    async setReplyEmailDelay(replyEmailDelayMinutes: 0 | 5) {
+      await owner
+        .update(workspaceTable)
+        .set({ replyEmailDelayMinutes })
+        .where(eq(workspaceTable.id, workspace.id));
+    },
     /** Turns business hours on with these hours, as an owner does in Settings, or off with null. */
     async setBusinessHours(hours: BusinessHours | null) {
       await withWorkspace(owner, workspace.id, async (tx) => {
