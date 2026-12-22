@@ -11,7 +11,7 @@ const REQUEST_TIMEOUT_MS = 10_000;
 /** GitHub answers 60 requests an hour from one address, so an answer is kept for an hour. */
 const ANSWER_CACHE_MS = 60 * MINUTE_MS;
 
-const UNAVAILABLE = failure("update_check_failed", "GitHub did not answer. Try again later.");
+const UNAVAILABLE = failure("update_check_failed", "Couldn't check for updates. Try again later.");
 
 const Release = z.object({ tag_name: z.string().regex(/^v\d+\.\d+\.\d+$/), html_url: z.url() });
 type Release = z.infer<typeof Release>;
@@ -42,7 +42,7 @@ const checkRoute = createRoute({
   path: `${WORKSPACE_PREFIX}/{workspaceId}/update`,
   security: SESSION,
   summary:
-    "Ask GitHub for the newest Dinghy release. Owners only, on a self-hosted server. The server asks nothing until someone calls this",
+    "Check GitHub for the latest Dinghy release. Only owners on self-hosted servers can check. The server caches the result for an hour",
   request: { params: workspaceParams },
   responses: {
     200: jsonAnswer(
@@ -57,7 +57,7 @@ const checkRoute = createRoute({
     ),
     ...MEMBER_ERRORS,
     403: errorAnswer("forbidden: only an owner can check for updates"),
-    502: errorAnswer("update_check_failed: GitHub did not answer"),
+    502: errorAnswer("update_check_failed: could not get the latest release from GitHub"),
   },
 });
 

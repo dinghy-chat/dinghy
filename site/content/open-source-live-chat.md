@@ -55,7 +55,7 @@ Above about 50 messages a second inside one workspace, delivery starts to lag. W
 
 ## What it doesn't do
 
-Dinghy has no AI of its own, no separate help site, and no channels like WhatsApp or Facebook. It has help articles that visitors read in the chat, and it can take the email you forward to it. If you need more than that, look at [Chatwoot](/compare/chatwoot). It's open source.
+Dinghy has no AI of its own, no separate help site, and no channels like WhatsApp or Facebook. Visitors can read help articles in the chat. You can forward support email to the inbox. If you need more than that, look at [Chatwoot](/compare/chatwoot). It's open source.
 
 You can still bring your own AI agent. It connects through the MCP server or the API, and its replies wait as drafts for a person to send, unless you let it send directly. Self-host Dinghy, run the bot with a model on your own server, and no chat leaves your machines. See [Live chat for AI agents](/for/ai-agents).
 

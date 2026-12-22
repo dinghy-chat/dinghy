@@ -405,7 +405,7 @@ const listRoute = createRoute({
       }),
       sort: z.enum(["activity", "wait"]).default("activity").openapi({
         description:
-          "`wait` puts the conversations that wait for a reply first, longest wait first, then the rest by newest activity. For it, use queueAt and id as beforeUpdatedAt and beforeId. A `queue` has its own order.",
+          "`wait` lists conversations awaiting a reply by longest wait, then the rest by newest activity. For the next page, pass queueAt as beforeUpdatedAt and id as beforeId. A `queue` has its own order.",
       }),
       assignee: z.enum(["me", "none"]).optional().openapi({
         description:

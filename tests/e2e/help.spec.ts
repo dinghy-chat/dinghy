@@ -40,7 +40,7 @@ test("a visitor finds a help article, reads it, and goes back to the chat for a 
   await picture(page, "help-list");
 
   await search.fill("nothing like it");
-  await expect(help.getByText("No article found.")).toBeVisible();
+  await expect(help.getByText("No articles found.")).toBeVisible();
   await search.fill("team");
   await expect(help.locator(".topic")).toHaveText(["Invite your team"]);
   await search.fill("refunds");

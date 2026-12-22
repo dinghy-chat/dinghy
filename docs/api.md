@@ -93,7 +93,7 @@ Branch on `code`, which is stable, and show `message` only to people. The OpenAP
 | 413 | `too_large` | The body is too large |
 | 429 | `too_many_requests`, `too_many_streams` | A rate limit. Wait for the `Retry-After` header's seconds |
 | 429 | `too_many_waiting` | The visitor has 5 [outbound messages](#outbound-messages-and-contacts) that wait. Cancel one, or wait for them to end |
-| 502 | `update_check_failed` | GitHub did not answer the [check for updates](#check-for-updates) |
+| 502 | `update_check_failed` | Dinghy couldn't get a valid release from GitHub during the [check for updates](#check-for-updates) |
 | 503 | `busy`, `check_unavailable` | The server is overloaded for a moment, or it cannot count [two-step sign-in](#two-step-sign-in) attempts. Try again |
 
 In a read-only or suspended workspace, operators can read and export, and a write answers 402 `read_only` or 403 `suspended`. A route whose OpenAPI entry has `x-workspace-access: closed` still works then: presence, removing a member, revoking an invite, and the bulk route, which allows only `mark_read` then. Deleting the workspace, with `x-workspace-access: always`, works in every state, also while a cloud workspace waits for its first payment. On Dinghy Cloud, an operator of a read-only workspace can still send a text reply in its welcome chat, which is the route with `x-workspace-access: welcome`; anywhere else it answers 402 `read_only`.
@@ -170,7 +170,7 @@ A message's `kind` is `text`, `image` or `file` for what people wrote, and `note
 
 `POST /v1/widget/{key}/ratings` with `{ "messageId", "rating" }` rates a conversation that was closed. `messageId` is the ID of its `closed` line, `rating` is `good` or `bad`, and a later answer replaces the earlier one. It takes the visitor's token, as a send does, and answers 404 when the line is not in this visitor's conversations. A visitor who comes back and has the conversation closed again gets a new `closed` line, with a rating of its own.
 
-Every message has `rating`, `good` or `bad` on a rated `closed` line and null on any other, in the widget API, the operator API and MCP. A rating writes a `message.updated` event on both streams, and no webhook. The [analytics](#visitors) count them as `ratings`. The widget asks when a conversation closes after a reply, while its [look](#the-widgets-look) has `rating` on, and the route takes a rating either way.
+In the widget API, operator API and MCP, every message has a `rating` field. It's `good` or `bad` on a rated `closed` message and null otherwise. A rating emits `message.updated` on both streams without triggering a webhook. The [analytics](#visitors) count each conversation's latest rating in `ratings`. The widget asks when a conversation closes after a reply and its [look](#the-widgets-look) has `rating` enabled. The API accepts ratings even when the prompt is off.
 
 ### Images and files
 
@@ -186,7 +186,7 @@ An operator's first reply in a conversation with no assignee assigns it to them,
 
 ### Labels
 
-Labels sort conversations, such as billing or bugs. `GET /v1/operator/workspaces/{workspaceId}/labels` lists them by name, each `{ id, name, color }`. `color` is one of `gray`, `red`, `orange`, `yellow`, `green`, `teal`, `blue` and `purple`. Every `Conversation` has `labelIds`, the IDs of its labels, and `GET .../conversations?label={labelId}` lists only the conversations with that label. Any member, and any API key, reads them. A label can also go on by itself, by the [page](#automations) a conversation starts on.
+Labels sort conversations, such as billing or bugs. `GET /v1/operator/workspaces/{workspaceId}/labels` lists them by name, each `{ id, name, color }`. `color` is one of `gray`, `red`, `orange`, `yellow`, `green`, `teal`, `blue` and `purple`. Every `Conversation` has `labelIds`, the IDs of its labels, and `GET .../conversations?label={labelId}` lists only the conversations with that label. Any member, and any API key, reads them. Dinghy can also apply labels automatically based on the [page](#automations) where a conversation starts.
 
 With a session, any member adds a label with `POST .../labels` and `{ "name", "color" }`, where `color` defaults to `gray`. Owners and admins change one with `PATCH .../labels/{labelId}` and either field, and delete one with `DELETE`, which takes it off every conversation. A name is 1 to 40 characters on one line, and unique in the workspace whatever its case: a second one answers 409 `label_name_taken`. A workspace keeps up to 100, and the next answers 409 `label_limit`. Each of these changes writes a `workspace.changed` change to the operator stream.
 
@@ -228,15 +228,15 @@ A note can mention members: pass their operator IDs, from `GET .../members` or t
 
 ### Automations
 
-`GET /v1/operator/workspaces/{workspaceId}/automations` answers what the workspace does with a new conversation by itself, and `PUT` on the same address replaces it. Both need a session of an owner or admin. Every field is required:
+`GET /v1/operator/workspaces/{workspaceId}/automations` returns the workspace's automation settings. `PUT` on the same route replaces them. Both require an owner or admin session. Every field is required.
 
 | Field | Value |
 |---|---|
-| `assignInTurn` | Whether a new conversation goes to the member who is online and whose last turn is the oldest. It writes a `conversation.assigned` event. With nobody online, or an assignee already, nothing changes |
+| `assignInTurn` | Online members take turns getting new conversations. Dinghy assigns the next one to the member who has waited longest for a turn and emits `conversation.assigned`. It skips assignment if nobody is online or the conversation already has an assignee |
 | `waitAlertMinutes` | 5, 10, 15, 30, 60, 120 or 240: how long a visitor waits for a reply before the team gets an alert, once for each wait. Null turns it off |
-| `pageLabels` | Up to 20 of `{ page, labelId }`. A conversation that starts on a page that matches gets the label. `page` is a pattern as in a [page campaign](campaigns.md#page). One whose label does not exist is left out |
+| `pageLabels` | Up to 20 rules of the form `{ page, labelId }`. Each matching rule adds a label when a conversation starts. `page` uses the same pattern as a [page campaign](campaigns.md#page). Dinghy skips rules with missing labels |
 
-They run in the transaction of the conversation's first message. A reopened conversation is not a new one.
+Assignment and page labels run in the first message's transaction and don't run again when a conversation reopens. A worker checks for long waits separately. If business hours are on, only those hours count.
 
 ### Saved replies
 
@@ -246,11 +246,11 @@ With a session, any member adds one with `POST .../saved-replies` and `{ "shortc
 
 ### Help articles
 
-Help articles are the team's answers that visitors search and read in the widget. `GET /v1/operator/workspaces/{workspaceId}/articles` lists them by title, each with `id`, `title`, `publishedAt`, null for a draft, and `updatedAt`, and `GET .../articles/{articleId}` adds `body` in Markdown. `?q=`, up to 200 characters, answers at most 10 that hold at least one of its words, the best match first. Any member reads them all. An API key gets the published ones only, and a draft answers it 404. MCP has `search_help_articles` and `get_help_article`.
+Help articles are the team's answers that visitors search and read in the widget. `GET /v1/operator/workspaces/{workspaceId}/articles` lists articles by title. Each entry has `id`, `title`, `publishedAt` (null for drafts) and `updatedAt`. `GET .../articles/{articleId}` also returns the Markdown `body`. Use `?q=` with up to 200 characters to search. It returns up to 10 articles matching at least one search term, best first. Members can read all articles. API keys can read only published articles and get 404 for drafts. MCP provides `search_help_articles` and `get_help_article`.
 
-With a session, owners and admins add one with `POST .../articles` and `{ "title", "body", "isPublished" }`, change one with `PATCH .../articles/{articleId}` and any of these, and delete one with `DELETE`. A title is 1 to 120 characters and a body 1 to 20,000. A workspace keeps up to 200, and the next answers 409 `article_limit`. API keys cannot change them.
+You need an owner or admin session. To create an article, call `POST .../articles` with `{ "title", "body", "isPublished" }`. Send any of these fields to `PATCH .../articles/{articleId}` to update it. Use `DELETE` to remove it. Titles must be 1 to 120 characters and bodies 1 to 20,000. Adding an article beyond the workspace limit of 200 returns 409 `article_limit`. API keys cannot change articles.
 
-The widget reads the published ones with `GET /v1/widget/{key}/articles`, with `?q=` for a search, and `GET /v1/widget/{key}/articles/{id}`. They need an allowed `Origin` and no visitor token, so reading an article creates no visitor. The appearance has `hasArticles`, which shows the help button, so the first published article shows within 5 minutes.
+The widget reads the published ones with `GET /v1/widget/{key}/articles`, with `?q=` for a search, and `GET /v1/widget/{key}/articles/{id}`. They need an allowed `Origin` and no visitor token, so reading an article creates no visitor. The widget shows the help button when `hasArticles` is true. Browsers can cache this setting for 5 minutes, so an open page may need a reload.
 
 ### Quotes, edits and deletes
 
@@ -294,7 +294,7 @@ Each operator has their own read position in each conversation. A `Conversation`
 
 `GET /v1/operator/workspaces/{workspaceId}/conversations/search?q=` searches open and closed conversations by the visitor's name, email or user ID and by message text, ignoring case. `q` has 3 to 100 characters, and the answer has at most 50 conversations, newest activity first. A conversation found by a message has that message's text as `lastMessage.body` and `text` as its `kind`, while `fromVisitor` and `createdAt` stay those of the newest message. `matchCount` counts the messages and notes that hold the text, and is 0 for a conversation found only by the visitor's details.
 
-`GET /v1/operator/workspaces/{workspaceId}/analytics?days=30&tz=Europe/Paris` answers support numbers for any member and any API key. `days` is 7, 30 or 90, and `tz` is an IANA time zone, by default `UTC`. The period runs from the start of the day, `days - 1` days ago, in `tz`, to now, and every number is about the conversations that started in it: `started`, `startedByTeam` (those of `started` that an outbound message started), `closed` (closed now), `answered`, `firstReply` with `medianSeconds`, `p90Seconds` and `fast` (how many of `started` got a first reply within 5 minutes), `perDay` (one `{ date, conversations }` per day, oldest first), `repliers` (conversations by who sent the first reply, most first: `{ kind: "operator", operatorId, name }`, `{ kind: "api_key", apiKeyId, name }`, or one `{ kind: "former" }` for deleted operators, each with `conversations`) `hours` (7 rows, Monday first, of 24 counts by the hour each conversation started) and `labels` (conversations by each [label](#labels) they have now, most first: `{ labelId, name, color, conversations }`, leaving out labels on none), `ratings`, `{ good, bad }`, the conversations by their newest [rating](#ratings), and `previous`, with `started` and `firstReply` (`medianSeconds` and `fast`) for a period of the same length just before, which ends `days` days ago, to compare with. A first reply is the first message from an operator or an API key after the visitor's first message, timed from that message, so a conversation the team started waits only once the visitor writes. The numbers come from the stored conversations and messages; nothing tracks visitors for them. On Dinghy Cloud, the welcome chat counts nowhere, and [test visitors](#install-and-test-visitors) count nowhere either.
+`GET /v1/operator/workspaces/{workspaceId}/analytics?days=30&tz=Europe/Paris` answers support numbers for any member and any API key. `days` is 7, 30 or 90, and `tz` is an IANA time zone, by default `UTC`. The period runs from the start of the day, `days - 1` days ago, in `tz`, to now, and every number is about the conversations that started in it: `started`, `startedByTeam` (those of `started` that an outbound message started), `closed` (closed now), `answered`, `firstReply` with `medianSeconds`, `p90Seconds` and `fast` (how many of `started` got a first reply within 5 minutes), `perDay` (one `{ date, conversations }` per day, oldest first), `repliers` (conversations by who sent the first reply, most first: `{ kind: "operator", operatorId, name }`, `{ kind: "api_key", apiKeyId, name }`, or one `{ kind: "former" }` for deleted operators, each with `conversations`) `hours` (7 rows, Monday first, of 24 counts by the hour each conversation started) and `labels` (conversations by each [label](#labels) they have now, most first: `{ labelId, name, color, conversations }`, leaving out labels on none), `ratings` (counts of conversations by latest [rating](#ratings), `{ good, bad }`), and `previous`, with `started` and `firstReply` (`medianSeconds` and `fast`) for a period of the same length just before, which ends `days` days ago, to compare with. A first reply is the first message from an operator or an API key after the visitor's first message, timed from that message, so a conversation the team started waits only once the visitor writes. The numbers come from the stored conversations and messages; nothing tracks visitors for them. On Dinghy Cloud, the welcome chat counts nowhere, and [test visitors](#install-and-test-visitors) count nowhere either.
 
 ## Replies by email
 
@@ -309,15 +309,15 @@ The email becomes the visitor's messages in the address's conversation, never in
 
 ### Email that starts a conversation
 
-A workspace can have one support address, `reply+<workspace>.<token>@<INBOUND_EMAIL_DOMAIN>` too, which a team forwards its support mailbox to. `GET /v1/operator/workspaces/{workspaceId}/email-inbox` answers `{ isAvailable, address }`: `isAvailable` is false on a server without `INBOUND_EMAIL_DOMAIN`, and `address` is null while it is off. `POST` on the same address makes a new one, and an earlier one stops working. It answers 409 `email_not_available` on a server that receives no email. `DELETE` turns it off. All three need a session of an owner or admin. The address does not expire.
+Each workspace can have one support address in the form `reply+<workspace>.<token>@<INBOUND_EMAIL_DOMAIN>`. Forward your support email to it. `GET /v1/operator/workspaces/{workspaceId}/email-inbox` returns `{ isAvailable, address }`. `isAvailable` is false without `INBOUND_EMAIL_DOMAIN`. `address` is null when forwarding is off or unavailable. `POST` creates a new address and disables the old one. It returns 409 `email_not_available` if the server can't receive email. `DELETE` disables the address. All three routes require an owner or admin session. The address doesn't expire.
 
 An email to it comes in through the same two routes and with the same rules for its text and attachments. The sender's address decides whose conversation it is: Dinghy makes a contact for it on the first email, and later emails go to that contact's open conversation, or reopen the newest closed one. The contact is never a visitor who gave that email in the chat or a signed-in user, because anyone can write any address in `From`. The subject goes first in the text, unless the email answers another one. Beyond the errors above:
 
 - An email from the address in `MAIL_FROM` is dropped with a 200, so the server's own alerts start nothing.
-- One sender gets 20 emails an hour, and a workspace 300. The next answers 429.
-- Gmail's email that confirms a forwarding address goes in, though it is automatic.
+- The support address accepts up to 20 emails per sender and 300 per workspace each hour. Further requests return 429.
+- Dinghy accepts Gmail's automatic forwarding confirmation email.
 
-Replies to that contact go by email even while the workspace's email delay is Never, after 5 minutes then.
+If the workspace's email delay is Never, Dinghy uses a 5-minute delay for replies to contacts who wrote to the support address.
 
 ### Through Shipmail
 
@@ -778,13 +778,13 @@ A webhook goes only to an `https` address on the public internet. Dinghy checks 
 
 ## Audit history
 
-`GET /v1/operator/workspaces/{workspaceId}/audit` lists the changes to the workspace's access, newest first, with a session of an owner. It answers `{ entries, next }`, up to 50 at a time. Pass `next` as `before` for the page after. It is null on the last one.
+`GET /v1/operator/workspaces/{workspaceId}/audit` requires an owner session. It returns `{ entries, next }` with up to 50 workspace changes, newest first. Pass `next` as `before` to get the next page. The last page returns null for the cursor.
 
-Each entry has `id`, `event`, `createdAt`, `actor`, `target` and `detail`. `actor` is `{ kind, name }`, with `kind` `operator` or `key`. The names are the ones people and keys have now, or null for one that is gone. The events are `member.joined`, `member.role_changed`, `member.removed`, `two_factor.reset_by_member`, `invite.created`, `invite.revoked`, `workspace.renamed`, `workspace.exported`, `origins.changed`, `signing_secret.rotated`, `email_inbox.created`, `email_inbox.deleted`, `api_key.created`, `api_key.updated`, `api_key.revoked`, `webhook.created`, `webhook.changed`, `webhook.secret_rotated` and `webhook.deleted`. An export leaves the history out.
+Each entry has `id`, `event`, `createdAt`, `actor`, `target` and `detail`. `actor` is `{ kind, name }`. The `kind` is `operator` or `key`, and the name is the current one. If the account or key is gone, the whole field is null. The events are `member.joined`, `member.role_changed`, `member.removed`, `two_factor.reset_by_member`, `invite.created`, `invite.revoked`, `workspace.renamed`, `workspace.exported`, `origins.changed`, `signing_secret.rotated`, `email_inbox.created`, `email_inbox.deleted`, `api_key.created`, `api_key.updated`, `api_key.revoked`, `webhook.created`, `webhook.changed`, `webhook.secret_rotated` and `webhook.deleted`. An export leaves the history out.
 
 ## Check for updates
 
-`GET /v1/operator/workspaces/{workspaceId}/update` asks GitHub for the newest release, with a session of an owner, and answers `{ current, latest, isNewer, url }`. `url` is the release's notes. The server keeps GitHub's answer for an hour, and asks nothing until someone calls this route. It answers 502 `update_check_failed` when GitHub does not answer. Dinghy Cloud does not have the route.
+`GET /v1/operator/workspaces/{workspaceId}/update` requires an owner session and returns `{ current, latest, isNewer, url }`. `url` links to the release notes. The server checks GitHub only on request and caches the result for an hour. If it can't get a valid release, it returns 502 `update_check_failed`. This route is unavailable on Dinghy Cloud.
 
 ## MCP
 

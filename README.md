@@ -18,7 +18,7 @@ sudo ./install.sh
 
 The installer asks a few questions, installs Docker if it is missing, gets an HTTPS certificate and prints a sign-in link and the tag for your site. [The docs](docs/README.md) have the next steps.
 
-It has text, images and files in both directions, several operators, labels, saved replies, help articles, notes with mentions, bulk actions and keyboard shortcuts. It also has web push and email alerts, replies by email, support email in the inbox, automations, ratings, business hours, a widget in five languages, verified users, two-step sign-in, and export and import.
+Your team can answer chats and forwarded support email in one inbox. Share images and files, write help articles, and use saved replies, labels, notes with mentions, bulk actions and keyboard shortcuts. Dinghy also supports web push and email alerts, replies by email, automations, ratings, business hours, verified users, two-step sign-in, export and import. The widget supports five languages.
 
 Answer chats on your phone with Dinghy Chat for [iPhone](https://apps.apple.com/app/id6836451908) or [Android](https://play.google.com/store/apps/details?id=chat.dinghy.operator). The [operator guide](docs/operator-guide.md#phone-notifications) explains how to sign in and set up alerts.
 

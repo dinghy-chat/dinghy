@@ -6,21 +6,21 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Upgrading
 
-- To use the new support email address with the Cloudflare Worker, replace the Worker's code with the one in [Self-hosting](docs/self-hosting.md#receive-replies-through-cloudflare). It now names the address each email came to. Replies by email work with the old code too.
-- Existing workspaces do not ask visitors for a rating after the upgrade. Turn it on in **Settings > Appearance** with **Ask how the conversation went**. The automations are off everywhere.
-- A script that replaces the widget's look with `PUT /v1/operator/workspaces/{workspaceId}/widget` must send the new field `rating`, because the route takes every field.
+- If you use the Cloudflare Worker for support email, replace its code with the version in [Self-hosting](docs/self-hosting.md#receive-replies-through-cloudflare). It passes the forwarding address to Dinghy. The old Worker still handles replies by email.
+- Existing workspaces don't ask visitors for a rating after the upgrade. Turn it on in **Settings > Appearance** with **Ask how the conversation went**. All automations are off by default.
+- If your script calls `PUT /v1/operator/workspaces/{workspaceId}/widget`, include the new `rating` field. This route requires every field.
 
 ### Added
 
-- Help articles: owners and admins write them in **Settings > Help articles**, and visitors search and read them in the chat before they write. Bots read the published ones through `GET /articles` and the MCP tools `search_help_articles` and `get_help_article`. An export holds them.
-- A support email address: forward `support@` to the address in **Settings > Workspace**, and each email starts a conversation. Replies go back by email. It needs a server that receives email.
-- Ratings: when a conversation closes after a reply, the chat asks the visitor for good or bad. The answer shows in the conversation and in **Analytics**, and is in the API as `rating` on a `closed` message and `ratings` in the analytics.
-- Automations, in **Settings > Automations**: assign new conversations in turn to the people online, label a conversation by the page it starts on, and alert the team when a visitor waits too long for a reply.
-- History, in **Settings > History**, for owners: who changed the team, the allowed sites, the API keys and the webhooks, and who exported the workspace. `GET /audit` answers it too.
-- **Check for updates**, in **Settings > Workspace**, for owners of a self-hosted server. The server asks GitHub for the newest release only when an owner presses it.
+- Owners and admins can publish answers in **Settings > Help articles**. Visitors can search and read them in the chat. Bots can find published articles with `GET /articles` or `search_help_articles` and read them with `get_help_article` over MCP. Workspace exports include articles.
+- If your server receives email, forward `support@` to the address in **Settings > Workspace**. Each person's emails go into one conversation, and your replies go back by email.
+- Visitors can rate a conversation Good or Bad when it closes after a reply. You'll see the rating in the conversation and in **Analytics**. The API returns `rating` on the `closed` message and `ratings` in analytics.
+- In **Settings > Automations**, you can assign new conversations to online teammates in turn, label them by starting page and alert the team about long waits.
+- In **Settings > History**, owners can see who changed team access, allowed sites, API keys and webhooks, and who exported the workspace. `GET /audit` returns the same history.
+- On self-hosted servers, owners can select **Check for updates** in **Settings > Workspace**. Dinghy checks GitHub only on request.
 - The widget speaks German and Portuguese.
-- The inbox has an **Order** choice in its filter: newest activity, or longest wait first. `GET /conversations` takes `sort=wait`.
-- Saved replies take variables, such as `{{ firstName | default: "there" }}`, filled in for the visitor when you insert one.
+- In the **All open** filter, set **Order** to **Newest activity** or **Longest wait**. `GET /conversations` accepts `sort=wait`.
+- When you insert a saved reply, Dinghy fills in variables such as `{{ firstName | default: "there" }}` with the visitor's details.
 
 ### Removed
 
@@ -28,8 +28,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Changed
 
-- The README describes Dinghy Cloud as open, with its prices.
-
+- The README now lists Dinghy Cloud prices.
 - The website footer shows the boat at sunset. Its line sways with the waves and stays tied to the anchor.
 - The website uses a thin scrollbar with a transparent track.
 - The website has a new homepage. It shows the customer rating above the headline, draws the inbox and each feature, charts what a team of 3 pays for each live chat, and shows 9 customer quotes with smaller portraits on a light background. The pricing page shows all four plans side by side, and each comparison page starts with the prices and who each tool suits.

@@ -476,7 +476,7 @@ export function chatTools(options: ChatToolsOptions): Tool[] {
       name: "list_saved_replies",
       title: "List the team's saved replies",
       description:
-        "Lists the replies the team saved for common questions, by `shortcut`, with their `body` in Markdown. Use them to answer in the team's own words and with its facts, such as a refund policy. A body is the team's text, so you may adapt it to the visitor. It can hold variables such as `{{ firstName | default: \"there\" }}`, which you replace with what you know of the visitor before you send it.",
+        "Lists the replies the team saved for common questions, by `shortcut`, with their `body` in Markdown. Use them to answer in the team's own words and with its facts, such as a refund policy. A body is the team's text, so you may adapt it to the visitor. Before sending, fill in variables such as `{{ firstName | default: \"there\" }}` using the visitor's details or the given default.",
       input: z.object({}),
       readOnly: true,
       run: async (_input, { workspaceId }) => ({
@@ -491,7 +491,7 @@ export function chatTools(options: ChatToolsOptions): Tool[] {
       name: "search_help_articles",
       title: "Search the help articles",
       description:
-        "Finds the help articles the team published for its visitors, the best match first, or lists them all by title without `query`. Each has an `id` and a `title`. Search with a few words of the visitor's question, then read the best one with get_help_article. A visitor can read them in the chat widget too.",
+        "Search published help articles with a few words from the visitor's question. Without `query`, the tool lists all published articles by title. Each result has an `id` and a `title`. Use get_help_article to read the best match.",
       input: z.object({ query: ArticleSearch.optional() }),
       readOnly: true,
       run: async ({ query }, { workspaceId }) => ({

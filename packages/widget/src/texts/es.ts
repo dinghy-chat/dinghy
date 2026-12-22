@@ -63,7 +63,7 @@ export const es: Texts = {
   help: "Artículos de ayuda",
   helpSearch: "Buscar artículos",
   helpNone: "No se encontró ningún artículo.",
-  helpFailed: "No se pudo cargar. Inténtalo de nuevo.",
+  helpFailed: "No se pudo cargar la ayuda. Inténtalo de nuevo.",
   back: "Volver",
   rateAsk: "¿Qué tal fue esta conversación?",
   rateGood: "Bien",

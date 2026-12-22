@@ -26,10 +26,9 @@ const EmailInbox = z
     isAvailable: z.boolean().openapi({
       description: "False on a server without `INBOUND_EMAIL_DOMAIN`, which receives no email",
     }),
-    address: z
-      .string()
-      .nullable()
-      .openapi({ description: "Email to it starts a chat. Null while it is off" }),
+    address: z.string().nullable().openapi({
+      description: "Forward support email to this address. Null when support email is off",
+    }),
   })
   .openapi("EmailInbox");
 
@@ -37,7 +36,7 @@ const getRoute = createRoute({
   method: "get",
   path: PATH,
   security: SESSION,
-  summary: "Get the address whose email starts chats. Owners and admins only",
+  summary: "Get the support email forwarding address. Owners and admins only",
   request: { params: workspaceParams },
   responses: {
     200: jsonAnswer("The address", EmailInbox),
@@ -51,7 +50,7 @@ const createAddressRoute = createRoute({
   path: PATH,
   security: SESSION,
   summary:
-    "Make a new address whose email starts chats. An earlier one stops working. Owners and admins only",
+    "Create a support email forwarding address. This disables the previous address. Owners and admins only",
   request: { params: workspaceParams },
   responses: {
     200: jsonAnswer("The new address", EmailInbox),
@@ -64,7 +63,7 @@ const deleteAddressRoute = createRoute({
   method: "delete",
   path: PATH,
   security: SESSION,
-  summary: "Turn off the address whose email starts chats. Owners and admins only",
+  summary: "Disable the support email forwarding address. Owners and admins only",
   request: { params: workspaceParams },
   responses: { 200: jsonAnswer("The address is off", EmailInbox), ...ROLE_WRITE_ERRORS },
 });

@@ -53,7 +53,7 @@ Crisp prices are from [Crisp’s pricing page](https://crisp.chat/en/pricing/). 
 ## What Crisp does that Dinghy doesn't
 
 - A free plan. Dinghy Cloud doesn't have one. Self-hosting is the free option.
-- A full email inbox, a public knowledge base and more channels. Dinghy takes support email you forward to it, and answers from its own address. Its help articles show in the chat only.
+- A full email inbox, a public knowledge base and more channels. You can forward support email to Dinghy. Replies come from your Dinghy server's address. Its help articles show in the chat only.
 - A built-in AI chatbot on the higher plans.
 - A marketplace of integrations. Dinghy has an API, webhooks and an MCP server instead.
 

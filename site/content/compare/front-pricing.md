@@ -62,7 +62,7 @@ Front is worth it when your team lives in email and works it together. Think sal
 
 ## Dinghy, if you only need website chat
 
-Dinghy is a small open-source live chat with a shared inbox. Dinghy Cloud is $9 a month for the workspace, for up to 5 people, and it's free on your own server. It doesn't handle SMS or social channels. It can take support email you forward to it, but it isn't a full email inbox. If a visitor gave their email and left before reading your reply, Dinghy can email it to them, and their answer comes back into the chat. Some teams keep Front for email and use Dinghy for chat. See [Dinghy vs Front](/compare/front).
+Dinghy is a small open-source live chat with a shared inbox. Dinghy Cloud is $9 a month for the workspace, for up to 5 people, and it's free on your own server. It doesn't handle SMS or social channels. You can forward support email to Dinghy. Replies come from your Dinghy server's address. If a visitor gave their email and left before reading your reply, Dinghy can email it to them, and their answer comes back into the chat. Some teams keep Front for email and use Dinghy for chat. See [Dinghy vs Front](/compare/front).
 
 ## FAQ
 

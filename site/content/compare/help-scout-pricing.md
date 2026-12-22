@@ -71,7 +71,7 @@ Help Scout is worth it when most of your support comes by email and you want it 
 
 ## Dinghy, if you only need website chat
 
-Dinghy is a small open-source live chat with a shared inbox. Dinghy Cloud is $9 a month for the workspace, for up to 5 people, and it's free on your own server. It can take support email you forward to it, and show help articles in the chat. It has no full email inbox or public knowledge base, so it won't replace Help Scout for a team that works by email. If a visitor gave their email and left before reading your reply, Dinghy can email it to them. Some teams keep Help Scout for email and use Dinghy for chat. See [Dinghy vs Help Scout](/compare/help-scout).
+Dinghy is a small open-source live chat with a shared inbox. Dinghy Cloud is $9 a month for the workspace, for up to 5 people, and it's free on your own server. Visitors can read help articles in the chat. You can forward support email to Dinghy, and replies come from your Dinghy server's address. Keep Help Scout if you need a public knowledge base or replies from your own mailbox. If a visitor gave their email and left before reading your reply, Dinghy can email it to them. Some teams keep Help Scout for email and use Dinghy for chat. See [Dinghy vs Help Scout](/compare/help-scout).
 
 ## FAQ
 

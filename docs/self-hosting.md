@@ -136,7 +136,7 @@ Each email to a visitor then has its own reply address, `reply+<workspace>.<toke
 
 Other mail providers post their own formats, so they need an adapter that turns their post into the forwarder's.
 
-The same receiver takes the [support email](operator-guide.md#support-email) of each workspace: an owner or admin creates an address in **Settings > Workspace** and forwards the team's support mailbox to it, and each email starts a conversation. `To` still names the team's mailbox in a forwarded email, so Dinghy reads its own address from the `Delivered-To`, `X-Forwarded-To`, `X-Original-To`, `Envelope-To` and `Received` headers. Your receiver must put it in one of them. The Worker below does. Dinghy drops email from the address in `MAIL_FROM`, so its own alerts never start a conversation.
+The same receiver handles [support email](operator-guide.md#support-email). An owner or admin creates an address in **Settings > Workspace** and forwards the team's support email to it. Dinghy groups messages by sender. Forwarded email can still show the original mailbox in `To`. Include the Dinghy address in `Delivered-To`, `X-Forwarded-To`, `X-Original-To`, `Envelope-To` or `Received`. The Worker below uses the first one. To prevent loops, Dinghy ignores mail sent from `MAIL_FROM` to the support address.
 
 #### Receive replies through Cloudflare
 
@@ -148,8 +148,8 @@ The same receiver takes the [support email](operator-guide.md#support-email) of 
 6. In `.env`, set `INBOUND_EMAIL_DOMAIN=reply.example.com` and `INBOUND_EMAIL_SECRET` to the same secret, then run `docker compose up -d --wait`.
 
 ```js
-// Posts each email to Dinghy, signed with the secret that Dinghy shares. The first line names the
-// address the email came to, because a forwarded email's To names the first mailbox.
+// Include the forwarding address before signing the email. The original To header
+// can still show the team's mailbox.
 export default {
   async email(message, env) {
     const raw = await new Response(message.raw).arrayBuffer();
@@ -334,7 +334,7 @@ An export holds a workspace's conversations, visitors, outbound messages, team, 
 6. The workspace gets a new signing secret. If your site signs users in with a host token, copy the new secret from **Settings > Install** to your site's server, because tokens signed with the old one fail.
 7. API keys come in revoked, because their tokens never leave the old server. Create new keys in **Settings > API & webhooks**, and give them to your scripts and AI assistants.
 8. An export does not hold webhooks. Add them again in **Settings > API & webhooks**, and give each receiving app its new signing secret.
-9. An export does not hold the support email address or the history. If you forward a support mailbox, create a new address in **Settings > Workspace** and forward to it.
+9. Exports leave out the support email address and history. If you forward support email, create a new address in **Settings > Workspace** after import and update your forwarding rule.
 
 ## Deleting a workspace
 
@@ -393,7 +393,7 @@ For an encrypted copy, pass the private key without putting it in your shell his
 
 ## Upgrading
 
-To see if there is a newer release, an owner selects **Check for updates** in **Settings > Workspace**. Your server then asks GitHub, at `api.github.com`, for the newest release and sends nothing about itself. It never asks by itself. Without access to GitHub, watch the [releases page](https://github.com/dinghy-chat/dinghy/releases).
+Owners can select **Check for updates** in **Settings > Workspace**. Your server contacts `api.github.com` only on request and caches the result for an hour. If your server can't reach GitHub, check the [releases page](https://github.com/dinghy-chat/dinghy/releases).
 
 Read [the changelog](../CHANGELOG.md) first. Then get the new release, and start again:
 

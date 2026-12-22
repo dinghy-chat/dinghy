@@ -47,7 +47,7 @@ const CHAT_PAGE_TEXT: Record<Locale, typeof en> = {
   },
   pt: {
     unavailable: "Este chat não está disponível no momento.",
-    blocked: "Você não pode enviar mensagens neste chat.",
+    blocked: "Não é possível enviar mensagens neste chat.",
     noScript: "Este chat precisa de JavaScript.",
   },
 };

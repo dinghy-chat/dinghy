@@ -1019,7 +1019,7 @@ describe("the text", () => {
     ["en", "On Mon, Acme wrote:", "> Write your reply above this line"],
     ["fr", "Le lun. 13 nov., Acme a écrit :", "> Écrivez votre réponse au-dessus de cette ligne"],
     ["es", "El lun, 13 nov, Acme escribió:", "> Escribe tu respuesta encima de esta línea"],
-    ["de", "Am Mo., 13. Nov. schrieb Acme:", "> Schreiben Sie Ihre Antwort über diese Zeile"],
+    ["de", "Am Mo., 13. Nov. schrieb Acme:", "> Antworten Sie oberhalb dieser Zeile"],
     ["pt", "Em seg., 13 de nov., Acme escreveu:", "> Escreva sua resposta acima desta linha"],
   ])("is cut at the marker line in %s, with the line that names the quote", (_, said, marker) => {
     expect(replyText(`Merci\n\n${said}\n${marker}\n> Hi,\n> More`)).toBe("Merci");

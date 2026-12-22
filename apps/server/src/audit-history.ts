@@ -23,7 +23,7 @@ const AuditEntry = z
       .openapi({ description: "Who made the change. Null once their account or key is gone" }),
     target: z.string().nullable().openapi({
       description:
-        "What the change was made to: a member's name, an invited email, a key's name, a webhook's host or the new workspace name",
+        "The member's name, invitee's email address, API key name, webhook host or new workspace name",
     }),
     detail: z.string().nullable().openapi({
       description: "The role given, a key's access level or the allowed sites after the change",
@@ -40,7 +40,7 @@ const listRoute = createRoute({
   request: { params: workspaceParams, query: z.object({ before: TimeCursor.optional() }) },
   responses: {
     200: jsonAnswer(
-      `Up to ${PAGE_SIZE} changes. \`next\` goes in \`before\` for the page after, and is null on the last one`,
+      `Up to ${PAGE_SIZE} changes. Pass \`next\` as \`before\` to get the next page. The cursor is null on the last page`,
       z.object({ entries: z.array(AuditEntry), next: z.string().nullable() }),
     ),
     ...MEMBER_ERRORS,

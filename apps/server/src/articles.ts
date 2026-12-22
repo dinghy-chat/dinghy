@@ -78,8 +78,8 @@ const listRoute = createRoute({
   method: "get",
   path: PREFIX,
   security: SESSION_OR_KEY,
-  summary: "List the help articles by title, or search them, the best match first",
-  description: `An API key gets the published articles only, and a member the drafts too. With \`q\`, at most ${FOUND_MAX} articles that hold at least one of its words. The list has no bodies.`,
+  summary: "List help articles by title or search them by keyword, best matches first",
+  description: `API keys can read published articles. Members can also read drafts. With \`q\`, the list returns up to ${FOUND_MAX} articles matching at least one search term. It omits article bodies.`,
   request: { params: workspaceParams, query: z.object({ q: ArticleSearch.optional() }) },
   responses: {
     ...KEY_LIMITED,
@@ -92,7 +92,7 @@ const readRoute = createRoute({
   method: "get",
   path: `${PREFIX}/{articleId}`,
   security: SESSION_OR_KEY,
-  summary: "Get a help article. An API key gets a published one only",
+  summary: "Get a help article. API keys can only read published articles",
   request: { params: articleParams },
   responses: {
     ...KEY_LIMITED,
@@ -122,7 +122,7 @@ const changeRoute = createRoute({
   path: `${PREFIX}/{articleId}`,
   security: SESSION,
   summary:
-    "Change a help article, publish it or make it a draft again. Owners and admins only. Sites show the first published article within 5 minutes, and any other change at once",
+    "Change a help article, publish it or make it a draft again. Owners and admins only. The widget can cache the help button setting for 5 minutes. Visitors see edits when they reopen an article",
   request: {
     params: articleParams,
     body: jsonBody(

@@ -80,11 +80,11 @@ Each send carries an ID that the client made. A retry with the same ID returns t
 
 A visitor's reply by email comes the same way. A mail forwarder posts the raw email to the web side, signed, and `apps/server/src/inbound-email.ts` writes it as the visitor's messages with `appendMessage`, under the same lock. The reply address names its workspace, as a chat link's token does, so the lookup runs in that workspace's transaction, and its stored conversation is the only one the message can go to. The email's `Message-ID` gives the client ID, so a forwarder's retry finds the first messages. No queue holds the email: the forwarder keeps it until Dinghy answers. Shipmail is the other way in: its webhook names a message in a mailbox, and `apps/server/src/shipmail-inbound.ts` downloads it, takes it through the same intake, and deletes it only once it went in or was refused for good, so the mailbox is the queue. An email for an unpaid or suspended workspace stays there, and so does one whose webhook delivery failed, so the mailbox holds only what still has to come in.
 
-An email to a workspace's support address takes the same path, with one more step: `emailWriter` finds or makes a contact by a hash of the sender's address. That hash has a prefix of its own, so an email can never become the messages of a visitor or a signed-in user with the same address. `From` proves nothing.
+For mail to a workspace's support address, `emailWriter` finds or creates a contact using a hash of the sender's address. The hash has a separate prefix because `From` doesn't verify identity. This keeps the sender's messages separate from those of a visitor or signed-in user with the same address.
 
-## What happens to a new conversation by itself
+## How Dinghy assigns and labels new conversations
 
-The automations live in one row per workspace, in `automation`. They run in `apps/server/src/automations.ts`, in the transaction of the conversation's first message and under the workspace's lock, so two new conversations take two turns, and the first message's alerts already go to the person it was assigned to. Who is online comes from Valkey, so the server reads it before the transaction starts. A process keeps for a minute whether a workspace assigns in turn, so a workspace that does not pays nothing for it.
+The `automation` table holds one row per workspace. In `apps/server/src/automations.ts`, assignment and page labels run in the first message's transaction. The workspace lock keeps simultaneous assignments in order, and the first alerts use the new assignment. Each process caches the assignment setting for a minute. When it's on, the server checks who's online in Valkey before opening the transaction.
 
 ## The audit history
 
@@ -130,7 +130,7 @@ Maintenance runs independently, so a slow file store or billing request can dela
 1. Delete stored images and files that are queued for deletion.
 2. Send the warnings of requests to remove two-step sign-in, and complete the requests whose wait ended.
 3. Send scheduled outbound messages and run campaigns.
-4. Alert the teams that asked for it about visitors who wait too long for a reply. `workspaces_with_wait_alerts()` answers only the IDs of those workspaces. The first message without an answer and the member make the alert's key, so each wait alerts once, whatever the number of workers.
+4. Check for long waits in workspaces that enabled alerts. `workspaces_with_wait_alerts()` returns their IDs. The first unanswered message and the member identify each alert, so workers don't queue the same alert twice.
 5. At start and once an hour, sweep the Shipmail mailbox. Each minute it also checks in the database whether a workspace whose emails the last sweep left has opened again, and sweeps at once if one has, so Shipmail gets about 24 calls a day. The sweep lists its messages older than 10 minutes, as a younger one is still in its webhook delivery, and takes each one as the webhook does: an email kept for a workspace that opened again, or one whose webhook delivery failed. It skips an email whose workspace is still closed without downloading it, and deletes one older than 90 days, whose reply address has expired. It runs beside the loop, as its Shipmail calls can take minutes, one instance at a time under a Postgres advisory lock, and it writes the messages through the app's database role, so the worker's role writes none.
 6. Prune old events and finished rows, expired chat links and reply addresses unused for 90 days. Events go only from the start of a workspace's feed, so a client can tell a gap from its cursor.
 7. Purge workspaces that an owner deleted.

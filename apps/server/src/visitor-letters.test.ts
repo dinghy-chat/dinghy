@@ -63,7 +63,7 @@ describe("the reply email", () => {
     expect(letter.html).toContain(`href="${links.stopUrl}"`);
     expect(letter.html).toContain(">Stop these emails</a>");
     expect(letter.html).toContain(
-      "You got this because this address was entered in a chat with Acme.",
+      "You got this email because someone used this address in a conversation with Acme.",
     );
     const shown = visibleText(letter.html);
     expect(shown).not.toContain(links.chatUrl);

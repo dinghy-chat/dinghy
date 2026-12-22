@@ -22,7 +22,7 @@ export const AutomationsSchema = z
   .object({
     assignInTurn: z.boolean().openapi({
       description:
-        "A new chat goes to a member who is online, the one whose last turn is the oldest. It stays unassigned while nobody is online",
+        "Online members take turns getting new conversations. Existing assignments stay in place. If nobody is online, Dinghy skips assignment",
     }),
     waitAlertMinutes: z.literal(WAIT_ALERT_MINUTES).nullable().openapi({
       description:
@@ -42,7 +42,7 @@ const getRoute = createRoute({
   method: "get",
   path: PATH,
   security: SESSION,
-  summary: "Get what the workspace does with a new chat by itself. Owners and admins only",
+  summary: "Get the workspace's automation settings. Owners and admins only",
   request: { params: workspaceParams },
   responses: {
     200: jsonAnswer("The automations", AutomationsSchema),
@@ -56,7 +56,7 @@ const putRoute = createRoute({
   path: PATH,
   security: SESSION,
   summary:
-    "Replace what the workspace does with a new chat by itself. Owners and admins only. A label that does not exist is left out",
+    "Replace the workspace's automation settings. Owners and admins only. Dinghy skips rules that refer to missing labels",
   request: { params: workspaceParams, body: jsonBody(AutomationsSchema) },
   responses: { 200: jsonAnswer("The automations", AutomationsSchema), ...ROLE_WRITE_ERRORS },
 });

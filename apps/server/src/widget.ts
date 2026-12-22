@@ -1307,8 +1307,8 @@ const waitingRoute = createRoute({
 const articlesRoute = createRoute({
   method: "get",
   path: "/v1/widget/{key}/articles",
-  summary: "List the published help articles by title, or search them, the best match first",
-  description: "Needs no token, as the articles are for every visitor. The list has no bodies.",
+  summary: "List published help articles by title or search them by keyword, best matches first",
+  description: "No visitor token required. Each result contains only the article ID and title.",
   request: { params, query: z.object({ q: ArticleSearch.optional() }) },
   responses: {
     200: {

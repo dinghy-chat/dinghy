@@ -1193,7 +1193,7 @@ describe("email", () => {
         "First answer\n\n**Second** answer <b>",
         `Read the conversation and answer here: ${new URL(chat ?? "", PUBLIC_URL).href}`,
         "The link works for 30 days. Anyone who has it can read and reply, so don't forward this email.",
-        "You got this because this address was entered in a chat with Acme. If that wasn't you, " +
+        "You got this email because someone used this address in a conversation with Acme. If that wasn't you, " +
           `or you'd rather not get these emails, stop them here: ${stop}`,
         "Cheers,\nThe Acme team",
       ].join("\n\n"),

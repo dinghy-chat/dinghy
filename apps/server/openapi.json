@@ -4980,7 +4980,7 @@
         "properties": {
           "assignInTurn": {
             "type": "boolean",
-            "description": "A new chat goes to a member who is online, the one whose last turn is the oldest. It stays unassigned while nobody is online"
+            "description": "Online members take turns getting new conversations. Existing assignments stay in place. If nobody is online, Dinghy skips assignment"
           },
           "waitAlertMinutes": {
             "type": ["number", "null"],
@@ -5020,7 +5020,7 @@
           },
           "address": {
             "type": ["string", "null"],
-            "description": "Email to it starts a chat. Null while it is off"
+            "description": "Forward support email to this address. Null when support email is off"
           }
         },
         "required": ["isAvailable", "address"]
@@ -5074,7 +5074,7 @@
           },
           "target": {
             "type": ["string", "null"],
-            "description": "What the change was made to: a member's name, an invited email, a key's name, a webhook's host or the new workspace name"
+            "description": "The member's name, invitee's email address, API key name, webhook host or new workspace name"
           },
           "detail": {
             "type": ["string", "null"],
@@ -6606,8 +6606,8 @@
     },
     "/v1/widget/{key}/articles": {
       "get": {
-        "summary": "List the published help articles by title, or search them, the best match first",
-        "description": "Needs no token, as the articles are for every visitor. The list has no bodies.",
+        "summary": "List published help articles by title or search them by keyword, best matches first",
+        "description": "No visitor token required. Each result contains only the article ID and title.",
         "parameters": [
           {
             "schema": {
@@ -10667,10 +10667,10 @@
               "type": "string",
               "enum": ["activity", "wait"],
               "default": "activity",
-              "description": "`wait` puts the conversations that wait for a reply first, longest wait first, then the rest by newest activity. For it, use queueAt and id as beforeUpdatedAt and beforeId. A `queue` has its own order."
+              "description": "`wait` lists conversations awaiting a reply by longest wait, then the rest by newest activity. For the next page, pass queueAt as beforeUpdatedAt and id as beforeId. A `queue` has its own order."
             },
             "required": false,
-            "description": "`wait` puts the conversations that wait for a reply first, longest wait first, then the rest by newest activity. For it, use queueAt and id as beforeUpdatedAt and beforeId. A `queue` has its own order.",
+            "description": "`wait` lists conversations awaiting a reply by longest wait, then the rest by newest activity. For the next page, pass queueAt as beforeUpdatedAt and id as beforeId. A `queue` has its own order.",
             "name": "sort",
             "in": "query"
           },
@@ -26933,8 +26933,8 @@
             "apiKey": []
           }
         ],
-        "summary": "List the help articles by title, or search them, the best match first",
-        "description": "An API key gets the published articles only, and a member the drafts too. With `q`, at most 10 articles that hold at least one of its words. The list has no bodies.",
+        "summary": "List help articles by title or search them by keyword, best matches first",
+        "description": "API keys can read published articles. Members can also read drafts. With `q`, the list returns up to 10 articles matching at least one search term. It omits article bodies.",
         "parameters": [
           {
             "schema": {
@@ -27168,7 +27168,7 @@
             "apiKey": []
           }
         ],
-        "summary": "Get a help article. An API key gets a published one only",
+        "summary": "Get a help article. API keys can only read published articles",
         "parameters": [
           {
             "schema": {
@@ -27248,7 +27248,7 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Change a help article, publish it or make it a draft again. Owners and admins only. Sites show the first published article within 5 minutes, and any other change at once",
+        "summary": "Change a help article, publish it or make it a draft again. Owners and admins only. The widget can cache the help button setting for 5 minutes. Visitors see edits when they reopen an article",
         "parameters": [
           {
             "schema": {
@@ -27504,7 +27504,7 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Get what the workspace does with a new chat by itself. Owners and admins only",
+        "summary": "Get the workspace's automation settings. Owners and admins only",
         "parameters": [
           {
             "schema": {
@@ -27575,7 +27575,7 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Replace what the workspace does with a new chat by itself. Owners and admins only. A label that does not exist is left out",
+        "summary": "Replace the workspace's automation settings. Owners and admins only. Dinghy skips rules that refer to missing labels",
         "parameters": [
           {
             "schema": {
@@ -27688,7 +27688,7 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Get the address whose email starts chats. Owners and admins only",
+        "summary": "Get the support email forwarding address. Owners and admins only",
         "parameters": [
           {
             "schema": {
@@ -27759,7 +27759,7 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Make a new address whose email starts chats. An earlier one stops working. Owners and admins only",
+        "summary": "Create a support email forwarding address. This disables the previous address. Owners and admins only",
         "parameters": [
           {
             "schema": {
@@ -27870,7 +27870,7 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Turn off the address whose email starts chats. Owners and admins only",
+        "summary": "Disable the support email forwarding address. Owners and admins only",
         "parameters": [
           {
             "schema": {
@@ -27996,7 +27996,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Up to 50 changes. `next` goes in `before` for the page after, and is null on the last one",
+            "description": "Up to 50 changes. Pass `next` as `before` to get the next page. The cursor is null on the last page",
             "content": {
               "application/json": {
                 "schema": {
@@ -28067,7 +28067,7 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Ask GitHub for the newest Dinghy release. Owners only, on a self-hosted server. The server asks nothing until someone calls this",
+        "summary": "Check GitHub for the latest Dinghy release. Only owners on self-hosted servers can check. The server caches the result for an hour",
         "parameters": [
           {
             "schema": {
@@ -28146,7 +28146,7 @@
             }
           },
           "502": {
-            "description": "update_check_failed: GitHub did not answer",
+            "description": "update_check_failed: could not get the latest release from GitHub",
             "content": {
               "application/json": {
                 "schema": {
