@@ -9,7 +9,7 @@ order: 12
 card: A per-agent help desk, or flat pricing for website chat
 stat: $29/agent for chat
 versus: Freshdesk
-verdict: Freshdesk Omni puts tickets and chat in one inbox, at $29 per agent a month. Dinghy only does website chat, at $9 a month for up to 5 people.
+verdict: Freshdesk Omni puts tickets and chat in one inbox, at $29 per agent a month. For $9 a month, up to 5 people can answer chats and forwarded support email in Dinghy Cloud.
 prices: 1 person = $29 | 3 people = $87 | 5 people = $145
 ---
 

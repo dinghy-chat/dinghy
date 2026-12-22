@@ -78,6 +78,7 @@ interface LineFields {
   outboundId: Message["outboundId"];
   sender: Message["sender"];
   button: Message["button"];
+  rating?: Message["rating"];
 }
 
 export type Line = LineFields & MessageVia;
@@ -107,6 +108,7 @@ function confirmedLine(message: Message): Confirmed {
     outboundId: message.outboundId,
     sender: message.sender,
     button: message.button,
+    rating: message.rating,
   };
 }
 

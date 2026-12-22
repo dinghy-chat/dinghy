@@ -446,7 +446,13 @@ export function ThreadLog({
                   )
                 }
                 onFiles={undefined}
-                picks={composerPicks(savedReplies, members, who.meId, line.kind === "note")}
+                picks={composerPicks(
+                  savedReplies,
+                  conversation.visitor,
+                  members,
+                  who.meId,
+                  line.kind === "note",
+                )}
                 onEscape={() => setEditing(null)}
                 above={<ErrorNote text={editing.problem} />}
               />

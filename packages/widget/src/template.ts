@@ -1,8 +1,8 @@
 import { type CampaignTriggerType, CONTACT_VARIABLES } from "./shared.ts";
 
-// Liquid-style variables in a campaign's text, such as `{{ firstName | default: "there" }}`. The
-// server renders a message with it and checks a saved one, and the operator app's editor checks
-// and previews the text with this same file.
+// Liquid-style variables in a campaign's text or a saved reply, such as
+// `{{ firstName | default: "there" }}`. The server renders a campaign's message with it and checks a
+// saved one. The operator apps check and preview a text with this same file, and fill a saved reply.
 
 const TAG = /\{\{(.*?)\}\}/g;
 const PATH = /^[A-Za-z_][\w.:-]*$/;
@@ -121,3 +121,56 @@ export const knownVariable = (trigger: CampaignTriggerType) => (path: string) =>
   scoped(VARIABLE_PREFIXES.attributes, path) ||
   (trigger === "api" && scoped(VARIABLE_PREFIXES.data, path)) ||
   (trigger === "event" && scoped(VARIABLE_PREFIXES.eventProperties, path));
+
+/** The contact whose fields fill a text. */
+export interface TemplateContact {
+  name: string | null;
+  email: string | null;
+  userId: string | null;
+  /** The widget's language. */
+  language: string | null;
+  country: string | null;
+  timeZone: string | null;
+  attributes?: unknown;
+}
+
+/** One key of a value from outside, when that value is an object. */
+export const valueIn = (values: unknown, key: string): unknown =>
+  typeof values === "object" && values !== null && Object.hasOwn(values, key)
+    ? (values as Record<string, unknown>)[key]
+    : undefined;
+
+/** A contact's field or attribute, by its variable. `firstName` is the first word of the name. */
+export function contactValue(contact: TemplateContact, path: string): unknown {
+  if (path === "firstName") return contact.name?.trim().split(/\s+/)[0];
+  if (path.startsWith(VARIABLE_PREFIXES.attributes)) {
+    return valueIn(contact.attributes, path.slice(VARIABLE_PREFIXES.attributes.length));
+  }
+  return CONTACT.has(path) ? contact[path as keyof TemplateContact] : undefined;
+}
+
+const isContactVariable = knownVariable("match");
+/** A part of a saved reply that no contact fills: its words, or a tag that names no contact field. */
+const staysAsWritten = (part: TemplatePart) =>
+  part.kind === "text" || part.path === null || !isContactVariable(part.path);
+
+/** The tags of a saved reply that no contact fills, such as a misspelled `{{ firstname }}`. */
+export const unfilledTags = (body: string): string[] =>
+  templateParts(body).flatMap((part) =>
+    part.kind === "tag" && staysAsWritten(part) ? part.tag : [],
+  );
+
+/**
+ * A saved reply with the contact's fields in place of its variables, as the composer inserts it.
+ * Other tags stay as written, because the text may be about such tags, and the operator reads it
+ * before it goes.
+ */
+export const savedReplyText = (body: string, contact: TemplateContact): string =>
+  templateParts(body)
+    .map((part) => {
+      const written = part.kind === "text" ? part.text : part.tag;
+      return staysAsWritten(part)
+        ? written
+        : renderTemplate(written, (path) => contactValue(contact, path));
+    })
+    .join("");

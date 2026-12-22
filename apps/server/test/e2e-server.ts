@@ -23,6 +23,7 @@ import { chatLinkUrl, createChatLink } from "../src/chat-link.ts";
 import { ensureRoles } from "../src/db/roles.ts";
 import {
   apiKey,
+  article,
   businessHours,
   conversation,
   operator,
@@ -79,6 +80,8 @@ export async function startE2EServer(
     mail = true,
     cloud,
     fetchClientDocument,
+    inboundEmailDomain,
+    latestVersion,
   }: {
     emailAvailable?: boolean;
     /** False for a server with no mail server, whose admin hands out sign-in links. */
@@ -89,6 +92,10 @@ export async function startE2EServer(
       | ((databases: { db: Database; owner: Database }) => Promise<CloudSettings>);
     /** Answers OAuth client metadata URLs, so a test needs no network. */
     fetchClientDocument?: FetchClientDocument;
+    /** Receives email at addresses of this domain. */
+    inboundEmailDomain?: string;
+    /** The newest release, as GitHub would answer. */
+    latestVersion?: string;
   } = {},
 ) {
   const admin = new pg.Client({ connectionString: DATABASE_URL });
@@ -189,6 +196,13 @@ export async function startE2EServer(
     operatorDirectory: operatorBundle,
     publicUrl: apiOrigin,
     ...(fetchClientDocument === undefined ? {} : { fetchClientDocument }),
+    ...(inboundEmailDomain && { inboundEmail: { domain: inboundEmailDomain } }),
+    ...(latestVersion && {
+      latestRelease: async () => ({
+        tag_name: `v${latestVersion}`,
+        html_url: `https://github.com/dinghy-chat/dinghy/releases/tag/v${latestVersion}`,
+      }),
+    }),
     // A link preview reaches the host site's pages by any name, as if they were public.
     linkPreviewNetwork: { lookup: toHost, port: hostPort },
   });
@@ -512,6 +526,12 @@ export async function startE2EServer(
       );
       return chatLinkUrl(apiOrigin, token);
     },
+    async publishArticle(title: string, body: string) {
+      await owner
+        .insert(article)
+        .values({ workspaceId: workspace.id, title, body, publishedAt: new Date() });
+      forgetAppearances();
+    },
     /** Changes the widget's saved settings, as an owner does in the Widget tab. */
     async setWidgetSettings(change: Partial<WidgetSettings>) {
       await owner
@@ -519,6 +539,13 @@ export async function startE2EServer(
         .set(change)
         .where(eq(widgetSettings.workspaceId, workspace.id));
       forgetAppearances();
+    },
+    /** Sets how long an unread reply waits before its email, in minutes. 0 is never. */
+    async setReplyEmailDelay(replyEmailDelayMinutes: 0 | 5) {
+      await owner
+        .update(workspaceTable)
+        .set({ replyEmailDelayMinutes })
+        .where(eq(workspaceTable.id, workspace.id));
     },
     /** Turns business hours on with these hours, as an owner does in Settings, or off with null. */
     async setBusinessHours(hours: BusinessHours | null) {

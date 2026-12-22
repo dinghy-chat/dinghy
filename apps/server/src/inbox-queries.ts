@@ -3,6 +3,7 @@ import {
   asc,
   desc,
   eq,
+  gt,
   ilike,
   inArray,
   isNull,
@@ -18,6 +19,8 @@ import {
   withSnooze,
 } from "./conversation-rows.ts";
 import {
+  alertDelivery,
+  automation,
   type CHAT_KINDS,
   conversation,
   conversationLabel,
@@ -34,6 +37,7 @@ import {
   joinVisitor,
   previewBody,
 } from "./messages.ts";
+import { RETENTION_MS } from "./time.ts";
 
 type ChatKind = (typeof CHAT_KINDS)[number];
 
@@ -124,6 +128,8 @@ export type AssigneeFilter =
 export interface ListFilter {
   assignee: AssigneeFilter;
   queue?: "personal" | "waiting" | "snoozed" | undefined;
+  /** Every listed conversation, with the longest wait for a reply first. Not beside `queue`. */
+  longestWaitFirst?: boolean | undefined;
   labelId?: string | undefined;
   startedByTeam?: boolean | undefined;
 }
@@ -151,15 +157,33 @@ function assigneeCondition(assignee: AssigneeFilter) {
   return eq(conversation.assigneeOperatorId, assignee.operatorId);
 }
 
-/** A follow-up from the visitor does not restart the wait. Read through message_conversation_idx. */
-function firstUnanswered(row: SQLWrapper) {
-  return sql<string>`(select date_trunc('milliseconds', v.created_at) from ${message} as v
+/**
+ * The message `v` that started the visitor's wait. A follow-up from the visitor does not restart
+ * it. Read through message_conversation_idx.
+ */
+function unanswered(row: SQLWrapper, columns: SQL) {
+  return sql`select ${columns} from ${message} as v
     where ${chatMessageOf("v", row)} and v.author_visitor_id is not null
       and v.seq > coalesce((
         select r.seq from ${message} as r where ${chatMessageOf("r", row)}
         and r.author_visitor_id is null order by r.seq desc limit 1), -1)
-    order by v.seq limit 1)`;
+    order by v.seq limit 1`;
 }
+
+const firstUnanswered = (row: SQLWrapper) =>
+  sql<string>`(${unanswered(row, sql`date_trunc('milliseconds', v.created_at)`)})`;
+
+/** Far past every wait, in seconds since 1970, so a time counted back from it sorts after them. */
+const AFTER_WAITS_SECONDS = 253_000_000_000;
+
+/**
+ * One rising time for a list with the longest wait first: when the wait started, then for the
+ * conversations that do not wait, a far time that falls as their activity gets newer.
+ */
+const waitThenActivity = () => sql<string>`case when ${waitsForReply(conversation)}
+  then ${firstUnanswered(conversation)}
+  else date_trunc('milliseconds', to_timestamp(${sql.raw(String(AFTER_WAITS_SECONDS))} - extract(epoch from ${conversation.updatedAt})))
+  end`;
 
 /** Queues use ascending time and ID. Indefinite snoozes sort after every scheduled return. */
 export async function listConversations(
@@ -201,8 +225,11 @@ export async function listConversations(
     ? firstUnanswered(conversation)
     : queue === "snoozed"
       ? sql`coalesce(date_trunc('milliseconds', ${conversation.snoozedUntil}), '9999-12-31 23:59:59+00'::timestamptz)`
-      : sql`${conversation.updatedAt}`;
-  const order = queue ? asc : desc;
+      : filter.longestWaitFirst === true
+        ? waitThenActivity()
+        : sql`${conversation.updatedAt}`;
+  const rises = queue !== undefined || filter.longestWaitFirst === true;
+  const order = rises ? asc : desc;
   const page = tx
     .select({ id: conversation.id, sortAt: orderTime.as("sort_at") })
     .from(conversation)
@@ -219,7 +246,7 @@ export async function listConversations(
         // A row comparison bounds the scan of conversation_list_idx, where an OR would not.
         before === undefined
           ? undefined
-          : sql`(${orderTime}, ${conversation.id}) ${queue ? sql`>` : sql`<`} (${before.updatedAt.toISOString()}::timestamptz, ${before.id}::uuid)`,
+          : sql`(${orderTime}, ${conversation.id}) ${rises ? sql`>` : sql`<`} (${before.updatedAt.toISOString()}::timestamptz, ${before.id}::uuid)`,
       ),
     )
     .orderBy(order(orderTime), order(conversation.id))
@@ -265,7 +292,7 @@ export async function listConversations(
           ...row
         }) => ({
           ...withSnooze(row),
-          ...(queue && { queueAt: new Date(String(sortAt)).toISOString() }),
+          ...(rises && { queueAt: new Date(String(sortAt)).toISOString() }),
           ...(waitStart != null && { waitingSince: new Date(String(waitStart)).toISOString() }),
           lastMessage:
             lastCreatedAt === null || lastKind === null
@@ -321,6 +348,86 @@ const waitsForReply = (
 ) => sql`${row}.status = 'open' and not ${snoozedNow(row)} and (
   select m.author_visitor_id is not null from ${message} as m
   where ${chatMessageOf("m", row)} order by m.seq desc limit 1)`;
+
+/**
+ * The wait that this message started, while the team's alert for it still holds: nobody replied, the
+ * visitor is not blocked, and the alert stayed on since the wait began. Null once one of them ends.
+ */
+export async function alertedWait(
+  tx: Transaction,
+  {
+    workspaceId,
+    conversationId,
+    messageId,
+  }: Record<"workspaceId" | "conversationId" | "messageId", string>,
+): Promise<{ startedAt: Date; minutes: number } | null> {
+  const [row] = await tx
+    .select({ startedAt: message.createdAt, minutes: automation.waitAlertMinutes })
+    .from(conversation)
+    .innerJoin(visitor, joinVisitor())
+    .innerJoin(message, and(eq(message.workspaceId, workspaceId), eq(message.id, messageId)))
+    .innerJoin(automation, eq(automation.workspaceId, workspaceId))
+    .where(
+      and(
+        eq(conversation.workspaceId, workspaceId),
+        eq(conversation.id, conversationId),
+        waitsForReply(conversation),
+        sql`(${unanswered(conversation, sql`v.id`)}) = ${messageId}`,
+        isNull(visitor.blockedAt),
+        gt(message.createdAt, automation.waitAlertSince),
+      ),
+    );
+  return row === undefined || row.minutes === null
+    ? null
+    : { startedAt: row.startedAt, minutes: row.minutes };
+}
+
+/**
+ * The visitors who have waited this many minutes for a reply, since `since`, and whom no alert
+ * told of yet, the longest wait first. Each has the message that started the wait. With `assignees`,
+ * only the conversations of these members and of nobody. A wait older than RETENTION_MS gets no
+ * alert: the row of its first one can be pruned by then, and it would go out again.
+ */
+export async function longWaits(
+  tx: Transaction,
+  workspaceId: string,
+  {
+    minutes,
+    since,
+    assignees,
+    limit,
+  }: { minutes: number; since: SQL; assignees: string[] | undefined; limit: number },
+) {
+  const waits = await tx.execute<{
+    conversationId: string;
+    assignee: string | null;
+    messageId: string;
+    eventSeq: string;
+    startedAt: string;
+  }>(sql`
+    select c.id as "conversationId", c.assignee_operator_id as assignee,
+      started.id as "messageId", started.seq as "eventSeq",
+      started.created_at as "startedAt"
+    from ${conversation} as c
+    join ${visitor} as p on p.workspace_id = c.workspace_id and p.id = c.visitor_id
+    cross join lateral (${unanswered(sql`c`, sql`v.id, v.seq, v.created_at`)}) as started
+    where c.workspace_id = ${workspaceId} and ${waitsForReply(sql`c`)}
+      and not p.is_test and p.blocked_at is null
+      ${assignees === undefined ? sql`` : sql`and (c.assignee_operator_id is null or c.assignee_operator_id in ${assignees})`}
+      and started.created_at <= now() - make_interval(mins => ${minutes})
+      and started.created_at > greatest(${since}, now() - ${RETENTION_MS}::float8 * interval '1 millisecond')
+      and not exists (
+        select 1 from ${alertDelivery} as d
+        where d.workspace_id = c.workspace_id and d.event_seq = started.seq
+          and d.channel in ('wait_push', 'wait_email'))
+    order by started.seq
+    limit ${limit}`);
+  return waits.rows.map((row) => ({
+    ...row,
+    eventSeq: BigInt(row.eventSeq),
+    startedAt: new Date(row.startedAt),
+  }));
+}
 
 const canAnswer = (row: SQLWrapper, operatorId: string | null) =>
   operatorId === null

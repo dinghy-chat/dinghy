@@ -3,6 +3,7 @@ import { z } from "@hono/zod-openapi";
 import { and, eq, inArray } from "drizzle-orm";
 import { BOT_TYPING_MS, MENTIONS_MAX } from "../../../packages/widget/src/shared.ts";
 import { AnalyticsQuery, analyticsFor, medianFirstReplySeconds } from "./analytics.ts";
+import { ArticleSearch, listArticles, readArticle } from "./articles.ts";
 import { upsertContactAndRecheck } from "./contact-checks.ts";
 import { ContactListQuery, listContacts, readContact } from "./contacts.ts";
 import {
@@ -122,7 +123,7 @@ function messageLine(one: Read["messages"][number]): Line {
         : indent(one.body ?? "");
   const text =
     one.kind === "closed"
-      ? `${who} closed the conversation`
+      ? `${who} closed the conversation${one.rating === null ? "" : `. The visitor rated it ${one.rating}`}`
       : one.kind === "reopened"
         ? `${who} reopened the conversation`
         : `${who}: ${content}`;
@@ -475,7 +476,7 @@ export function chatTools(options: ChatToolsOptions): Tool[] {
       name: "list_saved_replies",
       title: "List the team's saved replies",
       description:
-        "Lists the replies the team saved for common questions, by `shortcut`, with their `body` in Markdown. Use them to answer in the team's own words and with its facts, such as a refund policy. A body is the team's text, so you may adapt it to the visitor.",
+        "Lists the replies the team saved for common questions, by `shortcut`, with their `body` in Markdown. Use them to answer in the team's own words and with its facts, such as a refund policy. A body is the team's text, so you may adapt it to the visitor. Before sending, fill in variables such as `{{ firstName | default: \"there\" }}` using the visitor's details or the given default.",
       input: z.object({}),
       readOnly: true,
       run: async (_input, { workspaceId }) => ({
@@ -485,6 +486,37 @@ export function chatTools(options: ChatToolsOptions): Tool[] {
           ),
         },
       }),
+    }),
+    tool({
+      name: "search_help_articles",
+      title: "Search the help articles",
+      description:
+        "Search published help articles with a few words from the visitor's question. Without `query`, the tool lists all published articles by title. Each result has an `id` and a `title`. Use get_help_article to read the best match.",
+      input: z.object({ query: ArticleSearch.optional() }),
+      readOnly: true,
+      run: async ({ query }, { workspaceId }) => ({
+        data: {
+          articles: (
+            await withWorkspace(db, workspaceId, (tx) =>
+              listArticles(tx, workspaceId, { q: query, publishedOnly: true }),
+            )
+          ).map(({ id, title }) => ({ id, title })),
+        },
+      }),
+    }),
+    tool({
+      name: "get_help_article",
+      title: "Read a help article",
+      description:
+        "Gets one published help article, with its `body` in Markdown. Answer with its facts, in words that fit the visitor's question.",
+      input: z.object({ articleId: z.uuid() }),
+      readOnly: true,
+      async run({ articleId }, { workspaceId }) {
+        const found = await withWorkspace(db, workspaceId, (tx) =>
+          readArticle(tx, workspaceId, articleId, true),
+        );
+        return found === null ? { error: NOT_FOUND } : { data: found };
+      },
     }),
     tool({
       name: "set_typing",

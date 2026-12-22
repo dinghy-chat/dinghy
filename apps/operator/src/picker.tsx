@@ -2,7 +2,8 @@
 import { type Editor, useEditorState } from "@tiptap/react";
 import { useEffect, useId, useRef, useState } from "react";
 import { markdownHtml, plainText } from "../../../packages/widget/src/markdown.ts";
-import type { Member, SavedReply } from "./api.ts";
+import { savedReplyText } from "../../../packages/widget/src/template.ts";
+import type { Member, SavedReply, Visitor } from "./api.ts";
 import { type TextId, t } from "./text.ts";
 
 /** What opens the picker at the start of a word: `/` for saved replies, `@` for teammates. */
@@ -224,23 +225,26 @@ export function matchesReply(reply: Pick<SavedReply, "shortcut" | "body">, query
  * shortcut, so Enter after ordinary text such as `/billing` sends it.
  */
 const savedReplyItems =
-  (replies: SavedReply[]) =>
+  (replies: SavedReply[], visitor: Visitor) =>
   (typed: string, searchBody = false): PickerItem[] => {
     const word = typed.toLowerCase();
     return replies
       .filter((reply) => (searchBody ? matchesReply(reply, word) : reply.shortcut.includes(word)))
       .sort((a, b) => Number(b.shortcut.startsWith(word)) - Number(a.shortcut.startsWith(word)))
       .slice(0, SHOWN_MAX)
-      .map((reply) => ({
-        id: reply.id,
-        label: `/${reply.shortcut}`,
-        detail: plainText(reply.body),
-        // As a paste of Markdown is, so a reply of one paragraph joins the line it is typed in.
-        insert: (editor, place) => {
-          editor.chain().focus().setTextSelection(place).run();
-          editor.view.pasteHTML(markdownHtml(reply.body));
-        },
-      }));
+      .map((reply) => {
+        const body = savedReplyText(reply.body, { ...visitor, language: visitor.locale });
+        return {
+          id: reply.id,
+          label: `/${reply.shortcut}`,
+          detail: plainText(body),
+          // As a paste of Markdown is, so a reply of one paragraph joins the line it is typed in.
+          insert: (editor, place) => {
+            editor.chain().focus().setTextSelection(place).run();
+            editor.view.pasteHTML(markdownHtml(body));
+          },
+        };
+      });
   };
 
 /** The teammates whose name holds the typed word. A pick writes `@Name`, which names the mention. */
@@ -262,13 +266,17 @@ const memberItems =
             .run(),
       }));
 
-/** What `/` and `@` offer in a composer: the saved replies, and in a note the other teammates. */
+/**
+ * What `/` and `@` offer in a composer: the saved replies, filled for the visitor, and in a note
+ * the other teammates.
+ */
 export const composerPicks = (
   savedReplies: SavedReply[],
+  visitor: Visitor,
   members: Member[],
   meId: string,
   isNote: boolean,
 ): PickerSources => ({
-  "/": savedReplyItems(savedReplies),
+  "/": savedReplyItems(savedReplies, visitor),
   ...(isNote && { "@": memberItems(members.filter((member) => member.id !== meId)) }),
 });

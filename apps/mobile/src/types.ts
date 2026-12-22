@@ -70,6 +70,11 @@ export type Conversation = {
     id: string;
     name: string | null;
     email: string | null;
+    userId: string | null;
+    country: string | null;
+    timeZone: string | null;
+    /** The widget's language. */
+    locale: string | null;
     pictureUrl: string | null;
   };
   lastMessage: {
@@ -138,6 +143,8 @@ export type Message = {
   editedAt: string | null;
   readAt: string | null;
   mentions: string[];
+  /** How the visitor rated the chat, on its `closed` line. A server before 0.88 sends none. */
+  rating?: "good" | "bad" | null;
   createdAt: string;
   deleted: boolean;
   via: "api" | "mcp" | "draft" | "email" | null;

@@ -44,6 +44,8 @@ const BY_CODE: Record<string, TextId> = {
   saved_reply_limit: "savedReplyLimit",
   saved_reply_shortcut_taken: "savedReplyShortcutTaken",
   two_factor_unreadable: "twoFactorUnreadable",
+  article_limit: "articleLimit",
+  update_check_failed: "updateFailed",
   label_limit: "labelLimit",
   label_name_taken: "labelNameTaken",
 };

@@ -413,6 +413,7 @@ export const ThreadMessage = memo(function ThreadMessage({
       <Text style={[messageStyles.status, { color: palette.sub, fontFamily: fonts.body }]}>
         {message.kind === "closed" ? t("closedPlain") : t("reopenedPlain")} ·{" "}
         {shortTime(message.createdAt)}
+        {message.rating && ` · ${t(message.rating === "good" ? "ratedGood" : "ratedBad")}`}
       </Text>
     );
   }

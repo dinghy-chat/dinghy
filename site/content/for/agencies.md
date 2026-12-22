@@ -54,8 +54,8 @@ If you need more than 50 teammates or 100 GB of storage on Cloud, [contact us](m
 
 - You want one bill for all your clients. On Dinghy Cloud, each workspace is its own subscription.
 - You want to resell chat under your own brand to many clients from one self-hosted server. The self-hosted version can't create extra workspaces from the app.
-- A client wants a shared email inbox, WhatsApp and social messages next to the chat. Dinghy is website chat. A reply reaches a visitor by email only when they've left the chat. [Front](/compare/front) puts email, SMS and social in one inbox.
-- A client wants a ready-made AI agent trained on their help center, or needs a built-in help center. Dinghy has neither. It has no AI of its own, but the client's own bot can answer through MCP or the API. See [Live chat for AI agents](/for/ai-agents).
+- A client wants a full email inbox, WhatsApp and social messages next to the chat. With Dinghy, they can forward support email to the inbox, but replies come from the Dinghy server's address. [Front](/compare/front) puts email, SMS and social in one inbox.
+- A client wants a ready-made AI agent trained on their help center, or needs a public help center. Dinghy has neither. Its help articles show in the chat only. It has no AI of its own, but the client's own bot can answer through MCP or the API. See [Live chat for AI agents](/for/ai-agents).
 
 ## Get started
 

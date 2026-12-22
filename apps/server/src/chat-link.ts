@@ -40,6 +40,16 @@ const CHAT_PAGE_TEXT: Record<Locale, typeof en> = {
     blocked: "No puedes enviar mensajes en este chat.",
     noScript: "Este chat necesita JavaScript.",
   },
+  de: {
+    unavailable: "Dieser Chat ist gerade nicht verfügbar.",
+    blocked: "Sie können in diesem Chat keine Nachrichten senden.",
+    noScript: "Dieser Chat braucht JavaScript.",
+  },
+  pt: {
+    unavailable: "Este chat não está disponível no momento.",
+    blocked: "Não é possível enviar mensagens neste chat.",
+    noScript: "Este chat precisa de JavaScript.",
+  },
 };
 
 export const isChatLinkToken = (token: string) => token.startsWith(PREFIX);

@@ -12,6 +12,7 @@ import {
 import { cleanContext } from "./context.ts";
 import { useDraft } from "./draft.ts";
 import "./globals.ts";
+import { Help } from "./help.tsx";
 import { type HoursState, hoursState, knownHours } from "./hours.ts";
 import { loadTexts, pickLocale } from "./locale.ts";
 import { EmailSlot, usePanelMotion } from "./motion.tsx";
@@ -30,6 +31,7 @@ import {
   EmptyLog,
   emailLayout,
   type Line,
+  RateChat,
   type SceneState,
   type StagedFile,
   sayer,
@@ -44,6 +46,7 @@ import {
   MESSAGE_MAX,
   type NudgeOptions,
   type QueuedCall,
+  type Rating,
   readToken,
   rememberOpen,
   type SavedAppearance,
@@ -99,7 +102,7 @@ export function merge(lines: Line[], message: ChatMessage): Line[] {
   const { kind, attachment } = message;
   const note = kind === "closed" || kind === "reopened" ? kind : undefined;
   const line: Line = {
-    ...(note && { note }),
+    ...(note && { note, rating: message.rating }),
     ...(message.outboundId !== null &&
       message.buttons.length > 0 && {
         outbound: { id: message.outboundId, buttons: message.buttons },
@@ -241,6 +244,11 @@ function Chat({
   const [emailState, setEmailState] = useState<"idle" | "saved" | "emailInvalid" | "emailFailed">(
     "idle",
   );
+  // The help articles cover the chat, so a reply under them is neither read nor silent.
+  const [helping, setHelping] = useState(false);
+  // Each open starts at the chat, and so does a message that the page puts in the composer.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: these changes bring the chat back.
+  useEffect(() => setHelping(false), [open, prefill]);
   const [visible, setVisible] = useState(document.visibilityState === "visible");
   const cursor = useRef<string | null>(null);
   // A closed panel needs only the unread messages, so its stream starts at the read position. The
@@ -255,7 +263,7 @@ function Chat({
   const panel = useRef<HTMLElement>(null);
   // Read by the stream's handler, which outlives a render: whether a live reply chimes now.
   const wantsChime = useRef(false);
-  wantsChime.current = saved?.sound === true && (!open || !visible);
+  wantsChime.current = saved?.sound === true && (!open || !visible || helping);
   const creatingVisitor = useRef<Promise<string> | null>(null);
 
   useEffect(() => {
@@ -378,7 +386,7 @@ function Chat({
     return () => clearTimeout(timer);
   }, [savedHours]);
 
-  const { online, members, emailReplies, replySeconds } = usePresence(
+  const { online, members, canEmail, emailReplies, replySeconds } = usePresence(
     client,
     fullPage ? token : null,
     open && visible,
@@ -406,7 +414,7 @@ function Chat({
 
   const outbound = useOutbound(context, client, token, {
     open,
-    seeing: shown && visible && following,
+    seeing: shown && visible && following && !helping,
     reveal,
     beat,
   });
@@ -416,7 +424,7 @@ function Chat({
     token,
     lines,
     loaded && (open || openConversation),
-    shown && visible && loaded,
+    shown && visible && loaded && !helping,
     seen,
     saved,
     outbound.unread,
@@ -869,6 +877,18 @@ function Chat({
     }
   };
 
+  /** Rates the closed chat. The stream brings the answer to this visitor's other tabs. */
+  const rate = async (line: Line, rating: Rating) => {
+    if (token === null) return;
+    try {
+      await client.rate(token, line.id, rating);
+      setProblem(null);
+      setLines((current) => current.map((one) => (one.id === line.id ? { ...one, rating } : one)));
+    } catch {
+      setProblem(t("emailFailed"));
+    }
+  };
+
   if (saved === undefined || (!shown && !held)) {
     // A card waits for the settings too, for its theme and words, and none shows over the chat.
     if (open || saved === undefined) return null;
@@ -929,7 +949,7 @@ function Chat({
     // first message, or after it for a visitor who has chatted.
     closed ? (everChatted ? "after_first" : "before_first") : saved.emailAsk,
     {
-      mayAsk: emailReplies && identity === null && emailState !== "saved" && hasEmail !== true,
+      mayAsk: canEmail && identity === null && emailState !== "saved" && hasEmail !== true,
       chatted: everChatted,
       known: token === null || hasEmail !== undefined || emailState !== "idle",
     },
@@ -937,7 +957,8 @@ function Chat({
   const emailCard = (
     <EmailCard
       face={saved.team[0] ?? null}
-      lead={email.composer ? "emailAfterFirst" : "emailBeforeFirst"}
+      emailReplies={emailReplies}
+      afterFirst={email.composer}
       email={emailDraft}
       bad={emailState === "idle" || emailState === "saved" ? null : emailState}
       onInput={setEmailDraft}
@@ -951,7 +972,7 @@ function Chat({
       view={emailState === "saved" ? "saved" : email.form && email.composer ? "ask" : "empty"}
     >
       {emailState === "saved" ? (
-        <EmailSaved email={emailDraft.trim()} />
+        <EmailSaved email={emailDraft.trim()} emailReplies={emailReplies} />
       ) : (
         email.form && email.composer && emailCard
       )}
@@ -968,12 +989,18 @@ function Chat({
     return <Choices one={one} onPress={(choice) => choose(one, choice)} />;
   };
 
+  const openHelp = saved.hasArticles ? () => setHelping(true) : undefined;
+  // Only the chat that ended last, until the visitor writes again, and only when someone answered.
+  const last = lines.at(-1);
+  const rated =
+    saved.rating && last?.note === "closed" && lines.some((line) => line.author) ? last : null;
+
   return (
     <section
       ref={panel}
       inert={!shown}
       tabIndex={-1}
-      class={`panel${fullPage ? " page" : ""}${dropping ? " drop" : ""}`}
+      class={`panel${fullPage ? " page" : ""}${dropping ? " drop" : ""}${helping ? " helping" : ""}`}
       onDragOver={(event) => {
         // A drag of selected text keeps its normal behavior.
         if (!event.dataTransfer?.types.includes("Files")) return;
@@ -985,7 +1012,7 @@ function Chat({
         setDropping(false);
         if (!event.dataTransfer?.types.includes("Files")) return;
         event.preventDefault();
-        if (email.composer) stageFiles(event.dataTransfer.files);
+        if (email.composer && !helping) stageFiles(event.dataTransfer.files);
       }}
       aria-label={say("title")}
       onKeyDown={(event) => {
@@ -1000,6 +1027,7 @@ function Chat({
         saved={saved}
         say={say}
         back={closed && hours.reopensAt ? backLine(hours.reopensAt, new Date()) : undefined}
+        onHelp={openHelp}
         {...(fullPage ? {} : { onClose: () => setOpen(false) })}
       />
       <div class="log" tabIndex={-1} role="log" aria-live={loaded ? "polite" : "off"} ref={log}>
@@ -1009,6 +1037,7 @@ function Chat({
               base={base}
               mascot={mascot && (token === null || loaded)}
               greeting={say("empty")}
+              onHelp={openHelp}
             />
           )}
           {lines.map((line, index) => {
@@ -1039,6 +1068,9 @@ function Chat({
                   }
                 />
                 {lineChoices(line, index)}
+                {line === rated && (
+                  <RateChat rating={line.rating ?? null} onRate={(to) => void rate(line, to)} />
+                )}
                 {index === emailAt && emailInLog}
               </div>
             );
@@ -1139,6 +1171,18 @@ function Chat({
         )}
       </EmailSlot>
       <Branding />
+      {helping && (
+        <Help
+          client={client}
+          token={fullPage ? token : null}
+          hasReply={unread > 0}
+          onBack={() => {
+            setHelping(false);
+            panel.current?.focus({ preventScroll: true });
+          }}
+          onClose={fullPage ? undefined : () => setOpen(false)}
+        />
+      )}
     </section>
   );
 }

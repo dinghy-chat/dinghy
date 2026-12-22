@@ -4,16 +4,44 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Upgrading
+
+- If you use the Cloudflare Worker for support email, replace its code with the version in [Self-hosting](docs/self-hosting.md#receive-replies-through-cloudflare). It passes the forwarding address to Dinghy. The old Worker still handles replies by email.
+- Existing workspaces don't ask visitors for a rating after the upgrade. Turn it on in **Settings > Appearance** with **Ask how the conversation went**. All automations are off by default.
+- If your script calls `PUT /v1/operator/workspaces/{workspaceId}/widget`, include the new `rating` field. This route requires every field.
+
+### Added
+
+- Owners and admins can publish answers in **Settings > Help articles**. Visitors can search and read them in the chat. Bots can find published articles with `GET /articles` or `search_help_articles` and read them with `get_help_article` over MCP. Workspace exports include articles.
+- If your server receives email, forward `support@` to the address in **Settings > Workspace**. Each person's emails go into one conversation, and your replies go back by email.
+- Visitors can rate a conversation Good or Bad when it closes after a reply. You'll see the rating in the conversation and in **Analytics**. The API returns `rating` on the `closed` message and `ratings` in analytics.
+- In **Settings > Automations**, you can assign new conversations to online teammates in turn, label them by starting page and alert the team about long waits.
+- In **Settings > History**, owners can see who changed team access, allowed sites, API keys and webhooks, and who exported the workspace. `GET /audit` returns the same history.
+- On self-hosted servers, owners can select **Check for updates** in **Settings > Workspace**. Dinghy checks GitHub only on request.
+- The widget speaks German and Portuguese.
+- In the **All open** filter, set **Order** to **Newest activity** or **Longest wait**. `GET /conversations` accepts `sort=wait`.
+- When you insert a saved reply, Dinghy fills in variables such as `{{ firstName | default: "there" }}` with the visitor's details.
+
 ### Removed
 
 - Removed PostHog session replay and screen analytics from the iOS and Android apps.
 
 ### Changed
 
+- The README now lists Dinghy Cloud prices.
 - The website footer shows the boat at sunset. Its line sways with the waves and stays tied to the anchor.
 - The website uses a thin scrollbar with a transparent track.
 - The website has a new homepage. It shows the customer rating above the headline, draws the inbox and each feature, charts what a team of 3 pays for each live chat, and shows 9 customer quotes with smaller portraits on a light background. The pricing page shows all four plans side by side, and each comparison page starts with the prices and who each tool suits.
 - The logo text on the website moves gently with the boat when you point at it.
+
+### Fixed
+
+- The icon of the mobile apps no longer keeps a count after the last waiting conversation gets a reply somewhere else.
+- An email whose subject only starts like an out-of-office answer, such as "Automatic reply does not work", now reaches the inbox. Dinghy dropped it before.
+- A reply by email keeps the visitor's own line right above the quote, and more of the lines that German and Portuguese mail apps add there are removed.
+- An emailed transcript says when an image or a file is no longer available. It told the visitor to open the chat for it before.
+- When **Visitor emails** is set to **Never**, the widget no longer says that you reply by email. It still asks for an email address, so you can reach the visitor.
+- The widget's header shows the away text on two lines when it doesn't fit on one.
 
 ## [0.87.0] - 2026-12-22
 

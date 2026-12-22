@@ -1,13 +1,13 @@
 import { randomBytes } from "node:crypto";
 import { createRoute, z } from "@hono/zod-openapi";
-import { and, asc, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import type { Logger } from "pino";
 import type { Actor } from "./api-keys.ts";
 import { SESSION, SESSION_OR_KEY } from "./api-security.ts";
 import type { App } from "./app.ts";
-import { audit } from "./audit.ts";
+import { audit, recordAudit } from "./audit.ts";
 import { type Auth, confirmUrl, LINK_MINUTES, signInNow } from "./auth.ts";
 import { takeOver } from "./bots.ts";
 import type { NoticeCloud } from "./cloud-notice.ts";
@@ -552,6 +552,7 @@ async function consumeInvite(
   if (!(await limits.operatorsFit(tx, workspaceId))) throw new OperatorLimitError();
   await markHistoryRead(tx, workspaceId, operatorId);
   await recordTeamChange(tx, workspaceId);
+  await recordAudit(tx, workspaceId, { operatorId }, "member.joined", { role: used.role });
 }
 
 /** The answer for an error that rolled back a join. Any other error goes on up. */
@@ -665,6 +666,12 @@ async function changeMember(
     await revokeGrantsOf(tx, workspaceId, targetId);
   }
   await recordTeamChange(tx, workspaceId);
+  const by = { operatorId: actorId };
+  if (change.kind === "remove") {
+    await recordAudit(tx, workspaceId, by, "member.removed", { targetId });
+  } else if (change.role !== target.role) {
+    await recordAudit(tx, workspaceId, by, "member.role_changed", { targetId, role: change.role });
+  }
   return "ok";
 }
 
@@ -916,9 +923,16 @@ export function registerTeamRoutes(
     const { operatorId } = c.req.valid("param");
     const workspaceId = c.get("memberWorkspaceId");
     const actorId = c.get("operatorId");
-    const reset = await withWorkspace(db, workspaceId, (tx) =>
-      resetTeammate(tx, workspaceId, actorId, operatorId),
-    );
+    const reset = await withWorkspace(db, workspaceId, async (tx) => {
+      const done = await resetTeammate(tx, workspaceId, actorId, operatorId);
+      if (done.kind === "ok") {
+        const by = { operatorId: actorId };
+        await recordAudit(tx, workspaceId, by, "two_factor.reset_by_member", {
+          targetId: operatorId,
+        });
+      }
+      return done;
+    });
     if (reset.kind === "forbidden") return c.json(FORBIDDEN, 403);
     if (reset.kind === "not_found") return c.json(NOT_FOUND, 404);
     if (reset.kind === "two_factor_off") return c.json(TEAMMATE_TWO_FACTOR_OFF, 409);
@@ -1054,6 +1068,7 @@ export function registerTeamRoutes(
         .from(workspace)
         .where(eq(workspace.id, id));
       if (row === undefined || named === undefined) throw new Error("The invite row is missing");
+      await recordAudit(tx, id, { operatorId }, "invite.created", { inviteId: row.id, role });
       return { id: row.id, workspaceName: named.name };
     });
     if (created === "forbidden") return c.json(FORBIDDEN, 403);
@@ -1090,12 +1105,24 @@ export function registerTeamRoutes(
     if (!allowed.settings(c.get("memberRole"))) return c.json(FORBIDDEN, 403);
     const id = c.get("memberWorkspaceId");
     const { inviteId } = c.req.valid("param");
-    await withWorkspace(db, id, (tx) =>
-      tx
+    await withWorkspace(db, id, async (tx) => {
+      const revoked = await tx
         .update(invite)
         .set({ revokedAt: new Date() })
-        .where(and(eq(invite.workspaceId, id), eq(invite.id, inviteId), isNull(invite.usedAt))),
-    );
+        .where(
+          and(
+            eq(invite.workspaceId, id),
+            eq(invite.id, inviteId),
+            isNull(invite.usedAt),
+            isNull(invite.revokedAt),
+          ),
+        )
+        .returning({ id: invite.id });
+      if (revoked.length > 0) {
+        const by = { operatorId: c.get("operatorId") };
+        await recordAudit(tx, id, by, "invite.revoked", { inviteId });
+      }
+    });
     auditChange("invite.revoked", id, c.get("operatorId"), { inviteId });
     return c.json({ ok: true as const }, 200);
   });
@@ -1116,6 +1143,9 @@ export function registerTeamRoutes(
         .update(workspace)
         .set({ allowedOrigins: normalized.origins })
         .where(eq(workspace.id, id));
+      await recordAudit(tx, id, { operatorId: c.get("operatorId") }, "origins.changed", {
+        allowedOrigins: normalized.origins,
+      });
       return readSettings(tx, sources, id);
     });
     forgetWidgetWorkspaces();
@@ -1134,6 +1164,7 @@ export function registerTeamRoutes(
         .update(workspace)
         .set({ signingSecret: randomBytes(32).toString("base64url") })
         .where(eq(workspace.id, id));
+      await recordAudit(tx, id, { operatorId: c.get("operatorId") }, "signing_secret.rotated");
       return readSettings(tx, sources, id);
     });
     forgetWidgetWorkspaces();
@@ -1147,7 +1178,16 @@ export function registerTeamRoutes(
     const { name } = c.req.valid("json");
     // Open apps read `me` again on the event.
     const renamed = await changeWorkspace(db, live, id, async (tx) => {
-      await tx.update(workspace).set({ name }).where(eq(workspace.id, id));
+      const renamedRows = await tx
+        .update(workspace)
+        .set({ name })
+        .where(and(eq(workspace.id, id), ne(workspace.name, name)))
+        .returning({ id: workspace.id });
+      if (renamedRows.length > 0) {
+        // The team sees the name anyway, so the history keeps it.
+        const by = { operatorId: c.get("operatorId") };
+        await recordAudit(tx, id, by, "workspace.renamed", { name });
+      }
       return { name };
     });
     auditChange("workspace.renamed", id, c.get("operatorId"));

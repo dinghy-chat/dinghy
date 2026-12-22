@@ -51,6 +51,7 @@ const CHANGED = {
   emailAsk: "before_first",
   sound: false,
   transcript: false,
+  rating: false,
   visitorFiles: false,
   headerFaces: "repliers",
   headerFaceCount: 5,
@@ -142,6 +143,7 @@ describe("the widget's settings", () => {
       team: [],
       faces: [],
       hours: null,
+      hasArticles: false,
     };
     expect(await response.json()).toEqual(expected);
     const read = await app.request(settingsPath(space), { headers: { cookie: boss.cookie } });
@@ -167,7 +169,7 @@ describe("the widget's settings", () => {
     ["over 5 faces", { headerFaceCount: 6 }],
     ["an unknown faces mode", { headerFaces: "everyone" }],
     ["an unknown status line", { headerStatus: "busy" }],
-    ["a language the widget does not speak", { language: "de" }],
+    ["a language the widget does not speak", { language: "it" }],
     ["a member chosen twice", { headerMembers: [SOME_ID, SOME_ID] }],
     ["a chosen member that is not an ID", { headerMembers: ["maya"] }],
   ])("%s is refused, and nothing changes", async (_name, change) => {

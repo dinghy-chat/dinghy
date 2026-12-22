@@ -75,6 +75,13 @@ export function sha256Hex(value: string | Uint8Array): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
+/** Starts the `token_hash` of a person who only wrote by email. No browser token hashes to it. */
+export const EMAIL_IDENTITY = "email:";
+
+/** The `token_hash` of the person who writes to a workspace from this address, and has no browser. */
+export const emailIdentity = (workspaceId: string, address: string): string =>
+  EMAIL_IDENTITY + sha256Hex(`${workspaceId}|${address.toLowerCase()}`);
+
 /**
  * An operator's or an API key's ID as a visitor gets it: enough of a hash to tell a conversation's
  * authors apart. A key's ID must not reach a visitor, and the header's team faces use the same

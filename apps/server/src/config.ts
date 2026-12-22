@@ -274,7 +274,13 @@ export function inboundEmailFromConfig(config: Config): InboundEmail | undefined
       "Set INBOUND_EMAIL_DOMAIN with INBOUND_EMAIL_SECRET, with the three SHIPMAIL_ settings, or with both.",
     );
   }
-  return { domain: domain.toLowerCase(), secret, shipmail };
+  return {
+    domain: domain.toLowerCase(),
+    secret,
+    shipmail,
+    // MAIL_FROM is an address, or a name with the address in angle brackets.
+    ownAddress: config.MAIL_FROM?.match(/[^\s<>]+@[^\s<>]+/)?.[0].toLowerCase(),
+  };
 }
 
 function shipmailFromConfig(config: Config): ShipmailInbound | undefined {

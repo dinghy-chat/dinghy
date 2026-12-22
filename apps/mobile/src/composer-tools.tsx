@@ -16,6 +16,7 @@ import {
   type EnrichedTextInputInstance,
   type OnChangeStateEvent,
 } from "react-native-enriched-html";
+import { savedReplyText } from "../../../packages/widget/src/template.ts";
 import { type LinkPreview, previewCard } from "../../operator/src/link-preview.ts";
 import { mentionsIn } from "../../operator/src/mentions.ts";
 import { t } from "../../operator/src/text.ts";
@@ -49,7 +50,7 @@ import {
 import { SavedReplyList } from "./saved-reply-list";
 import type { Palette } from "./theme";
 import { matchMembers, matchSavedReplies, typedAfter } from "./thread-logic";
-import type { Member, Message, SavedReply } from "./types";
+import type { Conversation, Member, Message, SavedReply } from "./types";
 import { useReduceMotion } from "./use-reduce-motion";
 
 type ComposerProps = {
@@ -63,6 +64,8 @@ type ComposerProps = {
   keyboardVisible: boolean;
   meId: string;
   members: Member[];
+  /** Who the saved replies are filled in for. */
+  visitor: Conversation["visitor"];
   /** The visitor's name, for the placeholder and the reply chip. */
   name: string;
   palette: Palette;
@@ -94,6 +97,7 @@ export function ThreadComposer({
   keyboardVisible,
   meId,
   members,
+  visitor,
   name,
   palette,
   replyingTo,
@@ -300,7 +304,11 @@ export function ThreadComposer({
 
   const pickSaved = (reply: SavedReply) => {
     const place = slashOpen && typed ? { from: typed.from, to: typed.to } : null;
-    const next = insertSaved(field.current.html, reply.body, place);
+    const next = insertSaved(
+      field.current.html,
+      savedReplyText(reply.body, { ...visitor, language: visitor.locale }),
+      place,
+    );
     changeText(showHtml(next.html, next.caret, next.ended));
     setSavedToolOpen(false);
     requestAnimationFrame(() => inputRef.current?.focus());

@@ -75,6 +75,8 @@ const LANGUAGES: Option<WidgetSettings["language"]>[] = [
   { value: "en", label: "widgetLanguageEnglish" },
   { value: "fr", label: "widgetLanguageFrench" },
   { value: "es", label: "widgetLanguageSpanish" },
+  { value: "de", label: "widgetLanguageGerman" },
+  { value: "pt", label: "widgetLanguagePortuguese" },
 ];
 
 type FacesMode = WidgetSettings["headerFaces"];
@@ -286,12 +288,12 @@ function ColorField({
 
 /** The widget's three texts. An empty box keeps the widget's own words. */
 function TextFields({
-  emailAvailable,
+  emailReplies,
   settings,
   onChange,
 }: {
   settings: WidgetSettings;
-  emailAvailable: boolean;
+  emailReplies: boolean;
   onChange(change: Partial<WidgetSettings>): void;
 }) {
   const field = (name: "title" | "greeting" | "away") => ({
@@ -319,7 +321,7 @@ function TextFields({
       <Field
         label={t("widgetAwayLabel")}
         multiline
-        placeholder={widgetText(emailAvailable ? "teamAway" : "teamAwayChat")}
+        placeholder={widgetText(emailReplies ? "teamAway" : "teamAwayChat")}
         maxLength={TEXT_MAX}
         emoji
         {...field("away")}
@@ -648,10 +650,13 @@ function WidgetPreview({
   appearance,
   me,
   emailAvailable,
+  emailReplies,
 }: {
   appearance: SavedAppearance;
   me: Me;
   emailAvailable: boolean;
+  /** The team's unread replies go by email. */
+  emailReplies: boolean;
 }) {
   const [availability, setAvailability] = useState<"online" | "away" | "closed">("online");
   const jump = (id: TextId) => {
@@ -707,6 +712,7 @@ function WidgetPreview({
         onPick={jump}
         availability={availability}
         emailAvailable={emailAvailable}
+        emailReplies={emailReplies}
         // The language this browser would get.
         locale={pickLocale(undefined, appearance.language, navigator.languages)}
         appearance={appearance}
@@ -756,6 +762,8 @@ interface AppearanceProps {
   workspaceId: string;
   canEdit: boolean;
   emailAvailable: boolean;
+  /** The team's unread replies go by email. */
+  emailReplies: boolean;
   onOpenWorkspace(): void;
 }
 
@@ -765,6 +773,7 @@ function AppearanceForm({
   workspaceId,
   canEdit,
   emailAvailable,
+  emailReplies,
   onOpenWorkspace,
 }: AppearanceProps) {
   const loaded = useLoad(() => api.widget(), [api]);
@@ -811,6 +820,7 @@ function AppearanceForm({
         }}
         me={me}
         emailAvailable={emailAvailable}
+        emailReplies={emailReplies}
       />
       <form
         className="widget-form"
@@ -822,7 +832,7 @@ function AppearanceForm({
         {!canEdit && <p className="note">{t("widgetMemberNote")}</p>}
         <fieldset className="widget-sections" disabled={!canEdit || busy}>
           <FormSection title="widgetTextsTitle" help="widgetTextsHelp">
-            <TextFields emailAvailable={emailAvailable} settings={draft} onChange={change} />
+            <TextFields emailReplies={emailReplies} settings={draft} onChange={change} />
             <LanguageField
               language={draft.language}
               onChange={(language) => change({ language })}
@@ -876,6 +886,14 @@ function AppearanceForm({
                   />
                 </div>
               )}
+              <div className="setting-row setting-switch">
+                <Switch
+                  label={t("widgetRating")}
+                  hint={t("widgetRatingHelp")}
+                  checked={draft.rating}
+                  onChange={(rating) => change({ rating })}
+                />
+              </div>
               <div className="setting-row setting-switch">
                 <Switch
                   label={t("widgetSound")}

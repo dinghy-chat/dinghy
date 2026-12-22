@@ -5,7 +5,7 @@ import type { Logger } from "pino";
 import { type Actor, actorFields } from "./api-keys.ts";
 import { SESSION_OR_SETUP_KEY } from "./api-security.ts";
 import type { App } from "./app.ts";
-import { audit } from "./audit.ts";
+import { audit, recordAudit } from "./audit.ts";
 import { widgetSiteSeen, workspace } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import {
@@ -182,13 +182,19 @@ export function createSetup({
     sites: SQL,
     only: SQL,
   ): Promise<string[] | null> => {
-    const [row] = await withWorkspace(db, workspaceId, (tx) =>
-      tx
+    const row = await withWorkspace(db, workspaceId, async (tx) => {
+      const [changed] = await tx
         .update(workspace)
         .set({ allowedOrigins: sites })
         .where(and(eq(workspace.id, workspaceId), only))
-        .returning({ sites: workspace.allowedOrigins }),
-    );
+        .returning({ sites: workspace.allowedOrigins });
+      if (changed !== undefined) {
+        await recordAudit(tx, workspaceId, actorFields(actor), "origins.changed", {
+          allowedOrigins: changed.sites,
+        });
+      }
+      return changed;
+    });
     if (row === undefined) return null;
     forgetWidgetWorkspaces();
     // Origins are public, as every page that embeds the widget shows its own.

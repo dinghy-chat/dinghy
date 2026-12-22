@@ -18,7 +18,9 @@ import { createAuth } from "./auth.ts";
 import { newGeneration } from "./db/migrate.ts";
 import {
   apiKey,
+  article,
   attachment,
+  automation,
   businessHours,
   campaign,
   conversation,
@@ -273,6 +275,12 @@ async function makeSource(): Promise<Source> {
     id: string;
   };
   await write("POST", "/labels", { name: "Unused" });
+  await write("POST", "/articles", { title: "Refunds", body: "Open Billing.", isPublished: true });
+  await write("PUT", "/automations", {
+    assignInTurn: true,
+    waitAlertMinutes: 30,
+    pageLabels: [{ page: "/pricing*", labelId: billing.id }],
+  });
   await write("PUT", `/conversations/${conversationId}/labels/${billing.id}`, {});
   // Assigned after the bot's turn, as giving it back clears the assignee.
   await write("PUT", `/conversations/${conversationId}/assignee`, { operatorId: agent.id });
@@ -298,6 +306,7 @@ async function makeSource(): Promise<Source> {
       transcriptSentSeq: 7n,
     })
     .where(eq(conversation.id, conversationId));
+  await owner.update(visitor).set({ emailedSeq: 5n }).where(eq(visitor.id, visitorId));
   await owner.insert(emailStop).values({ workspaceId: space.id, addressHash: "a".repeat(64) });
   await owner
     .update(widgetSettings)
@@ -548,6 +557,28 @@ describe("a round trip onto a fresh install", () => {
     expect(replies).toMatchObject([{ shortcut: "hello", body: "Hi there!" }]);
   });
 
+  test("keeps the help articles and the automations, with their labels", async () => {
+    const [kept] = await target.owner
+      .select()
+      .from(article)
+      .where(eq(article.workspaceId, source.space.id));
+    expect(kept).toMatchObject({ title: "Refunds", body: "Open Billing." });
+    expect(kept?.publishedAt).not.toBeNull();
+    const [billing] = await target.owner
+      .select({ id: label.id })
+      .from(label)
+      .where(and(eq(label.workspaceId, source.space.id), eq(label.name, "Billing")));
+    const [rules] = await target.owner
+      .select()
+      .from(automation)
+      .where(eq(automation.workspaceId, source.space.id));
+    expect(rules).toMatchObject({
+      assignInTurn: true,
+      waitAlertMinutes: 30,
+      pageLabels: [{ page: "/pricing*", labelId: billing?.id }],
+    });
+  });
+
   test("keeps the labels and the conversations' labels", async () => {
     const labelsIn = (db: Database) =>
       db
@@ -713,6 +744,8 @@ describe("a round trip onto a fresh install", () => {
     expect(before?.lastPage).toBe(`${SITE}/docs`);
     expect([after?.device, after?.lastPage]).toEqual([before?.device, before?.lastPage]);
     expect(after?.locale).toBe("fr");
+    // Or the first email after a move would repeat every reply.
+    expect(after?.emailedSeq).toBe(5n);
     // Streams in other tests move both sides' times, so the file is what this checks.
     let exported: { visitors: { id: string; lastSeenAt?: string | null }[] } | undefined;
     for await (const entry of readTar(once(archive))) {

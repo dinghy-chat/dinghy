@@ -42,14 +42,17 @@ export const newToken = (prefix: string, workspaceId: string) =>
 const scopeOf = (level: ApiKeyLevel) =>
   level === "setup" ? "conversations setup" : "conversations";
 
-/** Ends keys or grants: each stays for the names on its replies, and its tokens are deleted. */
+/**
+ * Ends keys or grants, and returns how many were live: each stays for the names on its replies, and
+ * its tokens are deleted.
+ */
 export async function revokeKeys(
   tx: Transaction,
   workspaceId: string,
   apiKeyIds: string[],
-): Promise<void> {
-  if (apiKeyIds.length === 0) return;
-  await tx
+): Promise<number> {
+  if (apiKeyIds.length === 0) return 0;
+  const revoked = await tx
     .update(apiKey)
     .set({ revokedAt: new Date() })
     .where(
@@ -58,7 +61,8 @@ export async function revokeKeys(
         inArray(apiKey.id, apiKeyIds),
         isNull(apiKey.revokedAt),
       ),
-    );
+    )
+    .returning({ id: apiKey.id });
   await tx
     .delete(apiKeyCredential)
     .where(
@@ -67,6 +71,7 @@ export async function revokeKeys(
         inArray(apiKeyCredential.apiKeyId, apiKeyIds),
       ),
     );
+  return revoked.length;
 }
 
 /**

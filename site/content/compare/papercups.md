@@ -43,7 +43,7 @@ There's a longer [Dinghy vs Chatwoot](/compare/chatwoot) page.
 
 ## Dinghy
 
-Dinghy is a small open-source live chat I built. A widget on your site, a shared inbox for your team, push alerts on your phone. A reply to a visitor who left goes out by email. There's no built-in bot, no email inbox channel and no Slack replies. But webhooks can tell another app about new messages, and your own AI agent can draft replies through MCP or the API.
+Dinghy is a small open-source live chat I built. A widget on your site, a shared inbox for your team, push alerts on your phone. If visitors leave an email address, Dinghy can email them unread replies. You can also forward support email to the inbox. There's no built-in bot and no Slack replies. But webhooks can tell another app about new messages, and your own AI agent can draft replies through MCP or the API.
 
 To self-host it, you run one install script on a small Linux server. We ran the full install on a 2 vCPU, 4 GB Hetzner CX23 with 5,000 open chat connections, and it peaked at 539 MB of memory. Details are in the [measurements](/docs/measurements). Dinghy Cloud is $9 a month for up to 5 people.
 

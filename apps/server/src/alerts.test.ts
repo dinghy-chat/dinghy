@@ -29,6 +29,7 @@ import {
   emailStop,
   event,
   ipBlock,
+  message,
   nativePushDevice,
   operator,
   outboundMessage,
@@ -1193,7 +1194,7 @@ describe("email", () => {
         "First answer\n\n**Second** answer <b>",
         `Read the conversation and answer here: ${new URL(chat ?? "", PUBLIC_URL).href}`,
         "The link works for 30 days. Anyone who has it can read and reply, so don't forward this email.",
-        "You got this because this address was entered in a chat with Acme. If that wasn't you, " +
+        "You got this email because someone used this address in a conversation with Acme. If that wasn't you, " +
           `or you'd rather not get these emails, stop them here: ${stop}`,
         "Cheers,\nThe Acme team",
       ].join("\n\n"),
@@ -1676,7 +1677,10 @@ describe("email", () => {
       const batch = sent(Math.min(1000, rest - done), "many@example.com", 5000 + done);
       await owner.insert(alertDelivery).values(batch);
     }
-    expect(await room("free@example.com")).toEqual(new Date(sentAt.getTime() + 24 * 3_600_000));
+    expect(await room("free@example.com")).toEqual({
+      isAddressFull: false,
+      until: new Date(sentAt.getTime() + 24 * 3_600_000),
+    });
   });
 
   test("transcripts count toward the daily limit", async () => {
@@ -2437,6 +2441,31 @@ describe("transcripts", () => {
     );
     expect(mails[0]?.text).toContain("Continuer la conversation\u00a0: ");
     expect(mails[0]?.text).toMatch(/À bientôt,\nL'équipe Acme$/);
+  });
+
+  test("a transcript says when an image or a file is gone, and offers no download", async () => {
+    const { from, conversationId } = await replyThenClose();
+    const uploads = [
+      { kind: "image", metadata: { image: { id: randomUUID(), width: 1, height: 1 } } },
+      { kind: "image", metadata: { imageRemoved: true } },
+      { kind: "file", metadata: { fileRemoved: true } },
+    ] as const;
+    await owner.insert(message).values(
+      uploads.map((upload, index) => ({
+        workspaceId: space.id,
+        conversationId,
+        authorVisitorId: from,
+        seq: sql`(select max(seq) + ${index + 1}::int from message where conversation_id = ${conversationId})`,
+        clientId: randomUUID(),
+        ...upload,
+      })),
+    );
+    runWorker({ mail: true });
+    await untilDue(allFinished, "both rows to finish");
+    const text = mails[0]?.text ?? "";
+    expect(text.match(/Open the chat to see it/g)).toHaveLength(1);
+    expect(text).toContain("This image is no longer available.");
+    expect(text).toContain("This file is no longer available.");
   });
 
   test("with replies by email on, a transcript's Reply-To has the workspace's name", async () => {

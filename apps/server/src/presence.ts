@@ -16,7 +16,7 @@ import {
 } from "./errors.ts";
 import { visitorAuthorId } from "./identity.ts";
 import { OPEN_WHILE_CLOSED, workspaceParams } from "./member.ts";
-import { headerReplySeconds } from "./widget-settings.ts";
+import { replyFacts } from "./widget-settings.ts";
 
 // A client that stops sending, because of a crash or a lost network, expires after this long.
 const DEFAULT_TTL_MS = 30_000;
@@ -339,6 +339,9 @@ const widgetRoute = createRoute({
             // The members online now, by the same hash as `authorId` on their replies, so the
             // header can mark their faces. Empty when this server cannot tell.
             members: z.array(z.string()),
+            // Whether this server sends email, so the chat may ask for an address, and whether the
+            // team's unread replies go there. A workspace can turn those off.
+            canEmail: z.boolean(),
             emailReplies: z.boolean(),
             // The header's usual reply time: the 30-day median first reply, in seconds. Null when
             // nobody is online, when the header shows "Online" instead, or with no reply to measure.
@@ -410,18 +413,20 @@ export function registerWidgetPresence(
   app: App,
   db: Database,
   presence: Presence,
-  emailReplies: boolean,
+  canEmail: boolean,
 ): void {
   app.openapi(widgetRoute, async (c) => {
     const workspaceId = c.get("workspace").id;
     const members = await presence.online(workspaceId);
     const isOnline = members === null ? null : members.length > 0;
+    const { emailsReplies, replySeconds } = await replyFacts(db, workspaceId, isOnline === true);
     return c.json(
       {
         online: isOnline,
         members: (members ?? []).map(visitorAuthorId),
-        emailReplies,
-        replySeconds: isOnline === true ? await headerReplySeconds(db, workspaceId) : null,
+        canEmail,
+        emailReplies: canEmail && emailsReplies,
+        replySeconds,
       },
       200,
     );

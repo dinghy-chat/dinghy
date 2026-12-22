@@ -1,8 +1,9 @@
 // What happens to a message after it is sent: an operator edits or deletes it, and the emails that
 // carried it decide whether it may still change and what its receipt says.
 
-import { and, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { firstBareLink } from "../../../packages/widget/src/markdown.ts";
+import type { Rating } from "../../../packages/widget/src/shared.ts";
 import {
   alertDelivery,
   attachment,
@@ -147,7 +148,8 @@ export async function replyReceipts(
 
 /**
  * The event of an edit or a delete, as a new message's, so the webhook fan-out reads it alike. An
- * edit that mentions new members alerts them.
+ * edit that mentions new members alerts them. A rating passes no webhook, as its close has no
+ * message event either.
  */
 async function recordMessageChange(
   tx: Transaction,
@@ -156,6 +158,7 @@ async function recordMessageChange(
   kind: "message.updated" | "message.deleted",
   row: { id: string; conversationId: string; authorVisitorId: string | null },
   newlyMentioned: string[],
+  needsWebhook: SQL<boolean> | false = wantsWebhook(workspaceId),
 ): Promise<void> {
   await tx.insert(event).values({
     workspaceId,
@@ -168,7 +171,7 @@ async function recordMessageChange(
       ...(newlyMentioned.length > 0 && { mentions: newlyMentioned }),
     } satisfies MessagePayload,
     needsAlert: newlyMentioned.length > 0,
-    needsWebhook: wantsWebhook(workspaceId),
+    needsWebhook,
   });
 }
 
@@ -189,6 +192,47 @@ async function resendQuotes(tx: Transaction, workspaceId: string, messageId: str
     update ${message} set changed_seq = taken.base + quoting.n
     from quoting, taken
     where ${message.workspaceId} = ${workspaceId} and ${message.id} = quoting.id`);
+}
+
+/**
+ * Keeps how a visitor rated a chat, on the line of its close, and records it as an edit, so the
+ * team's open threads show it. A later answer replaces the earlier one. False when the line is not
+ * one of this visitor's closes.
+ */
+export async function rateConversation(
+  tx: Transaction,
+  workspaceId: string,
+  visitorId: string,
+  messageId: string,
+  rating: Rating,
+): Promise<boolean> {
+  const seq = await nextSeq(tx, workspaceId);
+  const own = tx
+    .select({ id: conversation.id })
+    .from(conversation)
+    .where(and(eq(conversation.workspaceId, workspaceId), eq(conversation.visitorId, visitorId)));
+  const [line] = await tx
+    .update(message)
+    .set({
+      metadata: sql`${message.metadata} || ${JSON.stringify({ rating })}::jsonb`,
+      changedSeq: seq,
+    })
+    .where(
+      and(
+        eq(message.workspaceId, workspaceId),
+        eq(message.id, messageId),
+        eq(message.kind, "closed"),
+        inArray(message.conversationId, own),
+      ),
+    )
+    .returning({
+      id: message.id,
+      conversationId: message.conversationId,
+      authorVisitorId: message.authorVisitorId,
+    });
+  if (line === undefined) return false;
+  await recordMessageChange(tx, workspaceId, seq, "message.updated", line, [], false);
+  return true;
 }
 
 type ChatLine = NonNullable<Awaited<ReturnType<typeof lockChatLine>>>;

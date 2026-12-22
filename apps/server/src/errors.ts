@@ -61,6 +61,7 @@ export function safeErrorFields(error: unknown): Record<string, unknown> {
 export const ERROR_CODES = [
   "already_active",
   "already_member",
+  "article_limit",
   "attributes_full",
   "bad_endpoint",
   "bad_origin",
@@ -83,6 +84,7 @@ export const ERROR_CODES = [
   "draft_not_waiting",
   "drafts_text_only",
   "email_mismatch",
+  "email_not_available",
   "email_rejected",
   "email_taken",
   "email_unavailable",
@@ -156,6 +158,7 @@ export const ERROR_CODES = [
   "webhook_limit",
   "workspace_deleted",
   "wrong_code",
+  "update_check_failed",
 ] as const;
 type ErrorCode = (typeof ERROR_CODES)[number];
 

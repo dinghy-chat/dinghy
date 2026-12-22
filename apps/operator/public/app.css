@@ -2495,6 +2495,15 @@ img.ws-tile {
   font-size: 12.5px;
   text-align: center;
 }
+.status-note .rating {
+  display: block;
+  margin-top: 2px;
+  color: var(--green);
+  font-weight: 600;
+}
+.status-note .rating[data-rating="bad"] {
+  color: var(--bad);
+}
 .thread.drop {
   outline: 3px dashed var(--blue);
   outline-offset: -10px;
@@ -9471,6 +9480,44 @@ input[list]::-webkit-calendar-picker-indicator {
 }
 .saved-reply-editor .link-address {
   min-width: 0;
+}
+/* A help article is longer than a saved reply, and its page has the room. */
+.article-form {
+  display: grid;
+  gap: 18px;
+  max-width: 720px;
+}
+.article-form .saved-reply-editor .compose-field {
+  min-height: 240px;
+  max-height: max(240px, 50dvh);
+}
+/* Automations: a page and the label its new conversations get, one pair per line. */
+.page-labels {
+  justify-items: start;
+}
+.page-label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+/* History: a change and who made it, with its time on the right. */
+.item-row.history-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.history-row strong {
+  color: var(--navy);
+  font-size: 14.5px;
+  overflow-wrap: anywhere;
+}
+.history-row .item-line span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.history-row time {
+  color: var(--mute);
+  font-size: 13px;
 }
 .reply-preview summary {
   display: flex;

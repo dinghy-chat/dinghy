@@ -1,7 +1,7 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Logger } from "pino";
-import { LOCALES, MENTIONS_MAX } from "../../../packages/widget/src/shared.ts";
+import { LOCALES, MENTIONS_MAX, RATINGS } from "../../../packages/widget/src/shared.ts";
 import { type Actor, actorId, type KeyActor, keyStillValid } from "./api-keys.ts";
 import { SESSION, SESSION_OR_KEY } from "./api-security.ts";
 import type { App } from "./app.ts";
@@ -224,6 +224,8 @@ export const InboxMessage = z
       .nullable(),
     // A visitor's answer with a button of an outbound message: its value and label, or null.
     button: ChosenButtonSchema.nullable(),
+    // How the visitor rated the chat, on the `closed` line. Null until then, and on other messages.
+    rating: z.enum(RATINGS).nullable(),
     createdAt: z.string(),
   })
   .and(MessageVia)
@@ -257,6 +259,7 @@ export const InboxMessage = z
       outboundId: null,
       sender: null,
       button: null,
+      rating: null,
       createdAt: "2026-11-08T09:31:00.000Z",
     },
   });
@@ -399,6 +402,10 @@ const listRoute = createRoute({
       queue: z.enum(["personal", "waiting", "snoozed"]).optional().openapi({
         description:
           "Open conversations only. personal matches the operator’s waiting count. waiting includes teammates. Both list oldest waits first. snoozed lists earliest returns first. For these views use queueAt and id as beforeUpdatedAt and beforeId.",
+      }),
+      sort: z.enum(["activity", "wait"]).default("activity").openapi({
+        description:
+          "`wait` lists conversations awaiting a reply by longest wait, then the rest by newest activity. For the next page, pass queueAt as beforeUpdatedAt and id as beforeId. A `queue` has its own order.",
       }),
       assignee: z.enum(["me", "none"]).optional().openapi({
         description:
@@ -1592,6 +1599,7 @@ export function registerInboxRoutes(app: App, options: InboxOptions & { imageUrl
       status,
       assignee,
       queue,
+      sort,
       label,
       startedBy,
       beforeUpdatedAt,
@@ -1615,7 +1623,13 @@ export function registerInboxRoutes(app: App, options: InboxOptions & { imageUrl
       c.get("memberWorkspaceId"),
       readerId(actor),
       status,
-      { assignee: filter, queue, labelId: label, startedByTeam: startedBy === "team" },
+      {
+        assignee: filter,
+        queue,
+        longestWaitFirst: sort === "wait" && queue === undefined && status === "open",
+        labelId: label,
+        startedByTeam: startedBy === "team",
+      },
       before,
       limit,
       changesAfter,

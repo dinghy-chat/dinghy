@@ -37,7 +37,7 @@ I make Dinghy. The table uses our measured server load for Dinghy and the other 
 
 ## Dinghy
 
-Dinghy is a live chat widget and a shared inbox. No built-in bot, no email inbox channel, no help center. It does have saved replies, notes, labels, files, business hours, analytics, an API, webhooks and an MCP server. Your own AI agent can connect and draft replies, and a person sends them. A reply to a visitor who left goes out by email. The operator app installs on your phone and sends push alerts.
+Dinghy is a live chat widget and a shared inbox. No built-in bot, no separate help site, no social channels. It does have help articles in the chat, saved replies, notes, labels, files, business hours, analytics, an API, webhooks and an MCP server. Your own AI agent can connect and draft replies, and a person sends them. If visitors leave an email address, Dinghy can email them unread replies. You can also forward support email to the inbox. The operator app installs on your phone and sends push alerts.
 
 It's one Docker image with Postgres and Valkey, and one script installs it on a fresh Linux server. We ran the full install on a Hetzner CX23 with 2 vCPUs and 4 GB. With 5,000 open chat connections it peaked at 539 MB of memory. Every number is on the [measurements page](/docs/measurements). The self-hosted version has every feature, and there's no license check.
 

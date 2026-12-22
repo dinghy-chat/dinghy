@@ -69,7 +69,10 @@ export interface PreviewProps {
   sample: PreviewSample;
   outbound?: PreviewOutbound;
   availability?: "online" | "away" | "closed";
+  /** The server sends email, so the chat asks for an address. */
   emailAvailable?: boolean;
+  /** The team's unread replies go by email. */
+  emailReplies?: boolean;
 }
 
 const ignore = () => {};
@@ -122,7 +125,7 @@ function OutboundLine({ outbound }: { outbound: PreviewOutbound }) {
 
 function Preview(props: PreviewProps) {
   const { appearance, outbound } = props;
-  const say = sayer(appearance, props.emailAvailable === true);
+  const say = sayer(appearance, props.emailReplies === true);
   // A badge or a card waits by the closed chat, so the launcher shows alone, with its dot.
   if (outbound !== undefined && outbound.show !== "chat") {
     const { launcher } = appearance;
@@ -146,9 +149,10 @@ function OpenPreview({
   outbound,
   availability = "online",
   emailAvailable = false,
+  emailReplies = false,
 }: PreviewProps) {
   const input = useRef<HTMLTextAreaElement>(null);
-  const say = sayer(appearance, emailAvailable);
+  const say = sayer(appearance, emailReplies);
   const online = availability === "online";
   const hours = availability === "closed" ? knownHours(appearance.hours) : null;
   const back = hours && nextOpening(hours, Date.now());
@@ -165,7 +169,8 @@ function OpenPreview({
   const card = (
     <EmailCard
       face={appearance.team[0] ?? null}
-      lead={email.composer ? "emailAfterFirst" : "emailBeforeFirst"}
+      emailReplies={emailReplies}
+      afterFirst={email.composer}
       email=""
       bad={null}
       onInput={ignore}
@@ -183,6 +188,7 @@ function OpenPreview({
           replySeconds={SAMPLE_REPLY_SECONDS}
           saved={appearance}
           say={say}
+          onHelp={appearance.hasArticles ? ignore : undefined}
           onClose={ignore}
         />
         <div class="log">
@@ -193,6 +199,7 @@ function OpenPreview({
                 base={new URL("/widget/", location.href).href}
                 mascot={mascot}
                 greeting={say("empty")}
+                onHelp={appearance.hasArticles ? ignore : undefined}
               />
             )}
             {lines.map((line, index) => (

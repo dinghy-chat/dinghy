@@ -3,7 +3,7 @@ import { and, count, eq, isNull, not, notInArray } from "drizzle-orm";
 import type { Logger } from "pino";
 import { SESSION } from "./api-security.ts";
 import type { App } from "./app.ts";
-import { audit } from "./audit.ts";
+import { audit, recordAudit } from "./audit.ts";
 import {
   API_KEY_LEVELS,
   type ApiKeyLevel,
@@ -395,9 +395,16 @@ export function registerOAuthConsent(
     if (resolved.kind === "refused") return c.json(INVALID_REQUEST, 400);
     const { request } = resolved;
     const choice = { level: body.level, replyMode: body.replyMode };
-    const approval = await withWorkspace(db, workspaceId, (tx) =>
-      approve(tx, workspaceId, operatorId, request, choice),
-    );
+    const approval = await withWorkspace(db, workspaceId, async (tx) => {
+      const done = await approve(tx, workspaceId, operatorId, request, choice);
+      if (done.kind === "approved") {
+        await recordAudit(tx, workspaceId, { operatorId }, "api_key.created", {
+          keyId: done.apiKeyId,
+          level: body.level,
+        });
+      }
+      return done;
+    });
     if (approval.kind === "forbidden") return c.json(FORBIDDEN, 403);
     if (approval.kind === "limit") return c.json(GRANT_LIMIT_REACHED, 409);
     audit(logger, "api_key.created", {

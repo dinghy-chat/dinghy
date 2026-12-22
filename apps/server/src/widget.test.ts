@@ -21,7 +21,7 @@ import { withWorkspace } from "./db/tenant.ts";
 import { newBrowserToken, normalizeOrigin, sha256Hex, verifyHostToken } from "./identity.ts";
 import { createReplyAddress } from "./inbound-email.ts";
 import { editMessage } from "./message-changes.ts";
-import { appendMessage } from "./messages.ts";
+import { appendMessage, setConversationStatus } from "./messages.ts";
 import { tokenKind, widgetToken } from "./widget.ts";
 import { createWorkspace, type NewWorkspace, widgetWorkspace } from "./workspaces.ts";
 
@@ -890,6 +890,65 @@ describe("open conversations", () => {
   });
 });
 
+describe("a rating", () => {
+  /** A visitor whose chat was closed, with the line that says so. */
+  async function closedChat() {
+    const { token, visitorId } = (await (await newVisitor()).json()) as {
+      token: string;
+      visitorId: string;
+    };
+    const closed = await withWorkspace(db, a.id, async (tx) => {
+      const visitorAuthor = { kind: "visitor" as const, visitorId };
+      const { message: sent } = await appendMessage(tx, a.id, visitorAuthor, {
+        clientId: crypto.randomUUID(),
+        body: "hello",
+      });
+      await setConversationStatus(tx, a.id, sent.conversationId, "closed", visitorAuthor);
+      return sent;
+    });
+    const lines = async () =>
+      (
+        (await (
+          await app.request(`/v1/widget/${a.publicKey}/messages`, {
+            headers: { origin: ORIGIN, authorization: `Bearer ${token}` },
+          })
+        ).json()) as { messages: { id: string; kind: string; rating: string | null }[] }
+      ).messages;
+    const line = (await lines()).find((one) => one.kind === "closed");
+    return { token, sentId: closed.id, lineId: line?.id ?? "", lines };
+  }
+
+  const rate = (token: string, messageId: string, rating: string) =>
+    app.request(`/v1/widget/${a.publicKey}/ratings`, {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ messageId, rating }),
+    });
+
+  test("stays on the line of the close, and a later one replaces it", async () => {
+    const chat = await closedChat();
+    const shown = async () => (await chat.lines()).map((one) => one.rating);
+    expect(await shown()).toEqual([null, null]);
+    expect((await rate(chat.token, chat.lineId, "bad")).status).toBe(200);
+    expect(await shown()).toEqual([null, "bad"]);
+    expect((await rate(chat.token, chat.lineId, "good")).status).toBe(200);
+    expect(await shown()).toEqual([null, "good"]);
+  });
+
+  test("is refused on a message, on another visitor's close and for another word", async () => {
+    const chat = await closedChat();
+    const other = await closedChat();
+    expect((await rate(chat.token, chat.sentId, "good")).status).toBe(404);
+    expect((await rate(chat.token, other.lineId, "bad")).status).toBe(404);
+    expect((await rate(chat.token, chat.lineId, "great")).status).toBe(400);
+    expect((await other.lines()).map((one) => one.rating)).toEqual([null, null]);
+  });
+});
+
 describe("what the page sends with setContext", () => {
   const post = (token: string, path: string, body: unknown) =>
     app.request(`/v1/widget/${a.publicKey}/${path}`, {
@@ -950,7 +1009,7 @@ describe("what the page sends with setContext", () => {
     // The language alone leaves what the page sent as it was.
     expect((await post(token, "context", { locale: "fr" })).status).toBe(200);
     expect(await visitorRow()).toMatchObject({ locale: "fr", pageContext: { plan: "pro" } });
-    expect((await post(token, "context", { locale: "de" })).status).toBe(400);
+    expect((await post(token, "context", { locale: "it" })).status).toBe(400);
     expect((await post(token, "context", {})).status).toBe(400);
     expect((await visitorRow())?.locale).toBe("fr");
   });

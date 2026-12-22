@@ -42,10 +42,10 @@ test("a language goes in every message that lacks it: the campaign's own and eac
 
 test("a language is offered while one message lacks it, a variant's own included", () => {
   const definition = abTest();
-  expect(missingLocales(definition)).toEqual(["en", "fr", "es"]);
+  expect(missingLocales(definition)).toEqual(["en", "fr", "es", "de", "pt"]);
   const ownOnly = { ...definition, message: withLanguage(definition, "fr").message };
   expect(missingLocales(ownOnly)).toContain("fr");
-  expect(missingLocales(withLanguage(definition, "fr"))).toEqual(["en", "es"]);
+  expect(missingLocales(withLanguage(definition, "fr"))).toEqual(["en", "es", "de", "pt"]);
 });
 
 test("replaceAt changes or removes one item", () => {

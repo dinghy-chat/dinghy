@@ -18,7 +18,7 @@ import {
   sql,
 } from "drizzle-orm";
 import { plainText } from "../../../packages/widget/src/markdown.ts";
-import { firstName } from "../../../packages/widget/src/shared.ts";
+import { firstName, type Rating } from "../../../packages/widget/src/shared.ts";
 import {
   apiKey,
   attachment,
@@ -82,7 +82,7 @@ export type StatusActor =
 
 export type Author =
   /** A visitor's message goes to `conversationId` when set, as a reply by email does. */
-  | { kind: "visitor"; visitorId: string; conversationId?: string }
+  | { kind: "visitor"; visitorId: string; conversationId?: string | undefined }
   | { kind: "operator"; operatorId: string; conversationId: string }
   | { kind: "key"; apiKeyId: string; conversationId: string };
 
@@ -259,6 +259,8 @@ interface StoredFields {
   outbound: OutboundMark | null;
   /** The button of an outbound message that the visitor's message answered with, or null. */
   button: ChosenButton | null;
+  /** How the visitor rated the chat, on the line of its close. Null for any other message. */
+  rating: Rating | null;
   /** Its own position, or its last edit's or delete's, for a stream that sends changes again. */
   changeSeq: bigint;
   createdAt: Date;
@@ -344,6 +346,8 @@ interface MessageMetadata {
   outbound?: OutboundMark;
   /** Set on a visitor's message that answered with an outbound message's button. */
   button?: ChosenButton;
+  /** Set on the line of a close that the visitor rated. */
+  rating?: Rating;
 }
 
 /**
@@ -399,6 +403,7 @@ export function stored({
     mentions: meta?.mentions ?? [],
     outbound: meta?.outbound ?? null,
     button: meta?.button ?? null,
+    rating: meta?.rating ?? null,
     changeSeq: changedSeq ?? row.seq,
   };
 }

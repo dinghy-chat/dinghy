@@ -2,25 +2,44 @@ import { randomInt, randomUUID } from "node:crypto";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, max, sql } from "drizzle-orm";
 import { Redis } from "iovalkey";
 import { pino } from "pino";
 import sharp from "sharp";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { MESSAGE_MAX } from "../../../packages/widget/src/shared.ts";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, DATABASE_URL, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
+import { finishDelivery } from "./alert-queue.ts";
+import { fanOutAlerts, planDelivery } from "./alerts.ts";
 import { type App, createApp } from "./app.ts";
 import { inboundEmailFromConfig, loadConfig } from "./config.ts";
-import { conversation, event, message, replyAddress, visitor, workspace } from "./db/schema.ts";
+import {
+  alertDelivery,
+  conversation,
+  event,
+  message,
+  operator,
+  replyAddress,
+  visitor,
+  workspace,
+  workspaceMember,
+} from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
-import { createReplyAddress, pruneReplyAddresses, replyText, textParts } from "./inbound-email.ts";
+import {
+  createReplyAddress,
+  inboundAddress,
+  pruneReplyAddresses,
+  replyText,
+  textParts,
+} from "./inbound-email.ts";
 import { listConversationMessages } from "./message-history.ts";
 import { appendMessage, setConversationStatus } from "./messages.ts";
 import { createRateLimit } from "./rate-limit.ts";
 import { localStore } from "./storage.ts";
 import { DAY_MS } from "./time.ts";
 import { createUploads } from "./uploads.ts";
+import { ADDRESS_EMAILS_PER_DAY } from "./visitor-email.ts";
 import { spendVisitorUpload } from "./visitor-uploads.ts";
 import { signature } from "./webhooks.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
@@ -28,6 +47,7 @@ import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 const DOMAIN = "reply.example.com";
 const SECRET = "an-inbound-secret-of-at-least-32-characters";
 const VISITOR_EMAIL = "ada@example.com";
+const OWN_ADDRESS = "chat@dinghy.example";
 const logger = pino({ level: "silent" });
 const ok = async () => {};
 
@@ -55,7 +75,7 @@ beforeAll(async () => {
   app = createApp({
     db,
     uploads,
-    inboundEmail: { domain: DOMAIN, secret: SECRET },
+    inboundEmail: { domain: DOMAIN, secret: SECRET, ownAddress: OWN_ADDRESS },
     logger,
     valkey,
     checks: { postgres: ok, valkey: ok },
@@ -218,9 +238,10 @@ describe("the settings", () => {
           ...base,
           INBOUND_EMAIL_DOMAIN: "Reply.Example.com",
           INBOUND_EMAIL_SECRET: SECRET,
+          MAIL_FROM: "Acme <Chat@Dinghy.example>",
         }),
       ),
-    ).toEqual({ domain: DOMAIN, secret: SECRET });
+    ).toEqual({ domain: DOMAIN, secret: SECRET, ownAddress: OWN_ADDRESS });
   });
 });
 
@@ -436,11 +457,29 @@ describe("a reply", () => {
       { subject: "Out of Office: Re: Acme replied to your message" },
       { subject: "Automatic reply: Acme replied to your message" },
       { subject: "Réponse automatique : Acme a répondu à votre message" },
+      { subject: "Out of Office AutoReply: Acme replied to your message" },
+      { subject: "Automatische Antwort: Acme hat auf Ihre Nachricht geantwortet" },
+      { subject: "Abwesenheitsnotiz" },
+      { subject: "Resposta automática: Acme respondeu à sua mensagem" },
+      { subject: "Ausência temporária: Acme respondeu à sua mensagem" },
     ]) {
       expect((await post(mime({ to, text: "I am away", ...mail }))).status).toBe(200);
     }
     expect(await messagesOf(chat.conversationId)).toEqual([]);
     await post(mime({ to, text: "A person", headers: { "Auto-Submitted": "no" } }));
+    expect(await messagesOf(chat.conversationId)).toHaveLength(1);
+  });
+
+  test.each([
+    "Automatic reply does not work",
+    "Absence de réponse à ma demande",
+    "Respuesta automática no funciona",
+    "Automatische Antworten deaktivieren",
+    "Ausência de reembolso",
+  ])("from a person who writes %j stays", async (subject) => {
+    const chat = await newChat();
+    const to = await addressFor(a, chat);
+    await post(mime({ to, text: "Please help", subject }));
     expect(await messagesOf(chat.conversationId)).toHaveLength(1);
   });
 
@@ -579,6 +618,355 @@ describe("attachments", () => {
   });
 });
 
+describe("an email to the workspace's own address", () => {
+  const TOKEN = "0123456789abcdefghijklmno";
+
+  /** A workspace of its own that takes email, and the address. */
+  async function inbox() {
+    const space = await createWorkspace(db, "Acme", ["https://a.example.com"]);
+    await owner.update(workspace).set({ emailInboxToken: TOKEN }).where(eq(workspace.id, space.id));
+    return { space, to: inboundAddress(space.id, TOKEN, DOMAIN) };
+  }
+
+  const visitorsOf = (space: NewWorkspace) =>
+    owner.select().from(visitor).where(eq(visitor.workspaceId, space.id));
+  const chatsOf = (space: NewWorkspace) =>
+    owner.select().from(conversation).where(eq(conversation.workspaceId, space.id));
+  /** A forwarded email: To still names the team's address, and a header the one it went on to. */
+  const forwarded = (to: string, mail: Omit<Mail, "to"> = {}, header = "Delivered-To") =>
+    mime({
+      to: "support@acme.example",
+      subject: "Broken login",
+      text: "I cannot sign in.",
+      ...mail,
+      headers: { [header]: to, ...mail.headers },
+    });
+
+  test("starts a chat with a new contact, under its subject", async () => {
+    const { space, to } = await inbox();
+    expect((await post(forwarded(to))).status).toBe(200);
+    expect(await visitorsOf(space)).toMatchObject([
+      { email: VISITOR_EMAIL, name: "Ada", userId: null },
+    ]);
+    const [chat] = await chatsOf(space);
+    expect(chat?.status).toBe("open");
+    expect(await messagesOf(chat?.id ?? "")).toMatchObject([
+      {
+        body: "Broken login\n\nI cannot sign in.",
+        fromVisitor: true,
+        metadata: { via: "email" },
+      },
+    ]);
+  });
+
+  test.each(["X-Forwarded-To", "X-Original-To", "Received"])(
+    "is found by its %s header",
+    async (header) => {
+      const { space, to } = await inbox();
+      const value = header === "Received" ? `from mx.example by mail.example for <${to}>` : to;
+      expect((await post(forwarded(value, {}, header))).status).toBe(200);
+      expect(await chatsOf(space)).toHaveLength(1);
+    },
+  );
+
+  test("a second one from the same person goes in the open chat, without the subject of an answer", async () => {
+    const { space, to } = await inbox();
+    await post(forwarded(to));
+    const answer = forwarded(to, {
+      from: VISITOR_EMAIL.toUpperCase(),
+      subject: "Re: Broken login",
+      text: "It works now.",
+      headers: { "In-Reply-To": "<one@mail.example.com>" },
+    });
+    // The forwarder's retry adds nothing.
+    for (const raw of [answer, answer]) expect((await post(raw)).status).toBe(200);
+    expect(await visitorsOf(space)).toHaveLength(1);
+    const [chat, ...others] = await chatsOf(space);
+    expect(others).toEqual([]);
+    expect((await messagesOf(chat?.id ?? "")).map((line) => line.body)).toEqual([
+      "Broken login\n\nI cannot sign in.",
+      "It works now.",
+    ]);
+  });
+
+  test("never joins a visitor with the same email, because From can be faked", async () => {
+    const { space, to } = await inbox();
+    const known = await newChat(space);
+    await post(forwarded(to));
+    expect(await visitorsOf(space)).toHaveLength(2);
+    expect(await messagesOf(known.conversationId)).toEqual([]);
+  });
+
+  test("a wrong or turned-off address, and one of another workspace, adds nothing", async () => {
+    const { space, to } = await inbox();
+    const moved = to.replace(space.id.replaceAll("-", ""), b.id.replaceAll("-", ""));
+    expect((await post(forwarded(moved))).status).toBe(404);
+    expect((await post(forwarded(to.replace(TOKEN, "a".repeat(25))))).status).toBe(404);
+    await owner.update(workspace).set({ emailInboxToken: null }).where(eq(workspace.id, space.id));
+    expect((await post(forwarded(to))).status).toBe(404);
+    expect(await visitorsOf(space)).toEqual([]);
+  });
+
+  test("mail from Dinghy itself and automatic mail start nothing, but Gmail's code does", async () => {
+    const { space, to } = await inbox();
+    const bulk = { headers: { Precedence: "bulk" } };
+    for (const mail of [
+      { from: OWN_ADDRESS },
+      bulk,
+      { headers: { "Auto-Submitted": "auto-replied" } },
+    ]) {
+      expect((await post(forwarded(to, mail))).status).toBe(200);
+    }
+    expect(await visitorsOf(space)).toEqual([]);
+    await post(
+      forwarded(to, { from: "forwarding-noreply@google.com", text: "Code: 123", ...bulk }),
+    );
+    expect(await chatsOf(space)).toHaveLength(1);
+  });
+
+  test("from a blocked person, or to a closed workspace, is refused", async () => {
+    const { space, to } = await inbox();
+    await post(forwarded(to));
+    await owner
+      .update(visitor)
+      .set({ blockedAt: new Date() })
+      .where(eq(visitor.workspaceId, space.id));
+    expect((await post(forwarded(to))).status).toBe(403);
+    await owner
+      .update(workspace)
+      .set({ suspendedAt: new Date() })
+      .where(eq(workspace.id, space.id));
+    const closed = await post(forwarded(to, { from: "new@example.com" }));
+    expect(await closed.json()).toMatchObject({ error: { code: "suspended" } });
+    // A closed workspace gets no contact without a chat.
+    expect(await visitorsOf(space)).toHaveLength(1);
+  });
+
+  test("one sender's emails are limited, and another's still arrive", async () => {
+    const { space, to } = await inbox();
+    for (let sent = 0; sent < 20; sent += 1) await post(forwarded(to));
+    const over = await post(forwarded(to));
+    expect(over.status).toBe(429);
+    expect(over.headers.get("retry-after")).not.toBeNull();
+    expect((await post(forwarded(to, { from: "bob@example.com" }))).status).toBe(200);
+    expect(await visitorsOf(space)).toHaveLength(2);
+  });
+
+  /** The person's chat, a member who answers in it, and the emails the answers make. */
+  async function answered(space: NewWorkspace, to: string) {
+    await post(forwarded(to));
+    const [chat] = await chatsOf(space);
+    const [person] = await owner
+      .insert(operator)
+      .values({ name: "Maya", email: `${randomUUID()}@example.com` })
+      .returning({ id: operator.id });
+    const operatorId = person?.id ?? "";
+    await owner
+      .insert(workspaceMember)
+      .values({ workspaceId: space.id, operatorId, role: "owner" });
+    const say = (body: string, conversationId = chat?.id ?? "") =>
+      withWorkspace(db, space.id, (tx) =>
+        appendMessage(
+          tx,
+          space.id,
+          { kind: "operator", operatorId, conversationId },
+          { clientId: randomUUID(), body },
+        ),
+      );
+    /** The reply emails that wait, each with the email it would send now. A worker has each one. */
+    const emails = async () => {
+      while (await fanOutAlerts(workerDb, { push: false, telegram: false, email: true }));
+      const rows = await owner
+        .update(alertDelivery)
+        .set({ claimedUntil: sql`now() + interval '1 minute'` })
+        .where(
+          and(
+            eq(alertDelivery.workspaceId, space.id),
+            isNotNull(alertDelivery.visitorId),
+            isNull(alertDelivery.finishedAt),
+          ),
+        )
+        .returning();
+      const options = {
+        publicUrl: PUBLIC_URL,
+        secret: AUTH_SECRET,
+        uploadsOrigin: PUBLIC_URL,
+        inboundDomain: DOMAIN,
+      };
+      return Promise.all(
+        rows.map(async (row) => ({
+          row,
+          plan: await planDelivery(workerDb, { ...row, eventSeq: String(row.eventSeq) }, options),
+        })),
+      );
+    };
+    /** The email went out an hour ago, so the gap before the next one is over. */
+    const sent = async (row: typeof alertDelivery.$inferSelect) => {
+      await finishDelivery(workerDb, { ...row, eventSeq: String(row.eventSeq) }, "sent");
+      await owner
+        .update(alertDelivery)
+        .set({ finishedAt: sql`now() - interval '1 hour'` })
+        .where(eq(alertDelivery.id, row.id));
+    };
+    return { chat, say, emails, sent };
+  }
+
+  test("the team's reply goes out by email even when the workspace emails no visitor", async () => {
+    const { space, to } = await inbox();
+    await owner
+      .update(workspace)
+      .set({ replyEmailDelayMinutes: 0 })
+      .where(eq(workspace.id, space.id));
+    const { chat, say, emails } = await answered(space, to);
+    await say("Try again now.");
+    await say("Try again now.", (await newChat(space)).conversationId);
+    // Only the person who has no widget. The other visitor has the chat.
+    expect(await emails()).toMatchObject([
+      { row: { conversationId: chat?.id }, plan: { channel: "email", to: VISITOR_EMAIL } },
+    ]);
+  });
+
+  test("the email holds every reply, and the next one only the replies after it", async () => {
+    const { space, to } = await inbox();
+    const { say, emails, sent } = await answered(space, to);
+    for (let n = 1; n <= 7; n += 1) await say(`Step ${n} of the fix.`);
+    const [first] = await emails();
+    if (first?.plan?.channel !== "email") throw new Error("There is no email");
+    for (let n = 1; n <= 7; n += 1) expect(first.plan.text).toContain(`Step ${n} of the fix.`);
+    await sent(first.row);
+    // An old email's row is pruned, and an import has none.
+    await owner.delete(alertDelivery).where(eq(alertDelivery.id, first.row.id));
+    await post(forwarded(to, { text: "It works, thanks." }));
+    await say("Glad to hear it.");
+    const [next] = await emails();
+    if (next?.plan?.channel !== "email") throw new Error("There is no second email");
+    expect(next.plan.text).toContain("Glad to hear it.");
+    expect(next.plan.text).not.toContain("of the fix.");
+  });
+
+  test("says how many older replies did not fit, and counts them as handled", async () => {
+    const { space, to } = await inbox();
+    const { say, emails, sent } = await answered(space, to);
+    for (let n = 1; n <= 102; n += 1) await say(`Step ${n} of the fix.`);
+    const [first] = await emails();
+    if (first?.plan?.channel !== "email") throw new Error("There is no email");
+    expect(first.plan.text).toContain("2 earlier messages are not in this email.");
+    expect(first.plan.html).toContain("2 earlier messages are not in this email.");
+    expect(first.plan.text).not.toContain("Step 2 of the fix.");
+    expect(first.plan.text).toContain("Step 3 of the fix.");
+    expect(first.plan.text).toContain("Step 102 of the fix.");
+    await sent(first.row);
+    await say("Glad it works.");
+    const [next] = await emails();
+    expect(next?.plan).toMatchObject({ text: expect.not.stringContaining("of the fix.") });
+  });
+
+  test("stays under Gmail's 102 KB, and says how many replies that left out", async () => {
+    const { space, to } = await inbox();
+    const { say, emails } = await answered(space, to);
+    for (let n = 1; n <= 30; n += 1) await say(`Step ${n}. ${"x".repeat(3500)}`);
+    const [email] = await emails();
+    if (email?.plan?.channel !== "email") throw new Error("There is no email");
+    const { text, html } = email.plan;
+    expect(Buffer.byteLength(html ?? "")).toBeLessThan(102_000);
+    const held = text.match(/^Step \d+/gm) ?? [];
+    expect(held.at(-1)).toBe("Step 30");
+    expect(held.length).toBeLessThan(30);
+    expect(text).toContain(`${30 - held.length} earlier messages are not in this email.`);
+  });
+
+  test("a reply written while the email is made is not one it left out", async () => {
+    const { space, to } = await inbox();
+    const { say, emails } = await answered(space, to);
+    await say("Try again now.");
+    // The email needs a chat link after it read the replies, so this holds it right there.
+    const made = await owner.transaction(async (tx) => {
+      await tx.execute(sql`lock table chat_link in exclusive mode`);
+      const making = emails();
+      await vi.waitFor(async () => {
+        const waiting = await tx.execute(
+          sql`select 1 from pg_locks where relation = 'chat_link'::regclass and not granted`,
+        );
+        expect(waiting.rows).toHaveLength(1);
+      }, 5000);
+      await say("And clear the cache.");
+      return { making };
+    });
+    const [email] = await made.making;
+    expect(email?.plan).toMatchObject({ text: expect.stringContaining("Try again now.") });
+    expect(email?.plan).toMatchObject({ text: expect.not.stringContaining("not in this email") });
+  });
+
+  test("a reply past the address's emails of the day waits for room", async () => {
+    const { space, to } = await inbox();
+    const { say, emails, sent } = await answered(space, to);
+    await say("Reply 0");
+    const [first] = await emails();
+    if (first === undefined) throw new Error("There is no email");
+    await sent(first.row);
+    const [row] = await owner
+      .select()
+      .from(alertDelivery)
+      .where(eq(alertDelivery.id, first.row.id));
+    if (row?.finishedAt == null) throw new Error("The email did not finish");
+    await owner.insert(alertDelivery).values(
+      Array.from({ length: ADDRESS_EMAILS_PER_DAY - 1 }, (_, index) => ({
+        ...row,
+        id: randomUUID(),
+        eventSeq: BigInt(1000 + index),
+      })),
+    );
+    await say("One more thing.");
+    const until = new Date(row.finishedAt.getTime() + DAY_MS);
+    expect(await emails()).toMatchObject([{ plan: { channel: "later", until } }]);
+  });
+
+  test("two emails to one person never go at the same time", async () => {
+    const { space, to } = await inbox();
+    const { say, emails } = await answered(space, to);
+    await say("Try again now.");
+    expect(await emails()).toHaveLength(1);
+    // A worker has that email, so this reply gets its own. Then the first one's claim runs out.
+    await say("And clear the cache.");
+    await owner
+      .update(alertDelivery)
+      .set({ coveredFromSeq: null, coveredToSeq: null })
+      .where(eq(alertDelivery.workspaceId, space.id));
+    const both = await emails();
+    expect(both.map(({ plan }) => plan?.channel).sort()).toEqual(["email", "later"]);
+    const email = both.find(({ plan }) => plan?.channel === "email")?.plan;
+    expect(email).toMatchObject({ text: expect.stringContaining("Try again now.") });
+    expect(email).toMatchObject({ text: expect.stringContaining("And clear the cache.") });
+  });
+
+  test("a transcript's replies are not emailed again, also once its row is gone", async () => {
+    const { space, to } = await inbox();
+    const { chat, say, emails } = await answered(space, to);
+    await say("Try again now.");
+    const [newest] = await owner
+      .select({ seq: max(message.seq) })
+      .from(message)
+      .where(eq(message.conversationId, chat?.id ?? ""));
+    await owner
+      .update(conversation)
+      .set({ transcriptSentSeq: newest?.seq })
+      .where(eq(conversation.id, chat?.id ?? ""));
+    await say("Glad it works.");
+    const [email] = await emails();
+    if (email?.plan?.channel !== "email") throw new Error("There is no email");
+    expect(email.plan.text).toContain("Glad it works.");
+    expect(email.plan.text).not.toContain("Try again now.");
+  });
+
+  test("a sender with a name and no address starts nothing", async () => {
+    const { space, to } = await inbox();
+    for (const from of ["Ada", "Ada <ada>"]) {
+      expect((await post(forwarded(to, { from }))).status).toBe(200);
+    }
+    expect(await visitorsOf(space)).toEqual([]);
+  });
+});
+
 describe("the address", () => {
   test("takes 20 emails an hour", async () => {
     const chat = await newChat();
@@ -649,6 +1037,8 @@ describe("the text", () => {
     ["en", "On Mon, Acme wrote:", "> Write your reply above this line"],
     ["fr", "Le lun. 13 nov., Acme a écrit :", "> Écrivez votre réponse au-dessus de cette ligne"],
     ["es", "El lun, 13 nov, Acme escribió:", "> Escribe tu respuesta encima de esta línea"],
+    ["de", "Am Mo., 13. Nov. schrieb Acme:", "> Antworten Sie oberhalb dieser Zeile"],
+    ["pt", "Em seg., 13 de nov., Acme escreveu:", "> Escreva a sua resposta acima desta linha"],
   ])("is cut at the marker line in %s, with the line that names the quote", (_, said, marker) => {
     expect(replyText(`Merci\n\n${said}\n${marker}\n> Hi,\n> More`)).toBe("Merci");
   });
@@ -689,6 +1079,28 @@ describe("the text", () => {
     expect(replyText(text)).toBe("Thanks!");
   });
 
+  test.each([
+    "Am Fr., 13. Nov. 2026 um 08:15 Uhr schrieb Acme Support\n<support@acme.example>:",
+    "Am 13.11.2026 um 01:00 hat Acme geschrieben:",
+    "Acme schrieb am 13.11.2026 10:00:",
+    "No dia 13/11/2026, às 12:34, Acme\n<support@acme.example> escreveu:",
+    "A 13/11/2026, às 12:34, Acme\n<support@acme.example> escreveu:",
+  ])("is cut at the German or Portuguese attribution %j", (said) => {
+    expect(replyText(`Sim\n\n${said}\n> Write your reply above this line`)).toBe("Sim");
+  });
+
+  test.each([
+    ["Em janeiro, por favor.", "Acme escreveu:"],
+    ["On Tuesday, please.", "Acme wrote:"],
+  ])("keeps %j right above a quote's name that has no date", (said, name) => {
+    expect(replyText(`${said}\n${name}\n> Write your reply above this line`)).toBe(said);
+  });
+
+  test("keeps the visitor's own sentence with schrieb in it", () => {
+    const said = "Der Support schrieb mir:";
+    expect(replyText(`${said}\n\n> Antworten Sie oberhalb dieser Zeile`)).toBe(said);
+  });
+
   test("keeps the visitor's lines right above a quote's name, with no blank line between", () => {
     // HTML mail has no blank line between paragraphs once it becomes text.
     const said = "Yes, please.\nOn Monday, Acme wrote:\n> Write your reply above this line";
@@ -727,7 +1139,16 @@ describe("the text", () => {
     expect(replyText(text)).toBe("Merci");
   });
 
-  test.each(["-", "_", " ", ">", "From: "])(
+  test.each([
+    "Von: Acme\nGesendet: Montag\nAn: Ada\nBetreff: Re",
+    "De: Acme\nEnviada em: segunda\nPara: Ada\nAssunto: Re",
+    "De: Acme\nEnviado em: segunda\nPara: Ada\nAssunto: Re",
+    "De: Acme\nEnviada: segunda\nPara: Ada\nAssunto: Re",
+  ])("is cut at German and Portuguese Outlook headers", (headers) => {
+    expect(replyText(`Danke\n\n${headers}\n\nWrite your reply above this line`)).toBe("Danke");
+  });
+
+  test.each(["-", "_", " ", ">", "From: ", "am 1 schrieb "])(
     "reads a very long line of %j above the headers in no time",
     (repeated) => {
       const line = `${repeated.repeat(300_000)}x`;

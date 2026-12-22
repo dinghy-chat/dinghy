@@ -52,7 +52,7 @@ Choose the visitor or team view below. This sample sends nothing to support.
 
 ## What your visitors get
 
-A small button in the corner. They click it, type a question, and see your answer in the same window. They can paste or drop a screenshot, or attach a file like a PDF or a log, up to 10 MB. After a refresh the whole conversation is still there. The chat uses English, French or Spanish. It can pick the visitor's language from those three. It can use the visitor's light or dark setting.
+A small button in the corner. They click it, type a question, and see your answer in the same window. They can paste or drop a screenshot, or attach a file like a PDF or a log, up to 10 MB. After a refresh the whole conversation is still there. The widget can use the visitor's browser settings to choose English, French, Spanish, German or Portuguese. It can use the visitor's light or dark setting.
 
 If they leave before you answer, they can leave an email. Your reply goes to their inbox, and they can answer from their mail app, right into the same conversation. On a self-hosted install, that needs a mail server, plus an inbound address for [replies by email](/docs/self-hosting#replies-by-email).
 

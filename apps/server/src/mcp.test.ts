@@ -152,6 +152,8 @@ describe("the protocol", () => {
       "hand_off",
       "list_members",
       "list_saved_replies",
+      "search_help_articles",
+      "get_help_article",
       "set_typing",
       "wait_for_events",
       "get_contact",

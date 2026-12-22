@@ -9,7 +9,7 @@ import type { Logger } from "pino";
 import { type Actor, actorFields } from "./api-keys.ts";
 import { SESSION_OR_SETUP_KEY } from "./api-security.ts";
 import type { App } from "./app.ts";
-import { audit } from "./audit.ts";
+import { type AuditEvent, audit, recordAudit } from "./audit.ts";
 import type { HandledPayload } from "./bots.ts";
 import { campaignViews } from "./campaigns.ts";
 import { findConversation, findConversations } from "./conversation-rows.ts";
@@ -553,6 +553,23 @@ const deliveryView = (row: DeliveryRow) => ({
 const ofWebhook = (workspaceId: string, webhookId: string) =>
   and(eq(webhook.workspaceId, workspaceId), eq(webhook.id, webhookId));
 
+/** What a write answers for the audit history. */
+const auditedColumns = { id: webhook.id, url: webhook.url };
+
+/** Adds the change to the audit history, unless no webhook changed. */
+async function record(
+  tx: Transaction,
+  workspaceId: string,
+  actor: Actor,
+  event: AuditEvent,
+  changed: { id: string; url: string } | undefined,
+): Promise<void> {
+  if (changed === undefined) return;
+  // The host alone, because the rest of a receiver's URL is often its secret.
+  const fields = { webhookId: changed.id, host: new URL(changed.url).host };
+  await recordAudit(tx, workspaceId, actorFields(actor), event, fields);
+}
+
 type Created =
   | { kind: "created"; webhook: ReturnType<typeof view>; secret: string }
   | { kind: "bad_endpoint"; reason: string }
@@ -673,7 +690,9 @@ export function createWebhooks({
               : { createdByApiKeyId: actor.apiKeyId }),
           })
           .returning(webhookColumns);
-        return row ?? null;
+        if (row === undefined) throw new Error("The webhook insert returned no row");
+        await record(tx, workspaceId, actor, "webhook.created", row);
+        return row;
       });
       if (created === null) return { kind: "limit" };
       audit(logger, "webhook.created", {
@@ -707,9 +726,14 @@ export function createWebhooks({
         ...(enabled === undefined ? {} : { enabled }),
       };
       if (Object.keys(change).length > 0) {
-        await withWorkspace(db, workspaceId, (tx) =>
-          tx.update(webhook).set(change).where(ofWebhook(workspaceId, webhookId)),
-        );
+        await withWorkspace(db, workspaceId, async (tx) => {
+          const [changed] = await tx
+            .update(webhook)
+            .set(change)
+            .where(ofWebhook(workspaceId, webhookId))
+            .returning(auditedColumns);
+          await record(tx, workspaceId, actor, "webhook.changed", changed);
+        });
       }
       const [found] = await this.list(workspaceId, webhookId);
       if (found === undefined) return null;
@@ -720,9 +744,14 @@ export function createWebhooks({
     /** A new signing secret, shown once. Null when the webhook does not exist. */
     async rotate(workspaceId: string, actor: Actor, webhookId: string) {
       const secret = newSecret();
-      await withWorkspace(db, workspaceId, (tx) =>
-        tx.update(webhook).set({ secret }).where(ofWebhook(workspaceId, webhookId)),
-      );
+      await withWorkspace(db, workspaceId, async (tx) => {
+        const [rotated] = await tx
+          .update(webhook)
+          .set({ secret })
+          .where(ofWebhook(workspaceId, webhookId))
+          .returning(auditedColumns);
+        await record(tx, workspaceId, actor, "webhook.secret_rotated", rotated);
+      });
       const [found] = await this.list(workspaceId, webhookId);
       if (found === undefined) return null;
       audit(logger, "webhook.secret_rotated", { workspaceId, ...actorFields(actor), webhookId });
@@ -731,11 +760,17 @@ export function createWebhooks({
 
     /** Deletes it and its deliveries. False when it does not exist. */
     async remove(workspaceId: string, actor: Actor, webhookId: string): Promise<boolean> {
-      const gone = await withWorkspace(db, workspaceId, (tx) =>
-        tx.delete(webhook).where(ofWebhook(workspaceId, webhookId)).returning({ id: webhook.id }),
-      );
+      const gone = await withWorkspace(db, workspaceId, async (tx) => {
+        const [deleted] = await tx
+          .delete(webhook)
+          .where(ofWebhook(workspaceId, webhookId))
+          .returning(auditedColumns);
+        await record(tx, workspaceId, actor, "webhook.deleted", deleted);
+        return deleted;
+      });
+      if (gone === undefined) return false;
       audit(logger, "webhook.deleted", { workspaceId, ...actorFields(actor), webhookId });
-      return gone.length > 0;
+      return true;
     },
 
     /** Sends a signed `webhook.test` now, and its answer. Null when it does not exist. */

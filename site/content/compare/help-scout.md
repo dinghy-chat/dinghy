@@ -1,7 +1,7 @@
 ---
 title: Help Scout alternative for live chat: Dinghy vs Help Scout
 nav: Dinghy vs Help Scout
-description: Help Scout is a help desk with chat from $25 to $30 a user. Dinghy is only website chat: $9 a month for up to 5 people, or free to self-host.
+description: Help Scout is a help desk with chat from $25 to $30 a user. Dinghy handles chat and forwarded email. It's free to self-host or $9 a month for up to 5 people on Dinghy Cloud.
 date: 2026-11-09
 updated: 2026-12-22
 priceChecked: 2026-11-27
@@ -9,7 +9,7 @@ order: 8
 card: Email support, help articles and website chat
 stat: $25/user
 versus: Help Scout
-verdict: Help Scout has email, live chat and help articles, from $25 per user a month. Dinghy only does website chat, at $9 a month for up to 5 people.
+verdict: Help Scout has email, live chat and help articles, from $25 per user a month. For $9 a month, up to 5 people can answer chats and forwarded support email in Dinghy Cloud.
 prices: 1 person = $25 to $30 | 3 people = $75 to $90 | 5 people = $125 to $150
 ---
 
@@ -43,7 +43,8 @@ Dinghy can follow up on a chat by email. For example, a visitor asks “Can I ch
 | 3 people | $9 a month | $75 to $90 a month |
 | 5 people | $9 a month | $125 to $150 a month |
 | Live chat on the free plan | No free plan | No. Free has email, a knowledge base and a Beacon contact form, with 25 contacts per month |
-| Email inbox and knowledge base | No. Replies go by email to a visitor who left | Yes |
+| Email inbox | Forwarded email, with replies from your Dinghy server's address | Yes |
+| Knowledge base | Help articles in the chat, with no public site | Yes |
 | AI agent | None built in. Your own agent drafts replies, no AI fee | Envoy add-on, $0.75 per resolution |
 | Self-hosting | Free, open source | Not possible |
 | Free trial | None | 15 days, no card |
@@ -52,8 +53,8 @@ Help Scout prices are from [Help Scout’s pricing page](https://www.helpscout.c
 
 ## What Help Scout does that Dinghy doesn't
 
-- A shared email inbox.
-- A knowledge base, and the Beacon widget that puts help articles and contact options on your site.
+- A full email inbox that sends from your own address.
+- A public knowledge base. Dinghy's help articles show in the chat only.
 - SMS, WhatsApp, Instagram and Messenger on Standard.
 - An AI agent, Envoy, sold per resolution, and workflows.
 - A free plan for email and help articles.

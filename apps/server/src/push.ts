@@ -33,6 +33,8 @@ export interface AlertVisitor {
 /** What an operator's alert is about, with its words in full. */
 export type AlertSaid =
   | { kind: "message"; text: string; isAttachment: boolean }
+  /** A visitor waits too long. `waited` is the time in words, and `text` what they wrote first. */
+  | { kind: "waiting"; text: string; isAttachment: boolean; waited: string }
   | { kind: "handoff"; note: string }
   | { kind: "mention"; note: string; by: string };
 

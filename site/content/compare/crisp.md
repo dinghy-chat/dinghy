@@ -25,7 +25,7 @@ prices: 1 or 2 people = $0 | 3 or 4 people = $45 | 5 people = $95
 ## Pick Crisp if
 
 - You are 1 or 2 people and text is enough. Crisp Free costs nothing.
-- You want a shared email inbox or a knowledge base.
+- You want a full email inbox or a public knowledge base.
 - You want a hosted bot that learns from your help center.
 - You need its marketplace of integrations.
 
@@ -53,7 +53,7 @@ Crisp prices are from [Crisp’s pricing page](https://crisp.chat/en/pricing/). 
 ## What Crisp does that Dinghy doesn't
 
 - A free plan. Dinghy Cloud doesn't have one. Self-hosting is the free option.
-- A shared email inbox, a knowledge base and more channels. Dinghy only emails your reply to a visitor who left, and they can answer from their mail app.
+- A full email inbox, a public knowledge base and more channels. You can forward support email to Dinghy. Replies come from your Dinghy server's address. Its help articles show in the chat only.
 - A built-in AI chatbot on the higher plans.
 - A marketplace of integrations. Dinghy has an API, webhooks and an MCP server instead.
 

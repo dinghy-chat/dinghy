@@ -1,20 +1,28 @@
 /** @jsxImportSource react */
 import { useState } from "react";
-import type { Usage, WorkspaceApi, WorkspaceSettings } from "./api.ts";
+import {
+  getMeta,
+  type UpdateCheck,
+  type Usage,
+  type WorkspaceApi,
+  type WorkspaceSettings,
+} from "./api.ts";
 import { Icon } from "./icons.tsx";
-import { useLoad } from "./load.ts";
+import { useAction, useLoad } from "./load.ts";
 import { Confirm } from "./popup.tsx";
 import { BlockedRow, type Team } from "./team.tsx";
 import { plural, type TextId, t } from "./text.ts";
 import { toast } from "./toast.tsx";
 import {
   AppLink,
+  CopyField,
   ErrorNote,
   failureText,
   ImageUpload,
   NameField,
   Page,
   PageRow,
+  StatusNote,
   TypeToConfirm,
   type UploadText,
 } from "./ui.tsx";
@@ -53,6 +61,100 @@ function TypingPreviewRow({ api }: { api: WorkspaceApi }) {
             onChange={(event) => void change(event.target.checked)}
           />
         </label>
+      )}
+      <ErrorNote text={failure} />
+    </PageRow>
+  );
+}
+
+/** The address that a team forwards its support email to, so each email starts a conversation. */
+function EmailInboxRow({ api }: { api: WorkspaceApi }) {
+  const inbox = useLoad(() => api.emailInbox(), [api]);
+  const [turnsOff, setTurnsOff] = useState(false);
+  const { busy, failure, run } = useAction(() => {});
+  const address = inbox.data?.address ?? null;
+  return (
+    <PageRow
+      title={t("emailInboxTitle")}
+      help={t("emailInboxHelp")}
+      docs={[{ path: "operator-guide#support-email", text: "emailInboxDocsLink" }]}
+    >
+      {inbox.data === null ? (
+        <ErrorNote text={inbox.failure} />
+      ) : address !== null ? (
+        <>
+          <CopyField hint={t("emailInboxHint")} label={t("emailInboxLabel")} value={address} />
+          <button type="button" className="pill danger-soft" onClick={() => setTurnsOff(true)}>
+            {t("emailInboxOff")}
+          </button>
+        </>
+      ) : inbox.data.isAvailable ? (
+        <button
+          type="button"
+          className="pill"
+          disabled={busy}
+          onClick={() => void run(async () => inbox.setData(await api.createEmailInbox()))}
+        >
+          {t("emailInboxOn")}
+        </button>
+      ) : (
+        <p className="note">{t("emailInboxUnavailable")}</p>
+      )}
+      {turnsOff ? (
+        <Confirm
+          title={t("emailInboxOffTitle")}
+          text={t("emailInboxOffText")}
+          confirm={t("emailInboxOff")}
+          disabled={busy}
+          onConfirm={() =>
+            void run(async () => {
+              inbox.setData(await api.deleteEmailInbox());
+              setTurnsOff(false);
+            })
+          }
+          onCancel={() => setTurnsOff(false)}
+        >
+          <ErrorNote text={failure} />
+        </Confirm>
+      ) : (
+        <ErrorNote text={failure} />
+      )}
+    </PageRow>
+  );
+}
+
+/** The version of a self-hosted server, and the newest one when the owner asks. */
+function VersionRow({ api }: { api: WorkspaceApi }) {
+  const meta = useLoad(getMeta, []);
+  const [found, setFound] = useState<UpdateCheck | null>(null);
+  const { busy, failure, run } = useAction(() => {});
+  // Dinghy Cloud updates itself.
+  if (meta.data === null || meta.data.billing || meta.data.signup !== null) return null;
+  return (
+    <PageRow
+      title={t("versionTitle")}
+      help={t("versionHelp")}
+      docs={[{ path: "self-hosting#upgrading", text: "versionDocsLink" }]}
+    >
+      <p>{t("versionNow", { version: meta.data.version })}</p>
+      {found === null ? (
+        <button
+          type="button"
+          className="pill"
+          disabled={busy}
+          onClick={() => void run(async () => setFound(await api.checkUpdate()))}
+        >
+          {t("versionCheck")}
+        </button>
+      ) : found.isNewer ? (
+        <p role="status">
+          {t("versionNewer", { version: found.latest })}{" "}
+          <a className="text-button" href={found.url} target="_blank" rel="noopener noreferrer">
+            {t("versionNotes")}
+          </a>
+        </p>
+      ) : (
+        <StatusNote text="versionLatest" />
       )}
       <ErrorNote text={failure} />
     </PageRow>
@@ -326,8 +428,10 @@ export function WorkspacePage({
         />
       </PageRow>
       <TypingPreviewRow api={api} />
+      <EmailInboxRow api={api} />
       {usage !== null && <PlanRow usage={usage} workspaceId={api.workspaceId} />}
       {team.blocked.length > 0 && <BlockedRow api={api} team={team} />}
+      {isOwner && <VersionRow api={api} />}
       {isOwner && (
         <PageRow
           title={t("exportTitle")}

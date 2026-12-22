@@ -9,9 +9,18 @@ import {
   LOCALES,
   type Locale,
   OUTBOUND_ANSWERED_MAX,
+  RATINGS,
 } from "../../../packages/widget/src/shared.ts";
 import { VISITOR_TOKEN } from "./api-security.ts";
 import type { App, AppEnv } from "./app.ts";
+import {
+  ArticleSearch,
+  listArticles,
+  PublicArticle,
+  PublicArticles,
+  readArticle,
+} from "./articles.ts";
+import type { WhoCanTake } from "./automations.ts";
 import {
   answerPageCampaign,
   countPageCampaign,
@@ -71,6 +80,7 @@ import { type Limits, STREAM_LIMIT, STREAM_RETRY_SECONDS } from "./limits.ts";
 import { LinkSchema, linkView } from "./link-preview.ts";
 import { type Live, OPERATORS, wakeConversation } from "./live.ts";
 import { LIVE_TTL_MS, type LiveVisitors } from "./live-visitors.ts";
+import { rateConversation } from "./message-changes.ts";
 import {
   CURSOR_PATTERN,
   type Cursor,
@@ -173,6 +183,32 @@ const markReadRoute = createRoute({
       content: okContent,
     },
     ...WIDGET_WRITE_ERRORS,
+  },
+});
+
+const rateRoute = createRoute({
+  method: "post",
+  path: "/v1/widget/{key}/ratings",
+  security: VISITOR_TOKEN,
+  summary: "Rate a chat that was closed. A later answer replaces the earlier one",
+  request: {
+    params,
+    body: {
+      required: true,
+      content: {
+        "application/json": {
+          schema: z.object({
+            messageId: z.uuid().openapi({ description: "The `closed` line of the chat" }),
+            rating: z.enum(RATINGS),
+          }),
+        },
+      },
+    },
+  },
+  responses: {
+    200: { description: "Rated", content: okContent },
+    ...WIDGET_WRITE_ERRORS,
+    404: errorAnswer("not_found: no such `closed` line in this visitor's chats"),
   },
 });
 
@@ -477,6 +513,8 @@ const MessageSchema = z
     buttons: z.array(ButtonSchema),
     // The button of an outbound message that the visitor answered with, or null.
     button: ChosenButtonSchema.nullable(),
+    // How the visitor rated the chat, on the `closed` line. Null until then, and on other messages.
+    rating: z.enum(RATINGS).nullable(),
     createdAt: z.string(),
   })
   .openapi("Message", {
@@ -1266,6 +1304,36 @@ const waitingRoute = createRoute({
   },
 });
 
+const articlesRoute = createRoute({
+  method: "get",
+  path: "/v1/widget/{key}/articles",
+  summary: "List published help articles by title or search them by keyword, best matches first",
+  description: "No visitor token required. Each result contains only the article ID and title.",
+  request: { params, query: z.object({ q: ArticleSearch.optional() }) },
+  responses: {
+    200: {
+      description: "The articles",
+      content: { "application/json": { schema: PublicArticles } },
+    },
+    ...WIDGET_ERRORS,
+  },
+});
+
+const articleRoute = createRoute({
+  method: "get",
+  path: "/v1/widget/{key}/articles/{id}",
+  summary: "Read a published help article",
+  request: { params: outboundParams },
+  responses: {
+    200: {
+      description: "The article",
+      content: { "application/json": { schema: PublicArticle } },
+    },
+    ...WIDGET_ERRORS,
+    404: errorAnswer("not_found: there is no such article, or it is a draft"),
+  },
+});
+
 const outboundReadRoute = createRoute({
   method: "post",
   path: "/v1/widget/{key}/outbound-messages/{id}/read",
@@ -1349,6 +1417,8 @@ interface WidgetOptions {
   sites: SiteSignals;
   /** Tells the cloud's admins when a workspace's widget first loads on a site. */
   notice: NoticeCloud | undefined;
+  /** Who can take a new chat now, when the workspace assigns in turn. */
+  whoCanTake: WhoCanTake;
 }
 
 /** A person with several tabs open. */
@@ -1381,6 +1451,7 @@ export function registerWidgetRoutes(
     countryOf,
     sites,
     notice,
+    whoCanTake,
   }: WidgetOptions,
 ): void {
   const view = (workspaceId: string, message: VisitorMessage, senders = NO_SENDERS) =>
@@ -1459,6 +1530,7 @@ export function registerWidgetRoutes(
     const checked = await checkToken(found, c.req.param("key"), c.get("widgetToken"));
     if (checked === null) return c.json(UNAUTHORIZED, 401);
     const ipHash = hashIp(ipSecret, found.id, c.get("clientIp"));
+    const online = await whoCanTake(found.id);
     // One transaction from the token to the message, so a send costs one round of begin and commit.
     const result = await catchInvalidQuote(
       catchClosed(
@@ -1484,6 +1556,7 @@ export function registerWidgetRoutes(
             found.id,
             { kind: "visitor", visitorId: identified.visitorId },
             { ...input, page: identified.link ? null : sitePage(page, c.req.header("origin")) },
+            online,
             {
               outboundIds: fromPage === null ? outboundIds : [...outboundIds, fromPage],
               button: pressed,
@@ -1636,6 +1709,7 @@ export function registerWidgetRoutes(
         };
       });
       if (checked.blocked) return c.json(BLOCKED, 403);
+      const online = await whoCanTake(found.id);
       const outcome = await catchInvalidQuote(
         catchClosed(
           uploads.receive(
@@ -1663,6 +1737,7 @@ export function registerWidgetRoutes(
                     page: identified.link ? null : sitePage(page, c.req.header("origin")),
                     replyToMessageId,
                   },
+                  online,
                   undefined,
                   limits,
                 ),
@@ -1707,6 +1782,39 @@ export function registerWidgetRoutes(
     if (passed.length > 0)
       live.tell(found.id, { kind: "receipts", visitorId: identified.visitorId });
     return c.json({ ok: true as const }, 200);
+  });
+
+  app.openapi(rateRoute, async (c) => {
+    const { id: workspaceId } = c.get("workspace");
+    const identified = await identify(c);
+    if (identified === null) return c.json(UNAUTHORIZED, 401);
+    const { visitorId } = identified;
+    const { messageId, rating } = c.req.valid("json");
+    const rated = await withWorkspace(db, workspaceId, (tx) =>
+      rateConversation(tx, workspaceId, visitorId, messageId, rating),
+    );
+    if (!rated) return c.json(NOT_FOUND, 404);
+    wakeConversation(live, workspaceId, visitorId);
+    return c.json({ ok: true as const }, 200);
+  });
+
+  app.openapi(articlesRoute, async (c) => {
+    const { id: workspaceId } = c.get("workspace");
+    const { q } = c.req.valid("query");
+    const found = await withWorkspace(db, workspaceId, (tx) =>
+      listArticles(tx, workspaceId, { q, publishedOnly: true }),
+    );
+    return c.json({ articles: found.map(({ id, title }) => ({ id, title })) }, 200);
+  });
+
+  app.openapi(articleRoute, async (c) => {
+    const { id: workspaceId } = c.get("workspace");
+    const found = await withWorkspace(db, workspaceId, (tx) =>
+      readArticle(tx, workspaceId, c.req.valid("param").id, true),
+    );
+    if (found === null) return c.json(NOT_FOUND, 404);
+    const { id, title, body } = found;
+    return c.json({ id, title, body }, 200);
   });
 
   app.openapi(waitingRoute, async (c) => {

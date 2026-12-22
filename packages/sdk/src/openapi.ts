@@ -89,6 +89,8 @@ export interface paths {
           status?: "open" | "closed";
           /** @description Open conversations only. personal matches the operator’s waiting count. waiting includes teammates. Both list oldest waits first. snoozed lists earliest returns first. For these views use queueAt and id as beforeUpdatedAt and beforeId. */
           queue?: "personal" | "waiting" | "snoozed";
+          /** @description `wait` lists conversations awaiting a reply by longest wait, then the rest by newest activity. For the next page, pass queueAt as beforeUpdatedAt and id as beforeId. A `queue` has its own order. */
+          sort?: "activity" | "wait";
           /** @description `me`: assigned to the signed-in operator. `none`: assigned to no one. Leave it out for all. An API key has no assignments, so it may pass `none` only. */
           assignee?: "me" | "none";
           /** @description A label's ID: only the conversations with that label. */
@@ -3214,6 +3216,10 @@ export interface paths {
              *           "conversations": 11
              *         }
              *       ],
+             *       "ratings": {
+             *         "good": 6,
+             *         "bad": 1
+             *       },
              *       "hours": [
              *         [
              *           0,
@@ -7241,6 +7247,162 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/operator/workspaces/{workspaceId}/articles": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List help articles by title or search them by keyword, best matches first
+     * @description API keys can read published articles. Members can also read drafts. With `q`, the list returns up to 10 articles matching at least one search term. It omits article bodies.
+     */
+    get: {
+      parameters: {
+        query?: {
+          q?: string;
+        };
+        header?: never;
+        path: {
+          workspaceId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description The articles */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              articles: components["schemas"]["ListedArticle"][];
+            };
+          };
+        };
+        /** @description unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description payment_required: the workspace waits for payment */
+        402: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description not_found: it does not exist, or this operator is not a member */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after` */
+        429: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/operator/workspaces/{workspaceId}/articles/{articleId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get a help article. API keys can only read published articles */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          workspaceId: string;
+          articleId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description The article */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Article"];
+          };
+        };
+        /** @description unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description payment_required: the workspace waits for payment */
+        402: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description not_found: it does not exist, or this operator is not a member */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after` */
+        429: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/assignee": {
     parameters: {
       query?: never;
@@ -7727,6 +7889,7 @@ export interface components {
         code:
           | "already_active"
           | "already_member"
+          | "article_limit"
           | "attributes_full"
           | "bad_endpoint"
           | "bad_origin"
@@ -7749,6 +7912,7 @@ export interface components {
           | "draft_not_waiting"
           | "drafts_text_only"
           | "email_mismatch"
+          | "email_not_available"
           | "email_rejected"
           | "email_taken"
           | "email_unavailable"
@@ -7821,7 +7985,8 @@ export interface components {
           | "unsupported_media_type"
           | "webhook_limit"
           | "workspace_deleted"
-          | "wrong_code";
+          | "wrong_code"
+          | "update_check_failed";
         message: string;
         requestId?: string;
       };
@@ -7857,6 +8022,7 @@ export interface components {
       emailAsk: "off" | "after_first" | "before_first";
       sound: boolean;
       transcript: boolean;
+      rating: boolean;
       visitorFiles: boolean;
       /** @enum {string} */
       headerFaces: "online" | "repliers" | "chosen" | "none";
@@ -7865,7 +8031,7 @@ export interface components {
       /** @enum {string} */
       headerStatus: "presence" | "reply_time";
       /** @enum {string} */
-      language: "visitor" | "en" | "fr" | "es";
+      language: "visitor" | "en" | "fr" | "es" | "de" | "pt";
       typingPreview: boolean;
       logoUrl: string | null;
       team: {
@@ -7884,6 +8050,7 @@ export interface components {
         /** @description Dates closed all day in the workspace time zone, overriding the weekly hours. */
         holidays?: string[];
       } | null;
+      hasArticles: boolean;
     };
     BusinessWeek: {
       mon: [string, string][];
@@ -8012,6 +8179,8 @@ export interface components {
       outboundId: string | null;
       buttons: components["schemas"]["OutboundButton"][];
       button: components["schemas"]["ChosenButton"];
+      /** @enum {string|null} */
+      rating: "good" | "bad" | null;
       createdAt: string;
     };
     MessagePage: {
@@ -8019,6 +8188,11 @@ export interface components {
       cursor: string;
       hasMore: boolean;
       resync: boolean;
+    };
+    PublicArticle: {
+      id: string;
+      title: string;
+      body: string;
     };
     WaitingMessage: {
       id: string;
@@ -8126,7 +8300,7 @@ export interface components {
         country: string | null;
         timeZone: string | null;
         /** @enum {string|null} */
-        locale: "en" | "fr" | "es" | null;
+        locale: "en" | "fr" | "es" | "de" | "pt" | null;
         pictureUrl: string | null;
         isTest: boolean;
       };
@@ -8197,6 +8371,7 @@ export interface components {
      *       "outboundId": null,
      *       "sender": null,
      *       "button": null,
+     *       "rating": null,
      *       "createdAt": "2026-11-08T09:31:00.000Z"
      *     }
      */
@@ -8231,6 +8406,8 @@ export interface components {
           }
         | null;
       button: components["schemas"]["ChosenButton"];
+      /** @enum {string|null} */
+      rating: "good" | "bad" | null;
       createdAt: string;
     } & (
       | {
@@ -8552,6 +8729,10 @@ export interface components {
             conversations: number;
           }
       )[];
+      ratings: {
+        good: number;
+        bad: number;
+      };
       hours: number[][];
       labels: {
         labelId: string;
@@ -9144,6 +9325,14 @@ export interface components {
           body: string;
           buttons?: components["schemas"]["OutboundButton"][];
         };
+        de?: {
+          body: string;
+          buttons?: components["schemas"]["OutboundButton"][];
+        };
+        pt?: {
+          body: string;
+          buttons?: components["schemas"]["OutboundButton"][];
+        };
       };
     };
     /**
@@ -9483,6 +9672,83 @@ export interface components {
           /** @description 1 to 100 conversation IDs. A repeated ID counts once. */
           conversationIds: string[];
         };
+    ListedArticle: {
+      id: string;
+      title: string;
+      /** @description Null for a draft */
+      publishedAt: string | null;
+      updatedAt: string;
+    };
+    /**
+     * @example {
+     *       "id": "6a1f0c3e-2b7d-4c58-9e40-7d3b5a9f1c26",
+     *       "title": "How to get a refund",
+     *       "body": "You can get a full refund within 30 days. Open **Billing** and choose **Refund**.",
+     *       "publishedAt": "2026-12-01T10:00:00.000Z",
+     *       "updatedAt": "2026-12-01T10:00:00.000Z"
+     *     }
+     */
+    Article: components["schemas"]["ListedArticle"] & {
+      /** @description The text, in the same Markdown as a message */
+      body: string;
+    };
+    Automations: {
+      /** @description Online members take turns getting new conversations. Existing assignments stay in place. If nobody is online, Dinghy skips assignment */
+      assignInTurn: boolean;
+      /**
+       * @description Alert the team when a visitor waits this many minutes for a reply. Null turns it off
+       * @enum {number|null}
+       */
+      waitAlertMinutes: 5 | null;
+      /** @description The labels a new chat gets, by the page it starts on */
+      pageLabels: {
+        /** @description A path or a full URL, where `*` matches any text, such as `/pricing*`. A path matches on any allowed site */
+        page: string;
+        /** Format: uuid */
+        labelId: string;
+      }[];
+    };
+    EmailInbox: {
+      /** @description False on a server without `INBOUND_EMAIL_DOMAIN`, which receives no email */
+      isAvailable: boolean;
+      /** @description Forward support email to this address. Null when support email is off */
+      address: string | null;
+    };
+    AuditEntry: {
+      id: string;
+      /** @enum {string} */
+      event:
+        | "member.joined"
+        | "member.role_changed"
+        | "member.removed"
+        | "two_factor.reset_by_member"
+        | "invite.created"
+        | "invite.revoked"
+        | "workspace.renamed"
+        | "workspace.exported"
+        | "origins.changed"
+        | "signing_secret.rotated"
+        | "email_inbox.created"
+        | "email_inbox.deleted"
+        | "api_key.created"
+        | "api_key.updated"
+        | "api_key.revoked"
+        | "webhook.created"
+        | "webhook.changed"
+        | "webhook.secret_rotated"
+        | "webhook.deleted";
+      createdAt: string;
+      /** @description Who made the change. Null once their account or key is gone */
+      actor: {
+        /** @enum {string} */
+        kind: "operator" | "key";
+        name: string;
+      } | null;
+      /** @description The member's name, invitee's email address, API key name, webhook host or new workspace name */
+      target: string | null;
+      /** @description The role given, a key's access level or the allowed sites after the change */
+      detail: string | null;
+    };
     Member: {
       id: string;
       name: string;
@@ -9542,6 +9808,7 @@ export interface components {
         /** @description Dates closed all day in the workspace time zone, overriding the weekly hours. */
         holidays?: string[];
       } | null;
+      hasArticles: boolean;
     };
     WidgetSettings: {
       title: string | null;
@@ -9561,6 +9828,7 @@ export interface components {
       emailAsk: "off" | "after_first" | "before_first";
       sound: boolean;
       transcript: boolean;
+      rating: boolean;
       visitorFiles: boolean;
       /** @enum {string} */
       headerFaces: "online" | "repliers" | "chosen" | "none";
@@ -9569,7 +9837,7 @@ export interface components {
       /** @enum {string} */
       headerStatus: "presence" | "reply_time";
       /** @enum {string} */
-      language: "visitor" | "en" | "fr" | "es";
+      language: "visitor" | "en" | "fr" | "es" | "de" | "pt";
       headerMembers: string[];
     };
     /**

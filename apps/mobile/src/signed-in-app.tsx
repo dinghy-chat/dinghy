@@ -40,6 +40,7 @@ import { useForeground, useReconnect } from "./use-app-activity";
 import { useChanges } from "./use-changes";
 import { useConversation } from "./use-conversation";
 import { useFailure } from "./use-failure";
+import { useIconCount } from "./use-icon-count";
 import { useInbox, useInboxRefresh, waitingInAll } from "./use-inbox";
 import { useLiveCount } from "./use-live-count";
 import { useNotificationRoutes } from "./use-notification-routes";
@@ -167,6 +168,7 @@ export function SignedInApp({
     findConversation,
     waiting,
     waitingBy,
+    countsVersion,
     hasInbox,
     inboxLoading,
     markRead,
@@ -259,9 +261,7 @@ export function SignedInApp({
   const { viewers, leave } = usePresence(api, openedId, isForeground && !isOffline);
 
   const waitingTotal = waitingInAll(me?.workspaces ?? [], session.workspace.id, waiting, waitingBy);
-  useEffect(() => {
-    if (hasInbox) setIconCount(waitingTotal);
-  }, [hasInbox, waitingTotal]);
+  useIconCount(hasInbox, waitingTotal, countsVersion);
   useEffect(() => {
     setShownConversation(isForeground ? openedId : null);
     return () => setShownConversation(null);

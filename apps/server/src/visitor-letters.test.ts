@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { replyLetter } from "./alerts.ts";
-import { newestThatFit, transcriptLetter } from "./transcripts.ts";
+import { lineHtml, transcriptLetter } from "./transcripts.ts";
+import { newestThatFit } from "./visitor-email.ts";
 import { visitorWords } from "./visitor-words.ts";
 
 const links = {
@@ -62,7 +63,7 @@ describe("the reply email", () => {
     expect(letter.html).toContain(`href="${links.stopUrl}"`);
     expect(letter.html).toContain(">Stop these emails</a>");
     expect(letter.html).toContain(
-      "You got this because this address was entered in a chat with Acme.",
+      "You got this email because someone used this address in a conversation with Acme.",
     );
     const shown = visibleText(letter.html);
     expect(shown).not.toContain(links.chatUrl);
@@ -125,6 +126,7 @@ describe("the transcript", () => {
     body: "Hello",
     filename: null,
     kind: "text" as const,
+    hasUpload: false,
     authorVisitorId: null,
     authorOperatorId: null,
     authorApiKeyId: null,
@@ -143,7 +145,7 @@ describe("the transcript", () => {
       [
         { ...line, authorVisitorId: "v", body: "Hi" },
         { ...line, authorOperatorId: "op", body: "Use **Export**." },
-        { ...line, authorApiKeyId: "key", kind: "image", body: null },
+        { ...line, authorApiKeyId: "key", kind: "image", body: null, hasUpload: true },
       ],
       authors,
       links,
@@ -165,7 +167,16 @@ describe("the transcript", () => {
   test("shows a file by its name, linked to the chat", () => {
     const letter = transcriptLetter(
       acme,
-      [{ ...line, authorVisitorId: "v", kind: "file", body: null, filename: "notes.txt" }],
+      [
+        {
+          ...line,
+          authorVisitorId: "v",
+          kind: "file",
+          body: null,
+          filename: "notes.txt",
+          hasUpload: true,
+        },
+      ],
       new Map(),
       links,
       english,
@@ -210,9 +221,10 @@ describe("the transcript", () => {
       ...line,
       body: `${"ж".repeat(1_000)} <a&b> https://example.com/${"x".repeat(200)}`,
     };
+    const htmlOf = (one: typeof line) => lineHtml(one, view);
     const kept = newestThatFit(
       Array.from({ length: 100 }, () => heavy),
-      view,
+      htmlOf,
     );
     expect(kept.length).toBeLessThan(100);
     const letter = transcriptLetter(acme, kept, new Map(), links, english, {
@@ -221,13 +233,13 @@ describe("the transcript", () => {
     });
     expect(Buffer.byteLength(letter.html)).toBeLessThan(102_000);
     // The newest message goes even when it alone is over the limit, and the oldest comes first.
-    expect(newestThatFit([{ ...line, body: "x".repeat(100_000) }, line], view)).toHaveLength(1);
+    expect(newestThatFit([{ ...line, body: "x".repeat(100_000) }, line], htmlOf)).toHaveLength(1);
     const order = newestThatFit(
       [
         { ...line, body: "new" },
         { ...line, body: "old" },
       ],
-      view,
+      htmlOf,
     );
     expect(order.map((one) => one.body)).toEqual(["old", "new"]);
   });
@@ -294,6 +306,7 @@ describe("in the visitor's language", () => {
           body: "Bonjour",
           filename: null,
           kind: "text",
+          hasUpload: false,
           authorVisitorId: "v",
           authorOperatorId: null,
           authorApiKeyId: null,
@@ -304,6 +317,7 @@ describe("in the visitor's language", () => {
           body: null,
           filename: "notes.txt",
           kind: "file",
+          hasUpload: true,
           authorVisitorId: null,
           authorOperatorId: null,
           authorApiKeyId: null,

@@ -11,7 +11,8 @@ import {
   type OpenCounts,
   type WorkspaceApi,
 } from "./api.ts";
-import { type Filter, WHO_ASSIGNEE, type Who } from "./inbox-filters.tsx";
+import type { Filter, Who } from "./inbox-address.ts";
+import { WHO_ASSIGNEE } from "./inbox-filters.tsx";
 import {
   type InboxSnapshot,
   type ListPosition,
@@ -105,18 +106,18 @@ function useConversationList({
   onSignedOut(): void;
   onWelcome(conversationId: string): void;
 }) {
-  const { status, label, queue } = filter;
+  const { status, label, queue, sort } = filter;
   const assignee = WHO_ASSIGNEE[who];
   const startedByTeam = filter.started === "team";
   const list = useMemo(
     () => ({
       read: (position: ListPosition) =>
-        api.list(status, assignee, label, startedByTeam, position, queue),
+        api.list(status, assignee, label, startedByTeam, position, queue, INBOX_PAGE_SIZE, sort),
       page: null as InboxSnapshot<Conversation> | null,
       refresh: true,
       more: false,
     }),
-    [api, status, assignee, label, startedByTeam, queue],
+    [api, status, assignee, label, startedByTeam, queue, sort],
   );
   const shown = useRef(list);
   useLayoutEffect(() => {

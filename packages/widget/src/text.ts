@@ -49,10 +49,12 @@ const en = {
   emailTitle: "Get replies by email",
   emailAfterFirst: "We'll email you when we reply, if you have left the page.",
   emailBeforeFirst: "Leave your email so we can reply",
+  emailContact: "Leave your email so we can reach you.",
   emailLabel: "Your email",
   emailPlaceholder: "name@example.com",
   emailSave: "Save",
   emailSavedTo: "We'll email replies to {email}",
+  emailSaved: "Email saved: {email}",
   emailInvalid: "Enter a valid email.",
   emailFailed: "Not saved. Try again.",
   brand: "Live chat by Dinghy",
@@ -66,6 +68,15 @@ const en = {
   botTyping: "{name} is typing...",
   outboundCard: "A message from the team",
   outboundClose: "Close this message",
+  help: "Help articles",
+  helpSearch: "Search articles",
+  helpNone: "No articles found.",
+  helpFailed: "We couldn't load the help articles. Try again.",
+  back: "Back",
+  rateAsk: "How was this conversation?",
+  rateGood: "Good",
+  rateBad: "Bad",
+  rated: "Thanks for your rating.",
 };
 
 export type Texts = typeof en;

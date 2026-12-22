@@ -1,6 +1,7 @@
 {
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
+    "maxSize": 4194304,
     "includes": [
       "**",
       "!docs",

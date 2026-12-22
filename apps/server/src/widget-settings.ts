@@ -14,6 +14,7 @@ import { medianFirstReplySeconds } from "./analytics.ts";
 import { SESSION, SESSION_OR_SETUP_KEY } from "./api-security.ts";
 import type { App } from "./app.ts";
 import { appearances, forgetAppearances } from "./appearance-cache.ts";
+import { hasPublishedArticles } from "./articles.ts";
 import { readBusinessHours, WidgetHoursSchema } from "./business-hours.ts";
 import { createCache } from "./cache.ts";
 import {
@@ -93,6 +94,8 @@ export const WidgetSettingsSchema = z
     emailAsk: z.enum(widgetEmailAsk.enumValues),
     sound: z.boolean(),
     transcript: z.boolean(),
+    // The widget asks how the chat went when it closes.
+    rating: z.boolean(),
     // Visitors may send files as well as images. Operators always may.
     visitorFiles: z.boolean(),
     headerFaces: z.enum(widgetHeaderFaces.enumValues),
@@ -128,6 +131,8 @@ const SavedAppearanceSchema = WidgetSettingsSchema.extend({
   faces: z.array(TeamFaceSchema),
   // When the team answers. Null while business hours are off.
   hours: WidgetHoursSchema.nullable(),
+  // The chat offers the help articles, once there is a published one.
+  hasArticles: z.boolean(),
 }).openapi("WidgetAppearance") satisfies z.ZodType<SavedAppearance>;
 
 /** What any site reads: the operators' IDs stay in the operator app. */
@@ -301,6 +306,7 @@ async function readAppearance(
           ...(hours.holidays && { holidays: hours.holidays }),
         }
       : null,
+    hasArticles: await hasPublishedArticles(tx, workspaceId),
   };
 }
 
@@ -313,25 +319,37 @@ const REPLY_TIME_CACHE_MAX = 10_000;
 const replyTimes = createCache<number | null>(REPLY_TIME_CACHE_MS, REPLY_TIME_CACHE_MAX);
 
 /**
- * The 30-day median first reply time, in seconds, for a header that shows it, up to 5 minutes old.
- * Null when the header shows "Online" instead, or with no reply in those days.
+ * What an open panel says about replies. `emailsReplies` is false when the workspace never emails
+ * unread replies. `replySeconds` is the 30-day median first reply time for a header that shows it,
+ * up to 5 minutes old: null when nobody is online, when the header shows "Online" instead, or with
+ * no reply in those days.
  */
-export async function headerReplySeconds(
+export async function replyFacts(
   db: Database,
   workspaceId: string,
-): Promise<number | null> {
+  isOnline: boolean,
+): Promise<{ emailsReplies: boolean; replySeconds: number | null }> {
   const [row] = await withWorkspace(db, workspaceId, (tx) =>
     tx
-      .select({ headerStatus: widgetSettings.headerStatus })
+      .select({
+        headerStatus: widgetSettings.headerStatus,
+        emailDelay: workspace.replyEmailDelayMinutes,
+      })
       .from(widgetSettings)
+      .innerJoin(workspace, eq(workspace.id, widgetSettings.workspaceId))
       .where(eq(widgetSettings.workspaceId, workspaceId)),
   );
-  if (row?.headerStatus !== "reply_time") return null;
-  return replyTimes(workspaceId, () =>
-    withWorkspace(db, workspaceId, (tx) =>
-      medianFirstReplySeconds(tx, workspaceId, REPLY_TIME_DAYS),
-    ),
-  );
+  const showsTime = isOnline && row?.headerStatus === "reply_time";
+  return {
+    emailsReplies: row !== undefined && row.emailDelay !== 0,
+    replySeconds: showsTime
+      ? await replyTimes(workspaceId, () =>
+          withWorkspace(db, workspaceId, (tx) =>
+            medianFirstReplySeconds(tx, workspaceId, REPLY_TIME_DAYS),
+          ),
+        )
+      : null,
+  };
 }
 
 /**

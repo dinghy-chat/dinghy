@@ -101,7 +101,9 @@ function App() {
         startAnalytics(loaded.analytics);
         setMeta(loaded);
       })
-      .catch(() => setMeta({ billing: false, signup: null, analytics: null, email: true }));
+      .catch(() =>
+        setMeta({ version: "", billing: false, signup: null, analytics: null, email: true }),
+      );
   }, []);
   // PostHog counts page views itself. The app tells it who is signed in.
   const operatorId = me === "loading" ? undefined : (me?.id ?? null);

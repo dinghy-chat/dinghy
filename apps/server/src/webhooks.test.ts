@@ -13,8 +13,9 @@ import { SITE, visitorStarts } from "../test/visitors.ts";
 import { pruneOnce } from "./alerts.ts";
 import { type App, createApp } from "./app.ts";
 import { type Auth, createAuth } from "./auth.ts";
-import { event, webhook, webhookDelivery } from "./db/schema.ts";
-import type { Database } from "./db/tenant.ts";
+import { event, message, webhook, webhookDelivery } from "./db/schema.ts";
+import { type Database, withWorkspace } from "./db/tenant.ts";
+import { rateConversation } from "./message-changes.ts";
 import {
   claimWebhookDeliveries,
   deliverWebhook,
@@ -411,6 +412,24 @@ describe("delivery", () => {
       "conversation.closed",
     ]);
     expect(await deliveriesOf(off.id)).toEqual([]);
+  });
+
+  test("a rating sends none, as the close it is on has no message event", async () => {
+    const hook = await addWebhook(["message.updated"]);
+    const { conversationId, visitorId } = await visitorStarts(app, space.publicKey, "Bye");
+    await asOperator(app, boss.cookie, "PATCH", inSpace(`/conversations/${conversationId}`), {
+      status: "closed",
+    });
+    const [line] = await owner
+      .select({ id: message.id })
+      .from(message)
+      .where(and(eq(message.conversationId, conversationId), eq(message.kind, "closed")));
+    const rated = await withWorkspace(db, space.id, (tx) =>
+      rateConversation(tx, space.id, visitorId, line?.id ?? "", "good"),
+    );
+    expect(rated).toBe(true);
+    await runWorker();
+    expect(await deliveriesOf(hook.id)).toEqual([]);
   });
 
   test("a workspace with no webhook gives the worker nothing to do", async () => {

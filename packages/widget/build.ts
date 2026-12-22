@@ -5,8 +5,10 @@ import { type BuildOptions, build } from "esbuild";
 import { contentHash } from "./content-hash.ts";
 import type { Locale } from "./src/shared.ts";
 import type { Texts } from "./src/text.ts";
+import { de } from "./src/texts/de.ts";
 import { es } from "./src/texts/es.ts";
 import { fr } from "./src/texts/fr.ts";
+import { pt } from "./src/texts/pt.ts";
 
 const source = (file: string) => fileURLToPath(new URL(`./src/${file}`, import.meta.url));
 
@@ -28,7 +30,7 @@ const NOTICE =
   "/*! Dinghy widget, MIT. Includes Preact, MIT, (c) Jason Miller: https://github.com/preactjs/preact/blob/main/LICENSE */";
 
 /** Each language but English, which the chat bundle holds, as the file the chat loads. */
-const TEXTS: Record<Exclude<Locale, "en">, Texts> = { fr, es };
+const TEXTS: Record<Exclude<Locale, "en">, Texts> = { fr, es, de, pt };
 
 /**
  * Bundles the loader and the chat, and writes each language's texts as JSON. With no directory, it

@@ -13,7 +13,10 @@ import { registerAnalyticsRoute } from "./analytics.ts";
 import { type Actor, registerApiKeyRoutes } from "./api-keys.ts";
 import { registerSecuritySchemes } from "./api-security.ts";
 import { registerAppLinks } from "./app-links.ts";
+import { registerArticleRoutes } from "./articles.ts";
+import { registerAuditRoute } from "./audit-history.ts";
 import type { Auth } from "./auth.ts";
+import { createWhoCanTake, registerAutomationRoutes } from "./automations.ts";
 import { registerBulkRoute } from "./bulk.ts";
 import { registerBusinessHoursRoutes } from "./business-hours.ts";
 import { registerCampaignRoutes } from "./campaign-routes.ts";
@@ -30,6 +33,7 @@ import {
   type WorkspaceAccess,
 } from "./db/tenant.ts";
 import { POOL_TIMEOUT } from "./db/workspace-turns.ts";
+import { registerEmailInboxRoutes } from "./email-inbox.ts";
 import { safeErrorFields, UNAUTHORIZED } from "./errors.ts";
 import { type CountryOf, NO_COUNTRIES } from "./geo.ts";
 import { registerGetStartedRoutes } from "./get-started.ts";
@@ -81,6 +85,7 @@ import {
   type TwoFactorState,
 } from "./two-factor.ts";
 import { registerRemovalRoutes } from "./two-factor-removal.ts";
+import { type LatestRelease, registerUpdateCheck } from "./update-check.ts";
 import { registerUploadFiles, type Uploads } from "./uploads.ts";
 import {
   createWebhooks,
@@ -154,6 +159,8 @@ export interface AppOptions {
   linkPreviewNetwork?: PreviewNetwork;
   /** Where an import's Check connects. Tests replace it, because the tools are on the internet. */
   importTransport?: Transport;
+  /** Reads the newest release. Tests replace it, because GitHub is on the internet. */
+  latestRelease?: LatestRelease;
 }
 
 export interface AppEnv {
@@ -263,6 +270,7 @@ export function createApp({
   fetchClientDocument: fetchDocument = fetchClientDocument,
   linkPreviewNetwork,
   importTransport,
+  latestRelease,
 }: AppOptions): App {
   const app: App = new OpenAPIHono({
     defaultHook: (result, c) => {
@@ -388,6 +396,8 @@ export function createApp({
   const outbound = createOutbound({ db, live, rateLimit });
   const campaigns = createCampaigns({ db, live, rateLimit });
   const tracking = createTracking({ db, live });
+  const presence = createPresence(valkey, logger, presenceTtlMs);
+  const whoCanTake = createWhoCanTake(db, presence);
   // Before the widget routes, because any site may read it.
   registerWidgetAppearance(app, db, urls, rateLimit);
   registerWidgetRoutes(app, {
@@ -408,15 +418,24 @@ export function createApp({
     ownOrigin,
     sites: setup,
     notice: cloud?.notice,
+    whoCanTake,
   });
-  const presence = createPresence(valkey, logger, presenceTtlMs);
   registerWidgetPresence(app, db, presence, alerts?.emailAvailable ?? false);
   if (ownOrigin !== undefined) {
     registerChatPage(app, { db, rateLimit, uploadsOrigin: uploads?.origin });
   }
   if (inboundEmail !== undefined) {
-    const { domain } = inboundEmail;
-    const intake = createEmailIntake({ db, domain, uploads, limits, live, rateLimit });
+    const { domain, ownAddress } = inboundEmail;
+    const intake = createEmailIntake({
+      db,
+      domain,
+      ownAddress,
+      uploads,
+      limits,
+      live,
+      rateLimit,
+      whoCanTake,
+    });
     if (inboundEmail.secret !== undefined) registerInboundEmail(app, intake, inboundEmail.secret);
     if (inboundEmail.shipmail !== undefined) {
       registerShipmailInbound(app, intake, inboundEmail.shipmail);
@@ -590,6 +609,12 @@ export function createApp({
     registerLabelRoutes(app, db, live);
     registerBulkRoute(app, db, live);
     if (uploads !== undefined) registerExportRoute(app, db, uploads.store, rateLimit);
+    registerArticleRoutes(app, db, live);
+    registerAutomationRoutes(app, db);
+    registerEmailInboxRoutes(app, db, inboundEmail?.domain);
+    registerAuditRoute(app, db);
+    // Dinghy Cloud updates itself.
+    if (cloudSettings === undefined) registerUpdateCheck(app, version, latestRelease);
     registerTeamRoutes(app, {
       auth,
       db,

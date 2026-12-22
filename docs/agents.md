@@ -82,8 +82,9 @@ Then:
 1. `get_conversation` reads the messages, internal notes among them with `kind: "note"`, who handles it, the visitor and the pages they saw. `format: "markdown"` gives a short transcript instead, which uses fewer tokens, with the assignee's name. `replySeconds` is the team's median first reply time over 30 days.
 2. `get_contact` reads who the visitor is: name, email, signed attributes, country, local time, pages, the team's note and other conversations, and in `sameEmail` those of other visitors with the same email.
 3. `list_saved_replies` lists the replies your team saved for common questions, such as a refund policy, with their `shortcut` and `body`. Use them to answer with the team's facts and in its words.
-4. `set_typing` shows "<name> is typing..." in the chat for 6 seconds. Call it again while you write.
-5. `reply` with a `clientId` that you make. A retry with the same `clientId` cannot send twice.
+4. Use a few words from the visitor's question with `search_help_articles` to find published [help articles](operator-guide.md#help-articles). Read the best match with `get_help_article`.
+5. `set_typing` shows "<name> is typing..." in the chat for 6 seconds. Call it again while you write.
+6. `reply` with a `clientId` that you make. A retry with the same `clientId` cannot send twice.
 
 `reply` answers `status: "sent"` when the visitor got the message, and `status: "drafted"` when it waits for a person. Errors to expect:
 

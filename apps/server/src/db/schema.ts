@@ -24,6 +24,8 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import {
+  ARTICLE_BODY_MAX,
+  ARTICLE_TITLE_MAX,
   type BusinessHours,
   CAMPAIGN_GAP_HOURS_DEFAULT,
   CAMPAIGN_GAP_HOURS_MAX,
@@ -37,6 +39,8 @@ import {
   type ReplyEmailDelayMinutes,
   SAVED_REPLY_BODY_MAX,
   SAVED_REPLY_SHORTCUT,
+  WAIT_ALERT_MINUTES,
+  type WaitAlertMinutes,
   WIDGET_DEFAULTS,
 } from "../../../../packages/widget/src/shared.ts";
 import type { CampaignDefinition } from "../campaign-schemas.ts";
@@ -88,13 +92,16 @@ export const WRITTEN_KINDS = [...CHAT_KINDS, "note"] as const;
 // `transcript` is the email of a conversation to its visitor: after a close, what came since the last
 // sent transcript, and on request, the whole conversation.
 // `mention_push` and `mention_email` tell a member that a note mentions them. They are channels of
-// their own, so a note's alerts never take the unique key of a visitor message's.
+// their own, so a note's alerts never take the unique key of a visitor message's. `wait_push` and
+// `wait_email` say that nobody answered a visitor for long, for the same reason.
 export const alertChannel = pgEnum("alert_channel", [
   "push",
   "email",
   "transcript",
   "mention_push",
   "mention_email",
+  "wait_push",
+  "wait_email",
 ]);
 export const alertOutcome = pgEnum("alert_outcome", ["sent", "skipped", "failed"]);
 /** Which conversations' messages alert a member. A mention in a note always alerts them. */
@@ -175,6 +182,9 @@ export const workspace = pgTable(
     // The fewest hours between two campaign messages to one visitor, checked when one becomes sent.
     // 0 turns the rule off.
     campaignGapHours: smallint("campaign_gap_hours").notNull().default(CAMPAIGN_GAP_HOURS_DEFAULT),
+    // The secret part of the address that turns an email into a new chat. Null while that is off.
+    // It is kept as it is, and not as a hash, because owners read the address again to forward to it.
+    emailInboxToken: text("email_inbox_token"),
     createdAt: createdAt(),
   },
   (table) => [
@@ -313,6 +323,8 @@ export const workspaceMember = pgTable(
     onboardingStoppedAt: timestamp("onboarding_stopped_at", { withTimezone: true }),
     // The member hid the Get started steps.
     getStartedDismissedAt: timestamp("get_started_dismissed_at", { withTimezone: true }),
+    // When a new chat last went to them in turn. The next one goes to the oldest turn.
+    lastTurnAt: timestamp("last_turn_at", { withTimezone: true }),
     createdAt: createdAt(),
   },
   (table) => [
@@ -328,7 +340,9 @@ export const visitor = pgTable(
     id: id(),
     // The host product's user ID, for a signed-in visitor.
     userId: text("user_id"),
-    // The SHA-256 of a signed-out visitor's browser token. The token itself is never stored.
+    // The SHA-256 of a signed-out visitor's browser token. The token itself is never stored. A
+    // person who only wrote by email has `email:` and the hash of their address, which no token
+    // hashes to, so nobody can open their chats by typing their address in the widget.
     tokenHash: text("token_hash"),
     email: text("email"),
     // The name the host backend signed, on one line.
@@ -342,6 +356,9 @@ export const visitor = pgTable(
     fieldTimes: jsonb("field_times").$type<FieldTimes>().notNull().default({}),
     // The position this visitor has read up to, so the unread count survives a page load.
     lastReadSeq: bigint("last_read_seq", { mode: "bigint" }).notNull().default(sql`0`),
+    // The position up to which the team's replies went out by email, for a person who has only
+    // email. They never open the chat, so nothing marks a reply read. 0 for everyone else.
+    emailedSeq: bigint("emailed_seq", { mode: "bigint" }).notNull().default(sql`0`),
     blockedAt: timestamp("blocked_at", { withTimezone: true }),
     // A keyed hash of a signed-out visitor's latest address, so a block can reach a cleared browser.
     lastIpHash: text("last_ip_hash"),
@@ -576,6 +593,10 @@ export const message = pgTable(
     index("message_api_key_conversation_idx")
       .on(table.workspaceId, table.conversationId, table.seq)
       .where(sql`${table.authorApiKeyId} is not null`),
+    // Analytics count each conversation's newest rating, which the line of its close holds.
+    index("message_rating_idx")
+      .on(table.workspaceId, table.conversationId, table.seq)
+      .where(sql`${table.metadata} ? 'rating'`),
     // The widget's header shows the members who replied last: one short read per member.
     index("message_operator_seq_idx")
       .on(table.workspaceId, table.authorOperatorId, table.seq)
@@ -1790,6 +1811,8 @@ export const widgetSettings = pgTable(
     sound: boolean("sound").notNull().default(WIDGET_DEFAULTS.sound),
     // The visitor gets the conversation by email when it closes.
     transcript: boolean("transcript").notNull().default(WIDGET_DEFAULTS.transcript),
+    // The widget asks how the chat went when it closes.
+    rating: boolean("rating").notNull().default(WIDGET_DEFAULTS.rating),
     // Visitors may send files as well as images. Operators always may.
     visitorFiles: boolean("visitor_files").notNull().default(WIDGET_DEFAULTS.visitorFiles),
     // When an owner or admin first saved these settings, for the Get started steps.
@@ -1983,6 +2006,97 @@ export const conversationLabel = pgTable(
       table.labelId,
       table.conversationId,
     ),
+  ],
+);
+
+const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
+
+/** A help article, which visitors search and read in the widget once it is published. */
+export const article = pgTable(
+  "article",
+  {
+    workspaceId: ownedByWorkspace(),
+    id: id(),
+    title: text("title").notNull(),
+    // Markdown, as in a message.
+    body: text("body").notNull(),
+    // Null while it is a draft, which only the team sees.
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    // `simple` because articles can be in any language. A workspace has few enough articles that
+    // its search reads them all, so this has no index of its own.
+    search: tsvector("search")
+      .notNull()
+      .generatedAlwaysAs(
+        sql`setweight(to_tsvector('simple'::regconfig, title), 'A') || setweight(to_tsvector('simple'::regconfig, body), 'B')`,
+      ),
+    createdAt: createdAt(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.id] }),
+    check(
+      "article_title_length",
+      sql`char_length(${table.title}) between 1 and ${sql.raw(String(ARTICLE_TITLE_MAX))}`,
+    ),
+    check(
+      "article_body_length",
+      sql`char_length(${table.body}) between 1 and ${sql.raw(String(ARTICLE_BODY_MAX))}`,
+    ),
+  ],
+);
+
+/** A page whose new chats get a label. The pattern is a campaign's, such as `/pricing*`. */
+export interface PageLabel {
+  page: string;
+  labelId: string;
+}
+
+/**
+ * What a workspace does with a new chat by itself. Apart from `workspace` for the same reason as
+ * `widget_settings`. A workspace without a row does none of it.
+ */
+export const automation = pgTable(
+  "automation",
+  {
+    workspaceId: ownedByWorkspace().primaryKey(),
+    // A new chat goes to the member online whose turn is the oldest.
+    assignInTurn: boolean("assign_in_turn").notNull().default(false),
+    // A label deleted since is skipped, so its delete does not have to look here.
+    pageLabels: jsonb("page_labels").$type<PageLabel[]>().notNull().default([]),
+    // The team gets an alert when a visitor waits this long. Null while that is off.
+    waitAlertMinutes: smallint("wait_alert_minutes").$type<WaitAlertMinutes>(),
+    // When it was last turned on, so the chats that waited before then send no alert.
+    waitAlertSince: timestamp("wait_alert_since", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    check(
+      "automation_wait_alert_minutes",
+      sql`${table.waitAlertMinutes} in (${sql.raw(WAIT_ALERT_MINUTES.join(", "))})`,
+    ),
+  ],
+);
+
+/**
+ * A change to who can do what in a workspace, for its owners to read. It holds IDs and public
+ * values only, never an email, a token or a secret. The app may add rows and never change one.
+ */
+export const auditEntry = pgTable(
+  "audit_entry",
+  {
+    workspaceId: ownedByWorkspace(),
+    id: id(),
+    event: text("event").notNull(),
+    // Who made the change: a person or a key. Neither is a foreign key, so the history outlives both.
+    operatorId: uuid("operator_id"),
+    apiKeyId: uuid("api_key_id"),
+    fields: jsonb("fields").$type<Record<string, unknown>>().notNull().default({}),
+    // Milliseconds, the precision of a JSON date, so a paging cursor can name a row exactly.
+    createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.workspaceId, table.id] }),
+    // The history, newest first, paged by (created_at, id).
+    index("audit_entry_list_idx").on(table.workspaceId, table.createdAt, table.id),
   ],
 );
 

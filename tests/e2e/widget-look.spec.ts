@@ -1,6 +1,7 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
 import { signedIn, signInOn } from "./links.ts";
+import { picture } from "./screenshots.ts";
 import { openSettings, settingsList } from "./settings.ts";
 
 const tag = (attributes = "") =>
@@ -233,6 +234,26 @@ test("before the first message, the email takes the message box's place until it
   await visitor.context().close();
 });
 
+test("when the team never emails replies, the chat asks for the email and promises none", async ({
+  browser,
+}) => {
+  await server.setWidgetSettings({ emailAsk: "before_first" });
+  await server.setReplyEmailDelay(0);
+  const visitor = await visit(browser);
+  await launcher(visitor).click();
+  await expect(visitor.getByRole("status").first()).toHaveText("Away, we reply here");
+  await expect(visitor.getByText("Leave your email so we can reach you.")).toBeVisible();
+  await expect(visitor.getByText(/replies by email|so we can reply/)).toHaveCount(0);
+  await picture(visitor, "email-never");
+  await visitor.getByRole("textbox", { name: "Your email" }).fill("visitor@example.com");
+  await visitor.getByRole("button", { name: "Save" }).click();
+  await expect(visitor.getByRole("log").getByRole("status")).toHaveText(
+    "Email saved: visitor@example.com",
+  );
+  await server.setReplyEmailDelay(5);
+  await visitor.context().close();
+});
+
 test("outside business hours, the header says when the team is back and asks for the email first", async ({
   browser,
 }) => {
@@ -457,6 +478,27 @@ test("a French browser gets the chat in French, and the server learns its langua
   // The loader names the launcher in English, and the chat names it in French once it runs.
   await visitor.getByRole("button", { name: "Fermer le chat" }).click();
   await expect(visitor.getByRole("button", { name: "Ouvrir le chat" })).toBeVisible();
+  await visitor.context().close();
+});
+
+test("on a small phone, the header shows the whole away text", async ({ browser }) => {
+  const visitor = await visit(browser, "/plain", {
+    locale: "pt-BR",
+    viewport: { width: 320, height: 640 },
+  });
+  await visitor.route("**/presence", (route) =>
+    route.fulfill({
+      json: { online: false, members: [], canEmail: true, emailReplies: true, replySeconds: null },
+    }),
+  );
+  await launcher(visitor).click();
+  const status = visitor.locator(".scene").getByRole("status");
+  await expect(status).toHaveText("Estamos ausentes. Respondemos por aqui e por e-mail");
+  await picture(visitor, "header-portuguese");
+  const isCut = await status.evaluate(
+    (line) => line.scrollWidth > line.clientWidth || line.scrollHeight > line.clientHeight,
+  );
+  expect(isCut).toBe(false);
   await visitor.context().close();
 });
 

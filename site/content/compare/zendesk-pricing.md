@@ -68,7 +68,7 @@ Zendesk earns its price when you have email, phone, chat and social in one queue
 
 ## Dinghy, if you only need website chat
 
-Dinghy is a small open-source live chat with a shared inbox. Dinghy Cloud is $9 a month for the workspace, for up to 5 people, with no per-agent price and no AI billing. You can also run it free on your own server. It has no tickets, no email inbox, no phone and no built-in bot, so it does not replace Zendesk for a team that uses those. You can connect your own AI agent, and its replies start as drafts for a person to check. See [Dinghy vs Zendesk](/compare/zendesk).
+Dinghy is a small open-source live chat with a shared inbox. Dinghy Cloud is $9 a month for the workspace, for up to 5 people, with no per-agent price and no AI billing. You can also run it free on your own server. It has no tickets, no full email inbox, no phone and no built-in bot, so it does not replace Zendesk for a team that uses those. You can connect your own AI agent, and its replies start as drafts for a person to check. See [Dinghy vs Zendesk](/compare/zendesk).
 
 ## FAQ
 

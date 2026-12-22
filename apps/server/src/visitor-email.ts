@@ -2,18 +2,34 @@
 // authors' names, the quote above a reply, and the layout with the sentences at the end.
 
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { and, count, desc, eq, gt, inArray, isNotNull } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
 import { escapeHtml } from "../../../packages/widget/src/markdown.ts";
 import { quoteStandIn } from "../../../packages/widget/src/quote.ts";
 import { firstName } from "../../../packages/widget/src/shared.ts";
 import type { ClaimedDelivery } from "./alert-queue.ts";
-import { alertDelivery, emailStop } from "./db/schema.ts";
+import { alertDelivery, emailStop, visitor } from "./db/schema.ts";
 import type { Transaction } from "./db/tenant.ts";
-import { emailAddressHash } from "./identity.ts";
+import { EMAIL_IDENTITY, emailAddressHash } from "./identity.ts";
 import { EMAIL_COLORS, letterHtml, oneLine } from "./letter.ts";
 import type { MessageAuthor, Quote } from "./messages.ts";
 import { DAY_MS } from "./time.ts";
 import type { VisitorWords } from "./visitor-words.ts";
+
+/** Whether the visitor only wrote by email. They have no widget, so email is their one way back. */
+export const isEmailOnly = () => sql<boolean>`starts_with(${visitor.tokenHash}, ${EMAIL_IDENTITY})`;
+
+/** Someone who has only email got every reply up to this position, or needs none of them. */
+export async function repliesEmailed(
+  tx: Transaction,
+  workspaceId: string,
+  visitorId: string,
+  upTo: bigint,
+): Promise<void> {
+  await tx
+    .update(visitor)
+    .set({ emailedSeq: sql`greatest(${visitor.emailedSeq}, ${upTo.toString()}::bigint)` })
+    .where(and(eq(visitor.workspaceId, workspaceId), eq(visitor.id, visitorId), isEmailOnly()));
+}
 
 // The emails a visitor gets in a day, reply emails and transcripts together, because anyone can
 // type someone else's address into the widget.
@@ -45,33 +61,36 @@ export const ADDRESS_EMAILS_PER_DAY = 10;
 export const WORKSPACE_EMAILS_PER_DAY = 5000;
 
 /**
- * When an email to a visitor's address may go: now (null), at a later time once the workspace has
- * room again, or never, when the address had its emails of the day.
+ * Whether the address or the workspace had its emails of the day, and when it has room again. Null
+ * when an email to the address may go now.
  */
 export async function emailRoom(
   tx: Transaction,
   workspaceId: string,
   recipientHash: string,
-): Promise<null | Date | "never"> {
+): Promise<{ isAddressFull: boolean; until: Date } | null> {
   const sent = and(
     eq(alertDelivery.workspaceId, workspaceId),
     isNotNull(alertDelivery.recipientHash),
     eq(alertDelivery.outcome, "sent"),
     gt(alertDelivery.finishedAt, new Date(Date.now() - DAY_MS)),
   );
-  const [toAddress] = await tx
-    .select({ total: count() })
-    .from(alertDelivery)
-    .where(and(sent, eq(alertDelivery.recipientHash, recipientHash)));
-  if ((toAddress?.total ?? 0) >= ADDRESS_EMAILS_PER_DAY) return "never";
-  const [oldest] = await tx
-    .select({ finishedAt: alertDelivery.finishedAt })
-    .from(alertDelivery)
-    .where(sent)
-    .orderBy(desc(alertDelivery.finishedAt))
-    .offset(WORKSPACE_EMAILS_PER_DAY - 1)
-    .limit(1);
-  return oldest?.finishedAt == null ? null : new Date(oldest.finishedAt.getTime() + DAY_MS);
+  /** With this many emails in the last day, there is room once the oldest of them is a day old. */
+  const roomAfter = async (which: SQL | undefined, perDay: number) => {
+    const [oldest] = await tx
+      .select({ finishedAt: alertDelivery.finishedAt })
+      .from(alertDelivery)
+      .where(which)
+      .orderBy(desc(alertDelivery.finishedAt))
+      .offset(perDay - 1)
+      .limit(1);
+    return oldest?.finishedAt == null ? null : new Date(oldest.finishedAt.getTime() + DAY_MS);
+  };
+  const toAddress = and(sent, eq(alertDelivery.recipientHash, recipientHash));
+  const address = await roomAfter(toAddress, ADDRESS_EMAILS_PER_DAY);
+  if (address !== null) return { isAddressFull: true, until: address };
+  const all = await roomAfter(sent, WORKSPACE_EMAILS_PER_DAY);
+  return all && { isAddressFull: false, until: all };
 }
 
 /** The address followed a stop link in this workspace's emails. */
@@ -212,4 +231,23 @@ export function quotedHtml(quote: Quote | null, html: string, words: VisitorWord
     `<div style="margin:0 0 8px;padding:8px 12px;background:${EMAIL_COLORS.quote};border-radius:8px;color:${EMAIL_COLORS.muted};font-size:13px">` +
     `<strong>${escapeHtml(who)}</strong><br>${escapeHtml(text).replace(/\n/g, "<br>")}</div>${html}`
   );
+}
+
+// Gmail clips an email at 102 KB and hides the footer with the stop link. This is for the messages'
+// HTML, which Gmail counts, and leaves room for the header, the intro and the footer.
+const MESSAGES_HTML_BYTES = 80_000;
+
+/**
+ * The newest messages whose HTML fits in an email, oldest first. The newest one is kept even when it
+ * alone is over the limit.
+ */
+export function newestThatFit<T>(newestFirst: T[], htmlOf: (line: T) => string): T[] {
+  const kept: T[] = [];
+  let bytes = 0;
+  for (const line of newestFirst) {
+    bytes += Buffer.byteLength(htmlOf(line));
+    if (kept.length > 0 && bytes > MESSAGES_HTML_BYTES) break;
+    kept.push(line);
+  }
+  return kept.reverse();
 }

@@ -8,6 +8,7 @@ import { cloudFromConfig, cloudLimits, cloudProblem } from "../../../ee/server/i
 import serverPackage from "../package.json" with { type: "json" };
 import { createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
+import { createWhoCanTake } from "./automations.ts";
 import {
   appReviewFromConfig,
   inboundEmailFromConfig,
@@ -24,6 +25,7 @@ import { NO_LIMITS } from "./limits.ts";
 import { createLive, createSignals, type Signals, WORKER_CHANNEL } from "./live.ts";
 import { createMailer } from "./mailer.ts";
 import { createNativePush } from "./native-push.ts";
+import { createPresence } from "./presence.ts";
 import { createPush } from "./push.ts";
 import { createRateLimit } from "./rate-limit.ts";
 import { mailboxSweep } from "./shipmail-inbound.ts";
@@ -258,14 +260,16 @@ function mailboxSweepFor(signals: Signals, valkey: Redis) {
   const pool = new pg.Pool({ connectionString: config.DATABASE_URL, max: 2 });
   pool.on("error", (err) => logger.error({ err }, "postgres pool error"));
   const db = drizzle(pool, { schema });
-  const { domain } = inboundEmail;
+  const { domain, ownAddress } = inboundEmail;
   const intake = createEmailIntake({
     db,
     domain,
+    ownAddress,
     uploads: uploadsFor(),
     limits: cloudLimits(cloud, valkey, logger) ?? NO_LIMITS,
     live: signals,
     rateLimit: createRateLimit(valkey, logger, config.RATE_LIMIT_SCALE),
+    whoCanTake: createWhoCanTake(db, createPresence(valkey, logger)),
   });
   return { pool, run: mailboxSweep({ db, intake, domain, settings: shipmail, logger }) };
 }

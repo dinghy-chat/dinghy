@@ -1,4 +1,5 @@
 import { and, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import { runAutomations } from "./automations.ts";
 import { type CampaignRow, campaignRows, hasExited, reachedContact } from "./campaign-checks.ts";
 import { enterCampaign, mayEnter } from "./campaign-entry.ts";
 import { goalCondition } from "./campaign-parts.ts";
@@ -165,13 +166,15 @@ type Reply = Parameters<typeof appendVisitorMessage>;
 /**
  * A visitor's message, from the widget, an upload or an email, with the checks of the campaigns
  * that read their chat, such as a goal of `repliedToCampaign`. Their lock comes first, as the
- * checks' writes take it before the workspace's.
+ * checks' writes take it before the workspace's. The first message of a chat runs the workspace's
+ * automations, which can give it to one of the `online` members.
  */
 export async function appendVisitorReply(
   tx: Transaction,
   workspaceId: string,
   author: Reply[2],
   input: Reply[3],
+  online: string[],
   answering?: Reply[4],
   limits?: Reply[5],
 ) {
@@ -186,6 +189,10 @@ export async function appendVisitorReply(
   );
   if (visitorChecks?.campaigns)
     await recheckCampaigns(tx, workspaceId, author.visitorId, CHAT_FIELDS);
+  if (appended.created && appended.conversationStarted) {
+    const { conversationId } = appended.message;
+    await runAutomations(tx, workspaceId, { conversationId, page: input.page ?? null }, online);
+  }
   return appended;
 }
 

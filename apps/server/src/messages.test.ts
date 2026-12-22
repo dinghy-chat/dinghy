@@ -782,9 +782,12 @@ test("an ordinary visitor reply ends with the insert and reads changes in one in
         a.id,
         { kind: "visitor", visitorId },
         { clientId: randomUUID(), body },
+        [],
       );
       // No drafts, outbound messages or campaign triggers need another round trip under the lock.
-      expect(queries.at(-1)?.query).toContain('insert into "message"');
+      // Only the message that starts a chat reads the workspace's automations.
+      const after = body === "First" ? 'from "automation"' : 'insert into "message"';
+      expect(queries.at(-1)?.query).toContain(after);
     });
   }
   const first = await withWorkspace(traced, a.id, (tx) =>

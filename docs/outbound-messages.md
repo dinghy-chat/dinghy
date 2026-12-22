@@ -247,7 +247,7 @@ A condition is a rule, `{ field, op, value }`, or a group, `{ all: [...] }`, `{ 
 |---|---|---|
 | `name`, `email`, `userId` | Text | The contact's name, email and your user ID |
 | `firstName` | Text | The first word of `name` |
-| `language` | Text | The widget's language, `en`, `fr` or `es` |
+| `language` | Text | The widget's language, `en`, `fr`, `es`, `de` or `pt` |
 | `country`, `timeZone` | Text | From the widget's beat, such as `FR` and `Europe/Paris` |
 | `signedIn` | Boolean | True when the contact has a `userId` |
 | `hasChatted` | Boolean | True when the contact has a conversation |

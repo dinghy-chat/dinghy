@@ -21,6 +21,7 @@ import {
   DEFAULT_COLORS,
   MESSAGE_MAX,
   type OutboundButton,
+  type Rating,
   type SavedAppearance,
   type TeamFace,
   type WidgetSettings,
@@ -45,9 +46,9 @@ export const CSS = `
 .head{display:flex;align-items:center;gap:8px;padding:12px 12px 12px 16px;background:var(--primary);color:var(--d-primary-text,#fff)}
 .scene{flex:1;min-width:0;display:flex;align-items:center;gap:10px}
 .scene>div{min-width:0}
-.scene b,.scene small{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.scene b{font-size:15px;font-weight:650;line-height:20px}
-.scene small{font-size:12.5px;line-height:17px;opacity:.8}
+.scene b,.scene small{display:block;overflow:hidden}
+.scene b{white-space:nowrap;text-overflow:ellipsis;font-size:15px;font-weight:650;line-height:20px}
+.scene small{max-height:34px;font-size:12.5px;line-height:17px;opacity:.8}
 .scene small::before{content:"";display:inline-block;width:7px;height:7px;margin-right:6px;border-radius:50%;background:currentColor;opacity:.55;vertical-align:1px}
 .on small::before{background:#2fd08a;opacity:1}
 .scene small+small::before{content:none}
@@ -149,6 +150,15 @@ dialog img{display:block;max-width:95vw;max-height:95svh}
 .choices{display:flex;flex-wrap:wrap;gap:6px}
 .choices button{padding:6px 12px;border:1px solid var(--choice);border-radius:16px;background:var(--paper);color:var(--choice);font:inherit;font-size:13.5px;cursor:pointer}
 .choices button:hover{background:var(--fog)}
+.rate{align-self:center;margin:0;padding:0;border:0}.rate .note{padding:0;margin:0 auto 6px}
+.helping>:not(.help){visibility:hidden}
+.help{position:absolute;inset:0;display:flex;flex-direction:column;outline:0}
+.help input{flex:none;margin-bottom:6px;background:var(--paper);border-color:var(--line)}
+.topic{flex:none;padding:11px 14px;border:0;border-radius:12px;background:var(--paper);box-shadow:0 1px 2px rgb(13 34 64/.08);color:inherit;font:inherit;text-align:left;overflow-wrap:anywhere;cursor:pointer}
+.topic:hover{background:var(--fog)}
+.help h2{margin:0 0 4px;font-size:18px;line-height:24px;overflow-wrap:anywhere}
+.help .msg{max-width:100%;padding:0;border-radius:0;background:none;box-shadow:none}
+.help .retry{align-self:center}.help .jump{position:absolute;bottom:16px;left:50%;translate:-50%}
 @media (prefers-reduced-motion:no-preference){.preview{animation:rise .2s ease-out}}
 @keyframes rise{from{transform:translateY(8px);opacity:0}}
 `;
@@ -205,6 +215,8 @@ export interface Line {
   author: Author | null;
   /** A status line: the conversation was closed, or reopened by the team or by a message. */
   note?: "closed" | "reopened";
+  /** How the visitor rated the chat, on its `closed` line. */
+  rating?: Rating | null;
   status: "sent" | "sending" | "failed";
   quote?: Quote | null;
   link?: LinkCard | null;
@@ -349,6 +361,7 @@ export function ChatHead({
   saved,
   say,
   back,
+  onHelp,
   onClose,
 }: {
   scene: SceneState;
@@ -361,6 +374,8 @@ export function ChatHead({
   say: Say;
   /** Outside business hours, when the team is back, under the away text. */
   back?: string | undefined;
+  /** Opens the help articles. Missing while there are none. */
+  onHelp?: (() => void) | undefined;
   /** Missing on the full-page chat, which has nothing to close. */
   onClose?: () => void;
 }) {
@@ -378,7 +393,7 @@ export function ChatHead({
         {logoUrl !== null && <img class="logo" src={logoUrl} alt="" />}
         <div>
           <b>{say("title")}</b>
-          {/* An owner's own away text can be long, so the whole of it is in the title. */}
+          {/* Two lines show. An owner's own away text can be longer, so the whole of it is in the title. */}
           <small role="status" title={status}>
             {status}
           </small>
@@ -395,6 +410,19 @@ export function ChatHead({
             </span>
           ))}
         </span>
+      )}
+      {onHelp && (
+        <button type="button" class="x" aria-label={t("help")} onClick={onHelp}>
+          <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3q-1 .5-1 1.7m0 3v.01"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+            />
+          </svg>
+        </button>
       )}
       {onClose !== undefined && <CloseButton label={t("close")} onClick={onClose} />}
     </div>
@@ -591,16 +619,50 @@ export function EmptyLog({
   mascot,
   greeting,
   base,
+  onHelp,
 }: {
   mascot: boolean;
   greeting: string;
   base: string;
+  /** Opens the help articles. Missing while there are none. */
+  onHelp?: (() => void) | undefined;
 }) {
   return (
     <div class="empty">
       {mascot && <Gull base={base} />}
       <p>{greeting}</p>
+      {onHelp && (
+        <div class="choices">
+          <button type="button" onClick={onHelp}>
+            {t("help")}
+          </button>
+        </div>
+      )}
     </div>
+  );
+}
+
+/** Under the line that says the chat closed: how it went, then the thanks for the answer. */
+export function RateChat({ rating, onRate }: { rating: Rating | null; onRate(to: Rating): void }) {
+  if (rating !== null) {
+    return (
+      <p class="note" role="status">
+        {t("rated")}
+      </p>
+    );
+  }
+  return (
+    <fieldset class="rate">
+      <legend class="note">{t("rateAsk")}</legend>
+      <div class="choices">
+        <button type="button" onClick={() => onRate("good")}>
+          {`👍 ${t("rateGood")}`}
+        </button>
+        <button type="button" onClick={() => onRate("bad")}>
+          {`👎 ${t("rateBad")}`}
+        </button>
+      </div>
+    </fieldset>
   );
 }
 
@@ -611,7 +673,8 @@ export function EmptyLog({
  */
 export function EmailCard({
   face,
-  lead,
+  emailReplies,
+  afterFirst,
   email,
   bad,
   onInput,
@@ -619,20 +682,25 @@ export function EmailCard({
 }: {
   /** The team member the card comes from, or null when no face is available. */
   face: TeamFace | null;
-  lead: TextId;
+  /** The team's unread replies go by email. If not, the card only asks how to reach the visitor. */
+  emailReplies: boolean;
+  /** The visitor has written, so the message box stays. */
+  afterFirst: boolean;
   email: string;
   /** Why the last save failed, or null. */
   bad: TextId | null;
   onInput(email: string): void;
   onSubmit(event: Event): void;
 }) {
+  const title = t(emailReplies ? "emailTitle" : "emailLabel");
+  const lead = afterFirst ? "emailAfterFirst" : "emailBeforeFirst";
   return (
-    <form class="card" aria-label={t("emailTitle")} onSubmit={onSubmit}>
+    <form class="card" aria-label={title} onSubmit={onSubmit}>
       <b class="who">
         {face && <Face {...face} />}
-        {t("emailTitle")}
+        {title}
       </b>
-      <p>{t(lead)}</p>
+      <p>{t(emailReplies ? lead : "emailContact")}</p>
       <div class="row">
         <input
           type="email"
@@ -657,8 +725,8 @@ export function EmailCard({
 }
 
 /** Where the email card stood once the email is saved: one quiet line with the address. */
-export function EmailSaved({ email }: { email: string }) {
-  const [before, after] = t("emailSavedTo").split("{email}");
+export function EmailSaved({ email, emailReplies }: { email: string; emailReplies: boolean }) {
+  const [before, after] = t(emailReplies ? "emailSavedTo" : "emailSaved").split("{email}");
   return (
     <p class="note" role="status">
       {before}

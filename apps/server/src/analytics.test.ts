@@ -123,6 +123,33 @@ const localDate = (at: Date, timeZone: string) =>
 
 const total = (grid: number[][]) => grid.flat().reduce((sum, value) => sum + value, 0);
 
+test("ratings count each chat once, by its newest answer", async () => {
+  const space = await createWorkspace(db, "Rated", []);
+  const rae = await person(space.id, "Rae");
+  const startedAt = new Date(Date.now() - DAY);
+  const rate = async (ratings: ("good" | "bad")[]) => {
+    const conversationId = await seed(space.id, { startedAt });
+    for (const rating of ratings) {
+      seq += 1n;
+      await owner.insert(message).values({
+        workspaceId: space.id,
+        conversationId,
+        seq,
+        kind: "closed",
+        clientId: randomUUID(),
+        authorOperatorId: rae.id,
+        metadata: { rating },
+      });
+    }
+  };
+  await rate(["good"]);
+  // Closed twice: the second answer is what counts.
+  await rate(["good", "bad"]);
+  await rate([]);
+  const { body } = await analytics(space.id, rae.cookie, "days=7&tz=UTC");
+  expect(body.ratings).toEqual({ good: 1, bad: 1 });
+});
+
 describe("an empty workspace", () => {
   test("has a day for each day of the period, and no numbers to show", async () => {
     const space = await createWorkspace(db, "Empty", []);

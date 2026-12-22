@@ -136,6 +136,8 @@ Each email to a visitor then has its own reply address, `reply+<workspace>.<toke
 
 Other mail providers post their own formats, so they need an adapter that turns their post into the forwarder's.
 
+The same receiver handles [support email](operator-guide.md#support-email). An owner or admin creates an address in **Settings > Workspace** and forwards the team's support email to it. Dinghy groups messages by sender. Forwarded email can still show the original mailbox in `To`. Include the Dinghy address in `Delivered-To`, `X-Forwarded-To`, `X-Original-To`, `Envelope-To` or `Received`. The Worker below uses the first one. To prevent loops, Dinghy ignores mail sent from `MAIL_FROM` to the support address.
+
 #### Receive replies through Cloudflare
 
 1. Pick a subdomain for the reply addresses, such as `reply.example.com`, on a domain that Cloudflare runs. It takes no other mail, so use a subdomain that nothing else uses.
@@ -146,10 +148,12 @@ Other mail providers post their own formats, so they need an adapter that turns 
 6. In `.env`, set `INBOUND_EMAIL_DOMAIN=reply.example.com` and `INBOUND_EMAIL_SECRET` to the same secret, then run `docker compose up -d --wait`.
 
 ```js
-// Posts each email to Dinghy as it arrived, signed with the secret that Dinghy shares.
+// Include the forwarding address before signing the email. The original To header
+// can still show the team's mailbox.
 export default {
   async email(message, env) {
-    const body = new Uint8Array(await new Response(message.raw).arrayBuffer());
+    const raw = await new Response(message.raw).arrayBuffer();
+    const body = await new Blob([`Delivered-To: ${message.to}\r\n`, raw]).arrayBuffer();
     const time = Math.floor(Date.now() / 1000);
     const signed = await new Blob([`${time}.`, body]).arrayBuffer();
     const key = await crypto.subtle.importKey(
@@ -330,6 +334,7 @@ An export holds a workspace's conversations, visitors, outbound messages, team, 
 6. The workspace gets a new signing secret. If your site signs users in with a host token, copy the new secret from **Settings > Install** to your site's server, because tokens signed with the old one fail.
 7. API keys come in revoked, because their tokens never leave the old server. Create new keys in **Settings > API & webhooks**, and give them to your scripts and AI assistants.
 8. An export does not hold webhooks. Add them again in **Settings > API & webhooks**, and give each receiving app its new signing secret.
+9. Exports leave out the support email address and history. If you forward support email, create a new address in **Settings > Workspace** after import and update your forwarding rule.
 
 ## Deleting a workspace
 
@@ -387,6 +392,8 @@ docker compose up -d --wait
 For an encrypted copy, pass the private key without putting it in your shell history. Run `read -rs BACKUP_PRIVATE_KEY && export BACKUP_PRIVATE_KEY`, paste the key, and add `-e BACKUP_PRIVATE_KEY` to the `run` command. With the key set, a file that is not encrypted is refused. Open clients catch up by themselves after a restore.
 
 ## Upgrading
+
+Owners can select **Check for updates** in **Settings > Workspace**. Your server contacts `api.github.com` only on request and caches the result for an hour. If your server can't reach GitHub, check the [releases page](https://github.com/dinghy-chat/dinghy/releases).
 
 Read [the changelog](../CHANGELOG.md) first. Then get the new release, and start again:
 

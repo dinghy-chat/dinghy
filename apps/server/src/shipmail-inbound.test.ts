@@ -173,10 +173,12 @@ beforeAll(async () => {
   const intake = createEmailIntake({
     db,
     domain: DOMAIN,
+    ownAddress: undefined,
     uploads: undefined,
     limits: NO_LIMITS,
     live: noLive,
     rateLimit: createRateLimit(valkey, logger),
+    whoCanTake: async () => [],
   });
   // These tests read the mailbox on each call.
   const sweepOnce = mailboxSweep({ db, intake, domain: DOMAIN, settings, logger, everyMs: 0 });

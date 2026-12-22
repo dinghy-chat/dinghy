@@ -1,7 +1,12 @@
 import { createHash } from "node:crypto";
 import { and, eq, gt, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { LOCALES, type Locale, MESSAGE_MAX } from "../../../packages/widget/src/shared.ts";
-import { renderTemplate, VARIABLE_PREFIXES } from "../../../packages/widget/src/template.ts";
+import {
+  contactValue,
+  renderTemplate,
+  VARIABLE_PREFIXES,
+  valueIn,
+} from "../../../packages/widget/src/template.ts";
 import { type CampaignRow, inAudience, newestMessage, reachedContact } from "./campaign-checks.ts";
 import { sendsEmail, variantMessage } from "./campaign-parts.ts";
 import type { CampaignDefinition, CampaignMessage } from "./campaign-schemas.ts";
@@ -141,9 +146,6 @@ function variantFor(
   throw new Error("The weights do not cover the hash");
 }
 
-/** The first word of a name, as the conditions grammar reads `firstName`. */
-const firstWord = (name: string | null) => name?.trim().split(/\s+/)[0] || null;
-
 /** The contact's fields that a campaign's text may read, and its language. */
 async function contactOf(tx: Transaction, workspaceId: string, visitorId: string) {
   const [found] = await tx
@@ -166,18 +168,15 @@ type Contact = Awaited<ReturnType<typeof contactOf>>;
 
 /** Reads one variable of a campaign's text. */
 function lookupIn(contact: Contact, options: EntryOptions) {
-  const { attributes, ...fields } = contact;
   const scopes: [string, unknown][] = [
-    [VARIABLE_PREFIXES.attributes, attributes],
     [VARIABLE_PREFIXES.data, options.data],
     [VARIABLE_PREFIXES.eventProperties, options.event?.properties],
   ];
   return (path: string): unknown => {
-    if (path === "firstName") return firstWord(contact.name);
-    if (Object.hasOwn(fields, path)) return fields[path as keyof typeof fields];
     const [prefix, values] = scopes.find(([prefix]) => path.startsWith(prefix)) ?? [];
-    if (prefix === undefined || typeof values !== "object" || values === null) return undefined;
-    return (values as Record<string, unknown>)[path.slice(prefix.length)];
+    return prefix === undefined
+      ? contactValue(contact, path)
+      : valueIn(values, path.slice(prefix.length));
   };
 }
 

@@ -4,7 +4,7 @@ import type { Context } from "hono";
 import type { Logger } from "pino";
 import { SESSION } from "./api-security.ts";
 import type { App } from "./app.ts";
-import { audit } from "./audit.ts";
+import { audit, recordAudit } from "./audit.ts";
 import {
   API_KEY_LEVELS,
   API_KEY_PERMISSIONS,
@@ -435,8 +435,8 @@ export function registerApiKeyRoutes(app: App, db: Database, live: Live, logger:
     const operatorId = c.get("operatorId");
     const { name, level, replyMode, rewritesDrafts, permissions } = c.req.valid("json");
     const token = newToken(STATIC_KEY_PREFIX, id);
-    const [row] = await withWorkspace(db, id, (tx) =>
-      tx
+    const row = await withWorkspace(db, id, async (tx) => {
+      const [created] = await tx
         .insert(apiKey)
         .values({
           workspaceId: id,
@@ -448,9 +448,11 @@ export function registerApiKeyRoutes(app: App, db: Database, live: Live, logger:
           tokenHash: sha256Hex(token),
           createdBy: operatorId,
         })
-        .returning({ id: apiKey.id, createdAt: apiKey.createdAt }),
-    );
-    if (row === undefined) throw new Error("The key insert returned no row");
+        .returning({ id: apiKey.id, createdAt: apiKey.createdAt });
+      if (created === undefined) throw new Error("The key insert returned no row");
+      await recordAudit(tx, id, { operatorId }, "api_key.created", { keyId: created.id, level });
+      return created;
+    });
     audit(logger, "api_key.created", { workspaceId: id, operatorId, apiKeyId: row.id, level });
     return c.json(
       {
@@ -488,6 +490,8 @@ export function registerApiKeyRoutes(app: App, db: Database, live: Live, logger:
       if (updated.length === 0) return [];
       // A draft card offers "Ask to change" by this setting.
       if (isTogglingRewrites) await recordKeyDraftsChanged(tx, id, keyId);
+      const by = { operatorId: c.get("operatorId") };
+      await recordAudit(tx, id, by, "api_key.updated", { keyId, level: change.level });
       return readKeys(tx, id, keyId);
     });
     if (changed === undefined) return c.json(NOT_FOUND, 404);
@@ -508,7 +512,12 @@ export function registerApiKeyRoutes(app: App, db: Database, live: Live, logger:
     if (!allowed.settings(c.get("memberRole"))) return c.json(FORBIDDEN, 403);
     const id = c.get("memberWorkspaceId");
     const { keyId } = c.req.valid("param");
-    await withWorkspace(db, id, (tx) => revokeKeys(tx, id, [keyId]));
+    await withWorkspace(db, id, async (tx) => {
+      if ((await revokeKeys(tx, id, [keyId])) > 0) {
+        const by = { operatorId: c.get("operatorId") };
+        await recordAudit(tx, id, by, "api_key.revoked", { keyId });
+      }
+    });
     audit(logger, "api_key.revoked", {
       workspaceId: id,
       operatorId: c.get("operatorId"),

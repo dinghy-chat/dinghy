@@ -34,6 +34,7 @@ import { MINUTE_MS } from "./time.ts";
 import {
   emailStopped,
   emailStopUrl,
+  newestThatFit,
   quotedHtml,
   quotedText,
   sentToday,
@@ -47,11 +48,8 @@ import { type VisitorWords, visitorWords } from "./visitor-words.ts";
 
 // The transcript waits, so a quick reopen cancels it.
 export const TRANSCRIPT_DELAY_MS = 5 * MINUTE_MS;
-// A transcript holds the newest messages up to both limits, so Gmail does not clip it at 102 KB
-// and hide the footer with the stop link. The bytes are the messages' HTML, which Gmail counts,
-// and leave room for the header, the intro and the footer. The chat link has the rest.
+// The newest messages up to this number that also fit in an email. The chat link has the rest.
 const TRANSCRIPT_MESSAGES = 100;
-const TRANSCRIPT_BYTES = 80_000;
 
 /** The chat messages of a conversation after a position, as a transcript holds them. */
 const transcriptRange = (workspaceId: string, conversationId: string, after: bigint | null) =>
@@ -74,24 +72,6 @@ async function rangeStats(tx: Transaction, range: SQL | undefined) {
     .from(message)
     .where(range);
   return stats ?? { total: 0, lastSeq: null, replied: false };
-}
-
-/**
- * The newest messages whose HTML fits the byte limit, oldest first. The newest one is kept even when
- * it alone is over the limit.
- */
-export function newestThatFit<T extends TranscriptLine>(
-  newestFirst: T[],
-  view: TranscriptView,
-): T[] {
-  const kept: T[] = [];
-  let bytes = 0;
-  for (const line of newestFirst) {
-    bytes += Buffer.byteLength(lineHtml(line, view));
-    if (kept.length > 0 && bytes > TRANSCRIPT_BYTES) break;
-    kept.push(line);
-  }
-  return kept.reverse();
 }
 
 /** A transcript went, so the next close's transcript starts after the last message it carried. */
@@ -243,6 +223,7 @@ export async function transcriptPlan(
       body: message.body,
       filename: filename(),
       kind: message.kind,
+      hasUpload: sql<boolean>`${message.metadata} ?| array['image', 'file']`,
       authorVisitorId: message.authorVisitorId,
       authorOperatorId: message.authorOperatorId,
       authorApiKeyId: message.authorApiKeyId,
@@ -261,7 +242,8 @@ export async function transcriptPlan(
   );
   const words = visitorWords(state.locale);
   const authors = await messageAuthors(tx, workspaceId, newest);
-  const lines = newestThatFit(newest, { place, authors, chatUrl, words });
+  const view = { place, authors, chatUrl, words };
+  const lines = newestThatFit(newest, (line) => lineHtml(line, view));
   const part = { sinceLastSent: after !== null, leftOut: stats.total - lines.length };
   const stopUrl = emailStopUrl(publicUrl, secret, workspaceId, state.email);
   const replyTo =
@@ -294,6 +276,8 @@ interface TranscriptLine {
   /** Null for any message but a file, and once the file was removed. */
   filename: string | null;
   kind: (typeof message.$inferSelect)["kind"];
+  /** Whether the chat still has the image or file. False for any other message. */
+  hasUpload: boolean;
   authorVisitorId: string | null;
   authorOperatorId: string | null;
   authorApiKeyId: string | null;
@@ -307,9 +291,13 @@ interface TranscriptLine {
  */
 const standIn = (line: TranscriptLine, words: VisitorWords) =>
   line.kind === "image"
-    ? words.transcriptImage
+    ? line.hasUpload
+      ? words.transcriptImage
+      : words.imageGone
     : line.kind === "file"
-      ? words.transcriptFile(line.filename)
+      ? line.hasUpload && line.filename !== null
+        ? words.transcriptFile(line.filename)
+        : words.fileGone
       : null;
 
 /** What a transcript's lines need to name their authors and link to the chat. */
@@ -325,7 +313,7 @@ const lineHead = (line: TranscriptLine, { place, authors, words }: TranscriptVie
   `${visitorAuthorName(line, authors, place.name, words)}, ${words.time(line.createdAt)}`;
 
 /** A line's HTML: its author and time, then what it said, under the message it answers. */
-function lineHtml(line: TranscriptLine, view: TranscriptView): string {
+export function lineHtml(line: TranscriptLine, view: TranscriptView): string {
   const { chatUrl, words } = view;
   const shown = standIn(line, words);
   return (
@@ -364,7 +352,7 @@ export function transcriptLetter(
   const view = { place, authors, chatUrl, words };
   const intro = [
     part.sinceLastSent ? words.transcriptSince(place.name) : words.transcriptIntro(place.name),
-    ...(part.leftOut > 0 ? [words.transcriptLeftOut(part.leftOut)] : []),
+    ...(part.leftOut > 0 ? [words.leftOut(part.leftOut)] : []),
   ];
   const plain = lines
     .map(
