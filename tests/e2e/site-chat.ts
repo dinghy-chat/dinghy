@@ -60,6 +60,20 @@ export function siteChatTests(site: string) {
     await expect(launcher).toBeFocused();
   });
 
+  test("the hero rating leads to visible quotes even in a short window", async ({ page }) => {
+    await page.setViewportSize({ width: 1060, height: 300 });
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.goto(site);
+    const rating = page
+      .locator(".hero")
+      .getByRole("link", { name: /Trusted by 650\+ users.*4\.9\/5/ });
+    await rating.click();
+    await expect(page.locator("#customers")).toBeFocused();
+    const quote = page.locator(".quotes figure").first();
+    await expect(quote).toBeInViewport();
+    await expect(quote).toHaveCSS("opacity", "1");
+  });
+
   test.describe("chat on phones", () => {
     test.use({ viewport: { width: 320, height: 800 } });
 

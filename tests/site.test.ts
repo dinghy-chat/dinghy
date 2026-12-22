@@ -1,35 +1,19 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, test } from "vitest";
 import { writeSite } from "../site/build-docs.ts";
 import { CONTENT_PAGES } from "../site/pages.ts";
+import { fileForPath, filesUnder, PUBLIC, readPage } from "./site-files.ts";
 
-const PUBLIC = "site/public";
 // The generated pages are built, not committed, so the tests check the pages the Markdown makes now.
 writeSite();
 /** Dinghy's own chat, the one script from another origin, as its opening tag. */
 const WIDGET_TAG =
   '<script src="https://app.dinghy.chat/widget/loader.js" data-key="wk_f2dce993672e6c0e4e08e116323ffe7e" async>';
 
-function filesUnder(directory: string): string[] {
-  return readdirSync(directory, { withFileTypes: true, recursive: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => join(entry.parentPath, entry.name));
-}
-
 const pages = filesUnder(PUBLIC)
   .filter((file) => file.endsWith(".html"))
   .map((file) => relative(PUBLIC, file));
-const readPage = (page: string) => readFileSync(join(PUBLIC, page), "utf8");
-
-/** Maps a site path to the file that serves it, as `auto-trailing-slash` does. */
-function fileForPath(path: string): string | undefined {
-  const clean = path.endsWith("/") ? `${path}index.html` : path;
-  return [clean, `${clean}.html`]
-    .map((candidate) => join(PUBLIC, candidate))
-    .find((candidate) => existsSync(candidate) && statSync(candidate).isFile());
-}
-
 function hasId(html: string, id: string): boolean {
   return new RegExp(`\\sid="${id}"`).test(html);
 }
@@ -185,11 +169,11 @@ test.each(pages)("%s has the same short navigation as the homepage", (page) => {
     expect(readPage(page)).toContain('href="https://github.com/dinghy-chat/dinghy"');
 });
 
-test("the homepage's first screen offers Cloud, the agent prompt and self-hosting", () => {
+test("the hero links to customer quotes, signup and self-hosting and offers the agent prompt", () => {
   const hero = readPage("index.html").match(/<section class="hero"[\s\S]*?<\/section>/)?.[0] ?? "";
   // The inbox drawing takes its icons from the page, as links to #i-name.
   const links = attributeValues(hero, "href").filter((href) => !href.startsWith("#i-"));
-  expect(links).toEqual(["https://app.dinghy.chat/signup", "/docs/self-hosting"]);
+  expect(links).toEqual(["#customers", "https://app.dinghy.chat/signup", "/docs/self-hosting"]);
   expect(hero).toMatch(/<button class="btn [^"]*" type="button" data-copy="agent-prompt"/);
 });
 

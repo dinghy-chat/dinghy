@@ -15,6 +15,27 @@
   margin-top: 22px;
 }
 
+.hero-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  color: var(--navy);
+  font: 600 16px/1.2 var(--body);
+  text-decoration: none;
+}
+
+.hero-rating b {
+  padding-left: 12px;
+  border-left: 1px solid rgb(11 34 57 / .3);
+  font: 700 17px/1 var(--display);
+}
+
+.hero-rating:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .features {
   padding-top: clamp(40px, 4.4vw, 64px);
 }
