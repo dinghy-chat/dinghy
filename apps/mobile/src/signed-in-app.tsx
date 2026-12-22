@@ -41,7 +41,7 @@ import { useForeground, useReconnect } from "./use-app-activity";
 import { useChanges } from "./use-changes";
 import { useConversation } from "./use-conversation";
 import { useFailure } from "./use-failure";
-import { useInbox, useInboxRefresh } from "./use-inbox";
+import { useInbox, useInboxRefresh, waitingInAll } from "./use-inbox";
 import { useLiveCount } from "./use-live-count";
 import { useNotificationRoutes } from "./use-notification-routes";
 import { useOtherOutboxes } from "./use-other-outboxes";
@@ -199,6 +199,7 @@ export function SignedInApp({
     saveDraft,
     discard,
     change,
+    changeMany,
     deleteOpened,
     keepMessage,
     reloadOutbox,
@@ -266,10 +267,7 @@ export function SignedInApp({
   });
   const { viewers, leave } = usePresence(api, openedId, isForeground && !isOffline);
 
-  const waitingTotal = Object.values({ ...waitingBy, [session.workspace.id]: waiting }).reduce(
-    (sum, count) => sum + count,
-    0,
-  );
+  const waitingTotal = waitingInAll(me?.workspaces ?? [], session.workspace.id, waiting, waitingBy);
   useEffect(() => {
     if (hasInbox) setIconCount(waitingTotal);
   }, [hasInbox, waitingTotal]);
@@ -584,6 +582,7 @@ export function SignedInApp({
                 session={session}
                 meId={session.operator.id}
                 onAccount={() => setPage("settings")}
+                onBulk={changeMany}
                 onWorkspace={(workspaceId) => void switchWorkspace(workspaceId)}
                 query={inboxQuery}
                 onClearSearch={() => setInboxQuery("")}

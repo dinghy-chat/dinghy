@@ -9,7 +9,7 @@ import { ApiError, ConnectionError, type DinghyApi } from "./api";
 import { deliveryIssueOf } from "./delivery-issue";
 import { dismissAlerts } from "./notifications";
 import { closeThreadRoute, openThreadRoute, type ThreadRoute } from "./thread-route";
-import type { Conversation, Message, Session, Thread } from "./types";
+import type { BulkAction, Conversation, Message, Session, Thread } from "./types";
 import { useThreadRefresh } from "./use-thread-refresh";
 
 const NO_DRAFT: ReplyDraft = { body: "", removedLinks: [] };
@@ -94,6 +94,17 @@ export function useConversation({
   const isSeen = useRef(isForeground);
   isSeen.current = isForeground;
 
+  /** Drops the phone's copies of conversations that are gone, so no old alert shows them again. */
+  const forget = useCallback(
+    (conversationIds: string[]) => {
+      for (const id of conversationIds) {
+        threadCache.current.delete(id);
+        cache.dropThread(id);
+      }
+    },
+    [cache],
+  );
+
   const loadThread = useCallback(
     async (conversationId: string, showLoading = true) => {
       const request = ++threadRequest.current;
@@ -144,13 +155,11 @@ export function useConversation({
         }
         const newest = result.messages.at(-1)?.seq;
         // Nobody reads it in the background or under the app lock. The return loads it again.
-        if (
-          newest !== undefined &&
-          isSeen.current &&
-          readUpTo.current.get(conversationId) !== newest
-        ) {
+        if (newest === undefined || !isSeen.current) return;
+        // Also with nothing new: a note edited to mention the operator sends an alert.
+        void dismissAlerts(conversationId);
+        if (readUpTo.current.get(conversationId) !== newest) {
           readUpTo.current.set(conversationId, newest);
-          void dismissAlerts(conversationId);
           // The stream sends no event for a read, so the row loses its dot here.
           void api.markRead(conversationId, newest).then(
             () => {
@@ -163,8 +172,7 @@ export function useConversation({
       } catch (failure) {
         if (isCurrent()) {
           if (failure instanceof ApiError && [403, 404].includes(failure.status)) {
-            threadCache.current.delete(conversationId);
-            cache.dropThread(conversationId);
+            forget([conversationId]);
             setThread(null);
           }
           await handleFailure(failure);
@@ -176,7 +184,7 @@ export function useConversation({
         }
       }
     },
-    [api, cache, handleFailure, markRead, scopeKey, scopeRef],
+    [api, cache, forget, handleFailure, markRead, scopeKey, scopeRef],
   );
 
   /** Shows a message that the server just answered with, instead of loading the thread for it. */
@@ -431,6 +439,13 @@ export function useConversation({
     }
   };
 
+  /** Changes the conversations selected in the Inbox, in one request. */
+  const changeMany = async (conversationIds: string[], action: BulkAction) => {
+    const { results } = await api.bulk(conversationIds, action);
+    if (action.action === "delete") forget(conversationIds);
+    return results.map((one) => one.result);
+  };
+
   /** Deletes the open conversation, and the phone's copy of it, and goes back to the tabs. */
   const deleteOpened = async (key: string) => {
     const open = openedRef.current;
@@ -441,8 +456,7 @@ export function useConversation({
       await handleFailure(failure);
       return;
     }
-    threadCache.current.delete(open.conversationId);
-    cache.dropThread(open.conversationId);
+    forget([open.conversationId]);
     closeThread(open.key);
     await refreshInbox();
   };
@@ -478,6 +492,7 @@ export function useConversation({
     saveDraft,
     discard,
     change,
+    changeMany,
     deleteOpened,
     keepMessage,
     reloadOutbox,

@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import type { BulkResult } from "../../operator/src/api.ts";
 import { bulkToast } from "../../operator/src/bulk-toast.ts";
 import { plural, type TextId, t } from "../../operator/src/text.ts";
-import type { DinghyApi } from "./api";
 import { Avatar } from "./common";
 import { fonts } from "./fonts";
 import { doneFeedback } from "./haptics";
@@ -70,7 +70,6 @@ function BarButton({
 
 /** What to do with the selected conversations, in one request. */
 export function SelectionBar({
-  api,
   bottomInset,
   canDelete,
   canWrite,
@@ -78,12 +77,12 @@ export function SelectionBar({
   labels,
   meId,
   members,
+  onBulk,
   onDone,
   onError,
   palette,
   selected,
 }: {
-  api: DinghyApi;
   bottomInset: number;
   canDelete: boolean;
   /** False in a read-only or suspended workspace, where only reading is left. */
@@ -93,6 +92,7 @@ export function SelectionBar({
   labels: Label[];
   meId: string;
   members: Member[];
+  onBulk(conversationIds: string[], change: BulkAction): Promise<BulkResult[]>;
   onDone(): void;
   onError(failure: unknown): void;
   palette: Palette;
@@ -105,15 +105,11 @@ export function SelectionBar({
     setSheet(null);
     setBusy(true);
     try {
-      const { results } = await api.bulk(
+      const results = await onBulk(
         selected.map((conversation) => conversation.id),
         change,
       );
-      const { ok, sentences, values } = bulkToast(
-        results.map((one) => one.result),
-        change.action,
-        null,
-      );
+      const { ok, sentences, values } = bulkToast(results, change.action, null);
       if (ok) doneFeedback();
       else Alert.alert(sentences.map((sentence) => t(sentence, values)).join(" "));
     } catch (failure) {

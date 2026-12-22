@@ -559,6 +559,7 @@ export function InboxScreen({
   waiting,
   waitingBy,
   onAccount,
+  onBulk,
   onRefresh,
   onOpen,
   onOpenPending,
@@ -596,6 +597,7 @@ export function InboxScreen({
   /** Each workspace's waiting count, for the switcher. */
   waitingBy: Record<string, number>;
   onAccount(): void;
+  onBulk: Parameters<typeof SelectionBar>[0]["onBulk"];
   onRefresh(): Promise<void>;
   /** `find` holds the search's words, when the search found the conversation by its messages. */
   onOpen(conversation: Conversation, find?: { words: string }): void;
@@ -878,7 +880,6 @@ export function InboxScreen({
       />
       {isSelecting && (
         <SelectionBar
-          api={api}
           bottomInset={bottomInset}
           canDelete={canDelete}
           canWrite={canWrite}
@@ -886,6 +887,7 @@ export function InboxScreen({
           labels={labels}
           meId={meId}
           members={members}
+          onBulk={onBulk}
           onDone={() => {
             clearSelection();
             void onRefresh();

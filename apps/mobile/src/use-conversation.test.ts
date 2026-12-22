@@ -1,5 +1,6 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import type { DinghyApi } from "./api";
+import { dismissAlerts } from "./notifications";
 import type { Conversation, Message, Thread } from "./types";
 import { useConversation } from "./use-conversation.ts";
 
@@ -38,6 +39,7 @@ const threadOf = (list: Message[], hasMore: boolean) =>
 
 const saved = vi.fn();
 const markRead = vi.fn();
+const dropped = vi.fn();
 
 function open(
   api: Partial<DinghyApi>,
@@ -52,7 +54,7 @@ function open(
       workspace: { id: "workspace", name: "Support" },
     },
     api: api as DinghyApi,
-    cache: { thread: () => null, saveThread: saved, dropThread: vi.fn() } as never,
+    cache: { thread: () => null, saveThread: saved, dropThread: dropped } as never,
     scopeKey: "scope",
     scopeRef,
     findConversation: () => conversation,
@@ -115,6 +117,45 @@ test("a refresh with nothing new marks nothing read again", async () => {
   await hook.loadThread("chat", false);
   await hook.loadThread("chat", false);
   expect(read).toHaveBeenCalledExactlyOnceWith("chat", "2");
+});
+
+test("opening a conversation with nothing new still clears its alerts, such as an edited note's", async () => {
+  const read = vi.fn(async () => undefined);
+  const answer = threadOf(messages(3), false);
+  const hook = open({
+    newestMessages: async () => answer,
+    thread: async () => answer,
+    markRead: read as never,
+  });
+  hook.openConversation(conversation);
+  await vi.waitFor(() => expect(markRead).toHaveBeenCalledOnce());
+  vi.mocked(dismissAlerts).mockClear();
+  hook.openConversation(conversation);
+  await vi.waitFor(() => expect(dismissAlerts).toHaveBeenCalledExactlyOnceWith("chat"));
+  expect(read).toHaveBeenCalledOnce();
+});
+
+test("deleting from the Inbox drops the phone's copies, in memory and stored", async () => {
+  const answer = threadOf(messages(3), false);
+  const newestMessages = vi.fn(async () => answer);
+  const hook = open({
+    newestMessages,
+    thread: async () => answer,
+    markRead: vi.fn(async () => undefined) as never,
+    bulk: async (ids) => ({
+      results: ids.map((id) => ({ conversationId: id, result: "ok" as const })),
+    }),
+  });
+  hook.openConversation(conversation);
+  await vi.waitFor(() => expect(saved).toHaveBeenCalledOnce());
+  await hook.changeMany(["chat", "other"], { action: "close" });
+  expect(dropped).not.toHaveBeenCalled();
+
+  expect(await hook.changeMany(["chat", "other"], { action: "delete" })).toEqual(["ok", "ok"]);
+  expect(dropped.mock.calls).toEqual([["chat"], ["other"]]);
+  // Without a copy in memory, the next load starts from the newest messages again.
+  await hook.loadThread("chat", false);
+  expect(newestMessages).toHaveBeenCalledTimes(2);
 });
 
 test("a read mark that failed goes out again with the next refresh", async () => {

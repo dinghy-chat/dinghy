@@ -23,6 +23,21 @@ type InboxList = InboxSnapshot<Conversation>;
 const EMPTY: Conversation[] = [];
 const NO_COUNTS: Record<string, number> = {};
 
+/**
+ * The conversations that wait in the operator's workspaces, for the app's icon. `waitingBy` can be
+ * older than the account, and still count a workspace that the operator left.
+ */
+export function waitingInAll(
+  workspaces: Me["workspaces"],
+  currentId: string,
+  waiting: number,
+  waitingBy: Record<string, number>,
+): number {
+  return workspaces
+    .filter((one) => one.workspaceId !== currentId)
+    .reduce((sum, one) => sum + (waitingBy[one.workspaceId] ?? 0), waiting);
+}
+
 /** Keep each filter until the workspace changes, including while the phone is offline. */
 export function inboxLists(api: DinghyApi) {
   const create = (scope: InboxScope) => ({
@@ -124,11 +139,7 @@ export function useInbox(
               });
             }
             if (account !== null) setMe(account);
-            if (account?.workspaces.length === 1) {
-              // The operator may have left the others, and a count on its way is of no use.
-              countsShown.current = ++countsRequest.current;
-              setWaitingBy(NO_COUNTS);
-            } else if (account !== null) {
+            if (account !== null && account.workspaces.length > 1) {
               const id = ++countsRequest.current;
               void api.waitingByWorkspace().then(
                 (counts) => {

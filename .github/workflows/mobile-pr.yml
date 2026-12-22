@@ -1,8 +1,8 @@
 name: Mobile check
 
 # Compiles both mobile apps when a pull request can break their native build, which the tests and
-# the types do not see. It signs and uploads nothing, so it needs no secret: the Mobile workflow
-# does that from main. The repository is public, so the hosted runners cost nothing.
+# the types do not see. It uploads nothing and uses no store key, so it needs no secret: the Mobile
+# workflow does that from main. The repository is public, so the hosted runners cost nothing.
 on:
   pull_request:
     paths:

@@ -182,31 +182,37 @@ const sales = { workspaceId: "sales", name: "Sales" };
 const names = (account: Me) => account.workspaces.map((item) => item.workspaceId);
 
 /** Asks for the account, and answers without Sales only after `meanwhile`. */
-async function askTooEarly(meanwhile: (api: DinghyApi) => Promise<unknown>) {
+async function askTooEarly(meanwhile: (apiIn: (id: string) => DinghyApi) => Promise<unknown>) {
   const heard: string[][] = [];
-  const own = new DinghyApi(
-    {
-      origin: "https://chat.example.com",
-      session: "",
-      operator: { id: "operator", name: "Ana" },
-      workspace: { id: "support", name: "Support" },
-    },
-    (account) => heard.push(names(account)),
-  );
+  const apiIn = (id: string) =>
+    new DinghyApi(
+      {
+        origin: "https://chat.example.com",
+        session: "",
+        operator: { id: "operator", name: "Ana" },
+        workspace: { id, name: id },
+      },
+      (account) => heard.push(names(account)),
+    );
+  const own = apiIn("support");
   const before = Promise.withResolvers<Response>();
   mockedFetch.mockReturnValueOnce(before.promise as never);
   mockedFetch.mockImplementation(async () => answer({ workspaces: [support, sales] }) as never);
   const early = own.me();
-  await meanwhile(own);
+  await meanwhile(apiIn);
   before.resolve(answer({ workspaces: [support] }));
   return { account: names(await early), heard };
 }
 
-test("an account that a newer one overtook is asked for again, so nothing acts on the old one", async () => {
-  const { account, heard } = await askTooEarly((own) => own.me());
-  expect(account).toEqual(["support", "sales"]);
-  expect(heard).not.toContainEqual(["support"]);
-});
+// Each open workspace has its own API, and the operator can open Sales before the answer comes.
+test.each(["support", "sales"])(
+  "an account that a newer one from %s overtook is asked for again, so nothing acts on the old one",
+  async (id) => {
+    const { account, heard } = await askTooEarly((apiIn) => apiIn(id).me());
+    expect(account).toEqual(["support", "sales"]);
+    expect(heard).not.toContainEqual(["support"]);
+  },
+);
 
 test("an account asked for before an alert's reply cannot clear that reply", async () => {
   const { account, heard } = await askTooEarly(async () => outdateAccounts());
