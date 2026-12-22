@@ -1,7 +1,7 @@
 import { randomUUID } from "expo-crypto";
 import { openDatabaseSync, type SQLiteDatabase } from "expo-sqlite";
 import { forgetLeftWorkspaces, forgetOperator, openLocalCache } from "./local-cache";
-import { openReplyQueue, type ReplyScope, tuneDatabase } from "./reply-queue";
+import { openReplyQueue, type ReplyScope, tuneDatabase, waitingWorkspaces } from "./reply-queue";
 
 export type { LocalCache } from "./local-cache";
 export type { PendingReply, ReplyDraft, ReplyScope } from "./reply-queue";
@@ -32,14 +32,21 @@ export function clearOperator(
   }
 }
 
-/** Clears the rows of the workspaces that an operator left. A failure waits for the next account. */
+export const workspacesWithReplies = (operator: Pick<ReplyScope, "origin" | "operatorId">) =>
+  waitingWorkspaces(database(), operator);
+
+/**
+ * Clears the rows of the workspaces that an operator left, and says whether an unsent reply was
+ * among them. A failure waits for the next account.
+ */
 export function clearLeftWorkspaces(
   operator: Pick<ReplyScope, "origin" | "operatorId">,
   workspaceIds: string[],
-) {
+): boolean {
   try {
-    forgetLeftWorkspaces(database(), operator, workspaceIds);
+    return forgetLeftWorkspaces(database(), operator, workspaceIds);
   } catch {
     // The app opens such a workspace again only if the operator is back in it.
+    return false;
   }
 }

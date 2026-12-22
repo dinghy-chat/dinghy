@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, vi } from "vitest";
 import { forgetLeftWorkspaces, forgetOperator, openLocalCache } from "./local-cache";
-import { openReplyQueue, tuneDatabase } from "./reply-queue";
+import { openReplyQueue, tuneDatabase, waitingWorkspaces } from "./reply-queue";
 
 const scope = { origin: "https://operator.example", workspaceId: "support", operatorId: "kim" };
 
@@ -324,7 +324,8 @@ test("signing out deletes the operator's replies, drafts and cache in every work
   const none = { pending: 0, draft: "", inbox: null };
 
   // Leaving one workspace takes only its rows.
-  forgetLeftWorkspaces(phone(db), scope, ["support", "new"]);
+  expect(forgetLeftWorkspaces(phone(db), scope, ["support", "new"])).toBe(true);
+  expect(forgetLeftWorkspaces(phone(db), scope, ["support", "new"])).toBe(false);
   expect(left(accounts.sales)).toEqual(none);
   expect(left(accounts.support)).toEqual(kept);
   expect(left(accounts.other)).toEqual(kept);
@@ -338,6 +339,18 @@ test("signing out deletes the operator's replies, drafts and cache in every work
   expect(left(accounts.support)).toEqual(none);
   expect(left(accounts.sales)).toEqual(none);
   expect(left(accounts.other)).toEqual(kept);
+});
+
+test("the queue knows after a restart which workspaces have replies to send", () => {
+  const db = new DatabaseSync(":memory:");
+  const sales = { ...scope, workspaceId: "sales" };
+  queue(db).enqueue("chat", "Waits");
+  queue(db, sales).enqueueFromAlert("chat", "Waits too");
+  queue(db, { ...scope, operatorId: "ben" }).enqueue("chat", "Not Kim's");
+  expect(waitingWorkspaces(phone(db), scope).sort()).toEqual(["sales", "support"]);
+  // One that the server refused waits for the operator, not for the connection.
+  for (const reply of queue(db, sales).list()) queue(db, sales).setDeliveryIssue(reply, "rejected");
+  expect(waitingWorkspaces(phone(db), scope)).toEqual(["support"]);
 });
 
 test("the cache keeps the twenty threads opened last, and drops one the server refuses", () => {

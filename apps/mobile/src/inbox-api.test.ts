@@ -154,3 +154,24 @@ test("the waiting counts come back by workspace", async () => {
     "https://chat.example.com/v1/operator/waiting",
   );
 });
+
+test("each account is heard of, but not one that waits for the second sign-in step", async () => {
+  const onAccount = vi.fn();
+  const own = new DinghyApi(
+    {
+      origin: "https://chat.example.com",
+      session: "",
+      operator: { id: "operator", name: "Ana" },
+      workspace: { id: "workspace", name: "Support" },
+    },
+    onAccount,
+  );
+  // It names no workspace, which would clear every unsent reply on the phone.
+  mockedFetch.mockResolvedValueOnce(answer({ twoFactor: "required", workspaces: [] }));
+  await expect(own.me()).rejects.toMatchObject({ status: 401 });
+  expect(onAccount).not.toHaveBeenCalled();
+
+  mockedFetch.mockResolvedValueOnce(answer({ twoFactor: "on", workspaces: [] }));
+  await own.me();
+  expect(onAccount).toHaveBeenCalledOnce();
+});

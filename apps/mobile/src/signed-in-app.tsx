@@ -44,6 +44,7 @@ import { useFailure } from "./use-failure";
 import { useInbox, useInboxRefresh } from "./use-inbox";
 import { useLiveCount } from "./use-live-count";
 import { useNotificationRoutes } from "./use-notification-routes";
+import { useOtherOutboxes } from "./use-other-outboxes";
 import { usePresence } from "./use-presence";
 import { usePush } from "./use-push";
 import { useReduceMotion } from "./use-reduce-motion";
@@ -89,7 +90,20 @@ export function SignedInApp({
     Math.min(window.width, window.height) >= TABLET_SIDE && window.width >= TWO_PANES_WIDTH;
   const [session, setSession] = useState(initialSession);
   const { scopeKey, scopeRef, endScope } = useScope(session);
-  const api = useMemo(() => new DinghyApi(session), [session]);
+  const [error, setError] = useState<string | null>(null);
+  const owner = useMemo(
+    () => ({ origin: session.origin, operatorId: session.operator.id }),
+    [session.origin, session.operator.id],
+  );
+  // Every account the server sends says which workspaces' chats may stay on the phone.
+  const keepWorkspaces = useCallback(
+    (account: Me) => {
+      const ids = account.workspaces.map((item) => item.workspaceId);
+      if (clearLeftWorkspaces(owner, ids)) setError(t("mobileReplyLeftWorkspace"));
+    },
+    [owner],
+  );
+  const api = useMemo(() => new DinghyApi(session, keepWorkspaces), [keepWorkspaces, session]);
   const cache = useMemo(
     () =>
       createCache({
@@ -114,7 +128,6 @@ export function SignedInApp({
     !(page === "contacts" && contactOpen);
   const [members, setMembers] = useState<Member[]>([]);
   const [me, setMe] = useState<Me | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [isOffline, setOffline] = useState(false);
   const [isChecking, setChecking] = useState(false);
   const isForeground = useForeground();
@@ -123,26 +136,6 @@ export function SignedInApp({
   const [isLive, setLive] = useState(false);
   // Set below, as it needs what the hooks under this return.
   const leaveWorkspace = useRef<(next: Session | null) => Promise<void>>(async () => undefined);
-  const owner = useMemo(
-    () => ({ origin: session.origin, operatorId: session.operator.id }),
-    [session.origin, session.operator.id],
-  );
-  // Every account the server sends says which workspaces' chats may stay on the phone.
-  const keepWorkspaces = useCallback(
-    (account: Me) =>
-      clearLeftWorkspaces(
-        owner,
-        account.workspaces.map((item) => item.workspaceId),
-      ),
-    [owner],
-  );
-  const showAccount = useCallback(
-    (account: Me) => {
-      setMe(account);
-      keepWorkspaces(account);
-    },
-    [keepWorkspaces],
-  );
   const { checkMembership, handleFailure } = useFailure({
     api,
     session,
@@ -150,7 +143,6 @@ export function SignedInApp({
     scopeKey,
     scopeRef,
     endScope,
-    onAccount: keepWorkspaces,
     leaveWorkspace,
     onSignedOut,
     setOffline,
@@ -186,7 +178,7 @@ export function SignedInApp({
     loadingMore,
     loadMore,
     snoozeEndsInMs,
-  } = useInbox(api, cache, scopeKey, scopeRef, showAccount, handleFailure);
+  } = useInbox(api, cache, scopeKey, scopeRef, setMe, handleFailure);
 
   const {
     opened,
@@ -210,6 +202,7 @@ export function SignedInApp({
     deleteOpened,
     keepMessage,
     reloadOutbox,
+    outboxVersion,
   } = useConversation({
     session,
     api,
@@ -367,6 +360,14 @@ export function SignedInApp({
     },
     [owner, reloadOutbox],
   );
+  const refuseAlertReply = useCallback(() => setError(t("mobileReplyOtherAccount")), []);
+  useOtherOutboxes({
+    session,
+    isActive: isForeground && !isOffline,
+    version: outboxVersion,
+    onOffline: useCallback(() => setOffline(true), []),
+    onIssue: useCallback(() => setError(t("mobileReplyOtherWorkspace")), []),
+  });
   const cancelRoute = useNotificationRoutes({
     api,
     session,
@@ -377,9 +378,7 @@ export function SignedInApp({
     openById,
     onReceived: onNotificationReceived,
     onReply: queueAlertReply,
-    onReplyRefused: setError,
-    onAccount: keepWorkspaces,
-    isOffline,
+    onForeignReply: refuseAlertReply,
     showWorkspace,
     handleFailure,
   });

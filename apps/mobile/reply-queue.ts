@@ -75,6 +75,21 @@ function runTransaction<T>(db: QueueDatabase, operation: () => T): T {
   }
 }
 
+/** The workspaces where one operator has replies that wait to go out by themselves. */
+export const waitingWorkspaces = (
+  db: QueueDatabase,
+  { origin, operatorId }: Pick<ReplyScope, "origin" | "operatorId">,
+) =>
+  db
+    .getAllSync<{ id: string }>(
+      `SELECT DISTINCT json_extract(account, '$[1]') AS id FROM pending_reply
+       WHERE json_extract(account, '$[0]') = ? AND json_extract(account, '$[2]') = ?
+         AND deliveryIssue IS NULL`,
+      origin,
+      operatorId,
+    )
+    .map(({ id }) => id);
+
 export function openReplyQueue(db: QueueDatabase, scope: ReplyScope, newId: () => string) {
   db.execSync(`CREATE TABLE IF NOT EXISTS pending_reply (
     sequence INTEGER PRIMARY KEY,

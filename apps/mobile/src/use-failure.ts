@@ -4,7 +4,7 @@ import { ApiError, ConnectionError, type DinghyApi } from "./api";
 import { clearSession } from "./auth";
 import { readableError } from "./common";
 import { openSession } from "./membership";
-import type { Me, Session } from "./types";
+import type { Session } from "./types";
 
 /** What the app does when the server refuses a request or cannot be reached. */
 export function useFailure({
@@ -14,7 +14,6 @@ export function useFailure({
   scopeKey,
   scopeRef,
   endScope,
-  onAccount,
   leaveWorkspace,
   onSignedOut,
   setOffline,
@@ -26,7 +25,6 @@ export function useFailure({
   scopeKey: string;
   scopeRef: RefObject<string>;
   endScope(): void;
-  onAccount(account: Me): void;
   /** Goes on in `next`, or signs out when the operator has no workspace left. */
   leaveWorkspace: RefObject<(next: Session | null) => Promise<void>>;
   onSignedOut(): void;
@@ -36,13 +34,12 @@ export function useFailure({
   /** Closes this workspace when the operator is no longer in it, and says whether it stays open. */
   const checkMembership = useCallback(async () => {
     const account = await api.me();
-    onAccount(account);
     if (scopeRef.current !== scopeKey) return false;
     const next = openSession(account, session);
     if (next === session) return true;
     await leaveWorkspace.current(next);
     return false;
-  }, [api, leaveWorkspace, onAccount, scopeKey, scopeRef, session]);
+  }, [api, leaveWorkspace, scopeKey, scopeRef, session]);
 
   const handleFailure = useCallback(
     async (failure: unknown) => {

@@ -6,6 +6,7 @@ import { t } from "../../operator/src/text.ts";
 import { createOutbox, type LocalCache, type PendingReply, type ReplyDraft } from "../outbox";
 import type { DeliveryIssue } from "../reply-queue";
 import { ApiError, ConnectionError, type DinghyApi } from "./api";
+import { deliveryIssueOf } from "./delivery-issue";
 import { dismissAlerts } from "./notifications";
 import { closeThreadRoute, openThreadRoute, type ThreadRoute } from "./thread-route";
 import type { Conversation, Message, Session, Thread } from "./types";
@@ -300,14 +301,8 @@ export function useConversation({
           await handleFailure(failure);
           return;
         }
-        let issue: DeliveryIssue | null = "retry";
-        if (failure instanceof ConnectionError) {
-          setOffline(true);
-          issue = null;
-        } else if (failure instanceof ApiError) {
-          if (failure.code === "conversation_closed") issue = "reopen";
-          else if ([400, 403, 404, 413, 422].includes(failure.status)) issue = "rejected";
-        }
+        const issue = deliveryIssueOf(failure);
+        if (failure instanceof ConnectionError) setOffline(true);
         try {
           outbox.setDeliveryIssue(reply, issue);
           setOutboxVersion((value) => value + 1);
@@ -486,5 +481,6 @@ export function useConversation({
     deleteOpened,
     keepMessage,
     reloadOutbox,
+    outboxVersion,
   };
 }

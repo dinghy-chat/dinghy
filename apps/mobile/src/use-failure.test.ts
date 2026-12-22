@@ -22,7 +22,6 @@ const accountIn = (...ids: string[]) =>
 const missing = new ApiError(404, "not_found", "Not found");
 const ended = new ApiError(401, "unauthorized", "Sign in");
 
-const onAccount = vi.fn();
 const leave = vi.fn(async () => undefined);
 const onSignedOut = vi.fn();
 const setError = vi.fn();
@@ -38,7 +37,6 @@ const use = (me: () => Promise<Me>) =>
     endScope: () => {
       scopeRef.current = "";
     },
-    onAccount,
     leaveWorkspace: { current: leave },
     onSignedOut,
     setOffline: vi.fn(),
@@ -67,14 +65,12 @@ test("a missing conversation is an error, and a lost membership closes the works
   expect(leave).toHaveBeenLastCalledWith(null);
 });
 
-test("an answer that comes after a switch still clears the left workspace, and moves nobody", async () => {
+test("an answer that comes after a switch moves nobody", async () => {
   const answer = Promise.withResolvers<Me>();
   const handled = use(() => answer.promise).handleFailure(missing);
   scopeRef.current = "sales";
-  const account = accountIn("sales");
-  answer.resolve(account);
+  answer.resolve(accountIn("sales"));
   await handled;
-  expect(onAccount).toHaveBeenCalledExactlyOnceWith(account);
   expect(leave).not.toHaveBeenCalled();
   expect(setError).not.toHaveBeenCalled();
 });

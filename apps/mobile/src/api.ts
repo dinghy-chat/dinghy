@@ -72,7 +72,11 @@ function normalizeOrigin(value: string): string {
 export { normalizeOrigin };
 
 export class DinghyApi {
-  constructor(private readonly auth: Session) {}
+  constructor(
+    private readonly auth: Session,
+    /** Hears of each account the server sends, also when the request that asked is out of date. */
+    private readonly onAccount?: (account: Me) => void,
+  ) {}
 
   /** The headers of every request: the session goes in a cookie that no other code reads. */
   private headers() {
@@ -136,7 +140,17 @@ export class DinghyApi {
   }
 
   async me(timeoutMs?: number): Promise<Me> {
-    const account = await this.call<Me>("/v1/operator/me", {}, timeoutMs);
+    const { twoFactor, ...account } = await this.call<Me & { twoFactor?: string }>(
+      "/v1/operator/me",
+      {},
+      timeoutMs,
+    );
+    // The account turned two-step sign-in on elsewhere. The server names no workspace until this
+    // session passes the second step, which only a new sign-in here can do.
+    if (twoFactor === "required") {
+      throw new ApiError(401, "two_factor_required", t("mobileServerStatus", { status: 401 }));
+    }
+    this.onAccount?.(account);
     return {
       ...account,
       pictureUrl: this.pictureUrl(account.pictureUrl),

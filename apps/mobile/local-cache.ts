@@ -99,21 +99,21 @@ export function forgetOperator(
   }
 }
 
-/** Deletes what one operator left on the phone in the workspaces that they are no longer in. */
+/**
+ * Deletes what one operator left on the phone in the workspaces that they are no longer in, and says
+ * whether a reply that was never sent went with it.
+ */
 export function forgetLeftWorkspaces(
   db: QueueDatabase,
   { origin, operatorId }: Pick<ReplyScope, "origin" | "operatorId">,
   workspaceIds: string[],
-) {
+): boolean {
   createTable(db);
-  for (const table of ALL_TABLES) {
-    db.runSync(
-      `DELETE FROM ${table}
-       WHERE json_extract(account, '$[0]') = ? AND json_extract(account, '$[2]') = ?
-         AND json_extract(account, '$[1]') NOT IN (SELECT value FROM json_each(?))`,
-      origin,
-      operatorId,
-      JSON.stringify(workspaceIds),
-    );
-  }
+  const where = `json_extract(account, '$[0]') = ? AND json_extract(account, '$[2]') = ?
+     AND json_extract(account, '$[1]') NOT IN (SELECT value FROM json_each(?))`;
+  const values = [origin, operatorId, JSON.stringify(workspaceIds)];
+  const hadReply =
+    db.getAllSync(`SELECT 1 FROM pending_reply WHERE ${where} LIMIT 1`, ...values).length > 0;
+  for (const table of ALL_TABLES) db.runSync(`DELETE FROM ${table} WHERE ${where}`, ...values);
+  return hadReply;
 }
