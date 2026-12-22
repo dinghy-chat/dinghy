@@ -6,6 +6,8 @@ const VISIBLE_SHARE = 0.15;
 const LETTER_MS = 24;
 const EASE = "cubic-bezier(.2, .75, .3, 1)";
 const HERE = "Has the chat open";
+/** Megan's chat opens on an exchange from last week, so the inbox never starts empty. */
+const MEGAN_EARLIER_LINES = 5;
 
 /**
  * The inbox in the hero. Nora works through three chats: she answers and closes the first, uses a saved
@@ -34,7 +36,7 @@ export function startDashboard() {
       box: chat.querySelector(".app-typed"),
       send: chat.querySelector(".send"),
       state: chat.querySelector("header .is-ok"),
-      reply: chat.querySelector(".msg-out").textContent,
+      reply: [...chat.querySelectorAll(".msg-out")].at(-1).textContent,
     };
   }
   const waiting = app.querySelector(".app-waiting b");
@@ -122,9 +124,11 @@ export function startDashboard() {
   }
 
   function open(id) {
+    const wasClosed = chats[id].element.hidden;
     for (const [key, { element }] of Object.entries(chats)) element.hidden = key !== id;
     for (const [key, row] of Object.entries(rows)) row.classList.toggle("is-on", key === id);
     rows[id].classList.remove("is-new");
+    if (!wasClosed) return;
     const log = chats[id].element.querySelector(".app-log");
     log.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260 });
   }
@@ -157,7 +161,7 @@ export function startDashboard() {
     const hideFrom = (id, first) => {
       for (const line of chats[id].lines.slice(first)) line.hidden = true;
     };
-    hideFrom("megan", 0);
+    hideFrom("megan", MEGAN_EARLIER_LINES);
     hideFrom("liam", 3);
     hideFrom("rosa", 4);
     for (const hot of app.querySelectorAll(".app-menu .is-hot")) hot.classList.remove("is-hot");
@@ -174,24 +178,25 @@ export function startDashboard() {
 
   async function answerMegan() {
     const chat = chats.megan;
+    const at = (line) => MEGAN_EARLIER_LINES + line;
     await wait(900);
-    receive("megan", "Is my order stuck? It's a gift.", 0);
+    receive("megan", "Is my order stuck? It's a gift.", at(0));
     rows.megan.querySelector(".is-waiting").hidden = false;
     setWaiting(4);
     await wait(1100);
-    receive("megan", "Sent an image", 1, 2);
+    receive("megan", "Sent an image", at(1), at(2));
     await wait(500);
     ring.classList.add("is-drawn");
     await wait(1600);
-    reveal(chat, 3);
+    reveal(chat, at(3));
     await wait(1200);
     await write(chat, chat.reply);
-    await sendReply("megan", 4, 5);
+    await sendReply("megan", at(4), at(5));
     setWaiting(3);
     await wait(900);
     startTyping("megan");
     await wait(1300);
-    receive("megan", "Thank you so much!", 6);
+    receive("megan", "Thank you so much!", at(6));
     await wait(1300);
     await press(chat.element.querySelector(".close-chat"));
     await fold(rows.megan, true);

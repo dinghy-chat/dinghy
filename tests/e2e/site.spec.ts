@@ -294,6 +294,7 @@ test("the homepage's mockups play, and show their last frame with reduced motion
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.reload();
   await expect(chat.getByText("Thank you so much!")).toBeHidden();
+  await expect(chat.getByText("Can you put a card in order 4417?")).toBeVisible();
   await expect(chat.getByText("Is my order stuck? It's a gift.")).toBeVisible();
   const visitors = page.locator(".panel", { hasText: "Live visitors" });
   await visitors.scrollIntoViewIfNeeded();
