@@ -35,9 +35,7 @@ export function startPanels() {
     (entries) => {
       for (const { target, isIntersecting, intersectionRatio } of entries) {
         const timers = playing.get(target);
-        // The quotes can be taller than three screens, so 35% may never fit.
-        const visible = target.matches(".quotes") ? isIntersecting : intersectionRatio >= VISIBLE_SHARE;
-        if (!timers && visible) playing.set(target, play(target));
+        if (!timers && intersectionRatio >= VISIBLE_SHARE) playing.set(target, play(target));
         else if (timers && !isIntersecting) {
           timers.forEach(clearTimeout);
           playing.delete(target);

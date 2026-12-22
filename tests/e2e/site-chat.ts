@@ -93,6 +93,22 @@ export function siteChatTests(site: string) {
   test.describe("chat on phones", () => {
     test.use({ viewport: { width: 320, height: 800 } });
 
+    test("the testimonial row fits each end card and scrolls with the keyboard", async ({
+      page,
+    }) => {
+      await page.goto(site);
+      const quotes = page.getByRole("region", { name: "What customers say" });
+      const cards = quotes.locator("figure");
+      await expect(cards).toHaveCount(9);
+      await quotes.focus();
+      await expect(quotes).toBeFocused();
+      await expect(cards.first()).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press("ArrowRight");
+      await expect.poll(() => quotes.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+      await cards.last().scrollIntoViewIfNeeded();
+      await expect(cards.last()).toBeInViewport({ ratio: 1 });
+    });
+
     test("the email reply does not wait for the hidden address form", async ({ page }) => {
       await page.emulateMedia({ reducedMotion: "no-preference" });
       await page.goto(site);

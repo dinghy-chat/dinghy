@@ -52,78 +52,64 @@
   padding-bottom: clamp(8px, 2vw, 28px);
 }
 
-/* What customers wrote, as messages in a chat. */
 .quotes {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px;
-  margin-top: clamp(28px, 3.4vw, 46px);
-}
-
-.quotes > div {
-  display: grid;
-  align-content: start;
-  gap: 32px;
+  gap: 16px;
+  margin-top: clamp(24px, 3vw, 36px);
 }
 
 .quotes figure {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 20px;
   margin: 0;
+  padding: clamp(20px, 2vw, 28px);
+  border-radius: 18px;
+  background: var(--fog);
 }
 
 .quotes blockquote {
   margin: 0;
-  padding: 24px 26px 26px;
-  border-radius: 28px 28px 28px 7px;
-  background: var(--navy);
-  color: #fff;
-  font: 600 19px/1.38 var(--display);
+  color: var(--navy);
+  font: 400 clamp(17px, 1.3vw, 18px)/1.5 var(--body);
   text-wrap: pretty;
 }
 
-.quotes figure:nth-child(2) blockquote {
-  background: var(--yellow);
-  color: var(--navy);
+.quotes blockquote::before {
+  content: "“";
 }
 
-.quotes > :nth-child(2) blockquote,
-.quotes > :nth-child(2) figure:nth-child(2) blockquote {
-  border-radius: 28px 28px 7px;
-  background: var(--fog);
-  color: var(--navy);
+.quotes blockquote::after {
+  content: "”";
 }
 
 .quotes figcaption {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin-top: 12px;
-}
-
-.quotes > :nth-child(2) figcaption {
-  flex-direction: row-reverse;
-  text-align: right;
+  gap: 10px;
 }
 
 .customers img {
   display: block;
+  flex: none;
   border-radius: 50%;
 }
 
 .customers :is(b, small) {
   display: block;
   color: var(--navy);
-  font-size: 16.5px;
+  font-size: 15px;
   line-height: 1.35;
 }
 
 .customers small {
   color: var(--text);
-  font-size: 15px;
 }
 
-.customers b i {
-  margin-left: 3px;
-  font-style: normal;
+.quotes small {
+  font-size: 14px;
 }
 
 .rating {
@@ -187,53 +173,22 @@
   border-radius: 99px;
 }
 
-.is-animated .quotes figure {
-  opacity: 0;
-}
-
-.is-animated .quotes.is-playing figure {
-  animation: arrive .5s cubic-bezier(.2, .8, .3, 1.1) both;
-}
-
-.is-animated .quotes.is-playing > :nth-child(2) figure {
-  animation-delay: .15s;
-}
-
-.is-animated .quotes.is-playing > :nth-child(3) figure {
-  animation-delay: .3s;
-}
-
-@keyframes arrive {
-  from {
-    opacity: 0;
-    transform: translateY(14px) scale(.97);
-  }
-
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-/* On smaller screens, the messages sit in one row that scrolls sideways. */
-@media (max-width: 1040px) {
+@media (max-width: 900px) {
   .quotes {
-    display: flex;
-    gap: 14px;
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: min(360px, calc(100vw - 2 * var(--gutter) - 8px));
+    gap: 12px;
     margin-inline: calc(var(--gutter) * -1);
     padding-inline: var(--gutter);
     overflow-x: auto;
     scroll-padding-inline: var(--gutter);
-    scroll-snap-type: x proximity;
+    scroll-snap-type: x mandatory;
     scrollbar-width: none;
   }
 
-  .quotes > div {
-    display: contents;
-  }
-
   .quotes figure {
-    flex: 0 0 min(320px, 84vw);
+    justify-content: center;
     scroll-snap-align: start;
   }
 }
