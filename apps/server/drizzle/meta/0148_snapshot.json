@@ -1,5 +1,5 @@
 {
-  "id": "b2b4b893-279a-4bca-8d54-c8d86d443941",
+  "id": "b32bda21-fb45-4703-80bd-d98dc49597c2",
   "prevId": "159cb917-6a1b-40ca-b0b6-485bbd198d19",
   "version": "7",
   "dialect": "postgresql",
@@ -7396,6 +7396,13 @@
         },
         "last_read_seq": {
           "name": "last_read_seq",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "0"
+        },
+        "emailed_seq": {
+          "name": "emailed_seq",
           "type": "bigint",
           "primaryKey": false,
           "notNull": true,

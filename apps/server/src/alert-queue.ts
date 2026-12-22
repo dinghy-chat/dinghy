@@ -3,6 +3,7 @@ import { type alertChannel, alertDelivery } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import { retryDelayMs } from "./retry.ts";
 import { transcriptSent } from "./transcripts.ts";
+import { repliesEmailed } from "./visitor-email.ts";
 
 type AlertChannel = (typeof alertChannel.enumValues)[number];
 
@@ -21,7 +22,8 @@ export interface ClaimedDelivery {
 /**
  * Claims due rows and commits, so no transaction stays open during a send. A worker that dies keeps
  * its claim until it expires, and then another worker sends again. The claim counts as an attempt,
- * so a row that kills its worker each time still stops.
+ * so a row that kills its worker each time still stops. A claim clears the range of an earlier try,
+ * so a claimed row that has one is an email being sent.
  */
 export async function claimDeliveries(
   db: Database,
@@ -52,6 +54,8 @@ export async function claimDeliveries(
     )
     UPDATE alert_delivery AS row
     SET attempts = row.attempts + 1,
+        covered_from_seq = NULL,
+        covered_to_seq = NULL,
         first_claimed_at = CASE WHEN row.attempts = 0 THEN coalesce(row.first_claimed_at, now())
                                 ELSE row.first_claimed_at END,
         claimed_until = now() + ${claimMs}::float8 * interval '1 millisecond'
@@ -99,7 +103,8 @@ export async function recordCoverage(
 
 /**
  * Ends a delivery. A sent transcript also moves its conversation's anchor, in the same transaction,
- * so the next close's transcript starts after what this one carried.
+ * so the next close's transcript starts after what this one carried. A sent reply email moves the
+ * position of a visitor who has only email in the same way.
  */
 export async function finishDelivery(
   db: Database,
@@ -112,13 +117,16 @@ export async function finishDelivery(
       .set({ outcome, finishedAt: sql`now()`, claimedUntil: null })
       .where(held(row))
       .returning({ toSeq: alertDelivery.coveredToSeq });
-  if (outcome !== "sent" || row.channel !== "transcript") {
+  const { workspaceId, visitorId, channel } = row;
+  if (outcome !== "sent" || visitorId === null) {
     await finish(db);
     return;
   }
-  await withWorkspace(db, row.workspaceId, async (tx) => {
+  await withWorkspace(db, workspaceId, async (tx) => {
     const [done] = await finish(tx);
-    if (done?.toSeq != null) await transcriptSent(tx, row, done.toSeq);
+    if (done?.toSeq == null) return;
+    if (channel === "transcript") await transcriptSent(tx, row, done.toSeq);
+    else await repliesEmailed(tx, workspaceId, visitorId, done.toSeq);
   });
 }
 

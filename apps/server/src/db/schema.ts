@@ -356,6 +356,9 @@ export const visitor = pgTable(
     fieldTimes: jsonb("field_times").$type<FieldTimes>().notNull().default({}),
     // The position this visitor has read up to, so the unread count survives a page load.
     lastReadSeq: bigint("last_read_seq", { mode: "bigint" }).notNull().default(sql`0`),
+    // The position up to which the team's replies went out by email, for a person who has only
+    // email. They never open the chat, so nothing marks a reply read. 0 for everyone else.
+    emailedSeq: bigint("emailed_seq", { mode: "bigint" }).notNull().default(sql`0`),
     blockedAt: timestamp("blocked_at", { withTimezone: true }),
     // A keyed hash of a signed-out visitor's latest address, so a block can reach a cleared browser.
     lastIpHash: text("last_ip_hash"),

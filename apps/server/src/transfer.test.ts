@@ -306,6 +306,7 @@ async function makeSource(): Promise<Source> {
       transcriptSentSeq: 7n,
     })
     .where(eq(conversation.id, conversationId));
+  await owner.update(visitor).set({ emailedSeq: 5n }).where(eq(visitor.id, visitorId));
   await owner.insert(emailStop).values({ workspaceId: space.id, addressHash: "a".repeat(64) });
   await owner
     .update(widgetSettings)
@@ -743,6 +744,8 @@ describe("a round trip onto a fresh install", () => {
     expect(before?.lastPage).toBe(`${SITE}/docs`);
     expect([after?.device, after?.lastPage]).toEqual([before?.device, before?.lastPage]);
     expect(after?.locale).toBe("fr");
+    // Or the first email after a move would repeat every reply.
+    expect(after?.emailedSeq).toBe(5n);
     // Streams in other tests move both sides' times, so the file is what this checks.
     let exported: { visitors: { id: string; lastSeenAt?: string | null }[] } | undefined;
     for await (const entry of readTar(once(archive))) {

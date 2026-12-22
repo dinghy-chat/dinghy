@@ -38,6 +38,7 @@ CREATE TABLE "automation" (
 	CONSTRAINT "automation_wait_alert_minutes" CHECK ("automation"."wait_alert_minutes" in (5, 10, 15, 30, 60, 120, 240))
 );
 --> statement-breakpoint
+ALTER TABLE "visitor" ADD COLUMN "emailed_seq" bigint DEFAULT 0 NOT NULL;--> statement-breakpoint
 ALTER TABLE "widget_settings" ADD COLUMN "rating" boolean DEFAULT true NOT NULL;--> statement-breakpoint
 ALTER TABLE "workspace" ADD COLUMN "email_inbox_token" text;--> statement-breakpoint
 ALTER TABLE "workspace_member" ADD COLUMN "last_turn_at" timestamp with time zone;--> statement-breakpoint

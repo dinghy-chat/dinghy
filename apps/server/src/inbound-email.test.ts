@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from "node:crypto";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, max, sql } from "drizzle-orm";
 import { Redis } from "iovalkey";
 import { pino } from "pino";
 import sharp from "sharp";
@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { MESSAGE_MAX } from "../../../packages/widget/src/shared.ts";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, DATABASE_URL, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
+import { finishDelivery } from "./alert-queue.ts";
 import { fanOutAlerts, planDelivery } from "./alerts.ts";
 import { type App, createApp } from "./app.ts";
 import { inboundEmailFromConfig, loadConfig } from "./config.ts";
@@ -753,19 +754,20 @@ describe("an email to the workspace's own address", () => {
           { clientId: randomUUID(), body },
         ),
       );
-    /** The reply emails that wait, each with the email it would send now. */
+    /** The reply emails that wait, each with the email it would send now. A worker has each one. */
     const emails = async () => {
       while (await fanOutAlerts(workerDb, { push: false, telegram: false, email: true }));
       const rows = await owner
-        .select()
-        .from(alertDelivery)
+        .update(alertDelivery)
+        .set({ claimedUntil: sql`now() + interval '1 minute'` })
         .where(
           and(
             eq(alertDelivery.workspaceId, space.id),
             isNotNull(alertDelivery.visitorId),
             isNull(alertDelivery.finishedAt),
           ),
-        );
+        )
+        .returning();
       const options = {
         publicUrl: PUBLIC_URL,
         secret: AUTH_SECRET,
@@ -779,7 +781,15 @@ describe("an email to the workspace's own address", () => {
         })),
       );
     };
-    return { chat, say, emails };
+    /** The email went out an hour ago, so the gap before the next one is over. */
+    const sent = async (row: typeof alertDelivery.$inferSelect) => {
+      await finishDelivery(workerDb, { ...row, eventSeq: String(row.eventSeq) }, "sent");
+      await owner
+        .update(alertDelivery)
+        .set({ finishedAt: sql`now() - interval '1 hour'` })
+        .where(eq(alertDelivery.id, row.id));
+    };
+    return { chat, say, emails, sent };
   }
 
   test("the team's reply goes out by email even when the workspace emails no visitor", async () => {
@@ -799,22 +809,57 @@ describe("an email to the workspace's own address", () => {
 
   test("the email holds every reply, and the next one only the replies after it", async () => {
     const { space, to } = await inbox();
-    const { say, emails } = await answered(space, to);
+    const { say, emails, sent } = await answered(space, to);
     for (let n = 1; n <= 7; n += 1) await say(`Step ${n} of the fix.`);
     const [first] = await emails();
     if (first?.plan?.channel !== "email") throw new Error("There is no email");
     for (let n = 1; n <= 7; n += 1) expect(first.plan.text).toContain(`Step ${n} of the fix.`);
-    // It went out a while ago, so the gap between two emails is over.
-    await owner
-      .update(alertDelivery)
-      .set({ outcome: "sent", finishedAt: sql`now() - interval '1 hour'` })
-      .where(eq(alertDelivery.id, first.row.id));
+    await sent(first.row);
+    // An old email's row is pruned, and an import has none.
+    await owner.delete(alertDelivery).where(eq(alertDelivery.id, first.row.id));
     await post(forwarded(to, { text: "It works, thanks." }));
     await say("Glad to hear it.");
     const [next] = await emails();
     if (next?.plan?.channel !== "email") throw new Error("There is no second email");
     expect(next.plan.text).toContain("Glad to hear it.");
     expect(next.plan.text).not.toContain("of the fix.");
+  });
+
+  test("two emails to one person never go at the same time", async () => {
+    const { space, to } = await inbox();
+    const { say, emails } = await answered(space, to);
+    await say("Try again now.");
+    expect(await emails()).toHaveLength(1);
+    // A worker has that email, so this reply gets its own. Then the first one's claim runs out.
+    await say("And clear the cache.");
+    await owner
+      .update(alertDelivery)
+      .set({ coveredFromSeq: null, coveredToSeq: null })
+      .where(eq(alertDelivery.workspaceId, space.id));
+    const both = await emails();
+    expect(both.map(({ plan }) => plan?.channel).sort()).toEqual(["email", "later"]);
+    const email = both.find(({ plan }) => plan?.channel === "email")?.plan;
+    expect(email).toMatchObject({ text: expect.stringContaining("Try again now.") });
+    expect(email).toMatchObject({ text: expect.stringContaining("And clear the cache.") });
+  });
+
+  test("a transcript's replies are not emailed again, also once its row is gone", async () => {
+    const { space, to } = await inbox();
+    const { chat, say, emails } = await answered(space, to);
+    await say("Try again now.");
+    const [newest] = await owner
+      .select({ seq: max(message.seq) })
+      .from(message)
+      .where(eq(message.conversationId, chat?.id ?? ""));
+    await owner
+      .update(conversation)
+      .set({ transcriptSentSeq: newest?.seq })
+      .where(eq(conversation.id, chat?.id ?? ""));
+    await say("Glad it works.");
+    const [email] = await emails();
+    if (email?.plan?.channel !== "email") throw new Error("There is no email");
+    expect(email.plan.text).toContain("Glad it works.");
+    expect(email.plan.text).not.toContain("Try again now.");
   });
 
   test("a sender with a name and no address starts nothing", async () => {

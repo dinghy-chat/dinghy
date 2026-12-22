@@ -8,18 +8,16 @@ import {
   inArray,
   isNotNull,
   isNull,
+  ne,
   notExists,
   or,
   type SQL,
   sql,
 } from "drizzle-orm";
-import { hoursState } from "../../../packages/widget/src/hours.ts";
 import { escapeHtml, markdownHtml } from "../../../packages/widget/src/markdown.ts";
 import { DEFAULT_REPLY_EMAIL_DELAY_MINUTES } from "../../../packages/widget/src/shared.ts";
 import { type ClaimedDelivery, recordCoverage } from "./alert-queue.ts";
-import { readAutomations } from "./automations.ts";
 import type { HandledPayload } from "./bots.ts";
-import { readBusinessHours } from "./business-hours.ts";
 import { chatLinkUrl, createChatLink, pruneChatLinks } from "./chat-link.ts";
 import {
   type AlertScope,
@@ -42,9 +40,9 @@ import {
   workspaceMember,
 } from "./db/schema.ts";
 import { type Database, enterWorkspace, type Transaction, withWorkspace } from "./db/tenant.ts";
-import { EMAIL_IDENTITY, emailAddressHash } from "./identity.ts";
+import { emailAddressHash } from "./identity.ts";
 import { createReplyAddress, pruneReplyAddresses } from "./inbound-email.ts";
-import { isWaiting, waitingByWorkspace } from "./inbox-queries.ts";
+import { waitingByWorkspace } from "./inbox-queries.ts";
 import { prunePageViews } from "./journey.ts";
 import { EMAIL_COLORS, letter, letterHtml, mailParagraphs } from "./letter.ts";
 import type { NamedAddress } from "./mailer.ts";
@@ -68,13 +66,14 @@ import { imageUrls } from "./public-images.ts";
 import type { AlertSaid, AlertVisitor, Push, PushPayload } from "./push.ts";
 import { pruneSiteHours } from "./site-hours.ts";
 import type { TelegramBot } from "./telegram-bot.ts";
-import { MINUTE_MS, RETENTION_MS } from "./time.ts";
+import { MINUTE_MS } from "./time.ts";
 import { requestedTranscriptRows, transcriptPlan, transcriptRows } from "./transcripts.ts";
 import {
   ADDRESS_EMAILS_PER_DAY,
   emailRoom,
   emailStopped,
   emailStopUrl,
+  isEmailOnly,
   quotedHtml,
   quotedText,
   sentToday,
@@ -85,6 +84,7 @@ import {
   visitorLetterText,
 } from "./visitor-email.ts";
 import { type VisitorWords, visitorWords } from "./visitor-words.ts";
+import { waitAlertTime } from "./wait-time.ts";
 
 // A failed send retries after 30 seconds, doubling each time, and stops after this many attempts.
 export const MAX_ATTEMPTS = 6;
@@ -447,12 +447,9 @@ async function mentionRows(
   ]);
 }
 
-/** Whether the visitor only wrote by email. They have no widget, so email is their one way back. */
-const isEmailOnly = () => sql<boolean>`starts_with(${visitor.tokenHash}, ${EMAIL_IDENTITY})`;
-
 /** How long a reply waits before it goes by email. Never (0) is for people who have the chat. */
 const replyDelay = sql<number>`case
-  when ${workspace.replyEmailDelayMinutes} = 0 and starts_with(${visitor.tokenHash}, ${EMAIL_IDENTITY})
+  when ${workspace.replyEmailDelayMinutes} = 0 and ${isEmailOnly()}
   then ${DEFAULT_REPLY_EMAIL_DELAY_MINUTES}::int else ${workspace.replyEmailDelayMinutes} end`;
 
 const repliesPerDay = (isOnlyByEmail: boolean) =>
@@ -820,20 +817,10 @@ export function planDelivery(
     }
     const said = messageSaid(written);
     if (row.channel === "wait_push" || row.channel === "wait_email") {
-      // Someone replied, closed or snoozed it while the alert waited, or turned the alert off.
-      if (!(await isWaiting(tx, workspaceId, conversationId, row.messageId))) return null;
-      const { waitAlertMinutes } = await readAutomations(tx, workspaceId);
-      if (waitAlertMinutes === null) return null;
-      // A retry can come after the team closed. The wait then starts again when it opens.
-      const hours = await readBusinessHours(tx, workspaceId);
-      if (hours?.enabled) {
-        const state = hoursState(hours, Date.now());
-        if (!state.open) {
-          if (state.reopensAt === null) return null;
-          const until = new Date(state.reopensAt.getTime() + waitAlertMinutes * MINUTE_MS);
-          return { channel: "later", until };
-        }
-      }
+      const now = Date.now();
+      const time = await waitAlertTime(tx, row, now);
+      if (time === null) return null;
+      if (time > now) return { channel: "later", until: new Date(time) };
       const waited = waitedFor(Date.now() - written.createdAt.getTime());
       return operatorPlan(tx, row, from, { ...said, kind: "waiting", waited }, threadUrl);
     }
@@ -865,17 +852,38 @@ async function waitingTranscript(
   return found === undefined ? null : new Date(found.due);
 }
 
-/**
- * A sent transcript of the message's conversation carried this message. For someone who has only
- * email, a sent reply email counts too, because they never open the chat that marks a reply read.
- */
-const carriedByEmail = (workspaceId: string, visitorId: string, isOnlyByEmail: boolean) =>
+/** A sent transcript of the message's conversation carried this message. */
+const carriedByTranscript = (workspaceId: string, visitorId: string) =>
   sql`(select 1 from ${alertDelivery} as carried
        where carried.workspace_id = ${workspaceId} and carried.visitor_id = ${visitorId}
-         and carried.outcome = 'sent'
-         and (carried.channel = 'transcript' and carried.conversation_id = ${message.conversationId}
-           ${isOnlyByEmail ? sql`or carried.channel = 'email'` : sql``})
+         and carried.channel = 'transcript' and carried.outcome = 'sent'
+         and carried.conversation_id = ${message.conversationId}
          and ${message.seq} between carried.covered_from_seq and carried.covered_to_seq)`;
+
+/**
+ * When the claim of another reply email to this visitor ends, if one is being sent now. A failed try
+ * can come due with the email of a later reply, and both would carry the same replies. The lock
+ * makes two workers that plan at once take turns, until this plan's range is recorded.
+ */
+async function otherReplyEmail(tx: Transaction, row: ClaimedDelivery, visitorId: string) {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${visitorId}))`);
+  const [other] = await tx
+    .select({ until: alertDelivery.claimedUntil })
+    .from(alertDelivery)
+    .where(
+      and(
+        eq(alertDelivery.workspaceId, row.workspaceId),
+        eq(alertDelivery.visitorId, visitorId),
+        eq(alertDelivery.channel, "email"),
+        ne(alertDelivery.id, row.id),
+        isNull(alertDelivery.finishedAt),
+        isNotNull(alertDelivery.coveredToSeq),
+        gt(alertDelivery.claimedUntil, sql`now()`),
+      ),
+    )
+    .limit(1);
+  return other?.until ?? null;
+}
 
 /**
  * The email to a visitor with every reply they have not read, unless a limit says later. A transcript
@@ -890,10 +898,13 @@ async function replyEmailPlan(
   { publicUrl, secret, inboundDomain }: PlanOptions,
 ): Promise<AlertPlan | null> {
   const { workspaceId, conversationId } = row;
+  const sending = await otherReplyEmail(tx, row, visitorId);
+  if (sending !== null) return { channel: "later", until: sending };
   const [target] = await tx
     .select({
       email: visitor.email,
       lastReadSeq: visitor.lastReadSeq,
+      emailedSeq: visitor.emailedSeq,
       locale: visitor.locale,
       isEmailOnly: isEmailOnly(),
     })
@@ -940,9 +951,14 @@ async function replyEmailPlan(
           message.seq,
           sql`greatest(${target.lastReadSeq}::bigint, ${conversation.visitorReadSeq})`,
         ),
-        notExists(carriedByEmail(workspaceId, visitorId, target.isEmailOnly)),
-        // The rows that say what was carried are pruned after this time.
-        target.isEmailOnly ? gt(message.createdAt, new Date(Date.now() - RETENTION_MS)) : undefined,
+        // Nothing marks a reply read for someone who has only email, so the positions that their
+        // emails reached say what they have. The rows behind carriedByTranscript are pruned.
+        target.isEmailOnly
+          ? gt(
+              message.seq,
+              sql`greatest(${target.emailedSeq}::bigint, coalesce(${conversation.transcriptSentSeq}, 0))`,
+            )
+          : notExists(carriedByTranscript(workspaceId, visitorId)),
         mayGoByEmail(),
       ),
     )

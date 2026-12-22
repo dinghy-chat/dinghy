@@ -26,6 +26,7 @@ import { type Database, withWorkspace } from "./db/tenant.ts";
 import { appendMessage, setConversationStatus } from "./messages.ts";
 import { MINUTE_MS } from "./time.ts";
 import { alertLongWaits, WAITS_PER_PASS } from "./wait-alerts.ts";
+import { waitAlertTime } from "./wait-time.ts";
 import { createWorkspace } from "./workspaces.ts";
 
 const logger = pino({ level: "silent" });
@@ -232,6 +233,12 @@ describe("the wait alert", () => {
     );
   };
 
+  /** When the alert may go, if it is sent at this time. */
+  const timeOf = (row: typeof alertDelivery.$inferSelect | undefined, now = Date.now()) => {
+    if (row === undefined) throw new Error("There is no alert");
+    return withWorkspace(workerDb, row.workspaceId, (tx) => waitAlertTime(tx, row, now));
+  };
+
   test("goes once to each member who wants it, for a wait past the limit only", async () => {
     const { space, boss, person } = await teamWithAlert();
     const quiet = await person();
@@ -292,6 +299,43 @@ describe("the wait alert", () => {
     expect(await planOf(row)).toEqual({ channel: "later", until });
     await save({ waitAlertMinutes: null });
     expect(await planOf(row)).toBeNull();
+  });
+
+  test("sent late, it follows the wait and the hours of that moment", async () => {
+    const { space, base, boss, save } = await teamWithAlert();
+    const chat = await waiting(space.publicKey, 12);
+    const [row] = await alerted(space.id);
+    const now = Date.now();
+    expect(await timeOf(row, now)).toBe(now);
+
+    const [first] = await owner.select().from(message).where(eq(message.id, chat.first.id));
+    await save({ waitAlertMinutes: 60 });
+    expect(await timeOf(row, now)).toBe((first?.createdAt.getTime() ?? 0) + 60 * MINUTE_MS);
+
+    await save({ waitAlertMinutes: 10 });
+    const week = Object.fromEntries(WEEKDAYS.map((day) => [day, [["09:00", "17:00"]]]));
+    const hours = { enabled: true, timeZone: "UTC", week };
+    await asOperator(app, boss.cookie, "PUT", `${base}/business-hours`, hours);
+    const tomorrow = new Date(now + 24 * 60 * MINUTE_MS).toISOString().slice(0, 10);
+    const at = (time: string) => Date.parse(`${tomorrow}T${time}:00Z`);
+    // Open for two minutes is not the whole wait.
+    expect(await timeOf(row, at("09:02"))).toBe(at("09:10"));
+    expect(await timeOf(row, at("09:10"))).toBe(at("09:10"));
+  });
+
+  test("is dropped for a blocked visitor, and when it was turned off and on again", async () => {
+    const { space, save } = await teamWithAlert();
+    const chat = await waiting(space.publicKey, 12);
+    const [row] = await alerted(space.id);
+    const block = (blockedAt: Date | null) =>
+      owner.update(visitor).set({ blockedAt }).where(eq(visitor.id, chat.visitorId));
+    await block(new Date());
+    expect(await timeOf(row)).toBeNull();
+    await block(null);
+    expect(await timeOf(row)).not.toBeNull();
+    await save({ waitAlertMinutes: null });
+    await save({ waitAlertMinutes: 10 });
+    expect(await timeOf(row)).toBeNull();
   });
 
   test("still reaches a member behind many waits that alert nobody", async () => {

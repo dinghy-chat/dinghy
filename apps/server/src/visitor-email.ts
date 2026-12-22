@@ -2,18 +2,34 @@
 // authors' names, the quote above a reply, and the layout with the sentences at the end.
 
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { and, count, desc, eq, gt, inArray, isNotNull } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNotNull, sql } from "drizzle-orm";
 import { escapeHtml } from "../../../packages/widget/src/markdown.ts";
 import { quoteStandIn } from "../../../packages/widget/src/quote.ts";
 import { firstName } from "../../../packages/widget/src/shared.ts";
 import type { ClaimedDelivery } from "./alert-queue.ts";
-import { alertDelivery, emailStop } from "./db/schema.ts";
+import { alertDelivery, emailStop, visitor } from "./db/schema.ts";
 import type { Transaction } from "./db/tenant.ts";
-import { emailAddressHash } from "./identity.ts";
+import { EMAIL_IDENTITY, emailAddressHash } from "./identity.ts";
 import { EMAIL_COLORS, letterHtml, oneLine } from "./letter.ts";
 import type { MessageAuthor, Quote } from "./messages.ts";
 import { DAY_MS } from "./time.ts";
 import type { VisitorWords } from "./visitor-words.ts";
+
+/** Whether the visitor only wrote by email. They have no widget, so email is their one way back. */
+export const isEmailOnly = () => sql<boolean>`starts_with(${visitor.tokenHash}, ${EMAIL_IDENTITY})`;
+
+/** Someone who has only email got every reply up to this position, or needs none of them. */
+export async function repliesEmailed(
+  tx: Transaction,
+  workspaceId: string,
+  visitorId: string,
+  upTo: bigint,
+): Promise<void> {
+  await tx
+    .update(visitor)
+    .set({ emailedSeq: sql`greatest(${visitor.emailedSeq}, ${upTo.toString()}::bigint)` })
+    .where(and(eq(visitor.workspaceId, workspaceId), eq(visitor.id, visitorId), isEmailOnly()));
+}
 
 // The emails a visitor gets in a day, reply emails and transcripts together, because anyone can
 // type someone else's address into the widget.

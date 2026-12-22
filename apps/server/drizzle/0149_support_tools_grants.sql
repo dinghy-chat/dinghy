@@ -23,6 +23,9 @@ GRANT SELECT, INSERT ON audit_entry TO dinghy_app;
 -- The worker sends no alert about a long wait outside the business hours.
 GRANT SELECT ON automation, business_hours TO dinghy_worker;
 --> statement-breakpoint
+-- The worker moves it as it sends the replies.
+GRANT UPDATE (emailed_seq) ON visitor TO dinghy_worker;
+--> statement-breakpoint
 -- The worker looks for long waits across workspaces. This names the ones that asked for the alert,
 -- so it reads the conversations of no other.
 CREATE FUNCTION workspaces_with_wait_alerts()

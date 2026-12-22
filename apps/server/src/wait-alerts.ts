@@ -1,5 +1,4 @@
 import { eq, sql } from "drizzle-orm";
-import { isOpenAt } from "../../../packages/widget/src/hours.ts";
 import {
   type AssignedBase,
   alertReach,
@@ -9,24 +8,13 @@ import {
   wantsAlert,
 } from "./alerts.ts";
 import { readAutomations } from "./automations.ts";
-import { readBusinessHours } from "./business-hours.ts";
 import { automation } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import { longWaits } from "./inbox-queries.ts";
-import { MINUTE_MS } from "./time.ts";
+import { teamHadTime } from "./wait-time.ts";
 
 /** One pass alerts about this many chats of a workspace, and the next one about the rest. */
 export const WAITS_PER_PASS = 100;
-
-/**
- * Whether the team had the whole wait to answer in. Hours that just opened start the wait again, so
- * the night's messages do not all alert at 9:00.
- */
-async function wasOpenFor(tx: Transaction, workspaceId: string, minutes: number, now: number) {
-  const hours = await readBusinessHours(tx, workspaceId);
-  if (hours === undefined || !hours.enabled) return true;
-  return isOpenAt(hours, now) && isOpenAt(hours, now - minutes * MINUTE_MS);
-}
 
 /** Adds one alert per member and chat, for each chat of the workspace that waited too long. */
 async function alertWorkspace(
@@ -36,7 +24,7 @@ async function alertWorkspace(
   now: number,
 ): Promise<number> {
   const { waitAlertMinutes: minutes } = await readAutomations(tx, workspaceId);
-  if (minutes === null || !(await wasOpenFor(tx, workspaceId, minutes, now))) return 0;
+  if (minutes === null || (await teamHadTime(tx, workspaceId, minutes, now)) !== now) return 0;
   const members = (await alertReach(tx, channels, workspaceId, undefined)).filter(
     ({ push, email, scope, isPaused }) => (push || email) && !isPaused && scope !== "mentions",
   );

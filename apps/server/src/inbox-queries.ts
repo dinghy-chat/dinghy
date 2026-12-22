@@ -3,6 +3,7 @@ import {
   asc,
   desc,
   eq,
+  gt,
   ilike,
   inArray,
   isNull,
@@ -19,6 +20,7 @@ import {
 } from "./conversation-rows.ts";
 import {
   alertDelivery,
+  automation,
   type CHAT_KINDS,
   conversation,
   conversationLabel,
@@ -346,25 +348,37 @@ const waitsForReply = (
   select m.author_visitor_id is not null from ${message} as m
   where ${chatMessageOf("m", row)} order by m.seq desc limit 1)`;
 
-/** Whether the visitor still waits in this conversation, and this message started the wait. */
-export async function isWaiting(
+/**
+ * The wait that this message started, while the team's alert for it still holds: nobody replied, the
+ * visitor is not blocked, and the alert stayed on since the wait began. Null once one of them ends.
+ */
+export async function alertedWait(
   tx: Transaction,
-  workspaceId: string,
-  conversationId: string,
-  messageId: string,
-): Promise<boolean> {
+  {
+    workspaceId,
+    conversationId,
+    messageId,
+  }: Record<"workspaceId" | "conversationId" | "messageId", string>,
+): Promise<{ startedAt: Date; minutes: number } | null> {
   const [row] = await tx
-    .select({ id: conversation.id })
+    .select({ startedAt: message.createdAt, minutes: automation.waitAlertMinutes })
     .from(conversation)
+    .innerJoin(visitor, joinVisitor())
+    .innerJoin(message, and(eq(message.workspaceId, workspaceId), eq(message.id, messageId)))
+    .innerJoin(automation, eq(automation.workspaceId, workspaceId))
     .where(
       and(
         eq(conversation.workspaceId, workspaceId),
         eq(conversation.id, conversationId),
         waitsForReply(conversation),
         sql`(${unanswered(conversation, sql`v.id`)}) = ${messageId}`,
+        isNull(visitor.blockedAt),
+        gt(message.createdAt, automation.waitAlertSince),
       ),
     );
-  return row !== undefined;
+  return row === undefined || row.minutes === null
+    ? null
+    : { startedAt: row.startedAt, minutes: row.minutes };
 }
 
 /** An older wait gets no alert: its alert is pruned by then, and would go out again. */
