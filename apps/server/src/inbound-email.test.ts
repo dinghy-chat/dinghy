@@ -699,6 +699,15 @@ describe("an email to the workspace's own address", () => {
     },
   );
 
+  test.each(["pat@example..com", "pat@-example.com", "pat@example-.com", "pat@10.0.0.10"])(
+    "from %s starts nothing, as no answer could reach it",
+    async (from) => {
+      const { space, to } = await inbox();
+      expect((await post(forwarded(to, { from }))).status).toBe(200);
+      expect(await visitorsOf(space)).toEqual([]);
+    },
+  );
+
   test("never joins a visitor with the same email, because From can be faked", async () => {
     const { space, to } = await inbox();
     const known = await newChat(space);
@@ -1090,11 +1099,19 @@ describe("the text", () => {
   });
 
   test.each([
+    "On Mon, Nov 13, 2026 at 10:00 AM Acme Support <support@acme.example>\nwrote:",
+    "Le lun. 13 nov. 2026 à 10:00, Acme Support Team <support@acme.example>\na écrit :",
+    "On Mon, 13 Nov 2026 at 10:00, The Customer Support Team at\nAcme Incorporated of Springfield <support@customers.acme.example>\nwrote:",
+  ])("is cut at the wrapped attribution %j", (said) => {
+    expect(replyText(`Yes\n\n${said}\n\n> Write your reply above this line`)).toBe("Yes");
+  });
+
+  test.each([
     "Am Fr., 13. Nov. 2026 um 08:15 Uhr schrieb Acme Support\n<support@acme.example>:",
     "Am 13.11.2026 um 01:00 hat Acme geschrieben:",
     "Acme schrieb am 13.11.2026 10:00:",
-    "No dia 13/11/2026, às 12:34, Acme\n<support@acme.example> escreveu:",
-    "A 13/11/2026, às 12:34, Acme\n<support@acme.example> escreveu:",
+    "No dia 13/11/2026, às 12:34, Acme Support\n<support@acme.example> escreveu:",
+    "A 13/11/2026, às 12:34, Acme Support Team\n<support@acme.example> escreveu:",
   ])("is cut at the German or Portuguese attribution %j", (said) => {
     expect(replyText(`Sim\n\n${said}\n> Write your reply above this line`)).toBe("Sim");
   });
@@ -1104,6 +1121,9 @@ describe("the text", () => {
     ["On Tuesday, please.", "Acme wrote:"],
     ["On invoice 482 I was charged twice.", "Acme wrote:"],
     ["On invoice 2026-482 I was charged twice", "Acme wrote:"],
+    ["On invoice 482 I paid $19.99 with pat@example.com", "Acme wrote:"],
+    ["On 3 May 2026 at 10:30 I paid with my other address, pat@example.com", "Acme wrote:"],
+    ["On 3 May 2026 at 10:30 I was charged twice", "Acme <support@acme.example> wrote:"],
     ["On 3 May 2026 I was charged twice.", "Acme <support@acme.example> wrote:"],
     ["Em 3 de maio de 2026 paguei duas vezes", "Acme escreveu:"],
     ["Am 3. Mai 2026 habe ich doppelt bezahlt.", "Acme schrieb am 13.11.2026:"],

@@ -2,7 +2,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import type { ContactDetail, ImportedContact, Role, WorkspaceApi } from "./api.ts";
 import { ContactsHome, CountryCell } from "./contacts-home.tsx";
-import { duration, shortDate } from "./format.ts";
+import { duration, mailtoHref, shortDate } from "./format.ts";
 import { Icon } from "./icons.tsx";
 import { EarlierCards, ImportedThread } from "./imported.tsx";
 import { ImportedContactView, importedName } from "./imported-contacts.tsx";
@@ -155,7 +155,7 @@ function ContactHero({ contact, actions }: { contact: ContactDetail; actions: Re
         </div>
         {contact.email !== null && contact.email !== name && (
           <p className="contact-email">
-            <a className="contact-email-link" href={`mailto:${contact.email}`}>
+            <a className="contact-email-link" href={mailtoHref(contact.email)}>
               {contact.email}
             </a>
             <CopyIcon value={contact.email} label={t("copyValue", { name: t("emailLabel") })} />

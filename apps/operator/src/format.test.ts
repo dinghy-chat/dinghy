@@ -4,6 +4,7 @@ import {
   dayAndTime,
   dayTime,
   MINUTE_MS,
+  mailtoHref,
   shortDate,
   shortTime,
   timeOrDate,
@@ -115,4 +116,17 @@ test("a clock set back does not hold off the zone check", async () => {
     process.env.TZ = "America/New_York";
     expect(clockTime(AT)).toBe(inBrowserZone(AT));
   });
+});
+
+test.each(["pat@example.com", "orders#42@example.com", "a?cc=b%40x&c@example.com"])(
+  "a link to %s writes to the whole address and nobody else",
+  (email) => {
+    const link = new URL(mailtoHref(email));
+    expect(decodeURIComponent(link.pathname)).toBe(email);
+    expect(link.search + link.hash).toBe("");
+  },
+);
+
+test("a link to an ordinary address stays readable", () => {
+  expect(mailtoHref("pat@example.com")).toBe("mailto:pat@example.com");
 });
