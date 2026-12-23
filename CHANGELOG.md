@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.89.0] - 2026-12-23
+
 ### Changed
 
 - The web inbox keeps recent conversations in memory and loads older messages as you scroll up. New replies arrive even while older messages load.
@@ -1363,7 +1365,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.88.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.89.0...HEAD
+[0.89.0]: https://github.com/dinghy-chat/dinghy/compare/v0.88.0...v0.89.0
 [0.88.0]: https://github.com/dinghy-chat/dinghy/compare/v0.87.0...v0.88.0
 [0.87.0]: https://github.com/dinghy-chat/dinghy/compare/v0.86.0...v0.87.0
 [0.86.0]: https://github.com/dinghy-chat/dinghy/compare/v0.85.0...v0.86.0
