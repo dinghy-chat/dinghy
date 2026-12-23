@@ -126,9 +126,15 @@ const FLASH_MS = 1600;
 /** Scrolls the log to a message and highlights it for a moment. False when it is not loaded. */
 function useJump(log: RefObject<HTMLDivElement | null>) {
   const [flashId, setFlashId] = useState<string | null>(null);
+  // Scrolls to the highlighted message again. The log calls it when its lines change under a smooth
+  // scroll, which would otherwise stop halfway or go back to the newest line.
+  const resume = useRef<(() => void) | null>(null);
   useEffect(() => {
     if (flashId === null) return;
-    const timer = setTimeout(() => setFlashId(null), FLASH_MS);
+    const timer = setTimeout(() => {
+      resume.current = null;
+      setFlashId(null);
+    }, FLASH_MS);
     return () => clearTimeout(timer);
   }, [flashId]);
   /** With `words`, a message taller than the log scrolls to its first match, not its middle. */
@@ -137,17 +143,21 @@ function useJump(log: RefObject<HTMLDivElement | null>) {
     const found = box?.querySelector(`#message-${CSS.escape(id)}`);
     if (box == null || found == null) return false;
     const behavior = smoothly && !stillMotion() ? "smooth" : "auto";
-    const match =
-      words !== "" && found.clientHeight > box.clientHeight ? firstMatch(found, words) : null;
-    if (match === null) found.scrollIntoView({ block: "center", behavior });
-    else {
-      const offset = match.getBoundingClientRect().top - box.getBoundingClientRect().top;
-      box.scrollTo({ top: box.scrollTop + offset - box.clientHeight / 2, behavior });
-    }
+    const go = () => {
+      const match =
+        words !== "" && found.clientHeight > box.clientHeight ? firstMatch(found, words) : null;
+      if (match === null) found.scrollIntoView({ block: "center", behavior });
+      else {
+        const offset = match.getBoundingClientRect().top - box.getBoundingClientRect().top;
+        box.scrollTo({ top: box.scrollTop + offset - box.clientHeight / 2, behavior });
+      }
+    };
+    go();
+    resume.current = behavior === "smooth" ? go : null;
     setFlashId(id);
     return true;
   };
-  return { flashId, jump };
+  return { flashId, jump, resume };
 }
 
 /** How far above the newest line the operator has scrolled before the log stops following it. */
@@ -169,7 +179,7 @@ function useLogScroll(
   bottom: (string | number | boolean)[],
   scrolled: { away: boolean; onAway(away: boolean): void },
   shown: boolean,
-  jump: (id: string) => boolean,
+  { jump, resume }: Pick<ReturnType<typeof useJump>, "jump" | "resume">,
 ) {
   const { away, onAway } = scrolled;
   const [missed, setMissed] = useState(false);
@@ -212,6 +222,7 @@ function useLogScroll(
     if (line === null) return;
     box.scrollTop += line.getBoundingClientRect().top - box.getBoundingClientRect().top - kept.top;
     lastTop.current = box.scrollTop;
+    resume.current?.();
   }, [lines]);
   // Before the paint, so the log never shows a frame above its newest line.
   // biome-ignore lint/correctness/useExhaustiveDependencies: only a new line or what is under the last one scrolls down.
@@ -220,7 +231,8 @@ function useLogScroll(
     const grew = lines.length > before.lines;
     const sent = pending > before.pending;
     seen.current = { lines: lines.length, pending, last: lines.at(-1)?.id };
-    if (!awayNow.current || sent) {
+    if (sent) resume.current = null;
+    if (sent || (!awayNow.current && resume.current === null)) {
       const box = log.current;
       if (box !== null) {
         box.scrollTop = box.scrollHeight;
@@ -242,6 +254,10 @@ function useLogScroll(
     const content = body.current;
     if (box === null || content === null) return;
     const follow = () => {
+      if (resume.current !== null) {
+        resume.current();
+        return;
+      }
       if (awayNow.current) {
         lastTop.current = box.scrollTop;
         return;
@@ -267,7 +283,7 @@ function useLogScroll(
     observer.observe(box);
     observer.observe(content);
     return () => observer.disconnect();
-  }, [log, body]);
+  }, [log, body, resume]);
 
   const onScroll = () => {
     const box = log.current;
@@ -279,11 +295,17 @@ function useLogScroll(
     onAway(far);
     if (!far) setMissed(false);
   };
-  const toNewest = () =>
+  // The operator scrolls elsewhere, so the log no longer goes to the highlighted message.
+  const onLeave = () => {
+    resume.current = null;
+  };
+  const toNewest = () => {
+    onLeave();
     log.current?.scrollTo({
       top: log.current.scrollHeight,
       behavior: stillMotion() ? "auto" : "smooth",
     });
+  };
 
   // A copied link to a message ends with #message-<id>, and this scrolls to it once the log shows.
   const linkedMessage = useRef(
@@ -294,7 +316,7 @@ function useLogScroll(
     const id = linkedMessage.current;
     if (id !== null && shown && jump(id)) linkedMessage.current = null;
   }, [lines.length, shown]);
-  return { onScroll, missed, toNewest };
+  return { onScroll, onLeave, missed, toNewest };
 }
 
 /**
@@ -359,16 +381,17 @@ export function ThreadLog({
 }) {
   const log = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  const { flashId, jump } = useJump(log);
+  const jumping = useJump(log);
+  const { flashId, jump } = jumping;
   // Before the find's own effects, so a jump to a match comes after a scroll to the newest line.
-  const { onScroll, missed, toNewest } = useLogScroll(
+  const { onScroll, onLeave, missed, toNewest } = useLogScroll(
     log,
     body,
     lines,
     [draftCount, typingDraft !== null, botTyping !== null],
     scrolled,
     shown,
-    jump,
+    jumping,
   );
   const found = useFind(log, lines, find, loaded, jump);
   const [viewing, setViewing] = useState<string | null>(null);
@@ -480,6 +503,8 @@ export function ThreadLog({
           aria-live="polite"
           ref={log}
           onScroll={onScroll}
+          onWheel={onLeave}
+          onPointerDown={onLeave}
         >
           <div className="log-body" ref={body}>
             {lines.length === 0 && <p className="empty">{t("noMessages")}</p>}

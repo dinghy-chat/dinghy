@@ -95,6 +95,39 @@ test("Escape drops the quote, and a click on a quote shows the original", async 
   for (const page of [customer, alice]) await page.context().close();
 });
 
+test("a jump to a quoted message goes on when the conversation changes under it", async ({
+  browser,
+}) => {
+  await visitor(browser, server, "/", "The first question");
+  const alice = await signedIn(browser, server, "alice@example.com");
+  await alice.locator(".row", { hasText: "The first question" }).click();
+  for (let n = 1; n <= 12; n += 1) await answer(alice, `Line ${n}\n\nwith room`);
+  await messageAction(alice, "The first question", "Reply");
+  await answer(alice, "And once more");
+  const original = alice.locator(".bubble-row.visitor", { hasText: "The first question" });
+  const quote = alice
+    .locator(".bubble-row", { hasText: "And once more" })
+    .getByRole("button", { name: /Go to the message/ });
+  await expect(original).not.toBeInViewport();
+
+  // As when "Sending" goes from under the reply: the log changes size once the scroll has begun.
+  await quote.evaluate((button: HTMLElement) => {
+    const log = button.closest<HTMLElement>(".log");
+    if (log === null) throw new Error("There is no log");
+    log.addEventListener("scroll", () => (log.style.marginBottom = "26px"), { once: true });
+    button.click();
+  });
+  await expect(original).toBeInViewport();
+
+  // Once the operator scrolls away, a change does not bring the message back.
+  await alice.locator(".log").hover();
+  await alice.mouse.wheel(0, 5000);
+  await expect(original).not.toBeInViewport();
+  await alice.locator(".log").evaluate((log) => (log.style.marginBottom = "0"));
+  await expect(quote).toBeInViewport();
+  await expect(original).not.toBeInViewport();
+});
+
 test("an operator edits a reply before the visitor sees it, and deletes a message", async ({
   browser,
 }) => {
