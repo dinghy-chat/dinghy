@@ -306,8 +306,9 @@ export function useThreadLines({
       if (pendingEdits.current !== edits) return;
       const last = page.messages.at(-1);
       if (last && BigInt(last.seq) >= before) {
-        // A rolling downgrade can leave a server that ignores before.
-        refreshAll.current = true;
+        // An older server will reset history on the next change request. If a current
+        // server answers instead, keep the page available for retry.
+        setOlder("failed");
         load();
         return;
       }

@@ -316,10 +316,11 @@ export function ThreadLog({
       : lines.findIndex(
           (line) => line.fromVisitor && line.createdAt !== undefined && line.createdAt > before,
         );
-  // A copied link or quote may point to a page we haven't requested yet.
-  const [target, setTarget] = useState(() =>
-    location.hash.startsWith("#message-") ? location.hash.slice("#message-".length) : null,
-  );
+  // A cached log can mount before the Inbox replaces the previous conversation's address.
+  const [target, setTarget] = useState(() => {
+    if (new URLSearchParams(location.search).get("conversation") !== conversation.id) return null;
+    return location.hash.startsWith("#message-") ? location.hash.slice("#message-".length) : null;
+  });
   const openQuote = (id: string) => {
     if (jump(id)) setTarget(null);
     else if (loaded) toast("quoteMissing", false);

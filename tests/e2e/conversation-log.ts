@@ -223,6 +223,33 @@ export function conversationLogTests(getServer: () => Awaited<ReturnType<typeof 
     await expect(first).toBeAttached();
   });
 
+  test("an older page can be retried when only one server ignores before", async ({ browser }) => {
+    const server = getServer();
+    await server.seedConversations(1, "rollout");
+    await server.visitorBurst(Array.from({ length: 105 }, (_, index) => `Part ${index}`));
+    const owner = await signedIn(browser, server, "owner@example.com");
+    await owner.locator(".row", { hasText: "Part 104" }).click();
+    const messages = owner.locator(".log .msg");
+    await expect(messages).toHaveCount(100);
+    await owner.route(
+      /\/messages\?before=\d/,
+      (route) => {
+        const url = new URL(route.request().url());
+        url.search = "?after=0";
+        return route.continue({ url: url.href });
+      },
+      { times: 1 },
+    );
+    const refresh = owner.waitForResponse("**/messages?changesAfter=*");
+    await owner.locator(".log").evaluate((box) => box.scrollTo(0, 0));
+    await refresh;
+    await owner.getByRole("button", { name: "Retry loading older messages" }).click();
+    await expect(messages).toHaveCount(106);
+    await expect(messages.first()).toHaveText("rollout message 0");
+    await expect(messages.last()).toHaveText("Part 104");
+    await owner.context().close();
+  });
+
   test("older pages come in above without moving what the operator reads", async ({ browser }) => {
     const server = getServer();
     await visitor(browser, server, "/pricing", "Where did order 5512 go?");
@@ -271,9 +298,16 @@ export function conversationLogTests(getServer: () => Awaited<ReturnType<typeof 
     await expect(messages).toHaveCount(111);
     await owner.locator(".row", { hasText: "recent message 0" }).click();
     await expect(messages).toHaveText(["recent message 0"]);
+    // Follow a copied message link in this tab, then switch before the address loses its fragment.
+    await owner.locator(".log .bubble-row").evaluate((row) => {
+      location.hash = row.id;
+    });
 
     const held = Promise.withResolvers<void>();
+    const older: string[] = [];
     await owner.route("**/messages?*", async (route) => {
+      const before = new URL(route.request().url()).searchParams.get("before");
+      if (before !== null) older.push(before);
       await held.promise;
       await route.continue();
     });
@@ -288,6 +322,8 @@ export function conversationLogTests(getServer: () => Awaited<ReturnType<typeof 
       held.resolve();
     }
     await expect(messages.last()).toHaveText("Update 110");
+    expect(older).toEqual([]);
+    await expect(owner.getByText("The original message is not available.")).toHaveCount(0);
     await owner.locator(".log").evaluate((log) => log.scrollTo(0, 0));
     await expect(messages).toHaveCount(112);
     await expect(messages.first()).toHaveText("recent message 1");
