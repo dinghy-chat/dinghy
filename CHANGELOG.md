@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Fixed
+
+- In the operator app, a click on a quote right after you send a reply goes to the original message and stays there. It sometimes went back to the newest message.
+
 ## [0.88.0] - 2026-12-23
 
 ### Upgrading

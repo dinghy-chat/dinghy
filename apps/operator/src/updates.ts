@@ -35,6 +35,13 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "quote-jump-stays",
+    date: "2026-12-23",
+    kind: "fix",
+    title: "A click on a quote stays on the original",
+    text: "Click a quote right after you send a reply, and the conversation stays on the original message. It sometimes went back to the newest one.",
+  },
+  {
     id: "widget-email-never",
     date: "2026-12-22",
     kind: "fix",
