@@ -13,7 +13,7 @@ let server: Awaited<ReturnType<typeof startE2EServer>>;
 test.beforeAll(async () => {
   server = await startE2EServer(
     { "/plain": page, "/pricing": page },
-    { inboundEmailDomain: "in.example.com", latestVersion: "99.1.0" },
+    { emailAvailable: true, inboundEmailDomain: "in.example.com", latestVersion: "99.1.0" },
   );
   await server.createOperator("owner@example.com");
   await server.createOperator("member@example.com", { role: "member" });
@@ -64,6 +64,7 @@ test("an owner writes a help article, and a visitor reads it once it is publishe
 });
 
 test("automations assign a new chat and label it by its page", async ({ browser }) => {
+  await server.setWidgetSettings({ rating: true });
   const owner = await signedIn(browser, server, "owner@example.com");
   await openSettings(owner, "Labels");
   await owner.getByRole("button", { name: "New label" }).click();
