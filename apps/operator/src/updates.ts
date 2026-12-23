@@ -35,6 +35,14 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "wider-contact-panel",
+    date: "2026-12-23",
+    kind: "improvement",
+    title: "Read more of each contact detail",
+    text: "On wide screens, the contact panel in the inbox now gives long values and page titles more room.",
+    opens: { view: "inbox" },
+  },
+  {
     id: "inbox-older-messages",
     date: "2026-12-23",
     kind: "improvement",

@@ -2840,10 +2840,11 @@ img.ws-tile {
   flex: 1;
 }
 .visitor-panel {
+  --panel-width: clamp(300px, 25vw, 360px);
   display: flex;
   flex: none;
   flex-direction: column;
-  width: 300px;
+  width: var(--panel-width);
   min-height: 0;
   overflow-y: auto;
   border-left: 1px solid var(--line);
@@ -2859,7 +2860,7 @@ img.ws-tile {
 }
 @keyframes panel-in {
   from {
-    margin-right: -300px;
+    margin-right: calc(-1 * var(--panel-width));
   }
 }
 /* Below 1200px the panel is a drawer over the thread. */

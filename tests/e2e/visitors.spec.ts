@@ -10,7 +10,9 @@ let server: Awaited<ReturnType<typeof startE2EServer>>;
 
 test.beforeAll(async () => {
   server = await startE2EServer({
-    "/pricing": { html: `<!doctype html><title>Pricing</title><h1>Pricing</h1>${SNIPPET}` },
+    "/pricing": {
+      html: `<!doctype html><title>Pricing for growing businesses</title><h1>Pricing</h1>${SNIPPET}`,
+    },
   });
   await server.createOperator("vera@example.com");
 });
@@ -23,6 +25,7 @@ test("the operator sees the visitor's draft, the read receipt and the visitor's 
   browser,
 }) => {
   const operator = await signedIn(browser, server, "vera@example.com");
+  await operator.setViewportSize({ width: 1440, height: 900 });
   const widget = await visitor(browser, server, "/pricing", "Do you have **yearly** plans?");
   // The widget's page installed it, and the chat is the test chat.
   await operator.getByRole("button", { name: /^Get started/ }).click();
@@ -68,6 +71,10 @@ test("the operator sees the visitor's draft, the read receipt and the visitor's 
   const panel = operator.locator(".visitor-panel");
   await expect(panel.getByRole("button", { name: /^Who answers/ })).toContainText("vera");
   await expect(panel.locator(".place-tiles")).toContainText("Chrome on Linux");
+  const currentPage = panel.locator(".journey li.now .page-name");
+  await expect(currentPage).toHaveText("Pricing for growing businesses");
+  await operator.evaluate(() => document.fonts.ready);
+  expect(await currentPage.evaluate((link) => link.scrollWidth <= link.clientWidth)).toBe(true);
   await picture(operator, "thread");
 
   // The panel hides, and the header holds the assignee again.
