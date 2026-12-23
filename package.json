@@ -28,14 +28,14 @@
     "test:e2e": "playwright test --project=chromium"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
-    "@playwright/test": "^1.65.2",
+    "@biomejs/biome": "^2.6.11",
+    "@playwright/test": "^1.66.1",
     "@types/node": "24",
-    "knip": "^6.53.0",
-    "marked": "^18.4.0",
-    "typescript": "^7.0.2",
+    "knip": "^6.57.0",
+    "marked": "^18.4.2",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.2",
-    "wrangler": "4.158.0"
+    "wrangler": "4.176.0"
   },
   "overrides": {
     "esbuild": "^0.28.2"
