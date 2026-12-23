@@ -1124,6 +1124,18 @@ describe("the text", () => {
     ["On invoice 482 I paid $19.99 with pat@example.com", "Acme wrote:"],
     ["On 3 May 2026 at 10:30 I paid with my other address, pat@example.com", "Acme wrote:"],
     ["On 3 May 2026 at 10:30 I was charged twice", "Acme <support@acme.example> wrote:"],
+    [
+      "On 3 May 2026 at 10:30 I was charged twice for the same order.",
+      "Acme Customer Support Team <support@acme.example> wrote:",
+    ],
+    [
+      "On 3 May 2026 at 10:30 I was charged twice for the same order",
+      "On 12/21/26 3:21 PM, Acme Customer Support Team\n<support@customers.acme.example> wrote:",
+    ],
+    [
+      "Am 3. Mai 2026 um 10:30 habe ich doppelt bezahlt, zweimal 20 Euro",
+      "Am 21.12.26 um 15:21 schrieb Acme Kundenbetreuung\n<support@customers.acme.example>:",
+    ],
     ["On 3 May 2026 I was charged twice.", "Acme <support@acme.example> wrote:"],
     ["Em 3 de maio de 2026 paguei duas vezes", "Acme escreveu:"],
     ["Am 3. Mai 2026 habe ich doppelt bezahlt.", "Acme schrieb am 13.11.2026:"],

@@ -163,8 +163,9 @@ const isWrapped = (lines: string[]) =>
   ADDRESS_END.test(lines.join(" ")) &&
   lines.every((line, index) => {
     const next = lines[index + 1];
-    // The first word of the next line had no room on this one.
-    return next === undefined || `${line} ${next.split(" ", 1)[0]}`.length >= FULL_LINE_MIN;
+    if (next === undefined) return true;
+    // The first word of the next line had no room on this one, which ends no sentence.
+    return !/[.!?]$/.test(line) && `${line} ${next.split(" ", 1)[0]}`.length >= FULL_LINE_MIN;
   });
 // How many lines a wrapped "wrote:" line may take, and how long it may be, so a long line stays cheap.
 const WROTE_LINES_MAX = 3;
@@ -184,7 +185,12 @@ function attributionStart(lines: string[], end: number): number | null {
     const wrote = lines.slice(at, end);
     const joined = wrote.join(" ");
     if (joined.length > WROTE_LENGTH_MAX) break;
-    if (at < end - 1 && !isWrapped(wrote)) continue;
+    if (at < end - 1 && !isWrapped(wrote)) {
+      // The nearest line that starts like one decides, so the search never goes on into the
+      // visitor's own "On 3 May" line above it.
+      if (WROTE_START.test(line) || /^am\s/i.test(line)) break;
+      continue;
+    }
     if ((isWrote && WROTE_START.test(line)) || GERMAN_WROTE.test(joined)) return at;
   }
   if (isWrote) return end - 1;
