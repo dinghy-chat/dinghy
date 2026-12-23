@@ -23,6 +23,7 @@ import {
   visitor,
 } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
+import { emailIdentity } from "./identity.ts";
 import type { ContactFields } from "./inputs.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
@@ -288,6 +289,31 @@ describe("one contact", () => {
     );
   });
 
+  test("the address of someone who writes by email stays, as replies go there", async () => {
+    const email = "mia@example.com";
+    const [mia] = await owner
+      .insert(visitor)
+      .values({
+        workspaceId: space.id,
+        tokenHash: emailIdentity(space.id, email),
+        email,
+      })
+      .returning({ id: visitor.id });
+    const contact = path(`/${mia?.id}`);
+    for (const changed of ["other@example.com", null]) {
+      const refused = await send("PATCH", contact, { email: changed });
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toMatchObject({ error: { code: "email_only" } });
+    }
+    // The form sends both fields.
+    expect((await send("PATCH", contact, { name: "Mia", email })).status).toBe(200);
+    expect(await (await get(contact)).json()).toMatchObject({
+      name: "Mia",
+      email,
+      emailOnly: true,
+    });
+  });
+
   test("a signed-in contact's name and email stay the host site's", async () => {
     const token = await new SignJWT({ name: "Signed Sam", email: "sam@example.com" })
       .setProtectedHeader({ alg: "HS256" })
@@ -316,6 +342,7 @@ describe("one contact", () => {
     expect(await (await get(contact)).json()).toMatchObject({
       name: "Signed Sam",
       signedIn: true,
+      emailOnly: false,
       note: "VIP",
     });
   });

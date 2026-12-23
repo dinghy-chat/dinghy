@@ -68,7 +68,7 @@ import {
   verifyHostToken,
   visitorAuthorId,
 } from "./identity.ts";
-import { Body, ClientId, type ContactFields, Filename } from "./inputs.ts";
+import { Body, ClientId, type ContactFields, Filename, VisitorEmail } from "./inputs.ts";
 import {
   PAGE_PATH_MAX,
   PageContextSchema,
@@ -221,7 +221,7 @@ const saveEmailRoute = createRoute({
     params,
     body: {
       required: true,
-      content: { "application/json": { schema: z.object({ email: z.email().max(320) }) } },
+      content: { "application/json": { schema: z.object({ email: VisitorEmail }) } },
     },
   },
   responses: {

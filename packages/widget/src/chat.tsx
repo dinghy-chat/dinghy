@@ -990,10 +990,16 @@ function Chat({
   };
 
   const openHelp = saved.hasArticles ? () => setHelping(true) : undefined;
-  // Only the chat that ended last, until the visitor writes again, and only when someone answered.
+  // Only the chat that ended last, until the visitor writes again, and only when someone answered
+  // what they wrote since the close before.
   const last = lines.at(-1);
-  const rated =
-    saved.rating && last?.note === "closed" && lines.some((line) => line.author) ? last : null;
+  const closedAt = lines
+    .slice(0, -1)
+    .map((line) => line.note)
+    .lastIndexOf("closed");
+  const repliedAt = lines.map((line) => line.author !== null).lastIndexOf(true);
+  const isAnswered = repliedAt > closedAt && fromVisitor.lastIndexOf(true, repliedAt) > closedAt;
+  const rated = saved.rating && last?.note === "closed" && isAnswered ? last : null;
 
   return (
     <section

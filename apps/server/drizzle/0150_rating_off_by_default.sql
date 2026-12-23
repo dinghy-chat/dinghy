@@ -1,0 +1,1 @@
+ALTER TABLE "widget_settings" ALTER COLUMN "rating" SET DEFAULT false;

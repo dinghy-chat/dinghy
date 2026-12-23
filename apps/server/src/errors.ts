@@ -85,6 +85,7 @@ export const ERROR_CODES = [
   "drafts_text_only",
   "email_mismatch",
   "email_not_available",
+  "email_only",
   "email_rejected",
   "email_taken",
   "email_unavailable",

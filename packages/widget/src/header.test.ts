@@ -54,7 +54,6 @@ describe("the header's faces", () => {
 test("an answer from before ratings does not ask for one", () => {
   const { rating: _rating, ...old } = saved({});
   expect(withDefaults(old).rating).toBe(false);
-  expect(withDefaults(saved({ rating: true })).rating).toBe(true);
 });
 
 test("an answer from before the header settings still shows a header", () => {

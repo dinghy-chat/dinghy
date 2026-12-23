@@ -75,7 +75,7 @@ function IdentityForm({
   return (
     <FormDialog
       title={t("contactEdit")}
-      help={t("contactIdentityHelp")}
+      help={t(contact.emailOnly ? "contactEmailOnlyHelp" : "contactIdentityHelp")}
       failure={failure}
       submitLabel={t("contactSave")}
       onSubmit={(close) => void save(close)}
@@ -91,6 +91,7 @@ function IdentityForm({
           type="email"
           value={email}
           maxLength={320}
+          readOnly={contact.emailOnly}
           onChange={(event) => setEmail(event.target.value)}
         />
       </label>

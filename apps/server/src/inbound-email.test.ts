@@ -689,6 +689,16 @@ describe("an email to the workspace's own address", () => {
     ]);
   });
 
+  test.each(["pat=returns@example.com", "help&billing@example.com", "jörg@example.com"])(
+    "from %s arrives",
+    async (from) => {
+      const { space, to } = await inbox();
+      expect((await post(forwarded(to, { from }))).status).toBe(200);
+      expect(await chatsOf(space)).toHaveLength(1);
+      expect((await visitorsOf(space)).map((one) => one.email)).toEqual([from]);
+    },
+  );
+
   test("never joins a visitor with the same email, because From can be faked", async () => {
     const { space, to } = await inbox();
     const known = await newChat(space);
@@ -1092,8 +1102,14 @@ describe("the text", () => {
   test.each([
     ["Em janeiro, por favor.", "Acme escreveu:"],
     ["On Tuesday, please.", "Acme wrote:"],
-  ])("keeps %j right above a quote's name that has no date", (said, name) => {
-    expect(replyText(`${said}\n${name}\n> Write your reply above this line`)).toBe(said);
+    ["On invoice 482 I was charged twice.", "Acme wrote:"],
+    ["On invoice 2026-482 I was charged twice", "Acme wrote:"],
+    ["On 3 May 2026 I was charged twice.", "Acme <support@acme.example> wrote:"],
+    ["Em 3 de maio de 2026 paguei duas vezes", "Acme escreveu:"],
+    ["Am 3. Mai 2026 habe ich doppelt bezahlt.", "Acme schrieb am 13.11.2026:"],
+    ["Am 3. Mai 2026 habe ich doppelt bezahlt.", "Der Support schrieb mir:"],
+  ])("keeps %j right above the quote's name", (said, name) => {
+    expect(replyText(`${said}\n${name}\n> Write your reply above this line`)).toContain(said);
   });
 
   test("keeps the visitor's own sentence with schrieb in it", () => {

@@ -21,7 +21,7 @@ import {
 import { listImportedContacts } from "./imports/history.ts";
 import { deleteMatchedImported } from "./imports/index.ts";
 import type { FounderPicture } from "./inbox.ts";
-import { ContactFields, UserId } from "./inputs.ts";
+import { ContactFields, UserId, VisitorEmail } from "./inputs.ts";
 import { forgetVisitor, PageContextSchema, visitorPages } from "./journey.ts";
 import { type Live, OPERATORS } from "./live.ts";
 import { WORKSPACE_PREFIX as PREFIX, workspaceParams } from "./member.ts";
@@ -30,6 +30,7 @@ import { deleteConversations } from "./moderation.ts";
 import { beforeCursor, cursorTime, TimeCursor } from "./pages.ts";
 import type { VisitorPresence } from "./presence.ts";
 import { allowed } from "./team.ts";
+import { isEmailOnly } from "./visitor-email.ts";
 
 /** The attribute a host site signs for a person's company, which the list shows. */
 const COMPANY_ATTRIBUTE = "company";
@@ -39,6 +40,10 @@ const EXPORT_BATCH = 500;
 const NOTE_MAX = 5000;
 
 const SIGNED_IN = failure("signed_in", "The host site sets this person's name and email.");
+const EMAIL_ONLY = failure(
+  "email_only",
+  "This person writes by email, so replies go to the address they write from.",
+);
 
 const contactParams = workspaceParams.extend({ visitorId: z.uuid() });
 
@@ -50,6 +55,8 @@ const ContactSchema = z
     userId: z.string().nullable(),
     // The host site signed who this is, so the name and email are read-only here.
     signedIn: z.boolean(),
+    // They write to the support address, and replies go back there, so the email is read-only.
+    emailOnly: z.boolean(),
     // The signed `company` attribute, when it is text.
     company: z.string().nullable(),
     // ISO 3166-1 alpha-2, from the widget's last beat.
@@ -262,7 +269,7 @@ const changeRoute = createRoute({
               .nullable()
               .optional(),
             name: oneLine.nullable().optional(),
-            email: z.email().max(320).nullable().optional(),
+            email: VisitorEmail.nullable().optional(),
           }),
         },
       },
@@ -274,7 +281,9 @@ const changeRoute = createRoute({
       content: { "application/json": { schema: ContactDetailSchema } },
     },
     ...MEMBER_WRITE_ERRORS,
-    409: errorAnswer("signed_in: the host site sets this person's name and email"),
+    409: errorAnswer(
+      "signed_in: the host site sets this person's name and email. email_only: this person writes by email, so their address cannot change",
+    ),
   },
 });
 
@@ -317,6 +326,7 @@ const contactColumns = {
   name: visitor.name,
   email: visitor.email,
   userId: visitor.userId,
+  emailOnly: sql<boolean>`coalesce(${isEmailOnly()}, false)`,
   company: sql<string | null>`"visitor"."attributes"->>${COMPANY_ATTRIBUTE}`,
   country: visitor.country,
   timeZone: visitor.timeZone,
@@ -333,6 +343,7 @@ interface ContactRow {
   name: string | null;
   email: string | null;
   userId: string | null;
+  emailOnly: boolean;
   company: string | null;
   country: string | null;
   timeZone: string | null;
@@ -376,6 +387,7 @@ function contactPage(tx: Transaction, workspaceId: string, options: ContactQuery
   const rows = tx
     .select({
       ...contactColumns,
+      emailOnly: contactColumns.emailOnly.as("email_only"),
       company: contactColumns.company.as("company"),
       conversationCount: conversationCount.as("conversation_count"),
       sortedAt: cursorTime(key).as("sorted_at"),
@@ -739,12 +751,18 @@ export function registerContactRoutes(
     const { note, name, email } = c.req.valid("json");
     const result = await withWorkspace(db, id, async (tx) => {
       const [row] = await tx
-        .select({ userId: visitor.userId })
+        .select({
+          userId: visitor.userId,
+          email: visitor.email,
+          emailOnly: contactColumns.emailOnly,
+        })
         .from(visitor)
         .where(and(eq(visitor.workspaceId, id), eq(visitor.id, visitorId)));
       if (row === undefined) return "missing" as const;
       const identity = name !== undefined || email !== undefined;
       if (identity && row.userId !== null) return "signed_in" as const;
+      // The form sends both fields, so an unchanged email passes.
+      if (row.emailOnly && email !== undefined && email !== row.email) return "email_only" as const;
       const change = {
         ...(note !== undefined && { note: note?.trim() === "" ? null : note }),
         ...(name !== undefined && { name: name === "" ? null : name }),
@@ -760,6 +778,7 @@ export function registerContactRoutes(
     });
     if (result === "missing" || result === null) return c.json(NOT_FOUND, 404);
     if (result === "signed_in") return c.json(SIGNED_IN, 409);
+    if (result === "email_only") return c.json(EMAIL_ONLY, 409);
     return c.json(await withPresence(id, result), 200);
   });
 

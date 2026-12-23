@@ -66,6 +66,7 @@ test("a visitor finds a help article, reads it, and goes back to the chat for a 
 test("a visitor rates a closed chat once, and the answer stays after a reload", async ({
   browser,
 }) => {
+  await server.setWidgetSettings({ rating: true });
   const page = await visitor(browser, server, "/plain", "Do you ship to Spain?");
   await server.setLatestStatus("closed");
   // Nobody answered, so there is nothing to rate.
@@ -84,4 +85,10 @@ test("a visitor rates a closed chat once, and the answer stays after a reload", 
   await page.reload();
   await page.getByRole("button", { name: "Open chat" }).click();
   await expect(page.getByText("Thanks for your rating.")).toBeVisible();
+
+  // The answer in the chat before does not count for a new question that nobody answered.
+  await say(page, "And to Portugal?");
+  await server.setLatestStatus("closed");
+  await expect(page.getByText("This conversation is closed.")).toHaveCount(3);
+  await expect(page.getByRole("button", { name: "Good" })).toHaveCount(0);
 });

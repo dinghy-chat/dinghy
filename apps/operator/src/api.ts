@@ -411,6 +411,8 @@ export interface ContactFields {
 export interface Contact extends VisitorIdentity {
   /** The host site signed who this is, so the name and email are read-only. */
   signedIn: boolean;
+  /** They write to the support address, and replies go back there, so the email is read-only. */
+  emailOnly: boolean;
   /** The signed `company` attribute. */
   company: string | null;
   country: string | null;

@@ -150,6 +150,12 @@ const WROTE_START = /^(on|le|el|em|no dia|a(?=\s+\d))\b/i;
 // 13.11.2026 hat Acme geschrieben:" and "Acme schrieb am 13.11.2026:". The date tells them from the
 // visitor's own words.
 const GERMAN_WROTE = /^am\s.*\d.*\s(schrieb\s.+|hat\s.+\sgeschrieben)\s?:$|\sschrieb am\s.*\d.*:$/i;
+// What a mail app puts in a "wrote:" line that is long enough to wrap: a year or a time, and the
+// address. Both tell it from the visitor's own line above a short one, such as "On invoice 482 I was
+// charged twice." A line it misses stays in the chat, which is better than losing what they wrote.
+const WRAPPED_DATE = /\b20\d\d\b|\d[:.]\d\d/;
+const isWrapped = (first: string, joined: string) =>
+  WRAPPED_DATE.test(first) && joined.includes("@") && !/[.!?]$/.test(first);
 // How many lines a wrapped "wrote:" line may take, and how long it may be, so a long line stays cheap.
 const WROTE_LINES_MAX = 3;
 const WROTE_LENGTH_MAX = 500;
@@ -165,10 +171,10 @@ function attributionStart(lines: string[], end: number): number | null {
   for (let at = end - 1; at >= Math.max(0, end - WROTE_LINES_MAX); at -= 1) {
     const line = lines[at] ?? "";
     if (line.trim() === "") break;
-    // A line above is part of it only with a date, so "On Tuesday, please." stays.
-    if (isWrote && WROTE_START.test(line) && (at === end - 1 || /\d/.test(line))) return at;
     const joined = lines.slice(at, end).join(" ");
-    if (joined.length <= WROTE_LENGTH_MAX && GERMAN_WROTE.test(joined)) return at;
+    if (joined.length > WROTE_LENGTH_MAX) break;
+    if (at < end - 1 && !isWrapped(line, joined)) continue;
+    if ((isWrote && WROTE_START.test(line)) || GERMAN_WROTE.test(joined)) return at;
   }
   if (isWrote) return end - 1;
   let from = end - 1;

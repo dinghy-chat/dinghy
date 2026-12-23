@@ -7913,6 +7913,7 @@ export interface components {
           | "drafts_text_only"
           | "email_mismatch"
           | "email_not_available"
+          | "email_only"
           | "email_rejected"
           | "email_taken"
           | "email_unavailable"
@@ -8748,6 +8749,7 @@ export interface components {
       email: string | null;
       userId: string | null;
       signedIn: boolean;
+      emailOnly: boolean;
       company: string | null;
       country: string | null;
       timeZone: string | null;
@@ -9709,7 +9711,7 @@ export interface components {
       }[];
     };
     EmailInbox: {
-      /** @description False on a server without `INBOUND_EMAIL_DOMAIN`, which receives no email */
+      /** @description False on a server that does not both send and receive email (`SMTP_URL` and `INBOUND_EMAIL_DOMAIN`) */
       isAvailable: boolean;
       /** @description Forward support email to this address. Null when support email is off */
       address: string | null;
