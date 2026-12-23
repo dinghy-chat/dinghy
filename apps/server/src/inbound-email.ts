@@ -158,6 +158,7 @@ const YEAR_AND_TIME = /\b20\d\d\b.*\b\d?\d:\d\d\b/;
 const ADDRESS_END = /@\S+\s*(wrote|a écrit|escribió|escreveu|geschrieben)?\s?:$/iu;
 // Mail apps wrap at 72 columns or more, and some break a little early, in front of the address.
 const FULL_LINE_MIN = 60;
+const SENTENCE_END = /[.!?]["'”“’»)\]]*$/;
 const isWrapped = (lines: string[]) =>
   YEAR_AND_TIME.test(lines[0] ?? "") &&
   ADDRESS_END.test(lines.join(" ")) &&
@@ -165,7 +166,7 @@ const isWrapped = (lines: string[]) =>
     const next = lines[index + 1];
     if (next === undefined) return true;
     // The first word of the next line had no room on this one, which ends no sentence.
-    return !/[.!?]$/.test(line) && `${line} ${next.split(" ", 1)[0]}`.length >= FULL_LINE_MIN;
+    return !SENTENCE_END.test(line) && `${line} ${next.split(" ", 1)[0]}`.length >= FULL_LINE_MIN;
   });
 // How many lines a wrapped "wrote:" line may take, and how long it may be, so a long line stays cheap.
 const WROTE_LINES_MAX = 3;
@@ -185,13 +186,12 @@ function attributionStart(lines: string[], end: number): number | null {
     const wrote = lines.slice(at, end);
     const joined = wrote.join(" ");
     if (joined.length > WROTE_LENGTH_MAX) break;
-    if (at < end - 1 && !isWrapped(wrote)) {
-      // The nearest line that starts like one decides, so the search never goes on into the
-      // visitor's own "On 3 May" line above it.
-      if (WROTE_START.test(line) || /^am\s/i.test(line)) break;
-      continue;
-    }
-    if ((isWrote && WROTE_START.test(line)) || GERMAN_WROTE.test(joined)) return at;
+    const isAbove = at < end - 1;
+    const isNamed = (isWrote && WROTE_START.test(line)) || GERMAN_WROTE.test(joined);
+    if (isNamed && (!isAbove || isWrapped(wrote))) return at;
+    // The nearest line that starts like one decides, so the search never goes on into the visitor's
+    // own "On 3 May" line above it.
+    if (isAbove && (WROTE_START.test(line) || /^am\s/i.test(line))) break;
   }
   if (isWrote) return end - 1;
   let from = end - 1;

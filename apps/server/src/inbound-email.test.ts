@@ -1136,6 +1136,14 @@ describe("the text", () => {
       "Am 3. Mai 2026 um 10:30 habe ich doppelt bezahlt, zweimal 20 Euro",
       "Am 21.12.26 um 15:21 schrieb Acme Kundenbetreuung\n<support@customers.acme.example>:",
     ],
+    [
+      "Am 3. Mai 2026 um 10:30 schrieb ich Ihnen wegen der doppelten Abbuchung",
+      "Am 21.12.2026 um 15:21 antwortete der Acme Kundendienst\n<support@customers.acme.example>:",
+    ],
+    [
+      "On 3 May 2026 at 10:30 the app displayed “Your card was declined.”",
+      "Acme Support <support@acme.example> wrote:",
+    ],
     ["On 3 May 2026 I was charged twice.", "Acme <support@acme.example> wrote:"],
     ["Em 3 de maio de 2026 paguei duas vezes", "Acme escreveu:"],
     ["Am 3. Mai 2026 habe ich doppelt bezahlt.", "Acme schrieb am 13.11.2026:"],
