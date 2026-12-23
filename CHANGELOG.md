@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- On wide screens, the inbox contact panel shows more of each contact detail and page title.
+
 ## [0.89.0] - 2026-12-23
 
 ### Changed
