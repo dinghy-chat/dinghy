@@ -7,6 +7,7 @@ updated: 2026-12-12
 order: 22
 card: Show who's chatting with Better Auth
 logo: betterauth
+share: Show Better Auth users in your live chat
 ---
 
 # Show signed-in Better Auth users in your live chat

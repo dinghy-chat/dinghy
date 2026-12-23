@@ -6,6 +6,7 @@ date: 2026-11-09
 updated: 2026-12-12
 order: 5
 card: Turn a reader’s question into a fix for the page they were reading.
+share: Live chat for docs sites
 ---
 
 # Live chat for developer tools and docs sites

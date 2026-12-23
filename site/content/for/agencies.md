@@ -6,6 +6,7 @@ date: 2026-11-09
 updated: 2026-12-12
 order: 4
 card: Manage client sites with separate inboxes and plan the handoff.
+share: Live chat for agencies
 ---
 
 # Live chat for agencies and freelancers

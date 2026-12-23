@@ -8,6 +8,7 @@ topic: Choose a setup
 order: 5
 card: What moves with the export and what you need to reconnect
 image: move-to-your-own-server
+share: Move your chat to your own server
 ---
 
 # Leaving the cloud: move your chat to your own server

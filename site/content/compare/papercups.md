@@ -8,6 +8,7 @@ priceChecked: 2026-11-22
 order: 11
 card: Two maintained options for your site
 stat: Maintenance mode
+share: What to use after Papercups
 ---
 
 # Papercups is in maintenance mode. What to use now

@@ -7,6 +7,7 @@ updated: 2026-12-12
 order: 20
 card: Show who's chatting with Clerk
 logo: clerk
+share: Show Clerk users in your live chat
 ---
 
 # Show Clerk users in live chat with the Next.js App Router

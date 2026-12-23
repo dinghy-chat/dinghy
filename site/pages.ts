@@ -38,6 +38,8 @@ export interface Page {
   logo?: string | undefined;
   /** For content pages: an illustration in site/public/img/illustrations/cards, by file name without .webp. */
   image?: string | undefined;
+  /** For content pages: the headline on the share image, when the page's heading is too long for it. */
+  share?: string | undefined;
   order: number;
 }
 
@@ -226,6 +228,7 @@ function contentPages(): Page[] {
         versus: versusOf(meta),
         logo: meta.logo,
         image: meta.image,
+        share: meta.share,
         order: Number(meta.order ?? 50),
       };
     })

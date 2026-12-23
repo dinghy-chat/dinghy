@@ -8,6 +8,7 @@ topic: Build and self-host
 order: 7
 card: A chat widget stalled after 7 KB. Here's the nginx setup that worked
 image: live-chat-blocked-in-russia
+share: Getting live chat to load in Russia
 ---
 
 # How one customer got their chat widget working in Russia

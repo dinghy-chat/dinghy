@@ -7,6 +7,7 @@ updated: 2026-12-12
 priceChecked: 2026-11-27
 order: 20
 card: Two per-agent help desks, priced for 1, 3 and 5 agents
+share: Zendesk vs Freshdesk
 ---
 
 # Zendesk vs Freshdesk for a small team

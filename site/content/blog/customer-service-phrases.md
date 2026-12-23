@@ -9,6 +9,7 @@ related: /templates/canned-responses, /templates/customer-service-response-templ
 order: 50
 card: What to say in chat, what to drop, and rewrites
 image: customer-service-phrases
+share: What to say in live chat
 ---
 
 # Customer service phrases for live chat
