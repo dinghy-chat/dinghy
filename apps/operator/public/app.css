@@ -3396,10 +3396,6 @@ img.ws-tile {
   min-height: 100%;
   padding: 24px 28px;
 }
-/* Laid out, so it can scroll to the newest line, but not painted until the newest page is in. */
-.log.loading {
-  visibility: hidden;
-}
 .empty {
   margin: auto;
   color: var(--mute);

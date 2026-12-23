@@ -35,6 +35,14 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "inbox-older-messages",
+    date: "2026-12-23",
+    kind: "improvement",
+    title: "Open long conversations faster",
+    text: "The web inbox remembers recent conversations and loads older messages as you scroll up. New replies arrive while you read. Find still searches the whole conversation.",
+    opens: { view: "inbox" },
+  },
+  {
     id: "quote-jump-stays",
     date: "2026-12-23",
     kind: "fix",

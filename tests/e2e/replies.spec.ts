@@ -95,6 +95,65 @@ test("Escape drops the quote, and a click on a quote shows the original", async 
   for (const page of [customer, alice]) await page.context().close();
 });
 
+test("a quote and a copied link load their original on an older page", async ({ browser }) => {
+  await server.seedConversations(1, "original");
+  const alice = await signedIn(browser, server, "alice@example.com");
+  await alice.locator(".row", { hasText: "original message 0" }).click();
+  const original = alice.locator(".bubble-row.visitor", { hasText: "original message 0" });
+  await messageAction(alice, "original message 0", "Reply");
+  const id = await original.getAttribute("id");
+  await server.visitorBurst(Array.from({ length: 105 }, (_, index) => `Question ${index}`));
+  await expect(alice.locator(".log .msg").last()).toHaveText("Question 104");
+  await answer(alice, "Here is the answer");
+  await alice.reload();
+  const quote = alice.getByRole("button", { name: /Go to the message/ });
+  await expect(quote).toBeInViewport();
+  await expect(original).toHaveCount(0);
+  await quote.click();
+  await expect(original).toBeInViewport();
+  const link = await alice.context().newPage();
+  await link.goto(`${alice.url()}#${id}`);
+  await expect(link.locator(`#${id}`)).toBeInViewport();
+  await alice.context().close();
+});
+
+test("a delayed older page cannot bring back a deleted message", async ({ browser }) => {
+  await server.seedConversations(1, "delayed");
+  await server.visitorBurst(Array.from({ length: 105 }, (_, index) => `Text ${index}`));
+  const alice = await signedIn(browser, server, "alice@example.com");
+  await alice.locator(".row", { hasText: "Text 104" }).click();
+  const log = alice.locator(".log");
+  await expect(log.locator(".msg")).toHaveCount(100);
+  const other = await alice.context().newPage();
+  await other.goto(alice.url());
+  await expect(other.locator(".log .msg")).toHaveCount(100);
+  await other.locator(".log").evaluate((box) => box.scrollTo(0, 0));
+  await expect(other.locator(".log .msg")).toHaveCount(106);
+  const held = Promise.withResolvers<void>();
+  const captured = Promise.withResolvers<void>();
+  await alice.route(/\/messages\?before=\d/, async (route) => {
+    const response = await route.fetch();
+    captured.resolve();
+    await held.promise;
+    await route.fulfill({ response });
+  });
+  await log.evaluate((box) => box.scrollTo(0, 0));
+  await captured.promise;
+  try {
+    await messageAction(other, "delayed message 0", "Delete", ".bubble-row.visitor");
+    await other.getByRole("button", { name: "Delete message" }).click();
+    await expect(other.locator(".log .msg").first()).toHaveText("Message deleted");
+    await server.visitorBurst(["Still here"]);
+    await expect(log.locator(".msg").last()).toHaveText("Still here");
+    await expect(log.locator(".msg")).toHaveCount(101);
+  } finally {
+    held.resolve();
+  }
+  await expect(log.locator(".msg")).toHaveCount(107);
+  await expect(log.locator(".msg").first()).toHaveText("Message deleted");
+  await alice.context().close();
+});
+
 test("a jump to a quoted message goes on when the conversation changes under it", async ({
   browser,
 }) => {

@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- The web inbox keeps recent conversations in memory and loads older messages as you scroll up. New replies arrive even while older messages load.
+
 ### Fixed
 
 - In the operator app, a click on a quote right after you send a reply goes to the original message and stays there. It sometimes went back to the newest message.

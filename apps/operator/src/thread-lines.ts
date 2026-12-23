@@ -11,11 +11,8 @@ import {
   type Conversation,
   type Message,
   type MessageVia,
-  type PageView,
   type Quote,
-  type ReplyReceipts,
   viaOf,
-  type WelcomeChat,
   type WorkspaceApi,
 } from "./api.ts";
 import { type LinkCard, type LinkPreview, previewCard } from "./link-preview.ts";
@@ -85,6 +82,24 @@ export type Line = LineFields & MessageVia;
 
 type Confirmed = Line & { seq: bigint };
 
+type MessagePage = Awaited<ReturnType<WorkspaceApi["messages"]>>;
+type View = Omit<MessagePage, "messages" | "hasMore"> & { version: number };
+export type ThreadCache = Map<
+  string,
+  {
+    view: View;
+    lines: Confirmed[];
+    more: boolean;
+    fetchedAt: number;
+  }
+>;
+const RECENT_THREADS = 5;
+const RECENT_MESSAGES = 100;
+// Leave time to use signed attachments before their URLs expire after 15 minutes.
+const CACHE_AGE_MS = 10 * 60_000;
+
+export type Older = "ready" | "loading" | "failed" | "done";
+
 function confirmedLine(message: Message): Confirmed {
   return {
     id: message.id,
@@ -121,6 +136,7 @@ export const ONLINE_EVERY_MS = 30_000;
  */
 export function useThreadLines({
   api,
+  cache,
   conversationId,
   meId,
   outbox,
@@ -131,6 +147,7 @@ export function useThreadLines({
   onLoaded,
 }: {
   api: WorkspaceApi;
+  cache: ThreadCache;
   conversationId: string;
   meId: string;
   outbox: Outbox;
@@ -140,19 +157,24 @@ export function useThreadLines({
   onChanged(): void;
   onLoaded(conversation: Conversation): void;
 }) {
-  const [conversation, setConversation] = useState<Conversation | null>(null);
-  const [online, setOnline] = useState<boolean | null>(null);
-  const [pages, setPages] = useState<PageView[]>([]);
-  const [welcome, setWelcome] = useState<WelcomeChat | null>(null);
-  const [receipts, setReceipts] = useState<ReplyReceipts | null>(null);
-  const [confirmed, setConfirmed] = useState<Confirmed[]>([]);
+  const [recent] = useState(() => {
+    const saved = cache.get(conversationId);
+    return saved && Date.now() - saved.fetchedAt < CACHE_AGE_MS ? saved : null;
+  });
+  // An event while away may have deleted a message. Reconcile before showing a stale copy.
+  const [view, setView] = useState(recent?.view.version === version ? recent.view : null);
+  const [conversation, setConversation] = useState<Conversation | null>(view?.conversation ?? null);
+  const [confirmed, setConfirmed] = useState<Confirmed[]>(recent?.lines ?? []);
   const [historyVersion, setHistoryVersion] = useState(0);
+  const olderBefore = useRef(recent?.more ? (recent.lines[0]?.seq ?? null) : null);
   // A send may finish after the operator left this thread and opened a new copy of it.
   const { open } = outbox;
   useLayoutEffect(() => {
     open.current = {
       id: conversationId,
       confirm(message) {
+        // A retry can confirm an old reply above the loaded window.
+        if (olderBefore.current !== null && BigInt(message.seq) < olderBefore.current) return;
         // A later edit may have reached the thread before the send response.
         setConfirmed((current) =>
           current.some((line) => line.id === message.id)
@@ -171,89 +193,139 @@ export function useThreadLines({
   );
   // Why the last load failed, shown only while nothing has loaded yet.
   const [loadFailure, setLoadFailure] = useState<TextId | null>(null);
-  // Every page has loaded once. A long thread shows its newest page, then loads the older ones.
-  const [loaded, setLoaded] = useState(false);
-  // The log shows: the newest page has loaded, or a load failed and it shows what it has.
-  const [shown, setShown] = useState(false);
+  const [synced, setSynced] = useState(false);
+  const [older, setOlder] = useState<Older>(recent?.more ? "ready" : "done");
   const lastRefresh = useRef(0);
-  // Changes have their own order. An edit keeps the original message's display position.
-  const changesAfter = useRef<string | null>(null);
+  const fetchedAt = useRef(recent?.fetchedAt ?? Date.now());
+  const changesAfter = useRef(recent?.view.sync?.cursor ?? null);
   const refreshAll = useRef(false);
-  // The oldest message loaded while older ones are left to load, so a failed page loads again.
-  const olderBefore = useRef<string | null>(null);
-  const pageCameIn = useRef(false);
+  // Only edits that race an older request need saving. Otherwise the next page already has them.
+  const pendingEdits = useRef<Map<string, Confirmed> | null>(null);
+  const active = useRef(true);
+  const nextOlder = (first: Message | undefined) => {
+    olderBefore.current = first ? BigInt(first.seq) : null;
+    setOlder(first ? "ready" : "done");
+  };
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+      pendingEdits.current = null;
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!synced || !view?.sync) return;
+    cache.delete(conversationId);
+    cache.set(conversationId, {
+      view,
+      lines: confirmed.slice(-RECENT_MESSAGES),
+      more: olderBefore.current !== null || confirmed.length > RECENT_MESSAGES,
+      fetchedAt: fetchedAt.current,
+    });
+    const first = cache.keys().next().value;
+    if (cache.size > RECENT_THREADS && first !== undefined) cache.delete(first);
+  }, [cache, conversationId, confirmed, view, synced]);
+
+  const reconcile = (messages: Message[]) => {
+    if (messages.length === 0) return;
+    // A stream can confirm a send whose HTTP response never arrived.
+    const sent = new Set(
+      messages.filter((one) => one.authorOperatorId === meId).map((one) => one.clientId),
+    );
+    outbox.remove(sent);
+  };
+
+  const failed = (failure: unknown) => {
+    if (failure instanceof ApiError && failure.status === 404) {
+      cache.delete(conversationId);
+      onBack();
+    }
+    setLoadFailure(failureText(failure, {}, "actionFailed"));
+  };
 
   const load = useLatestLoad(async () => {
-    const read = async (page: ForwardPosition | { before: string }) => {
-      const answer = await api.messages(conversationId, page).catch((failure) => {
-        // Another operator deleted this conversation.
-        if (failure instanceof ApiError && failure.status === 404) onBack();
-        setLoadFailure(failureText(failure, {}, "actionFailed"));
-        // A failed first page shows the Loading error instead, and the retry stays hidden.
-        if (pageCameIn.current) setShown(true);
+    if (!active.current) return;
+    const read = async (position: ForwardPosition | { before: string }) => {
+      const answer = await api.messages(conversationId, position).catch((failure) => {
+        if (active.current) failed(failure);
         throw failure;
       });
-      // Fetch history in parallel, then reconcile the first page with recovered sends.
       await outbox.ready.current;
+      if (!active.current) throw new Error("Conversation closed");
       return answer;
     };
-    const take = (page: Awaited<ReturnType<typeof read>>, reset = false) => {
+    const take = ({ messages, hasMore, ...page }: MessagePage, reset: boolean, newest = false) => {
+      if (reset || newest) {
+        pendingEdits.current = null;
+        nextOlder(newest && hasMore ? messages[0] : undefined);
+        fetchedAt.current = Date.now();
+      }
       if (reset) {
-        olderBefore.current = null;
+        cache.delete(conversationId);
         setHistoryVersion((current) => current + 1);
       }
       setLoadFailure(null);
-      pageCameIn.current = true;
+      setView({ ...page, version });
       setConversation(page.conversation);
       onLoaded(page.conversation);
-      setOnline(page.visitorOnline);
-      setPages(page.visitorPages);
-      setWelcome(page.welcome);
-      setReceipts(page.receipts);
-      const incoming = page.messages.map(confirmedLine);
+      const before = olderBefore.current;
+      const incoming = messages.map(confirmedLine).filter((line) => {
+        if (before === null || line.seq >= before) return true;
+        // Don't show an old edit above a gap in history.
+        pendingEdits.current?.set(line.id, line);
+        return false;
+      });
       setConfirmed((current) => mergeMessages(reset ? [] : current, incoming));
-      // A stream can confirm a send whose HTTP response never arrived.
-      if (page.messages.length > 0) {
-        const sent = new Set(
-          page.messages.filter((one) => one.authorOperatorId === meId).map((one) => one.clientId),
-        );
-        outbox.remove(sent);
-      }
+      reconcile(messages);
+      changesAfter.current = page.sync?.cursor ?? "0";
+      setSynced(newest || !hasMore);
     };
-    // Only the running load changes the cursors. A refresh during a read waits for the next load.
     if (refreshAll.current) {
       refreshAll.current = false;
       changesAfter.current = fromStart(changesAfter.current ?? "0");
-      olderBefore.current = null;
     }
-    const catchUp = (cursor: string) =>
-      readMessageChanges(cursor, read, (page, reset) => {
-        take(page, reset);
-        changesAfter.current = page.sync?.cursor ?? "0";
-      });
     if (changesAfter.current === null) {
       const newest = await read({ before: "end" });
-      take(newest);
-      // During a rolling upgrade the newest page may not supply a cursor yet.
-      changesAfter.current = newest.sync?.cursor ?? "0";
-      olderBefore.current = newest.hasMore ? (newest.messages[0]?.seq ?? null) : null;
-      setShown(true);
-    } else {
-      await catchUp(changesAfter.current);
+      take(newest, false, true);
+      if (newest.sync || !newest.hasMore) return;
+      // An older server may have ignored before and returned the first page.
     }
-    while (olderBefore.current !== null) {
-      const page = await read({ before: olderBefore.current });
-      // Older servers ignore before and send their first page again. Finish in forward order.
-      if (page.messages[0]?.seq === olderBefore.current) {
-        await catchUp("0");
-        break;
-      }
-      take(page);
-      olderBefore.current = page.hasMore ? (page.messages[0]?.seq ?? null) : null;
-    }
-    setLoaded(true);
-    setShown(true);
+    await readMessageChanges(changesAfter.current ?? "0", read, take);
   });
+
+  // Independent of the live cursor. A slow page must never queue new replies behind it.
+  const loadOlder = async () => {
+    const before = olderBefore.current;
+    if (!active.current || before === null || pendingEdits.current !== null) return;
+    const edits = new Map<string, Confirmed>();
+    pendingEdits.current = edits;
+    setOlder("loading");
+    try {
+      const page = await api.messages(conversationId, { before: before.toString() });
+      if (pendingEdits.current !== edits) return;
+      const last = page.messages.at(-1);
+      if (last && BigInt(last.seq) >= before) {
+        // An older server will reset history on the next change request. If a current
+        // server answers instead, keep the page available for retry.
+        setOlder("failed");
+        load();
+        return;
+      }
+      if (!last && page.hasMore) throw new Error("Missing message page");
+      const previous = page.messages.map((one) => edits.get(one.id) ?? confirmedLine(one));
+      setConfirmed((current) => [...previous, ...current]);
+      reconcile(page.messages);
+      nextOlder(page.hasMore ? page.messages[0] : undefined);
+    } catch (failure) {
+      if (pendingEdits.current !== edits) return;
+      failed(failure);
+      setOlder("failed");
+    } finally {
+      if (pendingEdits.current === edits) pendingEdits.current = null;
+    }
+  };
+
   const receiptsSeen = conversation === null ? 0 : receiptsVersion(conversation.visitor.id);
   // biome-ignore lint/correctness/useExhaustiveDependencies: each version asks for a load.
   useEffect(load, [load, version, receiptsSeen]);
@@ -367,13 +439,15 @@ export function useThreadLines({
   return {
     conversation,
     setConversation,
-    online,
-    pages,
-    welcome,
-    receipts,
+    online: view?.visitorOnline ?? null,
+    pages: view?.visitorPages ?? [],
+    welcome: view?.welcome ?? null,
+    receipts: view?.receipts ?? null,
     lines,
-    loaded,
-    shown,
+    synced,
+    older,
+    loadOlder,
+    loaded: synced && older === "done",
     loadFailure,
     refreshUploads,
     historyVersion,

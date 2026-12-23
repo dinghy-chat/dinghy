@@ -145,7 +145,7 @@ export function useMessageActions({
     if (saved) setEditing((current) => editorAfterSave(current, id, body));
   };
 
-  // Every quote of it changes too: the `message.deleted` event loads the whole thread again.
+  // The change feed also returns each message that quotes the deleted one.
   const removeMessage = async (line: Line) => {
     setDeleting(null);
     await act(() => api.deleteMessage(conversationId, line.id), {
