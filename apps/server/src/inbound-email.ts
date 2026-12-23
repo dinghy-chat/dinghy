@@ -150,6 +150,7 @@ const WROTE_START = /^(on|le|el|em|no dia|a(?=\s+\d))\b/i;
 // 13.11.2026 hat Acme geschrieben:" and "Acme schrieb am 13.11.2026:". The date tells them from the
 // visitor's own words.
 const GERMAN_WROTE = /^am\s.*\d.*\s(schrieb\s.+|hat\s.+\sgeschrieben)\s?:$|\sschrieb am\s.*\d.*:$/i;
+const GERMAN_START = /^am\s|\sschrieb am\s/i;
 // What tells a wrapped "wrote:" line from the visitor's own line above a short one, such as "On
 // invoice 482 I was charged twice": a year and then a time, and the sender's address at the end. Mail
 // apps also break a line only once it is full. A line this misses stays in the chat, which is better
@@ -158,7 +159,8 @@ const YEAR_AND_TIME = /\b20\d\d\b.*\b\d?\d:\d\d\b/;
 const ADDRESS_END = /@\S+\s*(wrote|a écrit|escribió|escreveu|geschrieben)?\s?:$/iu;
 // Mail apps wrap at 72 columns or more, and some break a little early, in front of the address.
 const FULL_LINE_MIN = 60;
-const SENTENCE_END = /[.!?]["'”“’»)\]]*$/;
+// French puts a space in front of the closing mark.
+const SENTENCE_END = /[.!?]\s?["'”“’»)\]]*$/;
 const isWrapped = (lines: string[]) =>
   YEAR_AND_TIME.test(lines[0] ?? "") &&
   ADDRESS_END.test(lines.join(" ")) &&
@@ -186,12 +188,16 @@ function attributionStart(lines: string[], end: number): number | null {
     const wrote = lines.slice(at, end);
     const joined = wrote.join(" ");
     if (joined.length > WROTE_LENGTH_MAX) break;
-    const isAbove = at < end - 1;
     const isNamed = (isWrote && WROTE_START.test(line)) || GERMAN_WROTE.test(joined);
-    if (isNamed && (!isAbove || isWrapped(wrote))) return at;
-    // The nearest line that starts like one decides, so the search never goes on into the visitor's
-    // own "On 3 May" line above it.
-    if (isAbove && (WROTE_START.test(line) || /^am\s/i.test(line))) break;
+    if (at === end - 1) {
+      if (isNamed) return at;
+      continue;
+    }
+    // Above the last line, only the nearest one that starts like a "wrote:" line decides, so the
+    // search never goes on into the visitor's own "On 3 May" line above it.
+    if (!WROTE_START.test(line) && !GERMAN_START.test(line)) continue;
+    if (isNamed && isWrapped(wrote)) return at;
+    break;
   }
   if (isWrote) return end - 1;
   let from = end - 1;
