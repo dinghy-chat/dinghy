@@ -549,6 +549,7 @@ const en = {
   open: "Open",
   closed: "Closed",
   loadMore: "Load more",
+  retryOlder: "Retry loading older messages",
   searchLabel: "Search conversations",
   searchPlaceholder: "Search",
   searchHint: "Search names, emails, user IDs, and messages",

@@ -30,7 +30,7 @@ import {
   ThreadLine,
   TypingDraft,
 } from "./thread-line.tsx";
-import type { Line } from "./thread-lines.ts";
+import type { Line, Older } from "./thread-lines.ts";
 import { toast } from "./toast.tsx";
 import { ErrorNote, Modal } from "./ui.tsx";
 import { replyAuthor, title } from "./visitor.ts";
@@ -162,6 +162,8 @@ function useJump(log: RefObject<HTMLDivElement | null>) {
 
 /** How far above the newest line the operator has scrolled before the log stops following it. */
 const AWAY_PX = 80;
+/** Start the next page while the operator still has room to scroll. */
+const PREFETCH_SCREENS = 2;
 /** Sub-pixel rounding in scrollTop on scaled displays, which is not a scroll up. */
 const SCROLL_TOLERANCE_PX = 1;
 
@@ -178,8 +180,7 @@ function useLogScroll(
   lines: Line[],
   bottom: (string | number | boolean)[],
   scrolled: { away: boolean; onAway(away: boolean): void },
-  shown: boolean,
-  { jump, resume }: Pick<ReturnType<typeof useJump>, "jump" | "resume">,
+  resume: ReturnType<typeof useJump>["resume"],
 ) {
   const { away, onAway } = scrolled;
   const [missed, setMissed] = useState(false);
@@ -307,15 +308,6 @@ function useLogScroll(
     });
   };
 
-  // A copied link to a message ends with #message-<id>, and this scrolls to it once the log shows.
-  const linkedMessage = useRef(
-    location.hash.startsWith("#message-") ? location.hash.slice("#message-".length) : null,
-  );
-  // biome-ignore lint/correctness/useExhaustiveDependencies: each new line may be the linked one.
-  useEffect(() => {
-    const id = linkedMessage.current;
-    if (id !== null && shown && jump(id)) linkedMessage.current = null;
-  }, [lines.length, shown]);
   return { onScroll, onLeave, missed, toNewest };
 }
 
@@ -339,7 +331,8 @@ export function ThreadLog({
   find,
   scrolled,
   loaded,
-  shown,
+  older,
+  loadOlder,
   onUploadError,
   onRetry,
   onDiscard,
@@ -370,11 +363,8 @@ export function ThreadLog({
   scrolled: { away: boolean; onAway(away: boolean): void };
   /** Every message has loaded once, so the find bar can go to the newest match. */
   loaded: boolean;
-  /**
-   * The log shows: the newest page has loaded, or a load failed. A long thread loads its older
-   * pages after, and they come in above.
-   */
-  shown: boolean;
+  older: Older;
+  loadOlder(): void;
   onUploadError(): void;
   onRetry(line: Line): void;
   onDiscard(id: string): void;
@@ -390,8 +380,7 @@ export function ThreadLog({
     lines,
     [draftCount, typingDraft !== null, botTyping !== null],
     scrolled,
-    shown,
-    jumping,
+    jumping.resume,
   );
   const found = useFind(log, lines, find, loaded, jump);
   const [viewing, setViewing] = useState<string | null>(null);
@@ -406,25 +395,42 @@ export function ThreadLog({
       : lines.findIndex(
           (line) => line.fromVisitor && line.createdAt !== undefined && line.createdAt > before,
         );
-  // A quoted message on an older page that is still loading: the log goes to it once it comes in.
-  const [quoted, setQuoted] = useState<string | null>(null);
+  // A copied link or quote may point to a page we haven't requested yet.
+  const [target, setTarget] = useState(() =>
+    location.hash.startsWith("#message-") ? location.hash.slice("#message-".length) : null,
+  );
   const openQuote = (id: string) => {
-    if (jump(id)) setQuoted(null);
+    if (jump(id)) setTarget(null);
     else if (loaded) toast("quoteMissing", false);
-    else setQuoted(id);
+    else setTarget(id);
   };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: each new line may be the quoted one.
+  // A lost send response can leave the only confirmation on an older page.
+  const seeking =
+    target !== null || Boolean(find?.query.trim()) || lines.some((line) => line.recovered);
+  // Find counts every match. Quotes and links only need pages up to the target.
   useEffect(() => {
-    if (quoted === null) return;
-    // At once, and the log takes its new place now, so the next older page keeps it in view.
-    if (jump(quoted, false)) {
-      onScroll();
-      setQuoted(null);
-    } else if (loaded) {
-      toast("quoteMissing", false);
-      setQuoted(null);
-    }
-  }, [lines.length, loaded, quoted]);
+    if (target !== null) {
+      if (jump(target, false)) {
+        onScroll();
+        setTarget(null);
+      } else if (loaded) {
+        toast("quoteMissing", false);
+        setTarget(null);
+      } else if (older === "ready") loadOlder();
+    } else if (older === "ready" && seeking) loadOlder();
+  }, [target, loaded, older, seeking, jump, onScroll, loadOlder]);
+
+  const scrollLog = () => {
+    onScroll();
+    const box = log.current;
+    if (
+      box &&
+      older === "ready" &&
+      box.scrollTop < PREFETCH_SCREENS * box.clientHeight &&
+      box.scrollHeight - box.scrollTop - box.clientHeight > AWAY_PX
+    )
+      loadOlder();
+  };
 
   const renderLine = (line: Line, index: number) => {
     const meta = groupMeta(lines, index, who.meId);
@@ -493,20 +499,34 @@ export function ThreadLog({
     );
   };
 
+  const more = older !== "done" && (
+    <button
+      type="button"
+      className="text-button"
+      onClick={loadOlder}
+      disabled={older === "loading"}
+    >
+      {t(older === "failed" ? "retryOlder" : older === "loading" ? "loading" : "loadMore")}
+    </button>
+  );
+  // A search or a jump can fail while the top of the log is out of sight.
+  const showRetry = seeking && older === "failed";
   return (
     <>
       <div className="log-wrap">
         {find !== null && <FindBar find={find} found={found} />}
+        {showRetry && more}
         <div
-          className={shown ? "log" : "log loading"}
+          className="log"
           role="log"
           aria-live="polite"
           ref={log}
-          onScroll={onScroll}
+          onScroll={scrollLog}
           onWheel={onLeave}
           onPointerDown={onLeave}
         >
           <div className="log-body" ref={body}>
+            {!showRetry && more}
             {lines.length === 0 && <p className="empty">{t("noMessages")}</p>}
             {lines.map((line, index) => (
               <Fragment key={line.id}>

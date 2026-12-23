@@ -36,6 +36,7 @@ import { readStored, store } from "./stored.ts";
 import { useWaitingBadge } from "./tab-badge.ts";
 import { t } from "./text.ts";
 import { Thread } from "./thread.tsx";
+import type { ThreadCache } from "./thread-lines.ts";
 import { toast } from "./toast.tsx";
 import { VisitorsPage } from "./visitors.tsx";
 
@@ -171,6 +172,8 @@ export function Inbox({
   }, [laptop]);
   const [drafts, setDraft] = useDrafts(me.id, workspaceId);
   const outbox = useOutbox(me.id, workspaceId);
+  // The Inbox remounts on a change of workspace or operator.
+  const [threadCache] = useState<ThreadCache>(() => new Map());
   // Files cannot go in stored drafts, so they stay in memory, by conversation.
   const [staged, setStaged] = useState<Record<string, StagedFile[]>>({});
   // A notification opens the app on its conversation.
@@ -573,6 +576,7 @@ export function Inbox({
                 <Thread
                   setupHint={setupHint}
                   key={selected}
+                  cache={threadCache}
                   api={api}
                   meId={me.id}
                   draft={drafts[selected] ?? NO_DRAFT}

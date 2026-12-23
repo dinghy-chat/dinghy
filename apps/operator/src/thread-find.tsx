@@ -149,6 +149,7 @@ export function useFind(
   return {
     words,
     count: ids.length,
+    loaded,
     /** 1 for the oldest match. */
     position: shown === null ? 0 : ids.indexOf(shown) + 1,
     step,
@@ -192,7 +193,11 @@ export function FindBar({ find, found }: { find: Find; found: ReturnType<typeof 
       />
       {words !== "" && (
         <span className="find-count" role="status">
-          {count === 0 ? t("findNone") : t("findPosition", { position, count })}
+          {!found.loaded
+            ? t("loading")
+            : count === 0
+              ? t("findNone")
+              : t("findPosition", { position, count })}
         </span>
       )}
       <button

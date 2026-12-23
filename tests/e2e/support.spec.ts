@@ -320,10 +320,16 @@ test("a long conversation still shows when an older page fails to load", async (
   await visitor(browser, server, "/pricing", "Where did order 8852 go?");
   for (let reply = 1; reply <= 110; reply++) await server.reply(`Tracking 8852, step ${reply}`);
   const owner = await signedIn(browser, server, "owner@example.com");
-  await owner.route(/\/messages\?before=\d/, (route) => route.abort());
+  await owner.route(/\/messages\?before=\d/, (route) => route.abort(), { times: 1 });
   await owner.locator(".row", { hasText: "Tracking 8852, step 110" }).click();
   await expect(owner.locator(".msg", { hasText: "Tracking 8852, step 110" })).toBeInViewport();
-  await expect(owner.locator(".msg", { hasText: "Where did order 8852 go?" })).toHaveCount(0);
+  const first = owner.locator(".msg", { hasText: "Where did order 8852 go?" });
+  await owner.locator(".log").evaluate((log) => log.scrollTo(0, 0));
+  const retry = owner.getByRole("button", { name: "Retry loading older messages" });
+  await expect(retry).toBeVisible();
+  await expect(first).toHaveCount(0);
+  await retry.click();
+  await expect(first).toBeAttached();
 });
 
 test("older pages come in above without moving what the operator reads", async ({ browser }) => {
@@ -331,24 +337,67 @@ test("older pages come in above without moving what the operator reads", async (
   // The newest page holds steps 11 to 110, and the page before it the rest.
   for (let reply = 1; reply <= 110; reply++) await server.reply(`Tracking 5512, step ${reply}`);
   const owner = await signedIn(browser, server, "owner@example.com");
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const held = Promise.withResolvers<void>();
+  let requests = 0;
   await owner.route(/\/messages\?before=\d/, async (route) => {
-    await held;
+    requests++;
+    await held.promise;
     await route.continue();
   });
   await owner.locator(".row", { hasText: "Tracking 5512, step 110" }).click();
   await expect(owner.locator(".msg", { hasText: "Tracking 5512, step 110" })).toBeInViewport();
+  expect(requests).toBe(0);
   const read = owner.locator(".msg", { hasText: /Tracking 5512, step 30$/ });
   await read.scrollIntoViewIfNeeded();
   // The log knows it is scrolled up, so it no longer follows the newest line.
   await expect(owner.getByRole("button", { name: "Go to the newest message" })).toBeVisible();
+  await expect.poll(() => requests).toBe(1);
   const top = await read.evaluate((line) => line.getBoundingClientRect().top);
-  release();
+  // A new message must arrive even when the previous page has stalled.
+  try {
+    await server.visitorBurst(["The parcel just arrived"]);
+    await expect(owner.locator(".log .msg").last()).toHaveText("The parcel just arrived");
+  } finally {
+    held.resolve();
+  }
   await expect(owner.locator(".msg", { hasText: "Where did order 5512 go?" })).toBeAttached();
   expect(await read.evaluate((line) => line.getBoundingClientRect().top)).toBeCloseTo(top, 0);
+});
+
+test("reopening a recent conversation shows one page before its changes arrive", async ({
+  browser,
+}) => {
+  await server.seedConversations(2, "recent");
+  await server.visitorBurst(Array.from({ length: 110 }, (_, n) => `Update ${n}`));
+  const owner = await signedIn(browser, server, "owner@example.com");
+  const latest = owner.locator(".row", { hasText: "Update 109" });
+  await latest.click();
+  const messages = owner.locator(".log .msg");
+  await expect(messages.last()).toHaveText("Update 109");
+  await owner.locator(".log").evaluate((log) => log.scrollTo(0, 0));
+  await expect(messages).toHaveCount(111);
+  await owner.locator(".row", { hasText: "recent message 0" }).click();
+  await expect(messages).toHaveText(["recent message 0"]);
+
+  const held = Promise.withResolvers<void>();
+  await owner.route("**/messages?*", async (route) => {
+    await held.promise;
+    await route.continue();
+  });
+  const request = owner.waitForRequest("**/messages?*");
+  await latest.click();
+  try {
+    expect((await request).url()).toMatch(/messages\?changesAfter=\d+\.\d+$/);
+    await expect(messages).toHaveCount(100);
+    await expect(messages.last()).toHaveText("Update 109");
+    await server.visitorBurst(["Update 110"]);
+  } finally {
+    held.resolve();
+  }
+  await expect(messages.last()).toHaveText("Update 110");
+  await owner.locator(".log").evaluate((log) => log.scrollTo(0, 0));
+  await expect(messages).toHaveCount(112);
+  await expect(messages.first()).toHaveText("recent message 1");
 });
 
 test("a find mark never runs across paragraphs", async ({ browser }) => {

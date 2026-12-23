@@ -40,7 +40,7 @@ import {
   useSuggestedReplies,
 } from "./thread-drafts.tsx";
 import { ThreadHead } from "./thread-head.tsx";
-import { type Line, useThreadLines } from "./thread-lines.ts";
+import { type Line, type ThreadCache, useThreadLines } from "./thread-lines.ts";
 import { ThreadLog } from "./thread-log.tsx";
 import { ErrorNote, failureText, Loading } from "./ui.tsx";
 import { replyAuthor, title } from "./visitor.ts";
@@ -97,6 +97,7 @@ function infoOf(line: Line, author: string, receipts: ReplyReceipts | null): Inf
 
 export function Thread({
   api,
+  cache,
   meId,
   conversationId,
   listedVisitorId,
@@ -133,6 +134,7 @@ export function Thread({
   onOpenConversation,
 }: {
   api: WorkspaceApi;
+  cache: ThreadCache;
   meId: string;
   /** The operator's unsent reply or note here. The inbox keeps it, so it outlives this thread. */
   draft: Draft;
@@ -227,6 +229,7 @@ export function Thread({
   };
   const thread = useThreadLines({
     api,
+    cache,
     conversationId,
     meId,
     outbox,
@@ -237,13 +240,13 @@ export function Thread({
     onLoaded,
   });
   const { conversation, online, welcome, receipts, lines } = thread;
-  // The log stays hidden until it loads, and the operator has not read what it hides.
+  // A cached position may predate a restore. Wait for the server to confirm it.
   useMarkRead(
     api,
     conversationId,
     lines,
     thread.historyVersion,
-    inView && !away && thread.shown,
+    inView && !away && thread.synced,
     onRead,
   );
   const actions = useMessageActions({ api, conversationId, act, keep: thread.keep });
@@ -561,8 +564,9 @@ export function Thread({
           botTyping={botTyping}
           draftCount={suggestions.drafts.length}
           scrolled={{ away, onAway: setAway }}
+          older={thread.older}
+          loadOlder={thread.loadOlder}
           loaded={thread.loaded}
-          shown={thread.shown}
           find={
             finding === null
               ? null
