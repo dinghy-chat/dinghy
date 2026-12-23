@@ -10,8 +10,12 @@ const ANALYTICS = '<script src="/js/analytics.js" async></script>';
 /** The size of every share image. */
 export const OG_SIZE = [1200, 630] as const;
 
-/** A content page's share image, which `bun run og:build` renders from its title, illustration and logo. */
-export const ogImageFor = (page: Page) => `/img/og/${page.path.slice(1).replace(/\/$/, "").replaceAll("/", "-")}.png`;
+/** The name of a content page's share image and of its scene in site/share-art, such as compare-crisp. */
+export const shareName = (page: Page) => page.path.slice(1).replace(/\/$/, "").replaceAll("/", "-");
+
+/** The headline on a page's share image, short enough to read in a feed. */
+export const shareHeadline = (page: Page, heading: string) =>
+  page.share ?? (page.versus ? `Dinghy vs ${page.versus.name}` : heading);
 
 const listItem = (position: number, name: string, path: string) => ({
   "@type": "ListItem",
@@ -87,11 +91,11 @@ export function head(page: Page, doc: Rendered, description: string): string {
   const url = SITE + page.path;
   const docs = page.kind === "docs";
   const fullTitle = docs ? (page.path === "/docs/" ? "Dinghy docs" : `${page.nav}: Dinghy docs`) : (page.title ?? heading);
-  const image = SITE + (docs ? "/img/og/site.png" : ogImageFor(page));
+  const image = SITE + `/img/og/${docs ? "site" : shareName(page)}.png`;
   const data = structuredData(page, doc, description, image);
   const alt = docs
     ? "Dinghy. Live chat for your website, $9 a month for up to 5 people or free on your server."
-    : `${heading}, on a yellow band above the water with Dinghy's boat.`;
+    : `${shareHeadline(page, heading)}, beside a cartoon of Dinghy's sailor at sea.`;
   const type = pageType(page);
   const article = ["BlogPosting", "Article", "TechArticle"].includes(type);
   const scripts = [docs ? "docs" : "page"];

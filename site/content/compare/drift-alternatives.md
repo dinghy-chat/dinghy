@@ -8,6 +8,7 @@ priceChecked: 2026-11-27
 order: 12
 card: Seven replacements, by what you used Drift for
 stat: Jan 31, 2027
+share: Drift is closing. What to use now
 ---
 
 # Drift alternatives

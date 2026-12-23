@@ -7,6 +7,7 @@ updated: 2026-12-12
 order: 21
 card: Show who's chatting with Supabase Auth
 logo: supabase
+share: Show Supabase users in your live chat
 ---
 
 # Show signed-in Supabase users in your live chat

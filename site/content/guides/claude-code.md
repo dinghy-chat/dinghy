@@ -6,6 +6,7 @@ date: 2026-11-14
 updated: 2026-12-12
 order: 13
 card: Install with Full access. Use a separate Chats connection to draft replies.
+share: Answer chats with Claude Code
 ---
 
 # Install Dinghy and answer chats with Claude Code

@@ -7,6 +7,7 @@ updated: 2026-12-12
 priceChecked: 2026-11-27
 order: 21
 card: Two per-seat help desks with AI, priced for 1, 3 and 5 agents
+share: Intercom vs Zendesk
 ---
 
 # Intercom vs Zendesk for a small team

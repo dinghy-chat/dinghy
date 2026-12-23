@@ -8,6 +8,7 @@ topic: Run support
 order: 1
 card: Live visitors, support metrics and what the widget stores
 image: live-chat-analytics-without-cookies
+share: Chat analytics without cookies
 ---
 
 # What the chat widget measures without cookies

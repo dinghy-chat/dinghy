@@ -9,6 +9,7 @@ topic: Choose a setup
 order: 50
 card: When a bot helps, when it annoys, and what each answer costs
 image: chatbot-vs-live-chat
+share: Chatbot vs live chat
 ---
 
 # Chatbot vs live chat for a small team

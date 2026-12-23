@@ -7,6 +7,7 @@ updated: 2026-12-12
 order: 3
 card: How many people need to be on chat?
 image: staffing-calculator
+share: Live chat staffing calculator
 ---
 
 # Erlang C calculator for live chat staffing

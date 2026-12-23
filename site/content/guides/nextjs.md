@@ -7,6 +7,7 @@ updated: 2026-12-12
 order: 9
 card: Use next/script in app/layout.tsx or pages/_app.tsx.
 logo: nextdotjs
+share: Add live chat to Next.js
 ---
 
 # Add a live chat widget to Next.js

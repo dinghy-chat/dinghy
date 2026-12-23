@@ -8,6 +8,7 @@ topic: Run support
 order: 1
 card: A pricing-page prompt, from the first test to the reply
 image: proactive-live-chat
+share: Say hello on your pricing page
 ---
 
 # Proactive live chat on your pricing page

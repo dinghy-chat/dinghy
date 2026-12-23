@@ -8,6 +8,7 @@ topic: Choose a setup
 order: 2
 card: Your agent drafts, your team sends, the price stays flat
 image: bring-your-own-ai-agent
+share: Bring your own AI agent
 ---
 
 # Bring your own AI agent to your live chat

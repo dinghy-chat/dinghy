@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, test } from "vitest";
 import { writeSite } from "../site/build-docs.ts";
+import { shareName } from "../site/metadata.ts";
 import { CONTENT_PAGES } from "../site/pages.ts";
 import { fileForPath, filesUnder, PUBLIC, readPage } from "./site-files.ts";
 
@@ -95,6 +96,13 @@ test.each(contentPages)("%s has a share image of its own, at 1200x630", (page) =
   expect(image).toMatch(/^\/img\/og\/[a-z0-9-]+\.png$/);
   const png = readFileSync(join(PUBLIC, image));
   expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1200, 630]);
+});
+
+test("every content page has a scene for its share image", () => {
+  const missing = CONTENT_PAGES.map(shareName).filter(
+    (name) => !existsSync(join("site/share-art", `${name}.webp`)),
+  );
+  expect(missing).toEqual([]);
 });
 
 test("the share image exists", () => {

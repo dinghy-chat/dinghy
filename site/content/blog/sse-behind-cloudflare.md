@@ -8,6 +8,7 @@ topic: Build and self-host
 order: 3
 card: A ping every 25 seconds, and cursors so nothing gets lost
 image: sse-behind-cloudflare
+share: Live chat that stays open behind Cloudflare
 ---
 
 # How Dinghy keeps live chat open behind Cloudflare

@@ -8,6 +8,7 @@ topic: Choose a setup
 order: 4
 card: What a new hire, more chats and a badge do to the bill
 image: live-chat-cost-small-team
+share: What 3 people pay for live chat
 ---
 
 # What a 3-person team pays for live chat in 2026
