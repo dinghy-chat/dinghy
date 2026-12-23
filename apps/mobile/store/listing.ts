@@ -33,6 +33,14 @@ Track your support
 The app needs a Dinghy account. Sign in to Dinghy Cloud, or enter the address of your own Dinghy server: Dinghy is open source, and you can host it yourself.`,
   keywords:
     "live chat,support,helpdesk,customer service,inbox,website chat,chat widget,crm,messaging",
+  /** What changed since the version people have now. Google Play takes the same text, up to 500. */
+  whatsNew: `• New messages, typing and your teammates' changes show up right away.
+• Snooze, label or hand over a chat, and select several chats at once.
+• Send files, camera photos and up to 10 photos together.
+• Edit and send suggested replies.
+• Choose which chats alert you.
+• Lock the app with your face, your fingerprint or your passcode.
+• Read your recent chats without a connection.`,
   supportUrl: "https://dinghy.chat/support",
   marketingUrl: "https://dinghy.chat",
   privacyPolicyUrl: "https://dinghy.chat/privacy",

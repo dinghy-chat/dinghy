@@ -297,6 +297,7 @@ async function checkRows(api: Api, options: Options) {
     "description",
     "keywords",
     "promotionalText",
+    "whatsNew",
     "supportUrl",
     "marketingUrl",
   ] as const) {
@@ -576,6 +577,7 @@ async function pushVersionLocalization(api: Api, versionId: string) {
     description: LISTING.description,
     keywords: LISTING.keywords,
     promotionalText: LISTING.promotionalText,
+    whatsNew: LISTING.whatsNew,
     supportUrl: LISTING.supportUrl,
     marketingUrl: LISTING.marketingUrl,
   };
