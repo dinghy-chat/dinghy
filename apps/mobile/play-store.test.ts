@@ -69,6 +69,7 @@ test("the Play listing fits Google's limits", () => {
   expect(PLAY_LISTING.title.length).toBeLessThanOrEqual(30);
   expect(PLAY_LISTING.shortDescription.length).toBeLessThanOrEqual(80);
   expect(PLAY_LISTING.fullDescription.length).toBeLessThanOrEqual(4000);
+  expect(LISTING.whatsNew.length).toBeLessThanOrEqual(500);
 });
 
 test("the Play slides name no brand of phone and keep the App Store slides as they are", () => {
