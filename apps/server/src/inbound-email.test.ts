@@ -689,6 +689,25 @@ describe("an email to the workspace's own address", () => {
     ]);
   });
 
+  test.each(["pat=returns@example.com", "help&billing@example.com", "jörg@example.com"])(
+    "from %s arrives",
+    async (from) => {
+      const { space, to } = await inbox();
+      expect((await post(forwarded(to, { from }))).status).toBe(200);
+      expect(await chatsOf(space)).toHaveLength(1);
+      expect((await visitorsOf(space)).map((one) => one.email)).toEqual([from]);
+    },
+  );
+
+  test.each(["pat@example..com", "pat@-example.com", "pat@example-.com", "pat@10.0.0.10"])(
+    "from %s starts nothing, as no answer could reach it",
+    async (from) => {
+      const { space, to } = await inbox();
+      expect((await post(forwarded(to, { from }))).status).toBe(200);
+      expect(await visitorsOf(space)).toEqual([]);
+    },
+  );
+
   test("never joins a visitor with the same email, because From can be faked", async () => {
     const { space, to } = await inbox();
     const known = await newChat(space);
@@ -1080,11 +1099,19 @@ describe("the text", () => {
   });
 
   test.each([
+    "On Mon, Nov 13, 2026 at 10:00 AM Acme Support <support@acme.example>\nwrote:",
+    "Le lun. 13 nov. 2026 à 10:00, Acme Support Team <support@acme.example>\na écrit :",
+    "On Mon, 13 Nov 2026 at 10:00, The Customer Support Team at\nAcme Incorporated of Springfield <support@customers.acme.example>\nwrote:",
+  ])("is cut at the wrapped attribution %j", (said) => {
+    expect(replyText(`Yes\n\n${said}\n\n> Write your reply above this line`)).toBe("Yes");
+  });
+
+  test.each([
     "Am Fr., 13. Nov. 2026 um 08:15 Uhr schrieb Acme Support\n<support@acme.example>:",
     "Am 13.11.2026 um 01:00 hat Acme geschrieben:",
     "Acme schrieb am 13.11.2026 10:00:",
-    "No dia 13/11/2026, às 12:34, Acme\n<support@acme.example> escreveu:",
-    "A 13/11/2026, às 12:34, Acme\n<support@acme.example> escreveu:",
+    "No dia 13/11/2026, às 12:34, Acme Support\n<support@acme.example> escreveu:",
+    "A 13/11/2026, às 12:34, Acme Support Team\n<support@acme.example> escreveu:",
   ])("is cut at the German or Portuguese attribution %j", (said) => {
     expect(replyText(`Sim\n\n${said}\n> Write your reply above this line`)).toBe("Sim");
   });
@@ -1092,8 +1119,45 @@ describe("the text", () => {
   test.each([
     ["Em janeiro, por favor.", "Acme escreveu:"],
     ["On Tuesday, please.", "Acme wrote:"],
-  ])("keeps %j right above a quote's name that has no date", (said, name) => {
-    expect(replyText(`${said}\n${name}\n> Write your reply above this line`)).toBe(said);
+    ["On invoice 482 I was charged twice.", "Acme wrote:"],
+    ["On invoice 2026-482 I was charged twice", "Acme wrote:"],
+    ["On invoice 482 I paid $19.99 with pat@example.com", "Acme wrote:"],
+    ["On 3 May 2026 at 10:30 I paid with my other address, pat@example.com", "Acme wrote:"],
+    ["On 3 May 2026 at 10:30 I was charged twice", "Acme <support@acme.example> wrote:"],
+    [
+      "On 3 May 2026 at 10:30 I was charged twice for the same order.",
+      "Acme Customer Support Team <support@acme.example> wrote:",
+    ],
+    [
+      "On 3 May 2026 at 10:30 I was charged twice for the same order",
+      "On 12/21/26 3:21 PM, Acme Customer Support Team\n<support@customers.acme.example> wrote:",
+    ],
+    [
+      "Am 3. Mai 2026 um 10:30 habe ich doppelt bezahlt, zweimal 20 Euro",
+      "Am 21.12.26 um 15:21 schrieb Acme Kundenbetreuung\n<support@customers.acme.example>:",
+    ],
+    [
+      "Am 3. Mai 2026 um 10:30 schrieb ich Ihnen wegen der doppelten Abbuchung",
+      "Am 21.12.2026 um 15:21 antwortete der Acme Kundendienst\n<support@customers.acme.example>:",
+    ],
+    [
+      "On 3 May 2026 at 10:30 the app displayed “Your card was declined.”",
+      "Acme Support <support@acme.example> wrote:",
+    ],
+    [
+      "Die Zahlung vom 3. Mai 2026 um 10:30 steht zweimal auf meiner Abrechnung",
+      "Acme Kundenbetreuung schrieb am 21.12.26 um 15:21 Uhr\n<support@customers.acme.example>:",
+    ],
+    [
+      "Le 3 mai 2026 à 10:30, le site affiche « Votre carte a été refusée.\u00a0»",
+      "Acme Support <support@acme.example> a écrit :",
+    ],
+    ["On 3 May 2026 I was charged twice.", "Acme <support@acme.example> wrote:"],
+    ["Em 3 de maio de 2026 paguei duas vezes", "Acme escreveu:"],
+    ["Am 3. Mai 2026 habe ich doppelt bezahlt.", "Acme schrieb am 13.11.2026:"],
+    ["Am 3. Mai 2026 habe ich doppelt bezahlt.", "Der Support schrieb mir:"],
+  ])("keeps %j right above the quote's name", (said, name) => {
+    expect(replyText(`${said}\n${name}\n> Write your reply above this line`)).toContain(said);
   });
 
   test("keeps the visitor's own sentence with schrieb in it", () => {

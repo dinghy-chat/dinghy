@@ -1051,6 +1051,13 @@
       "when": 1797964312941,
       "tag": "0149_support_tools_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 150,
+      "version": "7",
+      "when": 1797984853500,
+      "tag": "0150_rating_off_by_default",
+      "breakpoints": true
     }
   ]
 }

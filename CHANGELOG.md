@@ -7,14 +7,14 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 ### Upgrading
 
 - If you use the Cloudflare Worker for support email, replace its code with the version in [Self-hosting](docs/self-hosting.md#receive-replies-through-cloudflare). It passes the forwarding address to Dinghy. The old Worker still handles replies by email.
-- Existing workspaces don't ask visitors for a rating after the upgrade. Turn it on in **Settings > Appearance** with **Ask how the conversation went**. All automations are off by default.
+- Ratings and all automations are off by default.
 - If your script calls `PUT /v1/operator/workspaces/{workspaceId}/widget`, include the new `rating` field. This route requires every field.
 
 ### Added
 
 - Owners and admins can publish answers in **Settings > Help articles**. Visitors can search and read them in the chat. Bots can find published articles with `GET /articles` or `search_help_articles` and read them with `get_help_article` over MCP. Workspace exports include articles.
-- If your server receives email, forward `support@` to the address in **Settings > Workspace**. Each person's emails go into one conversation, and your replies go back by email.
-- Visitors can rate a conversation Good or Bad when it closes after a reply. You'll see the rating in the conversation and in **Analytics**. The API returns `rating` on the `closed` message and `ratings` in analytics.
+- If your server sends and receives email, forward `support@` to the address in **Settings > Workspace**. Each person's emails go into one conversation, and your replies go back by email.
+- Visitors can rate a conversation Good or Bad when it closes after a reply. Turn it on in **Settings > Appearance** with **Ask how the conversation went**. You'll see the rating in the conversation and in **Analytics**. The API returns `rating` on the `closed` message and `ratings` in analytics.
 - In **Settings > Automations**, you can assign new conversations to online teammates in turn, label them by starting page and alert the team about long waits.
 - In **Settings > History**, owners can see who changed team access, allowed sites, API keys and webhooks, and who exported the workspace. `GET /audit` returns the same history.
 - On self-hosted servers, owners can select **Check for updates** in **Settings > Workspace**. Dinghy checks GitHub only on request.

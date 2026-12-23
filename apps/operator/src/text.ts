@@ -484,7 +484,8 @@ const en = {
   emailInboxOffTitle: "Turn off support email?",
   emailInboxOffText:
     "This address will stop working. If you turn support email back on, update your forwarding rule with the new address. People can still reply to emails you've sent.",
-  emailInboxUnavailable: "This server does not receive email. Its administrator can set that up.",
+  emailInboxUnavailable:
+    "This server needs to send and receive email first. Its administrator can set that up.",
   versionTitle: "Version",
   versionHelp: "Dinghy checks GitHub for new releases only when you ask.",
   versionDocsLink: "How to upgrade",
@@ -1909,6 +1910,8 @@ Ask me before you change anything outside the install. Never ask for a secret or
   colConversations: "Chats",
   contactEdit: "Edit name and email",
   contactIdentityHelp: "What the visitor typed, or what you learned. Visitors don't see it.",
+  contactEmailOnlyHelp:
+    "This person writes to you by email. Your replies go to that address, so you can only change the name.",
   contactNameLabel: "Name",
   contactSave: "Save",
   contactSignedIn: "Signed in",

@@ -170,7 +170,9 @@ function IdentityEditor({
   return (
     <View style={[s.editor, { backgroundColor: palette.sheet, borderColor: palette.line }]}>
       <Text style={[s.sectionTitle, { color: palette.ink }]}>{t("contactEdit")}</Text>
-      <Text style={[s.help, { color: palette.sub }]}>{t("contactIdentityHelp")}</Text>
+      <Text style={[s.help, { color: palette.sub }]}>
+        {t(contact.emailOnly ? "contactEmailOnlyHelp" : "contactIdentityHelp")}
+      </Text>
       <Text style={[s.inputLabel, { color: palette.ink }]}>{t("contactNameLabel")}</Text>
       <TextInput
         accessibilityLabel={t("contactNameLabel")}
@@ -186,7 +188,7 @@ function IdentityEditor({
         accessibilityLabel={t("mobileEmailAddress")}
         autoCapitalize="none"
         autoComplete="email"
-        editable={!busy}
+        editable={!busy && !contact.emailOnly}
         keyboardType="email-address"
         onChangeText={setEmail}
         onSubmitEditing={() => void save()}

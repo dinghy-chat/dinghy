@@ -611,7 +611,8 @@ export function createApp({
     if (uploads !== undefined) registerExportRoute(app, db, uploads.store, rateLimit);
     registerArticleRoutes(app, db, live);
     registerAutomationRoutes(app, db);
-    registerEmailInboxRoutes(app, db, inboundEmail?.domain);
+    // Without outgoing mail, nobody who writes there would get an answer.
+    registerEmailInboxRoutes(app, db, alerts?.emailAvailable ? inboundEmail?.domain : undefined);
     registerAuditRoute(app, db);
     // Dinghy Cloud updates itself.
     if (cloudSettings === undefined) registerUpdateCheck(app, version, latestRelease);

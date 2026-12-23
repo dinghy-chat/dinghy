@@ -19,12 +19,16 @@ import { allowed } from "./team.ts";
 
 const PATH = `${WORKSPACE_PREFIX}/{workspaceId}/email-inbox`;
 
-const NOT_AVAILABLE = failure("email_not_available", "This server does not receive email.");
+const NOT_AVAILABLE = failure(
+  "email_not_available",
+  "This server does not both send and receive email.",
+);
 
 const EmailInbox = z
   .object({
     isAvailable: z.boolean().openapi({
-      description: "False on a server without `INBOUND_EMAIL_DOMAIN`, which receives no email",
+      description:
+        "False on a server that does not both send and receive email (`SMTP_URL` and `INBOUND_EMAIL_DOMAIN`)",
     }),
     address: z.string().nullable().openapi({
       description: "Forward support email to this address. Null when support email is off",
@@ -55,7 +59,7 @@ const createAddressRoute = createRoute({
   responses: {
     200: jsonAnswer("The new address", EmailInbox),
     ...ROLE_WRITE_ERRORS,
-    409: errorAnswer("email_not_available: the server receives no email"),
+    409: errorAnswer("email_not_available: the server does not both send and receive email"),
   },
 });
 
@@ -70,7 +74,7 @@ const deleteAddressRoute = createRoute({
 
 /**
  * The address a team forwards its support mailbox to. `domain` is the domain of reply addresses,
- * and without one this server receives no email.
+ * undefined on a server that does not both receive email and send the replies.
  */
 export function registerEmailInboxRoutes(app: App, db: Database, domain: string | undefined): void {
   const view = (workspaceId: string, token: string | null) => ({

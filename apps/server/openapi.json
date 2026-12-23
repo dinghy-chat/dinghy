@@ -65,6 +65,7 @@
                   "drafts_text_only",
                   "email_mismatch",
                   "email_not_available",
+                  "email_only",
                   "email_rejected",
                   "email_taken",
                   "email_unavailable",
@@ -2557,6 +2558,9 @@
           "signedIn": {
             "type": "boolean"
           },
+          "emailOnly": {
+            "type": "boolean"
+          },
           "company": {
             "type": ["string", "null"]
           },
@@ -2594,6 +2598,7 @@
           "email",
           "userId",
           "signedIn",
+          "emailOnly",
           "company",
           "country",
           "timeZone",
@@ -5016,7 +5021,7 @@
         "properties": {
           "isAvailable": {
             "type": "boolean",
-            "description": "False on a server without `INBOUND_EMAIL_DOMAIN`, which receives no email"
+            "description": "False on a server that does not both send and receive email (`SMTP_URL` and `INBOUND_EMAIL_DOMAIN`)"
           },
           "address": {
             "type": ["string", "null"],
@@ -19156,7 +19161,7 @@
             }
           },
           "409": {
-            "description": "signed_in: the host site sets this person's name and email",
+            "description": "signed_in: the host site sets this person's name and email. email_only: this person writes by email, so their address cannot change",
             "content": {
               "application/json": {
                 "schema": {
@@ -27836,7 +27841,7 @@
             }
           },
           "409": {
-            "description": "email_not_available: the server receives no email",
+            "description": "email_not_available: the server does not both send and receive email",
             "content": {
               "application/json": {
                 "schema": {

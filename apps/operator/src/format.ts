@@ -114,3 +114,7 @@ export function dateTimeInput(iso: string): string {
   const shifted = new Date(at.getTime() - at.getTimezoneOffset() * MINUTE_MS);
   return shifted.toISOString().slice(0, 16);
 }
+
+/** A link that writes to the address, also when it holds a character with a meaning in links, as #. */
+export const mailtoHref = (email: string): string =>
+  `mailto:${email.split("@").map(encodeURIComponent).join("@")}`;

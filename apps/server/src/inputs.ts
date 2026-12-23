@@ -105,8 +105,14 @@ export const VisitorName = z
   .max(100)
   .regex(/^[^\p{Cc}\p{Zl}\p{Zp}]*$/u);
 
+// Zod's own pattern refuses addresses that people have, such as pat=returns@example.com, and an email
+// from one would be lost. In front of the @, this refuses only what mail syntax gives a meaning:
+// spaces, quotes, commas and brackets. The domain is letters, digits and inner hyphens between dots.
+const MAILBOX =
+  /^[^\s\p{Cc}"(),:;<>@[\\\]]{1,255}@(?:[\p{L}\p{M}\p{N}](?:[\p{L}\p{M}\p{N}-]{0,61}[\p{L}\p{M}\p{N}])?\.)+\p{L}[\p{L}\p{M}\p{N}-]{0,61}[\p{L}\p{M}\p{N}]$/u;
+
 /** One email address: a mail server sends to every address in a list such as "a@x.com, b@y.com". */
-export const VisitorEmail = z.email().max(320);
+export const VisitorEmail = z.email({ pattern: MAILBOX }).max(320);
 
 /** The host product's user ID. */
 export const UserId = z.string().min(1).max(255);

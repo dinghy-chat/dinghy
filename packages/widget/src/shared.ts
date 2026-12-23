@@ -151,7 +151,7 @@ export const WIDGET_DEFAULTS: SavedAppearance = {
   emailAsk: "after_first",
   sound: true,
   transcript: true,
-  rating: true,
+  rating: false,
   visitorFiles: true,
   headerFaces: "online",
   headerFaceCount: 3,
@@ -168,14 +168,12 @@ export const WIDGET_DEFAULTS: SavedAppearance = {
 
 /**
  * The saved settings over the defaults. A tab that loaded before an upgrade, or the five-minute
- * cache, can hand over an answer without the fields that came later. A workspace from before
- * ratings does not ask for one, so a missing answer means no.
+ * cache, can hand over an answer without the fields that came later.
  */
 export const withDefaults = (
   answer: Partial<SavedAppearance> | null | undefined,
 ): SavedAppearance => ({
   ...WIDGET_DEFAULTS,
-  rating: false,
   ...answer,
 });
 

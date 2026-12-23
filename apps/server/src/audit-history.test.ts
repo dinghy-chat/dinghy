@@ -30,6 +30,7 @@ beforeAll(async () => {
     db,
     logger,
     auth,
+    alerts: { emailAvailable: true, secret: AUTH_SECRET },
     inboundEmail: { domain: "reply.example.com", secret: "x".repeat(32) },
     checks: { postgres: ok, valkey: ok },
   });
@@ -127,7 +128,7 @@ test("a long history comes in pages, with each line once", async () => {
   expect(new Set(names).size).toBe(60);
 });
 
-test("the email address is made anew each time, and a server without email makes none", async () => {
+test("the email address is made anew each time, and a server that cannot send the replies makes none", async () => {
   const { space, boss, call } = await team();
   expect(await (await call("GET", "/email-inbox")).json()).toEqual({
     isAvailable: true,
@@ -140,7 +141,15 @@ test("the email address is made anew each time, and a server without email makes
   const second = await make();
   expect(second).not.toBe(first);
   expect(await (await call("GET", "/email-inbox")).json()).toMatchObject({ address: second });
-  const without = createApp({ db, logger, auth, checks: { postgres: ok, valkey: ok } });
+  // It receives email, but cannot send the replies.
+  const without = createApp({
+    db,
+    logger,
+    auth,
+    alerts: { emailAvailable: false, secret: AUTH_SECRET },
+    inboundEmail: { domain: "reply.example.com", secret: "x".repeat(32) },
+    checks: { postgres: ok, valkey: ok },
+  });
   const path = `/v1/operator/workspaces/${space.id}/email-inbox`;
   expect(await (await asOperator(without, boss.cookie, "GET", path)).json()).toEqual({
     isAvailable: false,
