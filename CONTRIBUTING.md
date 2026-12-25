@@ -49,6 +49,8 @@ bun run lint
 bun run test
 ```
 
+The unit tests use half of the machine's cores, so two checkouts can run them at once. `bun run test --maxWorkers=4` sets another number.
+
 The browser tests use Playwright:
 
 ```sh
