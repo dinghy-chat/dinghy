@@ -190,11 +190,18 @@ services:
       valkey:
         condition: service_healthy
     healthcheck:
+      # In bash, because a Node process every 5 seconds took most of the idle app's CPU. The image has
+      # no curl or wget, and its sh cannot open a connection. The 10 seconds are for a server that
+      # accepts the connection and never answers. /readyz itself waits at most 5 for a connection.
       test:
         - CMD
-        - node
-        - -e
-        - fetch('http://127.0.0.1:3000/readyz').then((r)=>process.exit(r.ok?0:1),()=>process.exit(1))
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/3000 &&
+          printf 'GET /readyz HTTP/1.0\r\nHost: 127.0.0.1:3000\r\n\r\n' >&3 &&
+          read -t 10 -r _ status _ <&3 &&
+          [ "$$status" = 200 ]
       interval: 5s
       retries: 12
       start_period: 5s
