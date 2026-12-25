@@ -127,6 +127,8 @@ Background work lives in Postgres tables, and the worker claims rows with `FOR U
 
 One loop sends alerts by web push, native push, Telegram and email. Another sends webhooks. Each queue wakes its own sender when new rows commit. Retries that become due while the sender is idle can wait for the next two-second poll. Each worker sends up to 20 alerts at once. If one workspace occupies 19 slots, the worker keeps the last slot for a different workspace. This also limits a single-workspace install to 19 concurrent alerts per worker. Webhooks have their own slots.
 
+Each worker sends up to 40 webhook requests at once. A webhook holds one request until it answers. If it answers within two seconds, it may hold up to 20. A slower one stays slow for five minutes after its last slow answer, and all slow webhooks divide 20 requests, at least one each. So webhooks that hang until the 10-second timeout cannot hold back the others. The last slot stays free for a second workspace, as with alerts. Each worker counts and times only its own requests, so two workers send a webhook up to twice as many. Retries and attempts do not depend on any of this.
+
 Maintenance runs independently, so a slow file store or billing request can delay other maintenance work while alerts continue.
 
 1. Delete stored images and files that are queued for deletion.

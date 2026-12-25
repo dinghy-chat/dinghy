@@ -45,6 +45,7 @@ import type { Uploads } from "./uploads.ts";
 import { alertLongWaits } from "./wait-alerts.ts";
 import {
   abandonWebhook,
+  type ClaimedWebhook,
   claimWebhookDeliveries,
   deliverWebhook,
   fanOutWebhooksOne,
@@ -134,6 +135,14 @@ interface WorkerOptions {
 const BATCH = 10;
 /** Sends in flight at once. Each finished one frees a slot, so a slow device holds only its own. */
 const IN_FLIGHT = 20;
+/** Webhook requests in flight at once: one share for slow webhooks, and one they cannot take. */
+const WEBHOOKS_IN_FLIGHT = 40;
+/** The most requests one webhook may hold, and the most that all slow webhooks hold together. */
+const WEBHOOK_SHARE = 20;
+/** A webhook that takes this long to answer is slow. */
+const SLOW_WEBHOOK_MS = 2000;
+/** How long the worker remembers whether a webhook is quick or slow. */
+const WEBHOOK_PACE_MS = 5 * MINUTE_MS;
 /** How long a claimed delivery or deletion stays with this worker before another may take it. */
 const CLAIM_MS = MINUTE_MS;
 const FAN_OUT_BATCH = 50;
@@ -201,8 +210,8 @@ function boundedMailer(mailer: Mailer, stopping: AbortSignal, timeoutMs: number)
  * How many rows to claim for `free` slots, and the workspace to leave out. The last slot is claimed
  * apart, so one workspace, whose receivers may all be slow, cannot hold every slot.
  */
-function fairClaim(free: number, inFlight: Map<Promise<void>, string>) {
-  const active = free === 1 ? new Set(inFlight.values()) : null;
+function fairClaim(free: number, workspaces: Iterable<string>) {
+  const active = free === 1 ? new Set(workspaces) : null;
   return {
     limit: Math.max(1, free - 1),
     skip: active?.size === 1 ? active.values().next().value : undefined,
@@ -354,7 +363,7 @@ export function startWorker({
   const startDeliveries = async () => {
     const free = IN_FLIGHT - inFlight.size;
     if (free <= 0) return false;
-    const { limit, skip } = fairClaim(free, inFlight);
+    const { limit, skip } = fairClaim(free, inFlight.values());
     const rows = await claimDeliveries(db, limit, CLAIM_MS, skip);
     for (const row of rows) {
       const job: Promise<void> = deliver(row)
@@ -405,32 +414,105 @@ export function startWorker({
     return busy;
   };
 
-  // Webhooks get their own slots, so a slow receiver never holds an alert back.
-  const hooksInFlight = new Map<Promise<void>, string>();
-  const startWebhooks = async () => {
-    const free = IN_FLIGHT - hooksInFlight.size;
-    if (free <= 0) return false;
-    const { limit, skip } = fairClaim(free, hooksInFlight);
-    const rows = await claimWebhookDeliveries(db, limit, CLAIM_MS, skip);
-    for (const row of rows) {
-      const work =
-        row.attempts > WEBHOOK_MAX_ATTEMPTS
-          ? abandonWebhook(db, row)
-          : deliverWebhook(db, row, {
-              uploads,
-              policy: webhooks,
-              retryMs,
-              stopping: stopping.signal,
-            });
-      const job: Promise<void> = work
-        .catch((err) => logger.error({ err, deliveryId: row.id }, "webhook could not finish"))
-        .finally(() => {
-          if (hooksInFlight.size >= IN_FLIGHT - 1) hooksIdle.wake();
-          hooksInFlight.delete(job);
-        });
-      hooksInFlight.set(job, row.workspaceId);
+  // Webhooks get their own slots, so a slow receiver never holds an alert back. A webhook holds one
+  // request until it answers, so many that hang at once cannot take every slot. After that a quick
+  // one may hold a full share, and the slow ones divide one. The slots and the paces are this
+  // process's own: each worker keeps room for quick webhooks by itself.
+  const hooksInFlight = new Map<Promise<void>, ClaimedWebhook & { startedAt: number }>();
+  /** How fast each webhook answered lately. Times are `performance.now()`. */
+  const paces = new Map<string, { slow: boolean; until: number }>();
+  /** How many requests each webhook holds. */
+  const openRequests = () => {
+    const open = new Map<string, number>();
+    for (const { webhookId } of hooksInFlight.values()) {
+      open.set(webhookId, (open.get(webhookId) ?? 0) + 1);
     }
+    return open;
+  };
+
+  /** Notes a pace. A slow webhook stays slow until its time ends, even if one answer is quick. */
+  const notePace = (webhookId: string, startedAt: number, now: number) => {
+    const slow = now - startedAt >= SLOW_WEBHOOK_MS;
+    if (slow || paces.get(webhookId)?.slow !== true) {
+      paces.set(webhookId, { slow, until: now + WEBHOOK_PACE_MS });
+    }
+  };
+
+  const startWebhook = (row: ClaimedWebhook) => {
+    const startedAt = performance.now();
+    const work =
+      row.attempts > WEBHOOK_MAX_ATTEMPTS
+        ? abandonWebhook(db, row)
+        : deliverWebhook(db, row, {
+            uploads,
+            policy: webhooks,
+            retryMs,
+            stopping: stopping.signal,
+          });
+    const job: Promise<void> = work
+      .catch((err) => logger.error({ err, deliveryId: row.id }, "webhook could not finish"))
+      .finally(() => {
+        // A completion can unblock a claim only if a limit held one back.
+        if (
+          hooksInFlight.size >= WEBHOOKS_IN_FLIGHT - 1 ||
+          paces.get(row.webhookId)?.slow !== false ||
+          (openRequests().get(row.webhookId) ?? 0) >= WEBHOOK_SHARE
+        ) {
+          hooksIdle.wake();
+        }
+        notePace(row.webhookId, startedAt, performance.now());
+        hooksInFlight.delete(job);
+      });
+    hooksInFlight.set(job, { ...row, startedAt });
+  };
+
+  /** Claims and starts at most `most` rows. True when it got them all, so more may be due. */
+  const claimWebhooks = async (most: number, which: { only: string[] } | { not: string[] }) => {
+    const free = WEBHOOKS_IN_FLIGHT - hooksInFlight.size;
+    if (free <= 0 || most <= 0) return false;
+    const fair = fairClaim(
+      free,
+      [...hooksInFlight.values()].map((row) => row.workspaceId),
+    );
+    const limit = Math.min(fair.limit, most);
+    const rows = await claimWebhookDeliveries(db, limit, CLAIM_MS, {
+      skipWorkspace: fair.skip,
+      ...which,
+    });
+    for (const row of rows) startWebhook(row);
     return rows.length === limit;
+  };
+
+  /** Claims for those of these webhooks that hold fewer than `each` requests. */
+  const claimFor = async (webhookIds: string[], each: number, most: number) => {
+    const open = openRequests();
+    const only = webhookIds.filter((webhookId) => (open.get(webhookId) ?? 0) < each);
+    if (only.length === 0) return false;
+    // Every row of a claim may be one webhook's, so the one with the most requests sets the limit.
+    const fullest = Math.max(...only.map((webhookId) => open.get(webhookId) ?? 0));
+    return claimWebhooks(Math.min(most, each - fullest), { only });
+  };
+
+  const startWebhooks = async () => {
+    const now = performance.now();
+    for (const [webhookId, pace] of paces) if (pace.until <= now) paces.delete(webhookId);
+    // A request that is still open can already be slow.
+    for (const row of hooksInFlight.values()) {
+      if (now - row.startedAt >= SLOW_WEBHOOK_MS) notePace(row.webhookId, row.startedAt, now);
+    }
+    const withPace = (slow: boolean) =>
+      [...paces].filter(([, pace]) => pace.slow === slow).map(([webhookId]) => webhookId);
+
+    // The quick ones go last, because a long queue of theirs would otherwise take every slot.
+    const slow = withPace(true);
+    const open = openRequests();
+    const held = slow.reduce((sum, webhookId) => sum + (open.get(webhookId) ?? 0), 0);
+    const each = Math.max(1, Math.floor(WEBHOOK_SHARE / slow.length));
+    const moreSlow = await claimFor(slow, each, WEBHOOK_SHARE - held);
+    const known = new Set([...paces.keys(), ...openRequests().keys()]);
+    const moreNew = await claimWebhooks(1, { not: [...known] });
+    const moreQuick = await claimFor(withPace(false), WEBHOOK_SHARE, WEBHOOK_SHARE);
+    return moreSlow || moreNew || moreQuick;
   };
 
   // Its Shipmail calls can take minutes, so the sweep goes beside the pass and never holds it.
@@ -563,7 +645,7 @@ export function startWorker({
       hooksIdle.wake();
       await Promise.race([
         Promise.allSettled([makingDeliveries, running, sending, sendingHooks]).then(() =>
-          Promise.allSettled([...inFlight.keys(), ...hooksInFlight, sweepRun, importing]),
+          Promise.allSettled([...inFlight.keys(), ...hooksInFlight.keys(), sweepRun, importing]),
         ),
         delay(STOP_WAIT_MS, undefined, { ref: false }),
       ]);
