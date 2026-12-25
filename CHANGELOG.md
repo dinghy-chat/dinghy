@@ -19,6 +19,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - The server keeps running when Postgres closes a connection in the middle of a request, as in a restart of Postgres. That request fails, and the next one gets a new connection. Before, the whole server stopped, and every open chat had to connect again.
 - In **Contacts**, the **Imported, not visited yet** list opens in under a second with tens of thousands of imported contacts. It could take minutes, and opening it a few times made the inbox unavailable.
 - In a workspace with a long history, a search, an export or an analytics report no longer delays visitors' messages. When you change the words of a search, the server stops the previous one, so the new one starts sooner.
+- A webhook whose server hangs no longer holds back other webhooks. Before, two such webhooks could stop every other delivery on the server.
 
 ## [0.89.0] - 2026-12-23
 
