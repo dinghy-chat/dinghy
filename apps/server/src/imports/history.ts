@@ -450,8 +450,8 @@ export async function searchImported(
 ) {
   const pattern = containing(text);
   // The function reads the trigram indexes, which a query under row-level security cannot use for
-  // ILIKE.
-  const hits = sql`(select imported_search_conversations(${pattern}))`;
+  // ILIKE, and leaves out a conversation with no message to show.
+  const page = sql`(select imported_search_page(${pattern}, ${limit}))`;
   const rows = await tx
     .select({
       ...conversationColumns(workspaceId),
@@ -471,12 +471,10 @@ export async function searchImported(
     .where(
       and(
         eq(importedConversation.workspaceId, workspaceId),
-        inArray(importedConversation.id, hits),
-        hasShownMessage(workspaceId),
+        inArray(importedConversation.id, page),
       ),
     )
-    .orderBy(desc(importedConversation.startedAt))
-    .limit(limit);
+    .orderBy(desc(importedConversation.startedAt), desc(importedConversation.id));
   return rows.map(conversationView);
 }
 

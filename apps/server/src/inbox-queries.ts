@@ -7,7 +7,6 @@ import {
   ilike,
   inArray,
   isNull,
-  or,
   type SQL,
   type SQLWrapper,
   sql,
@@ -514,21 +513,9 @@ export async function searchConversations(
   limit: number,
 ): Promise<(ConversationSummary & { matchCount: number })[]> {
   const pattern = containing(text);
-  // The matches first, so the previews below are read for one page of them only. The functions
-  // read the trigram indexes, which a query under row-level security cannot use for ILIKE.
-  const ofVisitors = sql`(select visitor_search_ids(${pattern}))`;
-  const inMessages = sql`(select message_search_conversations(${pattern}))`;
-  const matched = tx
-    .select({ id: conversation.id })
-    .from(conversation)
-    .where(
-      and(
-        eq(conversation.workspaceId, workspaceId),
-        or(inArray(conversation.visitorId, ofVisitors), inArray(conversation.id, inMessages)),
-      ),
-    )
-    .orderBy(desc(conversation.updatedAt), desc(conversation.id))
-    .limit(limit);
+  // The page first, so the previews below are read for its conversations only. The function reads
+  // the trigram indexes, which a query under row-level security cannot use for ILIKE.
+  const page = sql`(select conversation_search_page(${pattern}, ${limit}))`;
   // The newest matching message of each conversation. A note matches the search, but the preview
   // shows chat only.
   const hit = tx
@@ -595,7 +582,7 @@ export async function searchConversations(
     .leftJoinLateral(hit, sql`true`)
     .innerJoinLateral(hits, sql`true`)
     .leftJoinLateral(newest, sql`true`)
-    .where(and(eq(conversation.workspaceId, workspaceId), inArray(conversation.id, matched)))
+    .where(and(eq(conversation.workspaceId, workspaceId), inArray(conversation.id, page)))
     .orderBy(desc(conversation.updatedAt), desc(conversation.id));
   // The matching message's text is the preview. Who wrote last and when still come from the
   // newest message, so a conversation shows as waiting only when the visitor wrote last.

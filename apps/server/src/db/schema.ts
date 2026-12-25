@@ -2689,6 +2689,8 @@ export const importedConversation = pgTable(
       table.sourceId,
     ),
     index("imported_conversation_contact_idx").on(table.workspaceId, table.contactId),
+    // Search reads the newest ones first.
+    index("imported_conversation_started_idx").on(table.workspaceId, table.startedAt, table.id),
   ],
 );
 
