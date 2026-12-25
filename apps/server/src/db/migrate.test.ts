@@ -1,10 +1,10 @@
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../../test/database.ts";
-import { MIGRATIONS, migrationsBefore } from "../../test/migrations.ts";
+import { copyMigrations, MIGRATIONS, migrationsBefore } from "../../test/migrations.ts";
 import { pgDumpWorks } from "../../test/pg-dump.ts";
 import { editMessage, emailedAt } from "../message-changes.ts";
 import {
@@ -52,8 +52,7 @@ const appliedCount = async () =>
 
 /** The real migrations with one more, so an up-to-date database has something pending. */
 async function withExtraMigration(sql: string): Promise<string> {
-  const folder = await mkdtemp(join(tmpdir(), "dinghy-migrations-"));
-  await cp(MIGRATIONS, folder, { recursive: true });
+  const folder = await copyMigrations();
   const journalPath = join(folder, "meta", "_journal.json");
   const journal = JSON.parse(await readFile(journalPath, "utf8"));
   const last = journal.entries.at(-1);
