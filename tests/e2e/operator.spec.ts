@@ -390,6 +390,32 @@ test("an operator who was disconnected catches up", async ({ browser }) => {
   await expect(operator.getByText("This conversation is closed.")).toBeVisible();
 });
 
+test("an operator whose network comes back catches up at once", async ({ browser }) => {
+  const operator = await signedIn(browser, server, "anna@example.com");
+  const customer = await visitor(browser, server, "/plain", "Before the outage");
+  await expect(row(operator, "Before the outage")).toBeVisible();
+
+  let failedTries = 0;
+  operator.on("requestfailed", (request) => {
+    if (request.url().includes("/stream")) failedTries++;
+  });
+  await operator.clock.install();
+  // Going offline leaves an open stream alone here, so a hidden tab drops it first.
+  await setVisibility(operator, "hidden");
+  await operator.context().setOffline(true);
+  await setVisibility(operator, "visible");
+  // Each failed try doubles the wait. After these, the next one is at least 15 s away.
+  await expect(async () => {
+    await operator.clock.fastForward(30_000);
+    expect(failedTries).toBeGreaterThan(6);
+  }).toPass();
+  await say(customer, "Sent during the outage");
+  await expect(row(operator, "Sent during the outage")).toHaveCount(0);
+
+  await operator.context().setOffline(false);
+  await expect(row(operator, "Sent during the outage")).toBeVisible();
+});
+
 test("a revoked session returns to the sign-in page", async ({ browser }) => {
   const operator = await signedIn(browser, server, "anna@example.com");
   await visitor(browser, server, "/plain", "Before the revoke");
