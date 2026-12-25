@@ -42,6 +42,8 @@ interface FeedPage {
   hasMore: boolean;
   /** The cursor is from before a restore or an import, so the client must load from the start. */
   resync: boolean;
+  /** On a replay of the newest messages only: whether older ones exist. `ready` passes it on. */
+  hasOlder?: boolean;
 }
 
 interface LiveStream {
@@ -89,6 +91,7 @@ export function openLiveStream(c: Context, stream: LiveStream): Response {
     let wakeAgain = false;
     // A restore can start another replay on an already open stream.
     let replaying = true;
+    let hasOlder: boolean | undefined;
     const { promise: finished, resolve: finish } = Promise.withResolvers<void>();
 
     const close = async (reason: CloseReason) => {
@@ -134,6 +137,7 @@ export function openLiveStream(c: Context, stream: LiveStream): Response {
           });
         }
         cursor = page.cursor;
+        hasOlder = page.hasOlder ?? hasOlder;
         more = page.hasMore;
       }
     };
@@ -151,7 +155,10 @@ export function openLiveStream(c: Context, stream: LiveStream): Response {
           if (replaying && !closed) {
             await sse.writeSSE({
               event: "ready",
-              data: JSON.stringify({ cursor: cursor === undefined ? null : formatCursor(cursor) }),
+              data: JSON.stringify({
+                cursor: cursor === undefined ? null : formatCursor(cursor),
+                hasOlder,
+              }),
             });
             replaying = false;
           }

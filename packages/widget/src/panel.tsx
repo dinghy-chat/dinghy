@@ -177,7 +177,7 @@ function Icon({ paths: [light, main], size = 20 }: { paths: Paths; size?: number
 }
 
 /** The light layer of the round icons. */
-const CIRCLE = "M224,128a96,96,0,1,1-96-96A96,96,0,0,1,224,128Z";
+const CIRCLE = "M224 128a96 96 0 11-96-96 96 96 0 0196 96z";
 
 // Drawn for the widget, as the Phosphor path costs several times its bytes.
 const DOWNLOAD_ICON: Paths = [
@@ -186,17 +186,17 @@ const DOWNLOAD_ICON: Paths = [
 ];
 
 const ATTACH_ICON: Paths = [
-  "M181,105,204,128l-82,82a48,48,0,0,1-68-68L153,41a32,32,0,0,1,45,45Z",
-  "M210,122a8,8,0,0,1,0,11l-82,82a56,56,0,0,1-79-79L148,36a40,40,0,1,1,57,57L105,193A24,24,0,1,1,71,159L154,74A8,8,0,1,1,166,86L82,170a8,8,0,1,0,11,11L193,81A24,24,0,1,0,159,47L60,148a40,40,0,1,0,57,57l82-82A8,8,0,0,1,210,122Z",
+  "M181 105l23 23-82 82a48 48 0 01-68-68l99-101a32 32 0 0145 45z",
+  "M210 122a8 8 0 010 11l-82 82a56 56 0 01-79-79l99-100a40 40 0 1157 57l-100 100a24 24 0 11-34-34l83-85a8 8 0 1112 12l-84 84a8 8 0 1011 11l100-100a24 24 0 10-34-34l-99 101a40 40 0 1057 57l82-82a8 8 0 0111-1z",
 ];
 /** A robot, for a reply from an API key. Drawn for this widget. */
 const BOT_ICON =
-  "M11 2h2v3h5a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5zM9 10a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zm6 0a1.5 1.5 0 1 0 0 3 1.5 1.5 0 0 0 0-3zM1 10h2v5H1zm20 0h2v5h-2z";
+  "M11 2h2v3h5a2 2 0 012 2v10a2 2 0 01-2 2H6a2 2 0 01-2-2V7a2 2 0 012-2h5zm-2 8a1.5 1.5 0 100 3 1.5 1.5 0 000-3zm6 0a1.5 1.5 0 100 3 1.5 1.5 0 000-3zm-14 0h2v5h-2zm20 0h2v5h-2z";
 /** A curved arrow back, for Reply. Drawn for this widget. */
 const REPLY_ICON: Paths = ["", "M112 56 24 128l88 72v-48c56 0 96 16 120 56-8-72-48-120-120-128z"];
 const SEND_ICON: Paths = [
-  "M228,135,60,231a8,8,0,0,1-11-10L80,128,48,35a8,8,0,0,1,11-10l168,96A8,8,0,0,1,228,135Z",
-  "M232,114l-168-96A16,16,0,0,0,41,37L72,128,41,219A16,16,0,0,0,56,240a16,16,0,0,0,8-2l168-96a16,16,0,0,0,0-28ZM56,224a1,1,0,0,0,0,0L86,136H144a8,8,0,0,0,0-16H86L56,32A0,0,0,0,0,56,32l168,96Z",
+  "M228 135l-168 96a8 8 0 01-11-10l31-93-32-93a8 8 0 0111-10l168 96a8 8 0 011 14z",
+  "M232 114l-168-96a16 16 0 00-23 19l31 91-31 91a16 16 0 0023 19l168-96a16 16 0 000-28zm-176 110l30-88h58a8 8 0 000-16h-58l-30-88 168 96z",
 ];
 
 /** Who sent a reply, as the widget shows it. Its ID is the server's hash of the author's. */

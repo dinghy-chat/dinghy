@@ -2,7 +2,6 @@ import { Fragment, render } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { ApiError, type ChatMessage, createClient } from "./client.ts";
 import {
-  inCommitOrder,
   newClientId,
   REFRESH_LIMIT_MS,
   REFUSED,
@@ -62,13 +61,11 @@ import { larger, useUnread } from "./use-unread.ts";
 const MAX_TIMER_MS = 2_147_483_647;
 const RETRY_LIMIT_MS = 30_000;
 const RECHECK_DELAY_MS = 60_000;
+/** How far from the top older messages start to load. */
+const PREFETCH_PX = 400;
 
 const noop = () => {};
 
-/**
- * Adds a confirmed message in commit order. A pending line with the same client ID becomes this
- * message, so a send whose response was lost cannot stay marked as failed or appear twice.
- */
 interface TypingNotice {
   kind: "typing";
   name: string;
@@ -96,12 +93,12 @@ function knowVisitor(context: WidgetContext, visitorId: string | null) {
   emit(context, "visitor", visitorId);
 }
 
-export function merge(lines: Line[], message: ChatMessage): Line[] {
-  const others = lines.filter((other) => other.id !== message.id && other.id !== message.clientId);
-  if (message.deleted) return others;
+const position = (message: ChatMessage | undefined) => BigInt(message?.seq ?? 0);
+
+function confirmedLine(message: ChatMessage): Line {
   const { kind, attachment } = message;
   const note = kind === "closed" || kind === "reopened" ? kind : undefined;
-  const line: Line = {
+  return {
     ...(note && { note, rating: message.rating }),
     ...(message.outboundId !== null &&
       message.buttons.length > 0 && {
@@ -127,7 +124,26 @@ export function merge(lines: Line[], message: ChatMessage): Line[] {
           },
     status: "sent",
   };
-  return inCommitOrder(others, line);
+}
+
+/**
+ * Puts confirmed messages in commit order, before the pending lines. The last copy of a message
+ * wins. A pending line with a message's client ID becomes that message, so a send whose response
+ * was lost cannot stay marked as failed or appear twice. A message before `oldest` stays out, as the
+ * ones between are not loaded.
+ */
+export function merge(lines: Line[], messages: ChatMessage[], oldest: bigint): Line[] {
+  const byId = new Map<string | null, Line>(lines.map((line) => [line.id, line]));
+  for (const message of messages) {
+    byId.delete(message.clientId);
+    byId.delete(message.id);
+    if (!message.deleted) byId.set(message.id, confirmedLine(message));
+  }
+  // Numbers, as sort takes no bigint. Positions stay far below the largest exact one.
+  const place = ({ seq }: Line) => Number(seq ?? Infinity);
+  return [...byId.values()]
+    .filter((line) => place(line) >= oldest)
+    .sort((a, b) => place(a) - place(b) || 0);
 }
 
 /** The page's data attribute when it has one, as data-mascot="false", or else the saved setting. */
@@ -214,6 +230,10 @@ function Chat({
   const lastSent = useRef<bigint | null>(null);
   // The highest position the stream has sent, so a message sent again for an edit is not news.
   const highest = useRef(0n);
+  // The chat opens with its newest messages. The lines hold every message from this position on, and
+  // it is 0 once they hold the whole history. Each change of it comes with a change of state.
+  const oldest = useRef(0n);
+  const hasOlder = oldest.current > 0n;
   const alive = useRef(true);
   const [lines, setLines] = useState<Line[]>([]);
   const composerDraft = useDraft(publicKey, identity === null && token === null, prefill);
@@ -252,13 +272,8 @@ function Chat({
   const [visible, setVisible] = useState(document.visibilityState === "visible");
   const cursor = useRef<string | null>(null);
   // A closed panel needs only the unread messages, so its stream starts at the read position. The
-  // panel's first open then replays the whole history once.
+  // open panel then loads the messages before it.
   const readCursor = useRef<string | null>(null);
-  const partial = useRef(false);
-  // Set when the panel opens on a partial stream. The next stream resets the cursor itself, after
-  // the old stream is aborted, so a late event of the old one cannot move the cursor back.
-  const wantsReplay = useRef(false);
-  const [replay, setReplay] = useState(0);
   const input = useRef<HTMLTextAreaElement>(null);
   const panel = useRef<HTMLElement>(null);
   // Read by the stream's handler, which outlives a render: whether a live reply chimes now.
@@ -424,6 +439,7 @@ function Chat({
     token,
     lines,
     loaded && (open || openConversation),
+    oldest.current,
     shown && visible && loaded && !helping,
     seen,
     saved,
@@ -515,72 +531,82 @@ function Chat({
     const controller = new AbortController();
     let retryMs = 1000;
     let reconnecting = replayed.current;
-    if (wantsReplay.current) {
-      wantsReplay.current = false;
-      cursor.current = null;
-      // The history is not new, so it raises no "new reply" notice.
-      replayed.current = false;
-    }
     if (cursor.current === null && !open && readCursor.current !== null) {
       cursor.current = readCursor.current;
-      partial.current = true;
+      // An edit of a message before it is not news.
+      highest.current = lastRead;
+      oldest.current = highest.current + 1n;
     }
+    const receive = (messages: ChatMessage[]) => {
+      for (const message of messages) {
+        const seq = position(message);
+        // An edit or a delete sends a message again, at or below what came before.
+        const isNew = seq > highest.current;
+        if (isNew) highest.current = seq;
+        if (message.clientId) {
+          if (retryFiles.current !== message.clientId) retries.current.delete(message.clientId);
+          composerDraft.confirmed(message.clientId);
+        }
+        const fresh =
+          isNew && (replayed.current || (lastSent.current !== null && seq > lastSent.current));
+        const { kind } = message;
+        // A close ends the conversation, and a reopen brings it back, with no notice.
+        if (fresh && (kind === "closed" || kind === "reopened")) {
+          setOpenConversation(kind === "reopened");
+        } else if (fresh && !message.fromVisitor && !message.deleted) {
+          setBotTyping(null);
+          // Only a reply that arrives now, as history replays before ready.
+          if (replayed.current && wantsChime.current) chime();
+
+          // A waiting message that went in the conversation was announced when it showed.
+          if (message.outboundId === null || !outbound.announced(message.outboundId)) {
+            emit(context, "message:received", {
+              id: message.id,
+              body: message.body,
+              sender: { name: message.authorName, pictureUrl: message.authorPictureUrl },
+              outbound: null,
+            });
+          }
+        }
+        if (message.outboundId !== null) {
+          outbound.answered({ outboundIds: [message.outboundId] });
+        }
+        if (message.deleted) {
+          setViewing((current) => (current === message.id ? null : current));
+          setQuoting((current) => (current?.id === message.id ? null : current));
+        }
+      }
+      setDelivered(highest.current);
+      setLines((current) => merge(current, messages, oldest.current));
+    };
     (async () => {
       while (!controller.signal.aborted) {
         let refusedMs: number | undefined;
+        // A replay's messages wait for its `ready`, so a long one renders once. The cursor moves only
+        // then, so a connection that drops first sends them again.
+        let held: ChatMessage[] = [];
+        let isReplay = true;
         try {
           const reason = await client.stream(token, cursor.current, controller.signal, {
             message(message, next) {
               if (controller.signal.aborted) return;
+              if (isReplay) {
+                held.push(message);
+                return;
+              }
               cursor.current = next;
-              const seq = BigInt(message.seq);
-              // An edit or a delete sends a message again, at or below what came before.
-              const isNew = seq > highest.current;
-              if (isNew) highest.current = seq;
-              if (message.clientId) {
-                if (retryFiles.current !== message.clientId)
-                  retries.current.delete(message.clientId);
-                composerDraft.confirmed(message.clientId);
-              }
-              setDelivered((current) => larger(current, seq));
-              const fresh =
-                isNew &&
-                (replayed.current || (lastSent.current !== null && seq > lastSent.current));
-              const { kind } = message;
-              // A close ends the conversation, and a reopen brings it back, with no notice.
-              if (fresh && (kind === "closed" || kind === "reopened")) {
-                setOpenConversation(kind === "reopened");
-              } else if (fresh && !message.fromVisitor && !message.deleted) {
-                setBotTyping(null);
-                // Only a reply that arrives now, as history replays before ready.
-                if (replayed.current && wantsChime.current) chime();
-
-                // A waiting message that went in the conversation was announced when it showed.
-                if (message.outboundId === null || !outbound.announced(message.outboundId)) {
-                  emit(context, "message:received", {
-                    id: message.id,
-                    body: message.body,
-                    sender: { name: message.authorName, pictureUrl: message.authorPictureUrl },
-                    outbound: null,
-                  });
-                }
-              }
-              if (message.outboundId !== null) {
-                outbound.answered({ outboundIds: [message.outboundId] });
-              }
-              if (message.deleted) {
-                setViewing((current) => (current === message.id ? null : current));
-                setQuoting((current) => (current?.id === message.id ? null : current));
-              }
-              setLines((current) => merge(current, message));
+              receive([message]);
             },
             notice(value) {
               if (isTypingNotice(value)) setBotTyping(value.typing ? { name: value.name } : null);
               if (isOutboundNotice(value)) outbound.ask();
             },
-            ready(next) {
+            ready(next, older) {
               if (controller.signal.aborted) return;
               if (next !== null) cursor.current = next;
+              if (older !== undefined) oldest.current = older ? position(held[0]) : 0n;
+              receive(held);
+              isReplay = false;
               if (reconnecting) recovered();
               replayed.current = true;
               renewDelay.current = 0;
@@ -591,8 +617,9 @@ function Chat({
             resync(next) {
               if (controller.signal.aborted) return;
               cursor.current = next;
-              // It reads from the start now, so the history is whole.
-              partial.current = false;
+              held = [];
+              isReplay = true;
+              oldest.current = 0n;
               highest.current = 0n;
               replayed.current = false;
               lastSent.current = null;
@@ -633,7 +660,7 @@ function Chat({
       streaming.current = false;
       controller.abort();
     };
-  }, [client, identity, token, tokenEpoch, wantsStream, replay]);
+  }, [client, identity, token, tokenEpoch, wantsStream]);
 
   // A tab with only closed conversations holds no stream, so an operator who reopens one, replies
   // and closes it again tells it nothing. A visitor who has chatted asks /me again a minute after
@@ -645,14 +672,6 @@ function Chat({
     const timer = setTimeout(() => setMeRechecks((current) => current + 1), RECHECK_DELAY_MS);
     return () => clearTimeout(timer);
   }, [meAnswers, wantsRecheck]);
-
-  // The panel opens on a stream that skipped the read history, so it replays it from the start.
-  useEffect(() => {
-    if (!open || !partial.current) return;
-    partial.current = false;
-    wantsReplay.current = true;
-    setReplay((current) => current + 1);
-  }, [open]);
 
   const ensureToken = async (): Promise<string> => {
     if (identity !== null) {
@@ -731,7 +750,7 @@ function Chat({
       setOpenConversation(true);
       setChatted(true);
       permissionResult(null);
-      setLines((current) => merge(current, sent));
+      setLines((current) => merge(current, [sent], oldest.current));
     } catch (error) {
       if (!alive.current) return;
       // A block, or a site the workspace no longer serves: its allowed sites changed, or the
@@ -783,12 +802,70 @@ function Chat({
     sendLine(outgoing(button.label, { button: { outboundMessageId: one.id, index } }));
   };
 
-  // An image's URL expires after 15 minutes. Replaying from the start gives every line a new one.
-  const refreshUploads = () => {
-    if (Date.now() - lastRefresh.current < REFRESH_LIMIT_MS) return;
-    lastRefresh.current = Date.now();
-    cursor.current = null;
-    setTokenEpoch((current) => current + 1);
+  const refreshedLately = () => {
+    const isRecent = Date.now() - lastRefresh.current < REFRESH_LIMIT_MS;
+    if (!isRecent) lastRefresh.current = Date.now();
+    return isRecent;
+  };
+
+  /**
+   * Reads the messages just before a position into the lines. Answers where they start, or 0 when
+   * nothing is left to read: at the start of the history, after a failure or a replay, and once the
+   * panel is closed.
+   */
+  const loadBefore = async (before: bigint): Promise<bigint> => {
+    if (token === null) return 0n;
+    const asked = cursor.current;
+    const page = await client.older(token, before).catch((error: unknown) => {
+      // During an upgrade, a server from before this route still sends the whole history.
+      if (!(error instanceof ApiError && error.status === 404) || refreshedLately()) return;
+      cursor.current = null;
+      oldest.current = 0n;
+      setTokenEpoch((current) => current + 1);
+    });
+    const element = log.current;
+    // A replay can leave a gap between this page and the lines.
+    if (!page || !element || before < oldest.current) return 0n;
+    // The stream sent something meanwhile, which can be newer than its copy in this page.
+    if (asked !== cursor.current) return loadBefore(before);
+    const start = page.hasOlder ? position(page.messages[0]) : 0n;
+    if (start < oldest.current) oldest.current = start;
+    const fromEnd = element.scrollHeight - element.scrollTop;
+    // A screen reader does not read out old messages as new ones.
+    element.setAttribute("aria-live", "off");
+    setLines((current) => merge(current, page.messages, oldest.current));
+    // Preact renders in a microtask it queued with the change, so the lines are in place here. Safari
+    // does not keep the visitor's place itself when lines go in above it.
+    await null;
+    element.scrollTop = element.scrollHeight - fromEnd;
+    return start;
+  };
+
+  const isLoadingOlder = useRef(false);
+  const loadOlder = async () => {
+    // The stream's `ready` moves the cursor, so a page asked for before it would be read twice.
+    if (!loaded || !hasOlder || isLoadingOlder.current) return;
+    isLoadingOlder.current = true;
+    await loadBefore(oldest.current);
+    isLoadingOlder.current = false;
+  };
+  const loadNearTop = () => {
+    if (log.current && log.current.scrollTop < PREFETCH_PX) void loadOlder();
+  };
+
+  // After the paint, so a screen reader reads out only what comes later. Lines that do not fill the
+  // panel leave it at the top.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: older lines turned it off, and the panel's log is a new one each time it shows.
+  useEffect(() => {
+    log.current?.setAttribute("aria-live", loaded ? "polite" : "off");
+    loadNearTop();
+  }, [lines, loaded, shown]);
+
+  // An image's URL expires after 15 minutes. Reading the pages again gives every line a new one.
+  const refreshUploads = async () => {
+    if (refreshedLately()) return;
+    let before = highest.current + 1n;
+    while (before > oldest.current) before = await loadBefore(before);
   };
 
   useEffect(() => {
@@ -966,7 +1043,8 @@ function Chat({
     />
   );
   // After the first message, the card, then the line that replaces it, stays in the conversation
-  // right after the visitor's first message, so it never reads as a second message box.
+  // right after the visitor's first message, so it never reads as a second message box. It waits
+  // until that message is loaded.
   const emailInLog = (
     <EmailSlot
       view={emailState === "saved" ? "saved" : email.form && email.composer ? "ask" : "empty"}
@@ -979,7 +1057,7 @@ function Chat({
     </EmailSlot>
   );
   const fromVisitor = lines.map((line) => line.fromVisitor);
-  const emailAt = fromVisitor.indexOf(true);
+  const emailAt = hasOlder ? null : fromVisitor.indexOf(true);
   // A message's buttons show until the visitor writes after it, or dismisses it.
   const answeredAt = fromVisitor.lastIndexOf(true);
   const waiting = outbound.waiting.map((one) => ({ one, line: waitingLine(one) }));
@@ -998,7 +1076,10 @@ function Chat({
     .map((line) => line.note)
     .lastIndexOf("closed");
   const repliedAt = lines.map((line) => line.author !== null).lastIndexOf(true);
-  const isAnswered = repliedAt > closedAt && fromVisitor.lastIndexOf(true, repliedAt) > closedAt;
+  // A chat longer than the loaded lines counts as answered, as its start is not here to tell.
+  const isAnswered =
+    (hasOlder && closedAt === -1) ||
+    (repliedAt > closedAt && fromVisitor.lastIndexOf(true, repliedAt) > closedAt);
   const rated = saved.rating && last?.note === "closed" && isAnswered ? last : null;
 
   return (
@@ -1036,9 +1117,22 @@ function Chat({
         onHelp={openHelp}
         {...(fullPage ? {} : { onClose: () => setOpen(false) })}
       />
-      <div class="log" tabIndex={-1} role="log" aria-live={loaded ? "polite" : "off"} ref={log}>
+      <div class="log" tabIndex={-1} role="log" aria-live="off" ref={log} onScroll={loadNearTop}>
         <div class="history">
-          {lines.length === 0 && outbound.waiting.length === 0 && (
+          {hasOlder && (
+            <button
+              class="jump"
+              type="button"
+              onClick={() => {
+                // The button goes with the last page, so the focus moves to the log.
+                log.current?.focus({ preventScroll: true });
+                void loadOlder();
+              }}
+            >
+              {t("older")}
+            </button>
+          )}
+          {lines.length === 0 && !hasOlder && outbound.waiting.length === 0 && (
             <EmptyLog
               base={base}
               mascot={mascot && (token === null || loaded)}

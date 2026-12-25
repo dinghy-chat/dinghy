@@ -87,6 +87,7 @@ import {
   catchClosed,
   formatCursor,
   InvalidReplyToError,
+  listNewestVisitorMessages,
   listVisitorMessages,
   type MessageAuthor,
   type MessageAuthorIds,
@@ -678,6 +679,30 @@ const listMessagesRoute = createRoute({
   },
 });
 
+const olderMessagesRoute = createRoute({
+  method: "get",
+  path: "/v1/widget/{key}/messages/older",
+  security: VISITOR_TOKEN,
+  summary: "List the visitor's newest messages before a message, in `seq` order",
+  description:
+    "For a client that opened the stream with `newest=true`. Pass the oldest `seq` you have as `before`, while `hasOlder` is true. A later edit or delete of an older message comes on the stream, even when you have not read that message here.",
+  request: { params, query: z.object({ before: z.string().regex(/^\d{1,18}$/) }) },
+  responses: {
+    200: {
+      description: "Up to 50 messages. A deleted one comes too, with `deleted` true",
+      content: {
+        "application/json": {
+          schema: z
+            .object({ messages: z.array(MessageSchema), hasOlder: z.boolean() })
+            .openapi("OlderMessages"),
+        },
+      },
+    },
+    ...WIDGET_TOKEN_ERRORS,
+    ...INVALID,
+  },
+});
+
 const streamRoute = createRoute({
   method: "get",
   path: "/v1/widget/{key}/stream",
@@ -685,10 +710,17 @@ const streamRoute = createRoute({
   summary: "Stream the visitor's messages after a cursor",
   description:
     'Server-sent events: `message` (its id is the new cursor, its data a Message, which an edit or a delete sends again: replace it by its `id`), `ready` when caught up, `resync` to load from the start, `notice` for something live that is not stored, and `close` with a reason. A `notice` has no id and may be lost: `{ kind: "typing", name, typing }` while an API key\'s bot writes a reply, and with `typing: false` when it stops. Read this with fetch, because EventSource cannot send the bearer token.\n\n' +
+    "With `newest=true` and no cursor, the stream starts with the newest 50 messages in `seq` order instead of the whole history, and so does a replay after a `resync`. `ready` then has `hasOlder`, which says whether older messages remain to read. Keep the cursor of `ready`: until then the stream can only start the page again.\n\n" +
     CLOSE_REASONS_TEXT,
   request: {
     params,
-    query: z.object({ after: z.string().regex(CURSOR_PATTERN).optional() }),
+    query: z.object({
+      after: z.string().regex(CURSOR_PATTERN).optional(),
+      newest: z
+        .enum(["true", "false"])
+        .default("false")
+        .transform((value) => value === "true"),
+    }),
   },
   responses: {
     200: {
@@ -807,6 +839,9 @@ const UNKNOWN_TOKEN = Symbol("unknown token");
 
 /** Messages a stream sends per read. */
 const STREAM_PAGE = 100;
+
+/** Messages a chat opens with, and those it reads each time the visitor scrolls up past them. */
+const NEWEST_PAGE = 50;
 
 const UNAUTHORIZED = failure("unauthorized", "The token is not valid.");
 
@@ -1469,6 +1504,16 @@ export function registerWidgetRoutes(
     return { ...page, senders: await sendersOf(tx, urls, workspaceId, page.messages) };
   };
 
+  const newestPageOf = async (
+    tx: Transaction,
+    workspaceId: string,
+    visitorId: string,
+    before?: bigint,
+  ) => {
+    const page = await listNewestVisitorMessages(tx, workspaceId, visitorId, before, NEWEST_PAGE);
+    return { ...page, senders: await sendersOf(tx, urls, workspaceId, page.messages) };
+  };
+
   /**
    * The visitor behind the request's token, or null, which each route answers with its own 401.
    * Not a middleware, because creating a visitor needs no token.
@@ -1591,7 +1636,7 @@ export function registerWidgetRoutes(
     const origin = c.req.header("origin") ?? "";
     const identified = await identify(c);
     if (identified === null) return c.json(UNAUTHORIZED, 401);
-    const { after } = c.req.valid("query");
+    const { after, newest } = c.req.valid("query");
     const { visitorId, expiresAt } = identified;
     const lease = streamLeaseMs(stream);
     // One visitor or one address must not fill the workspace's places, or this instance's memory.
@@ -1648,15 +1693,27 @@ export function registerWidgetRoutes(
       read: async (position) => {
         // Checked again before each page, in the page's own transaction, from current data: a
         // changed origin list or signing secret, a closed workspace or a dead token ends the stream.
-        const page = await readWorkspace(db, found.id, async (tx) =>
-          (await mayStillRead(tx, found.id, key, origin, identified, token))
-            ? pageOf(tx, found.id, visitorId, position, STREAM_PAGE)
-            : null,
-        );
+        // A resync leaves the position at 0, so its replay starts with the newest page too.
+        const fromNewest = newest && (position === undefined || position.seq === 0n);
+        const page = await readWorkspace(db, found.id, async (tx) => {
+          if (!(await mayStillRead(tx, found.id, key, origin, identified, token))) return null;
+          return fromNewest
+            ? {
+                ...(await newestPageOf(tx, found.id, visitorId)),
+                hasMore: false,
+                resync: false,
+              }
+            : pageOf(tx, found.id, visitorId, position, STREAM_PAGE);
+        });
         if (page === null) return null;
+        // This page is not in change order, so a client that has only part of it must read it again.
+        const restart = fromNewest
+          ? { id: formatCursor({ generation: page.cursor.generation, seq: 0n }) }
+          : {};
         return {
           ...page,
           items: page.messages.map((message) => ({
+            ...restart,
             event: "message",
             seq: message.seq,
             data: view(found.id, message, page.senders),
@@ -1686,6 +1743,23 @@ export function registerWidgetRoutes(
         cursor: formatCursor(page.cursor),
         hasMore: page.hasMore,
         resync: page.resync,
+      },
+      200,
+    );
+  });
+
+  app.openapi(olderMessagesRoute, async (c) => {
+    const found = c.get("workspace");
+    const identified = await identify(c);
+    if (identified === null) return c.json(UNAUTHORIZED, 401);
+    const before = BigInt(c.req.valid("query").before);
+    const page = await withWorkspace(db, found.id, (tx) =>
+      newestPageOf(tx, found.id, identified.visitorId, before),
+    );
+    return c.json(
+      {
+        messages: page.messages.map((message) => view(found.id, message, page.senders)),
+        hasOlder: page.hasOlder,
       },
       200,
     );

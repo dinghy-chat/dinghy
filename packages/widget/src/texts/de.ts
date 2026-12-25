@@ -12,6 +12,7 @@ export const de: Texts = {
   backAt: "Wieder da: {day}, {time} Uhr",
   backToday: "Heute ab {time} Uhr wieder da",
   newReply: "Neue Antwort",
+  older: "Ältere Nachrichten laden",
   close: "Chat schließen",
   blocked: "Sie können in diesem Chat keine Nachrichten senden.",
   notHere: "Dieser Chat ist auf dieser Website nicht verfügbar.",

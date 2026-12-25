@@ -225,16 +225,3 @@ export function urlWaiter(shown: string) {
     },
   };
 }
-
-/**
- * Adds a confirmed line in commit order. Pending lines have no seq yet, and stay last. Lines nearly
- * always arrive in order, so it looks for the place from the end, and a replay sorts nothing.
- */
-export function inCommitOrder<L extends { seq: bigint | null }>(others: L[], line: L): L[] {
-  const confirmed = others.filter((other) => other.seq !== null);
-  const seq = line.seq ?? 0n;
-  let at = confirmed.length;
-  while (at > 0 && (confirmed[at - 1]?.seq ?? 0n) > seq) at -= 1;
-  confirmed.splice(at, 0, line);
-  return [...confirmed, ...others.filter((other) => other.seq === null)];
-}

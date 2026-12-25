@@ -73,6 +73,11 @@ async function history(token: string, after?: string, limit?: number): Promise<W
   return (await response.json()) as WirePage;
 }
 
+const older = (token: string, before: string) =>
+  app.request(`/v1/widget/${a.publicKey}/messages/older?before=${before}`, {
+    headers: { origin: ORIGIN, authorization: `Bearer ${token}` },
+  });
+
 async function count(workspaceId: string) {
   const rows = await withWorkspace(db, workspaceId, async (tx) => ({
     messages: (await tx.select().from(message)).length,
@@ -630,6 +635,56 @@ describe("history", () => {
     expect(rest.messages.map((row) => [row.id, row.body])).toEqual([[first.id, null]]);
     expect(rest.hasMore).toBe(false);
   });
+
+  test("older pages, read to the start, hold a merged visitor's whole history once", async () => {
+    const { token, visitorId } = await newVisitor();
+    const first = (await (await send(token, "one", "First")).json()) as WireMessage;
+    const secondId = randomUUID();
+    await withWorkspace(db, a.id, async (tx) => {
+      await tx.insert(conversation).values({ workspaceId: a.id, visitorId, id: secondId });
+      for (let n = 0; n < 110; n += 1) {
+        await appendMessage(
+          tx,
+          a.id,
+          {
+            kind: "operator",
+            operatorId: OPERATOR,
+            conversationId: n % 3 === 0 ? first.conversationId : secondId,
+          },
+          { clientId: randomUUID(), body: `${n}`, note: n % 10 === 0 },
+        );
+      }
+      await deleteMessage(tx, a.id, first.conversationId, first.id, {
+        operatorId: OPERATOR,
+        mayDeleteAnyone: true,
+      });
+    });
+    const pages: WireMessage[][] = [];
+    let before = "999999999999999999";
+    for (let hasOlder = true; hasOlder; ) {
+      const response = await older(token, before);
+      expect(response.status).toBe(200);
+      const page = (await response.json()) as { messages: WireMessage[]; hasOlder: boolean };
+      pages.unshift(page.messages);
+      before = page.messages[0]?.seq ?? "0";
+      hasOlder = page.hasOlder;
+    }
+    // 111 messages, less 11 notes.
+    expect(pages.map((page) => page.length)).toEqual([50, 50]);
+    const whole = (await history(token, undefined, 100)).messages;
+    const inOrder = whole.toSorted((x, y) => Number(x.seq) - Number(y.seq));
+    expect(pages.flat()).toEqual(inOrder);
+    expect(pages.flat()[0]).toMatchObject({ id: first.id, body: null, deleted: true });
+    expect(pages.flat().some((row) => row.kind === "note")).toBe(false);
+  });
+
+  test.each(["", "abc", "-1", "1.5", "9999999999999999999"])(
+    "older messages before %j are refused",
+    async (before) => {
+      const { token } = await newVisitor();
+      expect((await older(token, before)).status).toBe(400);
+    },
+  );
 
   test("a cursor from another feed generation gets a resync", async () => {
     const { token } = await newVisitor();

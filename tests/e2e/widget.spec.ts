@@ -785,16 +785,21 @@ test.describe("the host page API", () => {
     await expect(page.getByRole("button", { name: "Open chat (1)" })).toBeVisible();
     await expect.poll(() => streams.length).toBe(1);
     // It starts at the read position, so the history it skips never leaves the server.
-    const cursors = () => streams.map((url) => new URL(url).searchParams.get("after"));
-    expect(cursors()[0]).toMatch(/^\d+\.[1-9]\d*$/);
+    const cursor = new URL(streams[0] ?? "").searchParams.get("after");
+    expect(cursor).toMatch(/^\d+\.[1-9]\d*$/);
 
+    const olderPages = requestsTo(page, "/messages/older");
     await page.getByRole("button", { name: "Open chat (1)" }).click();
     await expect(page.locator(".msg")).toHaveText([
       "Old history line",
       "A reply already read",
       "A reply not read yet",
     ]);
-    expect(cursors().at(-1)).toBeNull();
+    // The open chat keeps that stream, and reads the messages up to the read position once.
+    expect(streams).toHaveLength(1);
+    expect(olderPages.map((url) => new URL(url).searchParams.get("before"))).toEqual([
+      `${BigInt(cursor?.split(".")[1] ?? 0) + 1n}`,
+    ]);
     await context.close();
   });
 
@@ -1097,6 +1102,150 @@ test("a reopened chat shows its newest message", async ({ page }) => {
   await page.reload();
   await launcher(page).click();
   await expect(page.getByText("The last word", { exact: true })).toBeInViewport();
+});
+
+const LONG_CHAT = Array.from({ length: 119 }, (_, index) => `Note ${index + 2}`);
+const older = (page: Page) => page.getByRole("button", { name: "Load older messages" });
+
+/** A chat of 120 messages that the visitor has read, closed again. A page holds 50. */
+async function startLongChat(page: Page) {
+  await page.goto(`${server.hostOrigin}/plain`);
+  await sendMessage(page, "Note 1");
+  await server.visitorBurst(LONG_CHAT);
+  const read = page.waitForResponse("**/read");
+  await page.reload();
+  await expect(page.getByText("Note 120", { exact: true })).toBeInViewport();
+  await read;
+  await page.getByRole("button", { name: "Close chat" }).click();
+  await expect(launcher(page)).toBeVisible();
+}
+
+const scrollToTop = (page: Page) =>
+  page.getByRole("log").evaluate((element) => {
+    element.scrollTop = 0;
+  });
+
+test("a long chat opens with its newest messages, and a scroll up loads the rest in place", async ({
+  page,
+}) => {
+  await startLongChat(page);
+  await page.reload();
+  await launcher(page).click();
+  const log = page.getByRole("log");
+  const messages = page.locator(".msg");
+  await expect(page.getByText("Note 120", { exact: true })).toBeInViewport();
+  await expect(messages).toHaveCount(50);
+  // The email question goes after the first message, which is not here yet.
+  await expect(page.locator(".entry .email-slot")).toHaveCount(0);
+  await expect(log).toHaveAttribute("aria-live", "polite");
+
+  // Each change of the live setting, with the number of lines at that moment.
+  await log.evaluate((element) => {
+    const seen: string[] = [];
+    Object.assign(window, { __live: seen });
+    new MutationObserver(() => {
+      const count = element.querySelectorAll(".msg").length;
+      seen.push(`${element.getAttribute("aria-live")} ${count}`);
+    }).observe(element, { attributes: true, attributeFilter: ["aria-live"] });
+  });
+  const first = page.getByText("Note 71", { exact: true });
+  const top = () => first.evaluate((element) => element.getBoundingClientRect().top);
+  await scrollToTop(page);
+  const before = await top();
+  await expect(messages).toHaveCount(100);
+  expect(Math.abs((await top()) - before)).toBeLessThan(2);
+  await expect(log).toHaveAttribute("aria-live", "polite");
+  // It was off from before the older lines came in until after they were painted.
+  expect(await page.evaluate(() => (window as Window & { __live?: string[] }).__live)).toEqual([
+    "off 50",
+    "polite 100",
+  ]);
+
+  await scrollToTop(page);
+  await expect(messages).toHaveCount(120);
+  await expect(messages).toHaveText(["Note 1", ...LONG_CHAT]);
+  await expect(older(page)).toHaveCount(0);
+  await expect(page.locator(".entry .email-slot")).toHaveCount(1);
+});
+
+test("a long chat that is open during a page load starts with its newest messages", async ({
+  page,
+}) => {
+  await startLongChat(page);
+  await launcher(page).click();
+  await expect(input(page)).toBeVisible();
+  const pages: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/messages/older")) pages.push(request.url());
+  });
+  await page.reload();
+  await expect(page.getByText("Note 120", { exact: true })).toBeInViewport();
+  await expect(page.locator(".msg")).toHaveCount(50);
+  expect(pages).toEqual([]);
+});
+
+test("older messages that fail to load wait for the button, which keeps the keyboard's place", async ({
+  page,
+}) => {
+  await startLongChat(page);
+  await page.reload();
+  await launcher(page).click();
+  await expect(page.locator(".msg")).toHaveCount(50);
+  await page.route("**/messages/older*", (route) => route.abort());
+  const failed = page.waitForEvent("requestfailed");
+  await scrollToTop(page);
+  await failed;
+  await expect(page.locator(".msg")).toHaveCount(50);
+  await page.unroute("**/messages/older*");
+  await older(page).press("Enter");
+  await expect(page.locator(".msg")).toHaveCount(100);
+  await expect(page.getByRole("log")).toBeFocused();
+});
+
+test("a chat whose first page stops halfway reads it again, whole", async ({ page }) => {
+  await startLongChat(page);
+  const half = {
+    id: "00000000-0000-4000-8000-00000000abcd",
+    seq: "1",
+    body: "Half a page",
+    fromVisitor: true,
+    buttons: [],
+    outboundId: null,
+    clientId: null,
+  };
+  await page.route(
+    "**/stream?*",
+    (route) =>
+      route.fulfill({
+        headers: { "access-control-allow-origin": "*", "content-type": "text/event-stream" },
+        body: `event: message\nid: 1.0\ndata: ${JSON.stringify(half)}\n\n`,
+      }),
+    { times: 1 },
+  );
+  await page.reload();
+  await launcher(page).click();
+  await expect(page.locator(".msg")).toHaveCount(50);
+  await expect(page.locator(".msg").last()).toHaveText("Note 120");
+  await expect(page.getByText("Half a page")).toHaveCount(0);
+});
+
+test("a server from before older pages gives the chat its whole history", async ({ page }) => {
+  await startLongChat(page);
+  await page.route("**/messages/older*", (route) =>
+    route.fulfill({ status: 404, headers: { "access-control-allow-origin": "*" } }),
+  );
+  // Such a server ignores a query it does not know.
+  await page.route("**/stream?*", (route) =>
+    route.continue({ url: route.request().url().replace("newest=true", "newest=false") }),
+  );
+  await page.reload();
+  // The stream starts at the read position while the chat is closed, so opening it asks for a page.
+  await expect
+    .poll(() => page.evaluate(() => document.querySelector("dinghy-chat") !== null))
+    .toBe(true);
+  await launcher(page).click();
+  await expect(page.locator(".msg")).toHaveText(["Note 1", ...LONG_CHAT]);
+  await expect(older(page)).toHaveCount(0);
 });
 
 test("reading earlier replies keeps the scroll position and unread receipt", async ({ page }) => {

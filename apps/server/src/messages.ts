@@ -1183,6 +1183,17 @@ export function parseCursor(value: string): Cursor {
   return { generation: Number(generation), seq: BigInt(seq) };
 }
 
+/** What a visitor's page reads of a message: its columns, and whether the visitor has read it. */
+const visitorColumns = {
+  ...messageColumns,
+  read: sql<boolean>`${message.readAt} is not null or ${message.seq} <= ${conversation.visitorReadSeq}`,
+};
+
+const visitorRow = ({ read, ...row }: MessageRow & { read: boolean }): VisitorMessage => ({
+  ...visitorMessage(stored(row)),
+  ...(read && { read }),
+});
+
 interface MessagePage {
   messages: VisitorMessage[];
   cursor: Cursor;
@@ -1228,25 +1239,65 @@ export async function listVisitorMessages(
     .limit(limit + 1)
     .as("message");
   const rows = await tx
-    .select({
-      ...messageColumns,
-      read: sql<boolean>`${message.readAt} is not null or ${message.seq} <= ${conversation.visitorReadSeq}`,
-    })
+    .select(visitorColumns)
     .from(conversation)
     .innerJoinLateral(changes, sql`true`)
     .where(and(eq(conversation.workspaceId, workspaceId), eq(conversation.visitorId, visitorId)))
     .orderBy(asc(change))
     .limit(limit + 1);
-  const page = rows.slice(0, limit).map(({ read, ...row }) => ({
-    ...visitorMessage(stored(row)),
-    ...(read && { read }),
-  }));
+  const page = rows.slice(0, limit).map(visitorRow);
   const last = page.at(-1);
   return {
     messages: page,
     cursor: { generation: current.generation, seq: last?.changeSeq ?? position.seq },
     hasMore: rows.length > limit,
     resync: false,
+  };
+}
+
+/**
+ * One visitor's newest messages, or the newest before a `seq`, in `seq` order. A deleted one counts
+ * and comes as deleted, as in the feed. `cursor` is where to follow changes from.
+ */
+export async function listNewestVisitorMessages(
+  tx: Transaction,
+  workspaceId: string,
+  visitorId: string,
+  before: bigint | undefined,
+  limit: number,
+) {
+  // Read the cursor first. A concurrent write may appear twice but cannot fall in a gap.
+  const [cursor] = await tx
+    .select({ generation: workspace.feedGeneration, seq: workspace.eventSeq })
+    .from(workspace)
+    .where(eq(workspace.id, workspaceId));
+  if (cursor === undefined) throw new Error("The workspace row is missing");
+  // As above, each conversation's scan stops after a page.
+  const newest = tx
+    .select()
+    .from(message)
+    .where(
+      and(
+        eq(message.workspaceId, workspaceId),
+        eq(message.conversationId, conversation.id),
+        ne(message.kind, "note"),
+        before === undefined ? undefined : lt(message.seq, before),
+      ),
+    )
+    .orderBy(desc(message.seq))
+    .limit(limit + 1)
+    .as("message");
+  const rows = await tx
+    .select(visitorColumns)
+    .from(conversation)
+    .innerJoinLateral(newest, sql`true`)
+    .where(and(eq(conversation.workspaceId, workspaceId), eq(conversation.visitorId, visitorId)))
+    .orderBy(desc(message.seq))
+    .limit(limit + 1);
+  return {
+    messages: rows.slice(0, limit).reverse().map(visitorRow),
+    cursor,
+    hasOlder: rows.length > limit,
   };
 }
 

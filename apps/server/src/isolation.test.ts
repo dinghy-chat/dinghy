@@ -824,6 +824,17 @@ const ATTACKS: Record<string, Attack> = {
     expect((await widget(b.publicKey, "GET", "messages", one.token, SITE_B)).status).toBe(401);
     expect((await widget(a.publicKey, "GET", "messages", other.token, SITE_A)).status).toBe(401);
   },
+  "GET /v1/widget/:key/messages/older": async ({ widget, a, b, one, other, secrets }) => {
+    const path = "messages/older?before=999999999999999999";
+    const own = await widget(a.publicKey, "GET", path, one.token, SITE_A);
+    expect(own.status).toBe(200);
+    const text = await own.text();
+    expect(text).toContain("written by one");
+    expect(text).not.toContain(secrets.two);
+    expect(text).not.toContain(secrets.b);
+    expect((await widget(b.publicKey, "GET", path, one.token, SITE_B)).status).toBe(401);
+    expect((await widget(a.publicKey, "GET", path, other.token, SITE_A)).status).toBe(401);
+  },
   "POST /v1/widget/:key/messages": async ({ widget, b, one }) => {
     const body = { clientId: randomUUID(), body: "crossing over" };
     expect((await widget(b.publicKey, "POST", "messages", one.token, SITE_B, body)).status).toBe(
@@ -833,12 +844,14 @@ const ATTACKS: Record<string, Attack> = {
     expect(rows).toEqual([]);
   },
   "GET /v1/widget/:key/stream": async ({ widget, a, b, one, secrets }) => {
-    const own = await widget(a.publicKey, "GET", "stream", one.token, SITE_A);
-    expect(own.status).toBe(200);
-    const text = await readStream(own);
-    expect(text).toContain("written by one");
-    expect(text).not.toContain(secrets.two);
-    expect(text).not.toContain(secrets.b);
+    for (const path of ["stream", "stream?newest=true"]) {
+      const own = await widget(a.publicKey, "GET", path, one.token, SITE_A);
+      expect(own.status).toBe(200);
+      const text = await readStream(own);
+      expect(text).toContain("written by one");
+      expect(text).not.toContain(secrets.two);
+      expect(text).not.toContain(secrets.b);
+    }
     expect((await widget(b.publicKey, "GET", "stream", one.token, SITE_B)).status).toBe(401);
   },
   "POST /v1/widget/:key/uploads": async ({ server, b, one }) => {

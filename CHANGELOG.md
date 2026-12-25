@@ -6,6 +6,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Changed
 
+- The widget opens a long chat faster. It loads the newest 50 messages, and older ones as the visitor scrolls up. The API has the same: `newest=true` on the visitor's stream, and `GET /v1/widget/{key}/messages/older`. A client that uses neither still gets the whole history.
 - The inbox, on the web and on phones, catches up faster when you come back to it after a busy time away. The operator stream sends `resync` instead of every change when it opens more than 100 changes behind. The event stream for API keys still sends every event.
 - The inbox and the contact panel open faster in a workspace with many conversations or visitors. The upgrade builds new indexes. A server that still runs waits for that, about half a second with 100,000 conversations.
 - The web and phone inboxes download only the conversations that changed when a message arrives, instead of the whole first page. The API does the same with `changedOnly=true` on `GET /conversations`.

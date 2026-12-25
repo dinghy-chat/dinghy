@@ -366,6 +366,36 @@ test("an expired image URL is replaced in the widget", async ({ browser }) => {
   await context.close();
 });
 
+test("an expired image above the newest page is replaced too", async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await openWidget(page, server);
+  await page.getByLabel("Attach an image").first().setInputFiles(pngFile());
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const image = page.locator(".shot.mine img").first();
+  await expectLoaded(image);
+  await server.visitorBurst(Array.from({ length: 60 }, (_, index) => `After it ${index + 1}`));
+  // An hour later the image has a new URL, so the browser cannot show its cached copy.
+  server.expireUploadUrls();
+  await page.reload();
+  await expect(page.locator(".msg")).toHaveCount(50);
+  await expect(image).toHaveCount(0);
+  // The older page's URL has expired by the time it reaches the server.
+  let requests = 0;
+  await page.route("**/v1/files/**", async (route) => {
+    requests += 1;
+    if (requests === 1) server.expireUploadUrls();
+    return route.continue();
+  });
+  await page.getByRole("log").evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  await expectLoaded(image);
+  expect(requests).toBeGreaterThan(1);
+  await expect(page.locator(".msg")).toHaveCount(60);
+  await context.close();
+});
+
 for (const restore of [false, true]) {
   const scenario = restore ? "after a restore" : "in the same history";
   test(`the inbox refreshes an expired image link ${scenario}`, async ({ browser }) => {

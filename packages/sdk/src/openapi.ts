@@ -8193,6 +8193,10 @@ export interface components {
       hasMore: boolean;
       resync: boolean;
     };
+    OlderMessages: {
+      messages: components["schemas"]["Message"][];
+      hasOlder: boolean;
+    };
     PublicArticle: {
       id: string;
       title: string;
