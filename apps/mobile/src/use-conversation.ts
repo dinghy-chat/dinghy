@@ -5,25 +5,25 @@ import { mergeMessages } from "../../operator/src/message-history.ts";
 import { t } from "../../operator/src/text.ts";
 import { createOutbox, type LocalCache, type PendingReply, type ReplyDraft } from "../outbox";
 import type { DeliveryIssue } from "../reply-queue";
-import { ApiError, ConnectionError, type DinghyApi } from "./api";
+import { ApiError, ConnectionError, type DinghyApi, NoOlderPagesError } from "./api";
 import { deliveryIssueOf } from "./delivery-issue";
 import { dismissAlerts } from "./notifications";
+import {
+  isUnloaded,
+  needsRenewal,
+  reopenedThread,
+  SAVED_MESSAGES,
+  savedThread,
+  withOlder,
+  withoutCursor,
+  withUpdate,
+} from "./thread-history";
 import { closeThreadRoute, openThreadRoute, type ThreadRoute } from "./thread-route";
-import type { BulkAction, Conversation, Message, Session, Thread } from "./types";
+import type { BulkAction, Conversation, Message, Older, Session, Thread } from "./types";
 import { useThreadRefresh } from "./use-thread-refresh";
 
 const NO_DRAFT: ReplyDraft = { body: "", removedLinks: [] };
 const THREAD_CACHE_LIMIT = 5;
-/** The newest messages of a conversation that the phone keeps, so a long one stays quick to save. */
-const SAVED_MESSAGES = 200;
-
-/** What the phone keeps of a thread. A part of one loads again whole, so it keeps no cursor. */
-function savedThread(thread: Thread): Thread {
-  if (thread.messages.length <= SAVED_MESSAGES) return thread;
-  const { sync: _sync, ...rest } = thread;
-  return { ...rest, messages: thread.messages.slice(-SAVED_MESSAGES), hasMore: true };
-}
-
 /** The open conversation, and the search's words when a search found it by its messages. */
 type OpenThread = ThreadRoute & {
   conversation: Conversation;
@@ -90,6 +90,11 @@ export function useConversation({
   const [replyIssues, setReplyIssues] = useState<Record<string, DeliveryIssue | null>>({});
   const activeDelivery = useRef<PendingReply | null>(null);
   const threadRequest = useRef(0);
+  // The newest request whose answer shows. An answer to an earlier one is out of date.
+  const landedRequest = useRef(0);
+  const [olderLoad, setOlderLoad] = useState<Exclude<Older, "done">>("ready");
+  // What changed since the older page on its way was asked for. Null while none is.
+  const pageChanges = useRef<Map<string, Message> | null>(null);
   const threadTarget = useRef<{ scope: string; conversationId: string } | null>(null);
   const isSeen = useRef(isForeground);
   isSeen.current = isForeground;
@@ -105,54 +110,131 @@ export function useConversation({
     [cache],
   );
 
+  /** Makes every load on its way out of date, as another conversation opens or this one closes. */
+  const dropLoads = useCallback(() => {
+    landedRequest.current = threadRequest.current;
+    pageChanges.current = null;
+    setOlderLoad("ready");
+  }, []);
+
+  const keepThread = useCallback((conversationId: string, next: Thread) => {
+    const threads = threadCache.current;
+    threads.delete(conversationId);
+    threads.set(conversationId, next);
+    const first = threads.keys().next().value;
+    if (threads.size > THREAD_CACHE_LIMIT && first !== undefined) threads.delete(first);
+    setThread(next);
+  }, []);
+
+  /**
+   * Reads some pages above the loaded messages, or all of the loaded ones again for new attachment
+   * addresses. One read runs at a time, beside the live changes, so a slow page never holds up a new
+   * message. False when the history has to start over.
+   */
+  const loadPages = useCallback(
+    async (conversationId: string, wanted: { pages: number } | "renewal") => {
+      const isRenewal = wanted === "renewal";
+      const kept = threadCache.current.get(conversationId);
+      const oldest = kept?.messages[0];
+      const newest = kept?.messages.at(-1);
+      // Without a cursor, the load on its way replaces these messages.
+      if (pageChanges.current !== null || !kept?.sync || !oldest || !newest) return true;
+      const changes = new Map<string, Message>();
+      pageChanges.current = changes;
+      const isCurrent = () => pageChanges.current === changes && scopeRef.current === scopeKey;
+      const refreshedAt = Date.now();
+      if (!isRenewal) setOlderLoad("loading");
+      try {
+        const page = isRenewal
+          ? await api.olderMessages(conversationId, String(BigInt(newest.seq) + 1n), {
+              pages: Number.POSITIVE_INFINITY,
+              until: oldest.seq,
+            })
+          : await api.olderMessages(conversationId, oldest.seq, wanted);
+        const current = threadCache.current.get(conversationId);
+        if (!isCurrent() || current === undefined) return true;
+        // An older server ignores the position and sends the first page.
+        if (isRenewal && page.messages.at(-1)?.id !== newest.id) throw new NoOlderPagesError();
+        const next = {
+          ...withOlder(current, page, changes),
+          ...(isRenewal && { refreshedAt }),
+        };
+        keepThread(conversationId, next);
+        if (isRenewal || current.messages.length < SAVED_MESSAGES) {
+          cache.saveThread(conversationId, savedThread(next));
+        }
+        if (!isRenewal) setOlderLoad("ready");
+      } catch (failure) {
+        if (!isCurrent()) return true;
+        if (failure instanceof NoOlderPagesError) {
+          threadCache.current.set(
+            conversationId,
+            withoutCursor(threadCache.current.get(conversationId) ?? kept),
+          );
+          if (!isRenewal) setOlderLoad("failed");
+          return false;
+        }
+        // The next refresh renews again.
+        if (isRenewal) return true;
+        // The app reconnects by itself, and the page is ready to load again then.
+        setOlderLoad(failure instanceof ConnectionError ? "ready" : "failed");
+        await handleFailure(failure);
+      } finally {
+        if (pageChanges.current === changes) pageChanges.current = null;
+      }
+      return true;
+    },
+    [api, cache, handleFailure, keepThread, scopeKey, scopeRef],
+  );
+
   const loadThread = useCallback(
     async (conversationId: string, showLoading = true) => {
       const request = ++threadRequest.current;
       const requestScope = scopeKey;
+      // Each new message starts a load. An earlier one still counts until a later one lands, or a
+      // busy conversation on a slow network would never show, or be marked read.
       const isCurrent = () => {
         const target = threadTarget.current;
         return (
           scopeRef.current === requestScope &&
-          threadRequest.current === request &&
+          request > landedRequest.current &&
           target?.scope === requestScope &&
           target.conversationId === conversationId
         );
       };
-      const show = (result: Thread) => {
-        setThread(result);
+      if (showLoading) setThreadLoading(true);
+      try {
+        const cursor = threadCache.current.get(conversationId)?.sync?.cursor;
+        let update = await api.thread(conversationId, cursor);
+        if (!isCurrent()) return;
+        const landed = threadCache.current.get(conversationId)?.sync?.cursor;
+        if (cursor === undefined && landed !== undefined) {
+          // Another load opened the conversation first, and older pages may be above it already.
+          update = await api.thread(conversationId, landed);
+          if (!isCurrent()) return;
+        }
+        const kept = threadCache.current.get(conversationId);
+        // The cursor of these changes went away, so the messages under them may have too.
+        if (!update.startsOver && kept?.sync === undefined) return;
+        landedRequest.current = request;
+        if (update.startsOver) {
+          pageChanges.current = null;
+          setOlderLoad((current) => (current === "loading" ? "ready" : current));
+        } else {
+          for (const message of update.messages) pageChanges.current?.set(message.id, message);
+        }
+        const result = withUpdate(kept, update);
+        keepThread(conversationId, result);
         setOpened((current) =>
           current?.conversationId === conversationId
             ? { ...current, conversation: result.conversation, isLoaded: true }
             : current,
         );
-      };
-      if (showLoading) setThreadLoading(true);
-      try {
-        const kept = threadCache.current.get(conversationId);
-        let isDone = false;
-        if (kept === undefined) {
-          // A long conversation takes many requests, so its end shows first. A failure here is the
-          // whole load's to report.
-          void api.newestMessages(conversationId).then(
-            (newest) => {
-              if (!isDone && isCurrent()) show(newest);
-            },
-            () => undefined,
-          );
-        }
-        const result = await api.thread(conversationId, kept).finally(() => {
-          isDone = true;
-        });
-        if (!isCurrent()) return;
-        const threads = threadCache.current;
-        threads.delete(conversationId);
-        threads.set(conversationId, result);
-        const first = threads.keys().next().value;
-        if (threads.size > THREAD_CACHE_LIMIT && first !== undefined) threads.delete(first);
-        show(result);
+        setThreadLoading(false);
         if (result.messages !== kept?.messages || result.refreshedAt !== kept.refreshedAt) {
           cache.saveThread(conversationId, savedThread(result));
         }
+        if (needsRenewal(result)) void loadPages(conversationId, "renewal");
         const newest = result.messages.at(-1)?.seq;
         // Nobody reads it in the background or under the app lock. The return loads it again.
         if (newest === undefined || !isSeen.current) return;
@@ -184,13 +266,25 @@ export function useConversation({
         }
       }
     },
-    [api, cache, forget, handleFailure, markRead, scopeKey, scopeRef],
+    [api, cache, forget, handleFailure, keepThread, loadPages, markRead, scopeKey, scopeRef],
+  );
+
+  /** Loads the messages above the loaded ones, a page at a time by default. */
+  const loadOlder = useCallback(
+    async (conversationId: string, pages = 1) => {
+      if (isOffline || !threadCache.current.get(conversationId)?.hasMore) return;
+      if (!(await loadPages(conversationId, { pages }))) await loadThread(conversationId, false);
+    },
+    [isOffline, loadPages, loadThread],
   );
 
   /** Shows a message that the server just answered with, instead of loading the thread for it. */
   const keepMessage = useCallback((message: Message) => {
     const kept = threadCache.current.get(message.conversationId);
     if (kept === undefined) return;
+    pageChanges.current?.set(message.id, message);
+    // A retry can confirm an old reply, which shows with its page.
+    if (isUnloaded(kept, message)) return;
     const next = { ...kept, messages: mergeMessages(kept.messages, [message]) };
     threadCache.current.set(message.conversationId, next);
     if (threadTarget.current?.conversationId === message.conversationId) setThread(next);
@@ -214,15 +308,16 @@ export function useConversation({
         return;
       }
       threadSerial.current += 1;
-      threadRequest.current += 1;
+      dropLoads();
       draft.current = NO_DRAFT;
       try {
         draft.current = outbox.getDraft(conversation.id);
       } catch {
         setError(t("mobileReplySaveFailed"));
       }
-      const kept =
+      const stored =
         threadCache.current.get(conversation.id) ?? cache.thread<Thread>(conversation.id);
+      const kept = stored && reopenedThread(stored);
       if (kept !== null) threadCache.current.set(conversation.id, kept);
       const next = { ...route, conversation, isLoaded, find };
       openedRef.current = next;
@@ -230,21 +325,24 @@ export function useConversation({
       setThread(kept);
       void loadThread(conversation.id);
     },
-    [cache, loadThread, outbox, scopeKey, setError],
+    [cache, dropLoads, loadThread, outbox, scopeKey, setError],
   );
 
   // Back, Android's back button and a finished edge swipe all end here. A swipe that the operator
   // cancels never reports, so the conversation and its draft stay as they were.
-  const closeThread = useCallback((key: string) => {
-    if (closeThreadRoute(openedRef.current, key)) return;
-    Keyboard.dismiss();
-    threadTarget.current = null;
-    threadRequest.current += 1;
-    openedRef.current = null;
-    setThreadLoading(false);
-    setOpened(null);
-    setThread(null);
-  }, []);
+  const closeThread = useCallback(
+    (key: string) => {
+      if (closeThreadRoute(openedRef.current, key)) return;
+      Keyboard.dismiss();
+      threadTarget.current = null;
+      dropLoads();
+      openedRef.current = null;
+      setThreadLoading(false);
+      setOpened(null);
+      setThread(null);
+    },
+    [dropLoads],
+  );
 
   const knownConversation = useCallback(
     (id: string) => findConversation(id) ?? threadCache.current.get(id)?.conversation,
@@ -466,7 +564,7 @@ export function useConversation({
   };
 
   const resetConversation = useCallback(() => {
-    threadRequest.current += 1;
+    dropLoads();
     threadTarget.current = null;
     openedRef.current = null;
     setOpened(null);
@@ -476,7 +574,8 @@ export function useConversation({
     setThreadLoading(false);
     activeDelivery.current = null;
     setSendingId(null);
-  }, []);
+  }, [dropLoads]);
+  const older: Older = thread?.hasMore ? olderLoad : "done";
   return {
     opened,
     openConversation,
@@ -487,6 +586,8 @@ export function useConversation({
     threadTarget,
     thread,
     threadLoading,
+    older,
+    loadOlder,
     loadThread,
     pendingReplies,
     deliver,

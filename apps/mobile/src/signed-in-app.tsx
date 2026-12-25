@@ -192,6 +192,8 @@ export function SignedInApp({
     threadTarget,
     thread,
     threadLoading,
+    older,
+    loadOlder,
     loadThread,
     pendingReplies,
     deliver,
@@ -501,6 +503,7 @@ export function SignedInApp({
       onDiscard={discard}
       onError={handleFailure}
       onMessage={keepMessage}
+      onOlder={(pages) => void loadOlder(opened.conversationId, pages)}
       onReload={() => {
         if (threadTarget.current?.conversationId === opened.conversationId) {
           void loadThread(opened.conversationId);
@@ -517,6 +520,7 @@ export function SignedInApp({
       pending={openReplies}
       sendingId={sendingId}
       thread={thread}
+      older={older}
     />
   );
   const tabs = (

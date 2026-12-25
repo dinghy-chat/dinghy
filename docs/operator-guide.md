@@ -12,7 +12,7 @@ To sign in on the web, open your Dinghy address and enter your email. Select **E
 
 ![The operator app with a conversation open](media/inbox.png)
 
-The web inbox opens a long conversation at its newest 100 messages. Scroll up to load older messages. **Find** searches the whole conversation. Select a quote to go to the original message, even if it is on an older page.
+The web inbox and the mobile apps open a long conversation at its newest 100 messages. Scroll up to load older messages. **Find** searches the whole conversation. In the web inbox, select a quote to go to the original message, even if it is on an older page.
 
 ### Find a conversation
 

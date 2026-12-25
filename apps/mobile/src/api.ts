@@ -3,7 +3,7 @@ import type { components } from "../../../packages/sdk/src/openapi.ts";
 import { retryAfterMs } from "../../../packages/widget/src/stream.ts";
 import { type InboxPage, type ListPosition, listQuery } from "../../operator/src/inbox-pages.ts";
 import { type LinkPreview, sentPreview } from "../../operator/src/link-preview.ts";
-import { mergeMessages, readMessageChanges } from "../../operator/src/message-history.ts";
+import { type ForwardPosition, readMessageChanges } from "../../operator/src/message-history.ts";
 import { t } from "../../operator/src/text.ts";
 import type { InboxScope } from "./inbox-groups";
 import type {
@@ -18,6 +18,7 @@ import type {
   Me,
   Member,
   Message,
+  OlderPage,
   PhotoUpload,
   PushProvider,
   SavedReply,
@@ -25,13 +26,11 @@ import type {
   Snooze,
   SuggestedReply,
   Thread,
+  ThreadUpdate,
 } from "./types";
 
 export const INBOX_PAGE_SIZE = 100;
 const REQUEST_TIMEOUT_MS = 30_000;
-const THREAD_RELOAD_MS = 10 * 60_000;
-/** About two screens, which show while a long conversation's older messages still load. */
-const NEWEST_MESSAGES = 40;
 const UPLOAD_TIMEOUT_MS = 5 * 60_000;
 export const MAX_PROFILE_IMAGE_BYTES = 2 * 1024 * 1024;
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -54,6 +53,9 @@ export class ConnectionError extends Error {
     super(t("mobileConnectionHelp"), { cause });
   }
 }
+
+/** The server cannot read a conversation backwards, so its history has to load again. */
+export class NoOlderPagesError extends Error {}
 
 function normalizeOrigin(value: string): string {
   const withScheme = /^https?:\/\//i.test(value.trim()) ? value.trim() : `https://${value.trim()}`;
@@ -278,52 +280,58 @@ export class DinghyApi {
     };
   }
 
-  /** The newest messages alone, to show while `thread` loads the rest. */
-  async newestMessages(conversationId: string): Promise<Thread> {
-    const query = new URLSearchParams({ before: "end", limit: String(NEWEST_MESSAGES) });
-    const { sync: _sync, ...page } = await this.call<Thread>(
-      this.workspace(`/conversations/${conversationId}/messages?${query}`),
+  private async messagePage(
+    conversationId: string,
+    position: ForwardPosition | { before: string },
+  ): Promise<Thread> {
+    const page = await this.call<Thread>(
+      this.workspace(`/conversations/${conversationId}/messages?${new URLSearchParams(position)}`),
     );
-    // Without its cursor, the next load reads the conversation from its start.
     return { ...page, conversation: this.withVisitorPicture(page.conversation) };
   }
 
-  async thread(conversationId: string, previous?: Thread): Promise<Thread> {
-    const now = Date.now();
-    let base =
-      previous?.sync &&
-      previous.refreshedAt !== undefined &&
-      now - previous.refreshedAt < THREAD_RELOAD_MS
-        ? previous
-        : undefined;
-    const incoming: Message[] = [];
+  /** A conversation's newest page or, with the cursor of an earlier load, what changed since. */
+  async thread(conversationId: string, cursor?: string): Promise<ThreadUpdate> {
+    const refreshedAt = Date.now();
+    if (cursor === undefined) {
+      const newest = await this.messagePage(conversationId, { before: "end" });
+      if (newest.sync || !newest.hasMore) return { ...newest, refreshedAt, startsOver: true };
+      // An older server may have ignored `before` and sent the first page, so read them all.
+    }
+    const messages: Message[] = [];
+    let startsOver = false;
     const page = await readMessageChanges(
-      base?.sync?.cursor ?? "0",
-      (position) =>
-        this.call<Thread>(
-          this.workspace(
-            `/conversations/${conversationId}/messages?${new URLSearchParams(position)}`,
-          ),
-        ),
+      cursor ?? "0",
+      (position) => this.messagePage(conversationId, position),
       (part, reset) => {
         if (reset) {
-          base = undefined;
-          incoming.length = 0;
+          startsOver = true;
+          messages.length = 0;
         }
-        incoming.push(...part.messages);
+        messages.push(...part.messages);
       },
     );
-    const messages = mergeMessages(base?.messages ?? [], incoming);
-    const firstText = messages.find((message) => !message.deleted && message.kind === "text");
-    const subject =
-      page.conversation.subject ?? firstText?.body?.split("\n", 1)[0]?.trim().slice(0, 120) ?? null;
-    return {
-      ...page,
-      refreshedAt: base?.refreshedAt ?? now,
-      conversation: this.withVisitorPicture({ ...page.conversation, subject }),
-      messages,
-      hasMore: false,
-    };
+    return { ...page, refreshedAt, messages, startsOver };
+  }
+
+  /** The messages just before a position: some pages of them, or as many as reach `until`. */
+  async olderMessages(
+    conversationId: string,
+    before: string,
+    { pages = 1, until = "0" }: { pages?: number; until?: string } = {},
+  ): Promise<OlderPage> {
+    let messages: Message[] = [];
+    let position = before;
+    for (let read = 1; ; read += 1) {
+      const page = await this.messagePage(conversationId, { before: position });
+      const last = page.messages.at(-1);
+      if (last ? BigInt(last.seq) >= BigInt(position) : page.hasMore) throw new NoOlderPagesError();
+      messages = [...page.messages, ...messages];
+      position = page.messages[0]?.seq ?? position;
+      if (!page.hasMore || read >= pages || BigInt(position) <= BigInt(until)) {
+        return { messages, hasMore: page.hasMore };
+      }
+    }
   }
 
   reply(

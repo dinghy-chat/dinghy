@@ -167,13 +167,25 @@ export type FileUpload = PhotoUpload & { name?: string };
 
 export type Thread = {
   conversation: Conversation;
+  /** The newest messages with no gap between them, oldest first. */
   messages: Message[];
+  /** Older messages exist above these. */
   hasMore: boolean;
+  /** Every change up to this cursor is in, or belongs to an older message that has not loaded. */
   sync?: { cursor: string; resync: boolean };
-  refreshedAt?: number;
+  /** When these messages' attachment addresses were made. */
+  refreshedAt?: number | undefined;
   visitorOnline: boolean | null;
   receipts: ReplyReceipts;
 };
+
+/** A load's answer: what changed after a cursor, or messages that replace the loaded ones. */
+export type ThreadUpdate = Thread & { startsOver: boolean };
+
+export type OlderPage = Pick<Thread, "messages" | "hasMore">;
+
+/** Where the messages above the loaded ones stand. */
+export type Older = "ready" | "loading" | "failed" | "done";
 
 export type Member = {
   id: string;

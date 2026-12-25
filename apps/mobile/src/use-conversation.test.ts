@@ -1,7 +1,7 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import type { DinghyApi } from "./api";
 import { dismissAlerts } from "./notifications";
-import type { Conversation, Message, Thread } from "./types";
+import type { Conversation, Message, ThreadUpdate } from "./types";
 import { useConversation } from "./use-conversation.ts";
 
 // The hook runs once, and the test reads what it stores: every value a setter got, in order.
@@ -34,8 +34,16 @@ const messages = (count: number) =>
     seq: String(index),
     conversationId: "chat",
   })) as Message[];
-const threadOf = (list: Message[], hasMore: boolean) =>
-  ({ conversation, messages: list, hasMore, visitorOnline: null }) as Thread;
+const threadOf = (list: Message[]) =>
+  ({
+    conversation,
+    messages: list,
+    hasMore: false,
+    refreshedAt: Date.now(),
+    sync: { cursor: "1.9", resync: false },
+    visitorOnline: null,
+    startsOver: true,
+  }) as unknown as ThreadUpdate;
 
 const saved = vi.fn();
 const markRead = vi.fn();
@@ -71,44 +79,15 @@ function open(
   });
 }
 
-const shownThreads = () =>
-  hooks.stored
-    .filter(
-      (value): value is Thread =>
-        typeof value === "object" && value !== null && "messages" in value,
-    )
-    .map((thread) => thread.messages.length);
-
 beforeEach(() => {
   hooks.stored = [];
   vi.clearAllMocks();
 });
 
-test("a long conversation shows its newest messages before the rest has loaded", async () => {
-  const all = messages(500);
-  const whole = Promise.withResolvers<Thread>();
-  const hook = open({
-    newestMessages: async () => threadOf(all.slice(-50), true),
-    thread: () => whole.promise,
-    markRead: vi.fn(async () => undefined) as never,
-  });
-  hook.openConversation(conversation);
-  await vi.waitFor(() => expect(shownThreads()).toEqual([50]));
-
-  whole.resolve(threadOf(all, false));
-  await vi.waitFor(() => expect(shownThreads()).toEqual([50, 500]));
-  // The phone keeps the end of it, which a later offline start can show.
-  const [, kept] = saved.mock.calls[0] as [string, Thread];
-  expect(kept.messages).toHaveLength(200);
-  expect(kept.messages.at(-1)?.id).toBe("message-499");
-  expect(kept.hasMore).toBe(true);
-});
-
 test("a refresh with nothing new marks nothing read again", async () => {
   const read = vi.fn(async () => undefined);
-  const answer = threadOf(messages(3), false);
+  const answer = threadOf(messages(3));
   const hook = open({
-    newestMessages: async () => answer,
     thread: async () => answer,
     markRead: read as never,
   });
@@ -121,9 +100,8 @@ test("a refresh with nothing new marks nothing read again", async () => {
 
 test("opening a conversation with nothing new still clears its alerts, such as an edited note's", async () => {
   const read = vi.fn(async () => undefined);
-  const answer = threadOf(messages(3), false);
+  const answer = threadOf(messages(3));
   const hook = open({
-    newestMessages: async () => answer,
     thread: async () => answer,
     markRead: read as never,
   });
@@ -136,11 +114,10 @@ test("opening a conversation with nothing new still clears its alerts, such as a
 });
 
 test("deleting from the Inbox drops the phone's copies, in memory and stored", async () => {
-  const answer = threadOf(messages(3), false);
-  const newestMessages = vi.fn(async () => answer);
+  const answer = threadOf(messages(3));
+  const load = vi.fn(async () => answer);
   const hook = open({
-    newestMessages,
-    thread: async () => answer,
+    thread: load,
     markRead: vi.fn(async () => undefined) as never,
     bulk: async (ids) => ({
       results: ids.map((id) => ({ conversationId: id, result: "ok" as const })),
@@ -155,14 +132,16 @@ test("deleting from the Inbox drops the phone's copies, in memory and stored", a
   expect(dropped.mock.calls).toEqual([["chat"], ["other"]]);
   // Without a copy in memory, the next load starts from the newest messages again.
   await hook.loadThread("chat", false);
-  expect(newestMessages).toHaveBeenCalledTimes(2);
+  expect(load.mock.calls).toEqual([
+    ["chat", undefined],
+    ["chat", undefined],
+  ]);
 });
 
 test("a read mark that failed goes out again with the next refresh", async () => {
   const read = vi.fn().mockRejectedValueOnce(new Error("Offline")).mockResolvedValue(undefined);
-  const answer = threadOf(messages(3), false);
+  const answer = threadOf(messages(3));
   const hook = open({
-    newestMessages: async () => answer,
     thread: async () => answer,
     markRead: read as never,
   });
@@ -175,9 +154,9 @@ test("a read mark that failed goes out again with the next refresh", async () =>
 
 test("nothing counts as read in the background or under the app lock", async () => {
   const read = vi.fn(async () => undefined);
-  const answer = threadOf(messages(3), false);
+  const answer = threadOf(messages(3));
   const hook = open(
-    { newestMessages: async () => answer, thread: async () => answer, markRead: read as never },
+    { thread: async () => answer, markRead: read as never },
     { isForeground: false },
   );
   hook.openConversation(conversation);
@@ -187,24 +166,20 @@ test("nothing counts as read in the background or under the app lock", async () 
 });
 
 test("a load that ends after a sign-out saves nothing on the phone", async () => {
-  const whole = Promise.withResolvers<Thread>();
+  const whole = Promise.withResolvers<ThreadUpdate>();
   const scopeRef = { current: "scope" };
-  const hook = open(
-    { newestMessages: () => whole.promise, thread: () => whole.promise },
-    { scopeRef },
-  );
+  const hook = open({ thread: () => whole.promise }, { scopeRef });
   hook.openConversation(conversation);
   scopeRef.current = "";
-  whole.resolve(threadOf(messages(3), false));
+  whole.resolve(threadOf(messages(3)));
   await hook.loadThread("chat", false);
   expect(saved).not.toHaveBeenCalled();
 });
 
 test("a confirmation reaches only the conversation it asked about", async () => {
   const deleteConversation = vi.fn(async () => undefined);
-  const answer = threadOf(messages(1), false);
+  const answer = threadOf(messages(1));
   const hook = open({
-    newestMessages: async () => answer,
     thread: async () => answer,
     markRead: vi.fn(async () => undefined) as never,
     deleteConversation: deleteConversation as never,
