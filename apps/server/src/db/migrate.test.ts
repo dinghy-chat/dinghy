@@ -408,6 +408,65 @@ describe("chat migrate", () => {
     expect(after.laterEdit.kind).toBe("seen");
   });
 
+  test("conversations from before waiting_since get the time their visitor started to wait", async () => {
+    await run(await migrationsBefore("0151_"));
+    const id = (n: number) => `00000000-0000-4000-8000-0000000009${String(n).padStart(2, "0")}`;
+    const [space, visitor, anna] = [id(1), id(2), id(3)];
+    await query(
+      `insert into workspace (id, name, public_key, signing_secret)
+       values ('${space}', 'Old', 'wk_00000000000000000000000000000009', 'secret')`,
+    );
+    await query(
+      `insert into operator (id, name, email) values ('${anna}', 'Anna', 'a9@example.com')`,
+    );
+    await query(
+      `insert into workspace_member (workspace_id, operator_id, role) values ('${space}', '${anna}', 'owner')`,
+    );
+    await query(
+      `insert into visitor (workspace_id, id, token_hash) values ('${space}', '${visitor}', 'h')`,
+    );
+    // Each letter is a message, one minute after the one before: V is the visitor's, T the team's, a
+    // small letter a deleted one, N a note and C the line of a close. Then the minute of the wait.
+    const chats: [history: string, waitsSince: number | null][] = [
+      ["V", 0],
+      ["VT", null],
+      ["VTVV", 2],
+      ["VTvV", 3],
+      ["VVt", 0],
+      ["VTv", null],
+      ["VTVN", 2],
+      ["VC", 0],
+      ["T", null],
+      ["", null],
+    ];
+    let seq = 0;
+    for (const [index, [history]] of chats.entries()) {
+      const chat = id(10 + index);
+      await query(
+        `insert into conversation (workspace_id, id, visitor_id, status)
+         values ('${space}', '${chat}', '${visitor}', '${history.endsWith("C") ? "closed" : "open"}')`,
+      );
+      for (const [minute, letter] of [...history].entries()) {
+        const kind = { N: "note", C: "closed" }[letter] ?? "text";
+        const author = letter.toUpperCase() === "V" ? `'${visitor}', null` : `null, '${anna}'`;
+        await query(
+          `insert into message (workspace_id, conversation_id, seq, kind, author_visitor_id,
+             author_operator_id, client_id, created_at, deleted_at)
+           values ('${space}', '${chat}', ${++seq}, '${kind}', ${author}, 'c${seq}',
+             timestamptz '2026-12-01T10:00:00.1239Z' + interval '${minute} minutes',
+             ${letter === letter.toLowerCase() ? "now()" : "null"})`,
+        );
+      }
+    }
+    await run();
+    const kept = await query<{ waiting_since: Date | null }>(
+      "select waiting_since from conversation order by id",
+    );
+    expect(kept.map((row) => row.waiting_since?.toISOString() ?? null)).toEqual(
+      chats.map(([, minute]) => (minute === null ? null : `2026-12-01T10:0${minute}:00.123Z`)),
+    );
+  });
+
   test("keys made before reply modes keep sending, and new keys draft", async () => {
     await run(await migrationsBefore("0089_"));
     const workspace = "00000000-0000-4000-8000-0000000000e1";

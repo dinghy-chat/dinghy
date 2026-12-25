@@ -884,6 +884,12 @@ export async function appendMessage(
       .set({
         updatedAt: sql`now()`,
         ...(author.kind === "visitor" && { snoozedAt: null, snoozedUntil: null }),
+        // As the message_waiting trigger sets it, which then finds nothing left to write. A second
+        // update of the row would hold the lock for longer.
+        waitingSince:
+          author.kind === "visitor"
+            ? sql`coalesce(${conversation.waitingSince}, date_trunc('milliseconds', now()))`
+            : null,
       })
       .where(and(eq(conversation.workspaceId, workspaceId), eq(conversation.id, conversationId)))
       .getSQL(),
