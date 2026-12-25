@@ -143,6 +143,7 @@ The widget's send also takes `outboundIds`, up to 5 IDs of [outbound messages](#
 ### Read message history
 
 - In the widget, use `GET /v1/widget/{key}/messages`. Pass the returned `cursor` as `after` to read later changes. An edit or deletion returns the same message ID again. Replace that message and keep sorting by `seq`.
+- To show the newest messages first in the widget, open the stream with `newest=true` and no `after`. It sends the newest 50 messages in `seq` order, then `ready` with a `cursor` and `hasOlder`. While `hasOlder` is true, pass the oldest `seq` you have as `before` to `GET /v1/widget/{key}/messages/older`, which answers `{ messages, hasOlder }`. Save only the cursor of `ready` and of later messages: after a drop before `ready`, the page comes again. An edit of a message that you have not read yet also arrives on the stream, so skip a message below your oldest `seq`. If the stream sends something while you read an older page, read that page again.
 - In the inbox, use `GET /v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/messages?before=end` for the newest page. While `hasMore` is true, use the first message's `seq` as `before` to read the previous page.
 
 Save the newest page's `sync.cursor` before you load older pages. To catch up, pass it as `changesAfter` on the same route, without `before`. Use `changesAfter=0` to read all messages in change order instead. Replace each message by ID and display messages in `seq` order. An edit or deletion can also update replies that quote the message.

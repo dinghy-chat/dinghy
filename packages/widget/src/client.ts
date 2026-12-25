@@ -294,20 +294,30 @@ export function createClient(
         body: JSON.stringify({ language, button }),
       }),
 
-    /** Reads the stream until it ends. See readStream. */
+    /** The messages just before a position, oldest first. A server from before this route answers 404. */
+    older: (token: string, before: bigint) =>
+      call<{ messages: ChatMessage[]; hasOlder: boolean }>(
+        `messages/older?before=${before}`,
+        token,
+      ),
+
+    /**
+     * Reads the stream until it ends. See readStream. With no cursor it starts with the newest
+     * messages, or with the whole history from a server that does not know `newest`.
+     */
     async stream(
       token: string,
       after: string | null,
       signal: AbortSignal,
       handlers: {
         message(message: ChatMessage, cursor: string): void;
-        ready(cursor: string | null): void;
+        ready(cursor: string | null, hasOlder?: boolean): void;
         resync(cursor: string): void;
         notice(value: unknown): void;
       },
     ): Promise<string | null> {
-      const query = after === null ? "" : `?after=${encodeURIComponent(after)}`;
-      const response = await fetch(url(`stream${query}`), {
+      const from = after === null ? "" : `&after=${encodeURIComponent(after)}`;
+      const response = await fetch(url(`stream?newest=true${from}`), {
         headers: { authorization: `Bearer ${token}` },
         // Firefox holds a second identical GET until the first ends, because of its cache lock.
         // A second tab's stream would hang for as long as the first tab's stays open.

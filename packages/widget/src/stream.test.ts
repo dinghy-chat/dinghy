@@ -30,7 +30,7 @@ test("the stream hands over each event, even when a chunk splits it, and ends on
   const on = handlers();
   const reason = await readStream(
     chunked([
-      'event: ready\ndata: {"cursor":null}\n\n: ping\n\nevent: mess',
+      'event: ready\ndata: {"cursor":null,"hasOlder":true}\n\n: ping\n\nevent: mess',
       'age\nid: 7\ndata: {"body":"hi"}\n\nevent: resync\ndata: {"cursor":"9"}\n\n',
       'event: other\ndata: {}\n\nevent: close\ndata: {"reason":"signed_out"}\n\n',
       'event: message\nid: 8\ndata: {"body":"late"}\n\n',
@@ -39,7 +39,7 @@ test("the stream hands over each event, even when a chunk splits it, and ends on
     on,
   );
   expect(reason).toBe("signed_out");
-  expect(on.ready).toHaveBeenCalledWith(null);
+  expect(on.ready).toHaveBeenCalledWith(null, true);
   expect(on.data).toHaveBeenCalledTimes(1);
   expect(on.data).toHaveBeenCalledWith({ body: "hi" }, "7");
   expect(on.resync).toHaveBeenCalledWith("9");
@@ -50,5 +50,5 @@ test("a stream that drops without a close event resolves with null", async () =>
   expect(await readStream(chunked(['event: ready\ndata: {"cursor":"3"}\n\n']), "change", on)).toBe(
     null,
   );
-  expect(on.ready).toHaveBeenCalledWith("3");
+  expect(on.ready).toHaveBeenCalledWith("3", undefined);
 });

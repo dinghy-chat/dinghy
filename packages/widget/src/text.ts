@@ -19,6 +19,7 @@ const en = {
   backAt: "We're back {day} at {time}",
   backToday: "We're back today at {time}",
   newReply: "New reply",
+  older: "Load older messages",
   close: "Close chat",
   blocked: "You cannot send messages in this chat.",
   notHere: "This chat is not available on this site.",

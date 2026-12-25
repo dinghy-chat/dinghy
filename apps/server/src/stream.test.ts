@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import net from "node:net";
 import { fileURLToPath } from "node:url";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { Redis } from "iovalkey";
 import { SignJWT } from "jose";
@@ -11,9 +11,10 @@ import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, fromSocket, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { sendOperatorMessage } from "../test/messages.ts";
 import { type App, createApp } from "./app.ts";
-import { operator, visitor, workspace, workspaceMember } from "./db/schema.ts";
+import { message, operator, visitor, workspace, workspaceMember } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
 import { createLive, type Live, noLive } from "./live.ts";
+import { deleteMessage } from "./message-changes.ts";
 import { appendMessage, setConversationStatus } from "./messages.ts";
 import { openLiveStream, type StreamOptions } from "./stream.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
@@ -82,8 +83,9 @@ async function connect(
   origin = ORIGIN,
   key = a.publicKey,
   address?: string,
+  newest = false,
 ) {
-  const query = after === undefined ? "" : `?after=${after}`;
+  const query = `?newest=${newest}${after === undefined ? "" : `&after=${after}`}`;
   const response = await app.request(
     `/v1/widget/${key}/stream${query}`,
     { headers: { origin, authorization: `Bearer ${token}` } },
@@ -269,6 +271,107 @@ describe("delivery", () => {
     const client = await connect(app, token, "999.5");
     await client.ready();
     expect(client.events.map((e) => e.event)).toEqual(["resync", "message", "ready"]);
+  });
+});
+
+describe("a stream that starts with the newest messages", () => {
+  const PAGE = 50;
+  const connectNewest = (app: App, token: string, after?: string) =>
+    connect(app, token, after, ORIGIN, a.publicKey, undefined, true);
+  const readyOf = (client: { events: StreamEvent[] }) =>
+    client.events.find((e) => e.event === "ready")?.data as { cursor: string; hasOlder?: boolean };
+
+  /** A visitor with one question, then replies "2", "3" and so on, up to `count` messages. */
+  async function longChat(app: App, count: number) {
+    const { token, visitorId } = await newVisitor(app);
+    const { json } = await send(app, token, "1", "1");
+    const { conversationId } = json;
+    await withWorkspace(db, a.id, async (tx) => {
+      for (let n = 2; n <= count; n += 1) {
+        const author = { kind: "operator" as const, operatorId: OPERATOR, conversationId };
+        await appendMessage(tx, a.id, author, { clientId: `${conversationId}-${n}`, body: `${n}` });
+      }
+    });
+    return { token, visitorId, conversationId };
+  }
+  const numbers = (from: number, to: number) =>
+    Array.from({ length: to - from + 1 }, (_, index) => `${from + index}`);
+
+  test("it sends the newest page in order, says that older ones exist, then follows", async () => {
+    const { app, live } = instance();
+    const { token, visitorId, conversationId } = await longChat(app, PAGE + 2);
+    const client = await connectNewest(app, token);
+    await client.ready();
+    expect(client.messages()).toEqual(numbers(3, PAGE + 2));
+    expect(readyOf(client).hasOlder).toBe(true);
+    await sendOperatorMessage(db, a.id, OPERATOR, conversationId, "live");
+    live.wake(a.id, visitorId);
+    await client.until(() => client.messages().length > PAGE, "the reply");
+    expect(client.messages().slice(PAGE)).toEqual(["live"]);
+
+    // The cursor of `ready` brings only what came after it.
+    const again = await connectNewest(app, token, readyOf(client).cursor);
+    await again.ready();
+    expect(again.messages()).toEqual(["live"]);
+    expect(readyOf(again).hasOlder).toBeUndefined();
+  });
+
+  test("a short history comes whole", async () => {
+    const { app } = instance();
+    const { token } = await longChat(app, PAGE);
+    const client = await connectNewest(app, token);
+    await client.ready();
+    expect(client.messages()).toEqual(numbers(1, PAGE));
+    expect(readyOf(client).hasOlder).toBe(false);
+  });
+
+  test("a client that does not ask for it still gets the whole history", async () => {
+    const { app } = instance();
+    const { token } = await longChat(app, PAGE + 2);
+    const client = await connect(app, token);
+    await client.ready();
+    expect(client.messages()).toEqual(numbers(1, PAGE + 2));
+    expect(readyOf(client)).not.toHaveProperty("hasOlder");
+  });
+
+  test("a client that drops inside the page gets the whole page again", async () => {
+    const { app } = instance();
+    const { token } = await longChat(app, PAGE + 2);
+    const client = await connectNewest(app, token);
+    await client.ready();
+    const middle = client.events.filter((e) => e.event === "message")[10]?.id;
+    const again = await connectNewest(app, token, middle);
+    await again.ready();
+    expect(again.messages()).toEqual(numbers(3, PAGE + 2));
+    expect(readyOf(again).hasOlder).toBe(true);
+  });
+
+  test("a stale generation gets a resync, then the newest page", async () => {
+    const { app } = instance();
+    const { token } = await longChat(app, PAGE + 2);
+    const client = await connectNewest(app, token, "999.5");
+    await client.ready();
+    expect(client.events[0]?.event).toBe("resync");
+    expect(client.messages()).toEqual(numbers(3, PAGE + 2));
+    expect(readyOf(client).hasOlder).toBe(true);
+  });
+
+  test("an edit of a message older than the page arrives as a change", async () => {
+    const { app, live } = instance();
+    const { token, visitorId, conversationId } = await longChat(app, PAGE + 2);
+    const client = await connectNewest(app, token);
+    await client.ready();
+    await withWorkspace(db, a.id, async (tx) => {
+      const [second] = await tx
+        .select({ id: message.id })
+        .from(message)
+        .where(and(eq(message.conversationId, conversationId), eq(message.body, "2")));
+      const editor = { operatorId: OPERATOR, mayDeleteAnyone: true };
+      await deleteMessage(tx, a.id, conversationId, second?.id ?? "", editor);
+    });
+    live.wake(a.id, visitorId);
+    await client.until(() => client.messages().length > PAGE, "the delete");
+    expect(client.events.at(-1)?.data).toMatchObject({ body: null, deleted: true });
   });
 });
 

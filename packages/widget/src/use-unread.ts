@@ -36,6 +36,8 @@ export function useUnread(
   lines: Line[],
   /** The lines hold every reply: the history has arrived and a stream keeps them. */
   counting: boolean,
+  /** The lines hold every message from this position on. A reply before it can be unread too. */
+  oldest: bigint,
   /** The visitor can see the chat now. */
   seeing: boolean,
   /** The newest position the stream has delivered. */
@@ -49,7 +51,7 @@ export function useUnread(
   const [serverRead, setServerRead] = useState({ unread: 0, position: 0n });
   const unread =
     waiting +
-    (counting
+    (counting && lastRead + 1n >= oldest
       ? lines.filter(
           (line) =>
             !line.fromVisitor &&

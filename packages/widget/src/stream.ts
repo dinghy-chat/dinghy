@@ -8,7 +8,8 @@ export function retryAfterMs(header: string | null): number {
 interface StreamHandlers<T> {
   /** Each event named `name`, with its parsed data and its cursor. */
   data(value: T, cursor: string): void;
-  ready(cursor: string | null): void;
+  /** `hasOlder` comes only after a replay of the newest messages: whether older ones exist. */
+  ready(cursor: string | null, hasOlder?: boolean): void;
   resync(cursor: string): void;
   /** Something live and unstored, on an operator's stream. */
   notice?(value: unknown): void;
@@ -45,7 +46,7 @@ export async function readStream<T>(
       if (event === undefined || data === undefined) continue;
       const parsed = JSON.parse(data);
       if (event === name) handlers.data(parsed, field("id") ?? "");
-      if (event === "ready") handlers.ready(parsed.cursor);
+      if (event === "ready") handlers.ready(parsed.cursor, parsed.hasOlder);
       if (event === "resync") handlers.resync(parsed.cursor);
       if (event === "notice") handlers.notice?.(parsed);
       if (event === "close") return parsed.reason;

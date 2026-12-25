@@ -35,6 +35,13 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "widget-newest-messages-first",
+    date: "2026-12-25",
+    kind: "improvement",
+    title: "Long chats open faster for your visitors",
+    text: "The chat on your site now loads a visitor's newest messages first, and older ones as they scroll up. Nothing changes for short chats.",
+  },
+  {
     id: "imported-contacts-list",
     date: "2026-12-25",
     kind: "fix",
