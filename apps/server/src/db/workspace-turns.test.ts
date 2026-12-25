@@ -1,7 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../../test/database.ts";
 import { lockWaiters, untilWaiting } from "../../test/locks.ts";
 import { lockWorkspace } from "../messages.ts";
@@ -167,26 +167,31 @@ describe("workspace turns", () => {
     expect(Date.now() - started).toBeLessThan(10_000);
   });
 
-  test("an abandoned read never stops the statement that takes its connection next", async () => {
-    // Each read ends about when its request does, so the cancel races the end of the read.
-    const reads = Array.from({ length: 100 }, async (_, i) => {
-      const abandon = new AbortController();
-      await readSlowly(
-        db,
-        busy,
-        async (tx) => {
-          setTimeout(() => abandon.abort(), i % 6);
-          return tx.execute(sql`select pg_sleep(0.003)`);
-        },
-        { signal: abandon.signal },
-      ).catch((error: unknown) => {
-        if (!(error instanceof AbandonedError)) throw error;
-      });
+  test("an abandoned read keeps its connection until its cancel has run", async () => {
+    // Given back earlier, the connection could run another request's statement, which the cancel stops.
+    const two = new pg.Pool({ connectionString: database.url("app"), max: 2 });
+    const heldBack = await two.connect();
+    const abandon = new AbortController();
+    let isDone = false;
+    const read = readSlowly(
+      drizzle(two, { schema }),
+      quiet,
+      async (tx) => {
+        await tx.execute(sql`select 1`);
+        abandon.abort();
+      },
+      { signal: abandon.signal },
+    ).finally(() => {
+      isDone = true;
     });
-    const others = Array.from({ length: 300 }, () =>
-      withWorkspace(db, quiet, (tx) => tx.execute(sql`select pg_sleep(0.003)`)),
-    );
-    await expect(Promise.all([...reads, ...others])).resolves.toHaveLength(400);
+    // The cancel waits for the other connection. The read has long ended by the end of the pause.
+    await vi.waitUntil(() => abandon.signal.aborted, { timeout: 4000 });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    const wasDone = isDone;
+    heldBack.release();
+    await read;
+    await two.end();
+    expect(wasDone).toBe(false);
   });
 
   test("a stream's read and a slow read cannot write", async () => {
