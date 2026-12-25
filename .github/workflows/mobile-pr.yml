@@ -1,8 +1,10 @@
 name: Mobile check
 
-# Compiles both mobile apps when a pull request can break their native build, which the tests and
-# the types do not see. It uploads nothing and uses no store key, so it needs no secret: the Mobile
-# workflow does that from main. The repository is public, so the hosted runners cost nothing.
+# Checks what the tests and the types do not see in the mobile apps. Every change bundles the
+# JavaScript, in about a minute. Only a change to a native input also compiles the two apps, which
+# takes about 23 minutes of runner time. It uploads nothing and uses no store key, so it needs no
+# secret: the Mobile workflow does that from main. The repository is public, so the hosted runners
+# cost nothing.
 on:
   pull_request:
     paths:
@@ -19,9 +21,37 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  android:
+  bundle:
     # The bot's release pull request changes only version numbers and the changelog.
     if: github.head_ref != 'release' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      native: ${{ steps.native.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # The base commit, for the comparison below.
+          fetch-depth: 2
+      # Any other file in apps/mobile reaches the app only through the bundle.
+      - id: native
+        run: |
+          changed=true
+          git diff --quiet HEAD^1 HEAD -- bun.lock .github/workflows/mobile-pr.yml \
+            apps/mobile/{package.json,app.config.js,plugins,modules,assets} && changed=false
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - name: Bundle the JavaScript
+        working-directory: apps/mobile
+        run: bun x expo export --platform android --platform ios --output-dir "$RUNNER_TEMP/export"
+
+  android:
+    needs: bundle
+    if: needs.bundle.outputs.native == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -40,7 +70,8 @@ jobs:
           ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a
 
   ios:
-    if: github.head_ref != 'release' || github.event.pull_request.head.repo.full_name != github.repository
+    needs: bundle
+    if: needs.bundle.outputs.native == 'true'
     # The image that the Mobile workflow builds the store version on.
     runs-on: xcode-27
     timeout-minutes: 60

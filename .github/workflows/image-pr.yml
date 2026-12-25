@@ -12,6 +12,12 @@ on:
       - "apps/**"
       - "packages/**"
       - "ee/**"
+      # .dockerignore leaves these out of the image.
+      - "!apps/mobile/**"
+      - "!apps/server/load/**"
+      - "!apps/server/test/**"
+      - "!ee/e2e/**"
+      - "!**/*.test.ts"
       - "scripts/image-check.sh"
       - ".github/workflows/image-pr.yml"
 
