@@ -961,6 +961,8 @@ export class ApiError extends Error {
 }
 
 const REQUEST_TIMEOUT_MS = 30_000;
+/** At least the second that a busy server asks for. */
+const BUSY_RETRY_MS = 1000;
 
 /**
  * Sent on `window` when the server refuses a write because the workspace is read-only or
@@ -1014,13 +1016,21 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
     .then((answered) => (answered.ok ? answered.json() : undefined))
     .catch(() => undefined);
   if (page !== undefined) return page as T;
-  const response = await fetch(path, {
-    cache: "no-store",
-    // Loads run one at a time, so one that never answers would freeze the inbox.
-    signal: found?.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    ...init,
-    headers: init.body === undefined ? {} : { "content-type": "application/json" },
-  });
+  const send = () =>
+    fetch(path, {
+      cache: "no-store",
+      // Loads run one at a time, so one that never answers would freeze the inbox.
+      signal: found?.signal ?? AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      ...init,
+      headers: init.body === undefined ? {} : { "content-type": "application/json" },
+    });
+  let response = await send();
+  // A server too busy for this read says when to ask again. Without one more try, a list that an
+  // office's return got refused would stay old until the next change.
+  if (init.method === undefined && response.status === 503 && response.headers.has("retry-after")) {
+    await new Promise((resolve) => setTimeout(resolve, BUSY_RETRY_MS * (1 + Math.random())));
+    response = await send();
+  }
   if (!response.ok) return failed(response);
   return (await response.json()) as T;
 }

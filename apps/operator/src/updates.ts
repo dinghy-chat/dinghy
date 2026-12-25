@@ -43,6 +43,13 @@ export const UPDATES: Update[] = [
     opens: { view: "contacts" },
   },
   {
+    id: "faster-reconnect",
+    date: "2026-12-25",
+    kind: "fix",
+    title: "See new messages as soon as your network is back",
+    text: "After a lost connection, the inbox in your browser catches up within about a second of your network's return. It could take up to 30 seconds.",
+  },
+  {
     id: "wider-contact-panel",
     date: "2026-12-23",
     kind: "improvement",

@@ -21,6 +21,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - In a workspace with a long history, a search, an export or an analytics report no longer delays visitors' messages. When you change the words of a search, the server stops the previous one, so the new one starts sooner.
 - A webhook whose server hangs no longer holds back other webhooks. Before, two such webhooks could stop every other delivery on the server.
 
+### Fixed
+
+- When your network comes back, the operator app in the browser connects again within about a second. It could wait up to 30 seconds after an outage. A list that a busy server refuses also loads again by itself.
+
 ## [0.89.0] - 2026-12-23
 
 ### Changed
