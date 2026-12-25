@@ -170,8 +170,8 @@ function unanswered(row: SQLWrapper, columns: SQL) {
     order by v.seq limit 1`;
 }
 
-const firstUnanswered = (row: SQLWrapper) =>
-  sql<string>`(${unanswered(row, sql`date_trunc('milliseconds', v.created_at)`)})`;
+/** When that message was sent, which the triggers on `message` keep on the conversation. */
+const firstUnanswered = (row: SQLWrapper) => sql<string>`${row}.waiting_since`;
 
 /** Far past every wait, in seconds since 1970, so a time counted back from it sorts after them. */
 const AFTER_WAITS_SECONDS = 253_000_000_000;
@@ -341,13 +341,11 @@ function chatMessageOf(alias: string, row: SQLWrapper = sql`c`): SQL {
 
 /**
  * Whether the conversation `c` waits for a reply: it is open, not snoozed, and its newest chat
- * message is from the visitor.
+ * message is from the visitor. Written as the predicate of conversation_waiting_idx, so a count
+ * reads the ones that wait and not every open one.
  */
-const waitsForReply = (
-  row: SQLWrapper,
-) => sql`${row}.status = 'open' and not ${snoozedNow(row)} and (
-  select m.author_visitor_id is not null from ${message} as m
-  where ${chatMessageOf("m", row)} order by m.seq desc limit 1)`;
+const waitsForReply = (row: SQLWrapper) =>
+  sql`${row}.status = 'open' and ${row}.waiting_since is not null and not ${snoozedNow(row)}`;
 
 /**
  * The wait that this message started, while the team's alert for it still holds: nobody replied, the
