@@ -362,13 +362,13 @@ A client receives with server-sent events. `GET /v1/widget/{key}/stream` and `GE
 
 - `message` (widget) or `change` (operator) events, whose `id` is the new cursor. A `change` for a new message has `fromVisitor`, true when the visitor wrote it. An edited or deleted message comes again as a widget `message`, and as a `message.updated` or `message.deleted` operator `change`,
 - `ready` once the stream has caught up,
-- `resync` when the client must load everything again, such as after a restore,
+- `resync` when the client must load everything again, such as after a restore, or when an operator stream opens more than 100 changes behind,
 - `close`, with a reason, before the server ends the stream,
 - on the operator stream, a `campaign.updated` `change` when a [campaign](#campaigns) is created, saved, paused, resumed or ended,
 - on the operator stream, `notice` events with no `id`: `{ "kind": "typing", conversationId, visitorId, draft }` while a visitor types, with an empty `draft` when they stop, `{ "kind": "bot_typing", conversationId, name, typing }` while an API key's bot writes, and `{ "kind": "receipts", visitorId }` when a visitor read replies or a reply email went out. A notice can be lost, so treat it as a hint to load again,
 - on the widget stream, `notice` events with no `id`: `{ "kind": "typing", name, typing }` while an API key's bot writes a reply, and with `typing: false` when it stops, and `{ "kind": "outbound" }` when the visitor's [outbound messages](#outbound-messages-and-contacts) change.
 
-Pass the last cursor when you reconnect, and the stream replays what you missed. A stream lasts at most 15 minutes, and it sends a heartbeat every 25 seconds. The widget reads it with `fetch`, because `EventSource` cannot send a bearer token. [Architecture](architecture.md#messages-events-and-cursors) explains cursors.
+Pass the last cursor when you reconnect, and the stream replays what you missed or sends `resync`. A stream lasts at most 15 minutes, and it sends a heartbeat every 25 seconds. The widget reads it with `fetch`, because `EventSource` cannot send a bearer token. [Architecture](architecture.md#messages-events-and-cursors) explains cursors.
 
 ## API keys
 
