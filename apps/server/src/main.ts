@@ -107,7 +107,7 @@ if (role === "web" || role === "all") {
   const mailer = smtp === undefined ? undefined : createMailer(smtp.url, smtp.from);
   // A request waits at most 5 s for a connection, or for its workspace's turn (see inTurn), then gets
   // 503 busy. The turns keep one workspace whose sends queue on its row lock to a few connections.
-  const pool = new pg.Pool({
+  const pool = openPool({
     connectionString: config.DATABASE_URL,
     max: WEB_CONNECTIONS,
     connectionTimeoutMillis: 5000,
@@ -119,7 +119,6 @@ if (role === "web" || role === "all") {
     // A Valkey that accepts a connection and stops answering must not hold up a request.
     commandTimeout: 2000,
   });
-  pool.on("error", (err) => logger.error({ err }, "postgres pool error"));
   valkey.on("error", (err) => logger.error({ err }, "valkey error"));
 
   await requireSafeRole(pool);
@@ -187,8 +186,7 @@ if (role === "worker" || role === "all") {
     logger.error("WORKER_DATABASE_URL is required for the worker");
     process.exit(2);
   }
-  const pool = new pg.Pool({ connectionString: config.WORKER_DATABASE_URL, max: 5 });
-  pool.on("error", (err) => logger.error({ err }, "postgres pool error"));
+  const pool = openPool({ connectionString: config.WORKER_DATABASE_URL, max: 5 });
   await requireSafeRole(pool);
   const workerDb = drizzle(pool, { schema });
   // Publishes, to wake open inboxes after a billing change, and reads the site's hours to copy them
@@ -202,8 +200,7 @@ if (role === "worker" || role === "all") {
   const signals = createSignals(publisher, logger);
   const sweep = mailboxSweepFor(signals, publisher);
   // The outbound messages whose time came write messages, through the app's role.
-  const appPool = new pg.Pool({ connectionString: config.DATABASE_URL, max: 2 });
-  appPool.on("error", (err) => logger.error({ err }, "postgres pool error"));
+  const appPool = openPool({ connectionString: config.DATABASE_URL, max: 2 });
   // `all` checked this role already, for the web side.
   if (role === "worker") await requireSafeRole(appPool);
   const worker = startWorker({
@@ -252,6 +249,18 @@ if (role === "worker" || role === "all") {
 }
 
 /**
+ * A pool whose lost connections never stop the process, as when Postgres restarts. The pool listens
+ * for errors only on its idle connections, and Node exits on an error event that nobody hears. For
+ * a connection in use there is nothing to log here, because its query fails with the same error.
+ */
+function openPool(options: pg.PoolConfig): pg.Pool {
+  const pool = new pg.Pool(options);
+  pool.on("error", (err) => logger.error({ err }, "postgres pool error"));
+  pool.on("connect", (client) => client.on("error", () => undefined));
+  return pool;
+}
+
+/**
  * The sweep of the Shipmail mailbox, when Shipmail is set. It takes emails as the webhook does,
  * through the app's role, so the worker's own role writes no messages. Its two connections are the
  * sweep's lock and the intake's writes.
@@ -259,8 +268,7 @@ if (role === "worker" || role === "all") {
 function mailboxSweepFor(signals: Signals, valkey: Redis) {
   const shipmail = inboundEmail?.shipmail;
   if (inboundEmail === undefined || shipmail === undefined) return undefined;
-  const pool = new pg.Pool({ connectionString: config.DATABASE_URL, max: 2 });
-  pool.on("error", (err) => logger.error({ err }, "postgres pool error"));
+  const pool = openPool({ connectionString: config.DATABASE_URL, max: 2 });
   const db = drizzle(pool, { schema });
   const { domain, ownAddress } = inboundEmail;
   const intake = createEmailIntake({
