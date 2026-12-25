@@ -240,13 +240,19 @@ describe("migrations", () => {
     await expect(app.execute(sql`select * from drizzle.__drizzle_migrations`)).rejects.toThrow();
   });
 
-  test("the app role has lock and idle timeouts", async () => {
-    const result = await app.execute<{ lock: string; idle: string }>(
-      sql`select current_setting('lock_timeout') as lock,
-                 current_setting('idle_in_transaction_session_timeout') as idle`,
-    );
-    expect(result.rows).toEqual([{ lock: "5s", idle: "30s" }]);
-  });
+  test.each(["app", "worker"] as const)(
+    "a connection of the %s role has lock and idle timeouts, and compiles no query",
+    async (role) => {
+      const { rows } = await database.connect(role, 1).pool.query<{
+        lock: string;
+        idle: string;
+        jit: string;
+      }>(`select current_setting('lock_timeout') as lock,
+                 current_setting('idle_in_transaction_session_timeout') as idle,
+                 current_setting('jit') as jit`);
+      expect(rows).toEqual([{ lock: "5s", idle: "30s", jit: "off" }]);
+    },
+  );
 
   test("every foreign key has an index that starts with its columns, or a reason it needs none", async () => {
     // A parent's delete runs one lookup per row. With no index, each lookup reads the whole table.

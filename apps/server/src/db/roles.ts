@@ -37,8 +37,16 @@ const OPTIONS: Record<RoleName, string> = {
   backup: "LOGIN NOSUPERUSER NOCREATEROLE NOCREATEDB BYPASSRLS",
 };
 
-// One stuck workspace row must not drain the shared connection pool.
-const TIMEOUTS = { lock_timeout: "5s", idle_in_transaction_session_timeout: "30s" };
+/** What each connection of the app and worker roles starts with, whoever runs Postgres. */
+const SESSION_SETTINGS = {
+  // One stuck workspace row must not drain the shared connection pool.
+  lock_timeout: "5s",
+  idle_in_transaction_session_timeout: "30s",
+  // Without this, Postgres 18 compiles each query with a high estimated cost before every run. On a
+  // large workspace that takes about half a second to two seconds, and seldom saves as much.
+  // Postgres 19 has it off by default.
+  jit: "off",
+};
 
 /**
  * Creates the roles if they are missing, and sets their options. Run this as a superuser.
@@ -81,7 +89,7 @@ async function setUpRoles(
         await admin.query(`ALTER ROLE ${role} PASSWORD ${admin.escapeLiteral(password)}`);
       }
       if (key === "app" || key === "worker") {
-        for (const [name, value] of Object.entries(TIMEOUTS)) {
+        for (const [name, value] of Object.entries(SESSION_SETTINGS)) {
           await admin.query(`ALTER ROLE ${role} SET ${name} = '${value}'`);
         }
       }
