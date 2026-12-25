@@ -9,11 +9,7 @@ import type { Database } from "../src/db/tenant.ts";
 import { DATABASE_URL } from "./env.ts";
 import { MIGRATIONS } from "./migrations.ts";
 
-/** Set by global-setup: a migrated database that each test file copies. */
-export const TEMPLATE_VARIABLE = "DINGHY_TEST_TEMPLATE";
-
 export interface TestDatabase {
-  name: string;
   connect(role: RoleName, max?: number): { db: Database; pool: pg.Pool };
   /** A role from global-setup that has a normal role's grants and bypasses row-level security. */
   connectBypass(kind: "app" | "worker"): Database;
@@ -46,7 +42,6 @@ export async function createTestDatabase(): Promise<TestDatabase> {
   };
 
   return {
-    name,
     connect,
     connectBypass(kind) {
       const url = new URL(DATABASE_URL);
@@ -63,21 +58,7 @@ export async function createTestDatabase(): Promise<TestDatabase> {
       return url.toString();
     },
     async migrate() {
-      const template = process.env[TEMPLATE_VARIABLE];
-      // A copy takes a twentieth of the time of the migrations. After a connection the database may
-      // hold data, so it runs them for real.
-      if (template !== undefined && pools.length === 0) {
-        await admin.query(`DROP DATABASE ${name}`);
-        await admin.query(`CREATE DATABASE ${name} OWNER ${ROLES.migrator} TEMPLATE ${template}`);
-        return;
-      }
-      // Its own pool, closed here: Postgres cannot copy a template that has a connection.
-      const pool = new pg.Pool({ connectionString: roleUrl("migrator"), max: 1 });
-      try {
-        await migrate(drizzle(pool), { migrationsFolder: MIGRATIONS });
-      } finally {
-        await pool.end();
-      }
+      await migrate(connect("migrator", 1).db, { migrationsFolder: MIGRATIONS });
     },
     async drop() {
       await Promise.all(pools.map((pool) => pool.end()));
