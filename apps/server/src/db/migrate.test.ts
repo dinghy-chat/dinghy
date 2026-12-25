@@ -25,7 +25,7 @@ const backup = async () => {
 
 beforeEach(async () => {
   backups = 0;
-  database = await createTestDatabase();
+  database = await createTestDatabase({ empty: true });
 });
 
 afterEach(async () => {

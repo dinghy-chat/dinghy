@@ -9,7 +9,11 @@ import type { Database } from "../src/db/tenant.ts";
 import { DATABASE_URL } from "./env.ts";
 import { MIGRATIONS } from "./migrations.ts";
 
+/** Set by global-setup: a migrated database that the others start as a copy of. */
+export const TEMPLATE_VARIABLE = "DINGHY_TEST_TEMPLATE";
+
 export interface TestDatabase {
+  name: string;
   connect(role: RoleName, max?: number): { db: Database; pool: pg.Pool };
   /** A role from global-setup that has a normal role's grants and bypasses row-level security. */
   connectBypass(kind: "app" | "worker"): Database;
@@ -20,12 +24,16 @@ export interface TestDatabase {
   drop(): Promise<void>;
 }
 
-/** Creates an empty database, owned by the migrator role, for one test file. */
-export async function createTestDatabase(): Promise<TestDatabase> {
+/**
+ * Creates a database, owned by the migrator role, for one test file. In a Vitest run it starts with
+ * every migration, unless `empty`: a copy takes a twentieth of the time of the migrations.
+ */
+export async function createTestDatabase({ empty = false } = {}): Promise<TestDatabase> {
   const name = `dinghy_test_${randomUUID().replaceAll("-", "")}`;
   const admin = new pg.Client({ connectionString: DATABASE_URL });
   await admin.connect();
-  await admin.query(`CREATE DATABASE ${name} OWNER ${ROLES.migrator}`);
+  const template = (empty ? undefined : process.env[TEMPLATE_VARIABLE]) ?? "template1";
+  await admin.query(`CREATE DATABASE ${name} OWNER ${ROLES.migrator} TEMPLATE ${template}`);
   const pools: pg.Pool[] = [];
 
   const roleUrl = (role: RoleName) => {
@@ -42,6 +50,7 @@ export async function createTestDatabase(): Promise<TestDatabase> {
   };
 
   return {
+    name,
     connect,
     connectBypass(kind) {
       const url = new URL(DATABASE_URL);
@@ -58,7 +67,13 @@ export async function createTestDatabase(): Promise<TestDatabase> {
       return url.toString();
     },
     async migrate() {
-      await migrate(connect("migrator", 1).db, { migrationsFolder: MIGRATIONS });
+      // Its own pool, closed here: Postgres cannot copy a template that has a connection.
+      const pool = new pg.Pool({ connectionString: roleUrl("migrator"), max: 1 });
+      try {
+        await migrate(drizzle(pool), { migrationsFolder: MIGRATIONS });
+      } finally {
+        await pool.end();
+      }
     },
     async drop() {
       await Promise.all(pools.map((pool) => pool.end()));
