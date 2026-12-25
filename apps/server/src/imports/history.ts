@@ -1,5 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { and, asc, desc, eq, ilike, inArray, isNull, not, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { SESSION } from "../api-security.ts";
 import type { App } from "../app.ts";
 import {
@@ -328,12 +328,17 @@ async function conversationsOf(tx: Transaction, workspaceId: string, contactIds:
     .limit(CONVERSATIONS_SHOWN);
 }
 
-/** No visitor has this imported contact's email or confirmed user ID yet. */
+/**
+ * No visitor has this imported contact's email or confirmed user ID yet. One check per rule, because
+ * Postgres can hash an equality but compares every pair for an OR. A missing email or ID matches
+ * nobody.
+ */
 const withoutVisitor = (workspaceId: string) =>
-  not(
-    sql`exists (select 1 from ${visitor} v where v.workspace_id = ${workspaceId} and (
-      (${importedContact.email} is not null and lower(v.email) = ${importedContact.email})
-      or (${importedContact.appUserId} is not null and v.user_id = ${importedContact.appUserId})))`,
+  and(
+    sql`not exists (select 1 from ${visitor} v where v.workspace_id = ${workspaceId}
+      and lower(v.email) = ${importedContact.email})`,
+    sql`not exists (select 1 from ${visitor} v where v.workspace_id = ${workspaceId}
+      and v.user_id = ${importedContact.appUserId})`,
   );
 
 /** The list and CSV share the same search and exclude people who already have a visitor. */

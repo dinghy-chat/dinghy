@@ -35,6 +35,14 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "imported-contacts-list",
+    date: "2026-12-25",
+    kind: "fix",
+    title: "Open the list of imported contacts after a large import",
+    text: "In Contacts, Imported, not visited yet now opens in under a second with tens of thousands of contacts. It could take minutes, and opening it a few times made the inbox unavailable.",
+    opens: { view: "contacts" },
+  },
+  {
     id: "wider-contact-panel",
     date: "2026-12-23",
     kind: "improvement",
