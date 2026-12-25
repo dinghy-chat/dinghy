@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { SignJWT } from "jose";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -7,11 +8,13 @@ import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL } from "../test/env.ts";
 import { hostToken } from "../test/host-tokens.ts";
 import { signedInOperator } from "../test/operators.ts";
+import { appPlan } from "../test/plans.ts";
 import { SITE, visitorStarts } from "../test/visitors.ts";
 import { type App, createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
 import { upsertContact } from "./contact-fields.ts";
-import { csvCell } from "./contacts.ts";
+import { csvCell, readContact } from "./contacts.ts";
+import * as schema from "./db/schema.ts";
 import {
   apiKey,
   contactEvent,
@@ -247,6 +250,23 @@ describe("one contact", () => {
     expect(await (await get(path(`/${unrelated.visitorId}`))).json()).toMatchObject({
       sameEmail: [],
     });
+  });
+
+  test("finds the same email without comparing every visitor's", async () => {
+    const { visitorId } = await visitorStarts(app, space.publicKey, "Hello");
+    await owner.update(visitor).set({ email: "plan@example.com" }).where(eq(visitor.id, visitorId));
+    const queries: { query: string; params: unknown[] }[] = [];
+    const traced = drizzle(database.connect("app").pool, {
+      schema,
+      logger: { logQuery: (query, params) => queries.push({ query, params }) },
+    });
+    await withWorkspace(traced, space.id, (tx) => readContact(tx, space.id, visitorId));
+    const byEmail = queries.find(({ params }) => params.includes("plan@example.com"));
+    if (byEmail === undefined) throw new Error("No query looked for the email.");
+    const plan = await appPlan(database, space.id, byEmail);
+    expect(plan).toContain("visitor_ids_with_email");
+    // Such a filter would run on each visitor of the workspace.
+    expect(plan).not.toMatch(/Filter: .*lower\(/);
   });
 
   test("a deleted message is not a conversation's preview", async () => {

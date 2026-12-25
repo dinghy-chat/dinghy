@@ -8,6 +8,7 @@ import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL } from "../test/env.ts";
 import { lockWaiters, untilWaiting } from "../test/locks.ts";
 import { signedInOperator, signIn } from "../test/operators.ts";
+import { appPlan } from "../test/plans.ts";
 import { readStream } from "../test/sse.ts";
 import { visitorSays, visitorStarts } from "../test/visitors.ts";
 import { type App, createApp } from "./app.ts";
@@ -170,6 +171,15 @@ describe("membership", () => {
     expect(response.status).toBe(403);
   });
 });
+
+/**
+ * A limit right on a backward scan of this index. The policies put a check of the workspace, which
+ * runs once, between the two.
+ */
+const pageScan = (index: string) =>
+  new RegExp(
+    `Limit.*\\n(\\s*->\\s+Result.*\\n\\s*One-Time Filter:.*\\n)?\\s*->\\s+Index (Only )?Scan Backward using ${index} `,
+  );
 
 describe("conversations", () => {
   test("a visitor's message appears with its context and last message", async () => {
@@ -338,34 +348,47 @@ describe("conversations", () => {
     );
     const list = queries.filter((one) => one.query.includes('from "conversation"'));
     expect(list).toHaveLength(1);
-    const client = await database.connect("migrator", 1).pool.connect();
-    try {
-      // The test tables are tiny, so make a scan of the whole table look as costly as it would be.
-      await client.query("begin");
-      // A handful of rows makes any plan cheap, and once autovacuum has counted them the planner
-      // may pick a bitmap scan and a sort. These test that the index serves the page in order.
-      await client.query("set local enable_seqscan = off");
-      await client.query("set local enable_bitmapscan = off");
-      await client.query("set local enable_sort = off");
-      const plan = await client.query<{ "QUERY PLAN": string }>(
-        `explain ${list[0]?.query}`,
-        list[0]?.params,
-      );
-      const text = plan.rows.map((row) => row["QUERY PLAN"]).join("\n");
-      // The limit sits right on the index scan, so the joins below run for the page only.
-      expect(text).toMatch(
-        /Limit.*\n\s*->\s+Index (Only )?Scan Backward using conversation_list_idx/,
-      );
-      expect(text).toMatch(/Index Cond: .*ROW\(updated_at, id\) </);
-      expect(text).toMatch(/Index Scan Backward using message_conversation_idx/);
-      // The handler's key: one probe of each table's conversation index.
-      expect(text).toMatch(/Index Scan Backward using message_api_key_conversation_idx/);
-      expect(text).toMatch(/Index Scan Backward using draft_reply_conversation_idx/);
-      expect(text).not.toMatch(/Sort/);
-    } finally {
-      await client.query("rollback");
-      client.release();
-    }
+    const [listed] = list;
+    if (listed === undefined) throw new Error("No list query ran.");
+    const text = await appPlan(database, own.id, listed);
+    // The limit sits right on the index scan, so the joins below run for the page only.
+    expect(text).toMatch(pageScan("conversation_open_idx"));
+    expect(text).toMatch(/Index Cond: .*ROW\(updated_at, id\) </);
+    expect(text).toMatch(/Index Scan Backward using message_conversation_idx/);
+    // The handler's key: one probe of each table's conversation index.
+    expect(text).toMatch(/Index Scan Backward using message_api_key_conversation_idx/);
+    expect(text).toMatch(/Index Scan Backward using draft_reply_conversation_idx/);
+    expect(text).not.toMatch(/Sort/);
+  });
+
+  test("a label's list reads the label once, not for each conversation", async () => {
+    const own = await createWorkspace(db, "Labelled", [WIDGET_ORIGIN]);
+    const { visitorId } = await visitorStarts(app, own.publicKey, "Hello");
+    // Enough rows that Postgres would rather walk the list than start from the label.
+    await owner.execute(sql`
+      insert into label (workspace_id, id, name) values (${own.id}, ${own.id}, 'Old')`);
+    await owner.execute(sql`
+      insert into conversation (workspace_id, visitor_id, updated_at)
+      select ${own.id}, ${visitorId}, now() - n * interval '1 minute' from generate_series(1, 5000) n`);
+    await owner.execute(sql`
+      insert into conversation_label (workspace_id, conversation_id, label_id)
+      select workspace_id, id, ${own.id} from conversation where workspace_id = ${own.id}
+      order by updated_at limit 1000`);
+    await owner.execute(sql`analyze conversation, conversation_label`);
+    const queries: { query: string; params: unknown[] }[] = [];
+    const traced = drizzle(database.connect("app").pool, {
+      schema,
+      logger: { logQuery: (query, params) => queries.push({ query, params }) },
+    });
+    const labelled = { assignee: { kind: "all" }, labelId: own.id } as const;
+    await withWorkspace(traced, own.id, (tx) =>
+      listConversations(tx, own.id, null, "open", labelled, undefined, 2),
+    );
+    const listed = queries.find((one) => one.query.includes('from "conversation"'));
+    if (listed === undefined) throw new Error("No list query ran.");
+    const text = await appPlan(database, own.id, listed);
+    expect(text).toMatch(/on conversation_label l/);
+    expect(text).not.toMatch(/on conversation_label l .*\n\s*Index Cond: .*conversation_id =/);
   });
 });
 
@@ -552,29 +575,13 @@ describe("the assignee filter", () => {
       listConversations(tx, own.id, null, "open", { assignee: mine }, page.conversations.at(-1), 2),
     );
     const list = queries.filter((one) => one.query.includes('from "conversation"'));
-    const client = await database.connect("migrator", 1).pool.connect();
-    try {
-      await client.query("begin");
-      // A handful of rows makes any plan cheap, and once autovacuum has counted them the planner
-      // may pick a bitmap scan and a sort. These test that the index serves the page in order.
-      await client.query("set local enable_seqscan = off");
-      await client.query("set local enable_bitmapscan = off");
-      await client.query("set local enable_sort = off");
-      const plan = await client.query<{ "QUERY PLAN": string }>(
-        `explain ${list[0]?.query}`,
-        list[0]?.params,
-      );
-      const text = plan.rows.map((row) => row["QUERY PLAN"]).join("\n");
-      // The limit sits right on the index scan, so the joins below run for the page only.
-      expect(text).toMatch(
-        /Limit.*\n\s*->\s+Index (Only )?Scan Backward using conversation_assignee_list_idx/,
-      );
-      expect(text).toMatch(/Index Cond: .*ROW\(updated_at, id\) </);
-      expect(text).not.toMatch(/Sort/);
-    } finally {
-      await client.query("rollback");
-      client.release();
-    }
+    const [listed] = list;
+    if (listed === undefined) throw new Error("No list query ran.");
+    const text = await appPlan(database, own.id, listed);
+    // The limit sits right on the index scan, so the joins below run for the page only.
+    expect(text).toMatch(pageScan("conversation_open_assignee_idx"));
+    expect(text).toMatch(/Index Cond: .*ROW\(updated_at, id\) </);
+    expect(text).not.toMatch(/Sort/);
   });
 });
 

@@ -484,16 +484,21 @@ export const conversation = pgTable(
     // A key's delete checks this foreign key, and the conversation table is the largest but one.
     index("conversation_handoff_api_key_idx").on(table.workspaceId, table.handoffByApiKeyId),
     index("conversation_visitor_idx").on(table.workspaceId, table.visitorId),
-    // The inbox list: one status, newest activity first, paged by (updated_at, id).
-    index("conversation_list_idx").on(table.workspaceId, table.status, table.updatedAt, table.id),
-    // The same list for one assignee, or for none. It also serves the assignee foreign key.
-    index("conversation_assignee_list_idx").on(
-      table.workspaceId,
-      table.assigneeOperatorId,
-      table.status,
-      table.updatedAt,
-      table.id,
-    ),
+    // The inbox lists, newest activity first, paged by (updated_at, id): everyone's, then one
+    // assignee's or no one's. One index per status, because Postgres does not count an enum's
+    // equality as leakproof, so under row-level security `status` cannot be an index condition.
+    index("conversation_open_idx")
+      .on(table.workspaceId, table.updatedAt, table.id)
+      .where(sql`${table.status} = 'open'`),
+    index("conversation_closed_idx")
+      .on(table.workspaceId, table.updatedAt, table.id)
+      .where(sql`${table.status} = 'closed'`),
+    index("conversation_open_assignee_idx")
+      .on(table.workspaceId, table.assigneeOperatorId, table.updatedAt, table.id)
+      .where(sql`${table.status} = 'open'`),
+    index("conversation_closed_assignee_idx")
+      .on(table.workspaceId, table.assigneeOperatorId, table.updatedAt, table.id)
+      .where(sql`${table.status} = 'closed'`),
     // Analytics read the conversations started in a period.
     index("conversation_created_idx").on(table.workspaceId, table.createdAt),
     // The list asks when the workspace's next timed snooze ends.
@@ -2639,7 +2644,9 @@ export const importedContact = pgTable(
       table.sourceId,
     ),
     index("imported_contact_created_idx").on(table.workspaceId, table.createdAt, table.id),
-    index("imported_contact_email_idx").on(table.workspaceId, sql`lower(${table.email})`),
+    // On the plain column, which holds lowercase: under row-level security Postgres cannot use an
+    // index on lower(email), as that function is not leakproof.
+    index("imported_contact_lowercase_email_idx").on(table.workspaceId, table.email),
     index("imported_contact_app_user_idx")
       .on(table.workspaceId, table.appUserId)
       .where(sql`${table.appUserId} is not null`),

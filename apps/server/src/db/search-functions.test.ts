@@ -42,6 +42,7 @@ beforeAll(async () => {
       id: visitorId,
       userId: "user-1",
       name: `Same Name, only in ${workspaceId}`,
+      email: "Same@Example.com",
     });
     await owner
       .insert(conversation)
@@ -92,6 +93,7 @@ const ids = async (run: Promise<{ rows: Record<string, unknown>[] }>) =>
 describe.each([
   ["message_search_conversations", "%same words%", conversationOf],
   ["visitor_search_ids", "%same name%", (workspaceId: string) => idFor(workspaceId, 1)],
+  ["visitor_ids_with_email", "SAME@example.com", (workspaceId: string) => idFor(workspaceId, 1)],
   ["imported_search_conversations", "%same imported words%", importedOf],
   ["imported_search_conversations", "%same-contact@%", importedOf],
 ])("%s(%s)", (name, pattern, expected) => {
