@@ -18,6 +18,7 @@ import {
 } from "./config.ts";
 import { unsafeRole } from "./db/roles.ts";
 import * as schema from "./db/schema.ts";
+import { WEB_CONNECTIONS } from "./db/workspace-turns.ts";
 import { startErrorReports } from "./error-reports.ts";
 import { loadCountries } from "./geo.ts";
 import { createEmailIntake } from "./inbound-email.ts";
@@ -108,6 +109,7 @@ if (role === "web" || role === "all") {
   // 503 busy. The turns keep one workspace whose sends queue on its row lock to a few connections.
   const pool = new pg.Pool({
     connectionString: config.DATABASE_URL,
+    max: WEB_CONNECTIONS,
     connectionTimeoutMillis: 5000,
   });
   // Stop a Valkey outage from queueing commands, because a send must still succeed without it.

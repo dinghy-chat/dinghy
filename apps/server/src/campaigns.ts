@@ -30,7 +30,7 @@ import {
   visitor,
   workspace,
 } from "./db/schema.ts";
-import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
+import { type Database, readSlowly, type Transaction, withWorkspace } from "./db/tenant.ts";
 import { lockForSend } from "./journey.ts";
 import { type Live, OPERATORS, type Signals } from "./live.ts";
 import { authorNames, changeWorkspace, lockWorkspace, nextSeq, wantsWebhook } from "./messages.ts";
@@ -521,7 +521,7 @@ export function createCampaigns({ db, live, rateLimit }: CampaignOptions) {
     async estimate(workspaceId: string, input: z.infer<typeof EstimateSchema>) {
       const audience = input.audience === undefined ? undefined : toSql(input.audience);
       const lastWeek = lastWeekOf(input.trigger, input.audience);
-      return withWorkspace(db, workspaceId, async (tx) => ({
+      return readSlowly(db, workspaceId, async (tx) => ({
         matching: await boundedCount(tx, workspaceId, audience),
         lastWeek:
           lastWeek === null ? null : await boundedCount(tx, workspaceId, and(audience, lastWeek)),

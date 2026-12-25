@@ -27,6 +27,7 @@ import { registerContactFieldRoutes } from "./contact-field-routes.ts";
 import { AttributesFullError } from "./contact-fields.ts";
 import { registerContactRoutes } from "./contacts.ts";
 import {
+  AbandonedError,
   AccountDeletedError,
   type Database,
   type Transaction,
@@ -701,6 +702,8 @@ export function createApp({
       return c.json({ error: { ...refusal, requestId: c.get("requestId") } }, error.status);
     }
     if (error instanceof AttributesFullError) return c.json(error.body, 400);
+    // Nobody reads this answer. 499 is what nginx logs for a client that left.
+    if (error instanceof AbandonedError) return new Response(null, { status: 499 });
     if (error instanceof AccountDeletedError) return c.json(UNAUTHORIZED, 401);
     // One stuck workspace row or a full pool: the client-generated ID makes the retry safe.
     if (isBusy(error)) {
