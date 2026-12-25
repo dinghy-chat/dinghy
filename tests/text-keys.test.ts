@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import {
   cpSync,
   mkdtempSync,
@@ -50,22 +50,36 @@ for (const name of ["apps", "ee", "packages", "tsconfig.json", "tsconfig.web.jso
 }
 symlinkSync(join(ROOT, "node_modules"), join(copy, "node_modules"));
 
+/** The type checker's report on one project of the copy. It exits with 1 when it finds errors. */
+function typeCheck(project: string): Promise<string> {
+  return new Promise((done, fail) => {
+    execFile(
+      join(ROOT, "node_modules/.bin/tsc"),
+      ["--noEmit", "--pretty", "false", "-p", join(copy, project)],
+      { encoding: "utf8", maxBuffer: Number.POSITIVE_INFINITY },
+      (error, stdout) => {
+        // A string code means it did not start, and a null one that a signal stopped it.
+        if (error !== null && typeof error.code !== "number") fail(error);
+        else done(stdout);
+      },
+    );
+  });
+}
+
 /** The keys of `wanted` that the type checker names in errors while they have a new name. */
-function namedInErrors(file: string, source: string, wanted: Set<string>): Set<string> {
+async function namedInErrors(
+  file: string,
+  source: string,
+  wanted: Set<string>,
+): Promise<Set<string>> {
   const renamed = source.replace(KEY, (line, key: string) =>
     wanted.has(key) ? `  ${key}${RENAMED}:` : line,
   );
   writeFileSync(join(copy, file), renamed);
-  const errors = ["tsconfig.web.json", "apps/mobile/tsconfig.json"]
-    .map(
-      (project) =>
-        spawnSync(
-          join(ROOT, "node_modules/.bin/tsc"),
-          ["--noEmit", "--pretty", "false", "-p", join(copy, project)],
-          { encoding: "utf8" },
-        ).stdout,
-    )
-    .join("\n");
+  const reports = await Promise.all(
+    ["tsconfig.web.json", "apps/mobile/tsconfig.json"].map(typeCheck),
+  );
+  const errors = reports.join("\n");
   // A translation names every key, so its errors say nothing about where a key shows.
   const relevant = errors
     .split("\n")
@@ -78,13 +92,14 @@ function namedInErrors(file: string, source: string, wanted: Set<string>): Set<s
 /**
  * The keys that code in the client projects names as keys of `file`. A call reports only its first
  * wrong argument, so the keys found go back to their names and the check runs again, until it
- * finds no more.
+ * finds no more or no key is left to find.
  */
-function usedKeys(file: string, keys: string[]): Set<string> {
+async function usedKeys(file: string, keys: string[]): Promise<Set<string>> {
   const source = readFileSync(join(ROOT, file), "utf8");
   const used = new Set<string>();
-  for (;;) {
-    const found = namedInErrors(file, source, new Set(keys.filter((key) => !used.has(key))));
+  while (used.size < keys.length) {
+    const wanted = new Set(keys.filter((key) => !used.has(key)));
+    const found = await namedInErrors(file, source, wanted);
     if (found.size === 0) break;
     for (const key of found) used.add(key);
   }
@@ -99,11 +114,11 @@ const TYPE_CHECK_TIMEOUT_MS = 60_000;
 test.each(TEXTS)(
   "every key in %s is shown somewhere",
   { timeout: TYPE_CHECK_TIMEOUT_MS },
-  (file) => {
+  async (file) => {
     const keys = [...readFileSync(join(ROOT, file), "utf8").matchAll(KEY)].map(
       (match) => match[1] ?? "",
     );
-    const used = usedKeys(file, keys);
+    const used = await usedKeys(file, keys);
     expect(keys.filter((key) => !used.has(key))).toEqual([]);
   },
 );
