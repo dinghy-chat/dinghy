@@ -10737,6 +10737,17 @@
           {
             "schema": {
               "type": "string",
+              "enum": ["true"],
+              "description": "With changesAfter, answer only the listed conversations that changed, and name every change in sync.changed. Without sync.changed, the answer is the whole first page."
+            },
+            "required": false,
+            "description": "With changesAfter, answer only the listed conversations that changed, and name every change in sync.changed. Without sync.changed, the answer is the whole first page.",
+            "name": "changedOnly",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
               "format": "date-time"
             },
             "required": false,
@@ -10838,10 +10849,16 @@
                         },
                         "refreshOlder": {
                           "type": "boolean"
+                        },
+                        "changed": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
                         }
                       },
                       "required": ["cursor", "refreshOlder"],
-                      "description": "With changesAfter, refreshOlder asks you to reload any cached older pages. Otherwise merge the first page by ID. Expiring snoozes and read receipts can change without an event."
+                      "description": "With changesAfter, refreshOlder asks you to reload any cached older pages. Otherwise merge the first page by ID. Expiring snoozes and read receipts can change without an event. With changedOnly, changed holds the ID of each conversation that changed: one without a row in this answer is not in the list."
                     },
                     "hasMore": {
                       "type": "boolean"

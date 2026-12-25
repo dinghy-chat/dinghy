@@ -95,6 +95,7 @@ function useConversationList({
   filter,
   who,
   version,
+  readyVersion,
   onSignedOut,
   onWelcome,
 }: {
@@ -103,6 +104,7 @@ function useConversationList({
   filter: Filter;
   who: Who;
   version: number;
+  readyVersion: number;
   onSignedOut(): void;
   onWelcome(conversationId: string): void;
 }) {
@@ -114,7 +116,9 @@ function useConversationList({
       read: (position: ListPosition) =>
         api.list(status, assignee, label, startedByTeam, position, queue, INBOX_PAGE_SIZE, sort),
       page: null as InboxSnapshot<Conversation> | null,
-      refresh: true,
+      /** What the next load refreshes: the whole page, or only what the feed names. */
+      refresh: null as "whole" | "changes" | null,
+      readyVersion: -1,
       more: false,
     }),
     [api, status, assignee, label, startedByTeam, queue, sort],
@@ -139,12 +143,18 @@ function useConversationList({
   const run = useLatestLoad(async () => {
     const moved = () => shown.current !== list;
     const refresh = list.refresh;
-    list.refresh = false;
+    list.refresh = null;
     try {
       const start = list.page;
       let page = start;
       if (refresh || !page) {
-        page = await refreshInboxPages(page, INBOX_PAGE_SIZE, list.read, moved);
+        page = await refreshInboxPages(
+          page,
+          INBOX_PAGE_SIZE,
+          list.read,
+          moved,
+          refresh === "changes",
+        );
         if (moved()) return;
       }
       if (list.more) {
@@ -177,6 +187,8 @@ function useConversationList({
         }
       }
     } catch (failure) {
+      // The next event must not settle for its own changes.
+      if (refresh === "whole") list.refresh = "whole";
       if (failure instanceof ApiError && failure.status === 401) onSignedOut();
       else if (!moved()) {
         setLoadingMore(null);
@@ -185,11 +197,17 @@ function useConversationList({
     }
   });
   const reload = useCallback(() => {
-    list.refresh = true;
+    list.refresh = "whole";
     run();
   }, [list, run]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: each stream change asks for a refresh.
-  useEffect(reload, [reload, version]);
+  useEffect(() => {
+    // While there was no stream, a read in another tab may have changed a row with no event.
+    if (list.readyVersion !== readyVersion) list.refresh = "whole";
+    else list.refresh ??= "changes";
+    list.readyVersion = readyVersion;
+    run();
+  }, [list, run, version, readyVersion]);
   // A snooze ends with no event, so the list loads again when the workspace's next one ends. The
   // server gives the delay, so this device's clock does not matter, and each load sets a new timer.
   useEffect(() => {
@@ -297,6 +315,7 @@ export function useInboxData({
     filter,
     who,
     version: live.version,
+    readyVersion: live.readyVersion,
     onSignedOut,
     onWelcome,
   });

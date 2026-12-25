@@ -132,6 +132,8 @@ export interface ListFilter {
   longestWaitFirst?: boolean | undefined;
   labelId?: string | undefined;
   startedByTeam?: boolean | undefined;
+  /** Only these conversations, for a list that catches up on what changed. */
+  ids?: string[] | undefined;
 }
 
 /** Started by the team, and the visitor has written nothing in it. */
@@ -247,6 +249,7 @@ export async function listConversations(
         waiting ? waitsForReply(conversation) : queue === "snoozed" ? snoozedNow() : undefined,
         labelCondition(workspaceId, filter.labelId),
         filter.startedByTeam === true ? startedByTeam() : undefined,
+        filter.ids === undefined ? undefined : inArray(conversation.id, filter.ids),
         // A row comparison bounds the index scan, where an OR would not.
         before === undefined
           ? undefined

@@ -129,7 +129,7 @@ export function useInbox(
           } else {
             const [account, page] = await Promise.all([
               queued.isRowsOnly ? null : api.me(),
-              refreshInboxPages(start, INBOX_PAGE_SIZE, list.read, moved),
+              refreshInboxPages(start, INBOX_PAGE_SIZE, list.read, moved, queued.isRowsOnly),
             ]);
             if (moved()) return;
             list.page = preserveReads(start, list.page, page);
@@ -175,7 +175,10 @@ export function useInbox(
     [api, cache, list, lists, handleFailure, scopeKey, scopeRef, setMe],
   );
 
-  /** `isRowsOnly` skips the account and the other workspaces' counts, which a chat never changes. */
+  /**
+   * `isRowsOnly` is for a chat's event: it reads the rows that changed, and skips the account and
+   * the other workspaces' counts, which a chat never changes.
+   */
   const refreshInbox = useCallback(
     (showLoading = true, isRowsOnly = false) => load(false, showLoading, isRowsOnly),
     [load],

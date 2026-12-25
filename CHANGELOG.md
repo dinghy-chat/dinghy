@@ -8,6 +8,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 - The inbox, on the web and on phones, catches up faster when you come back to it after a busy time away. The operator stream sends `resync` instead of every change when it opens more than 100 changes behind. The event stream for API keys still sends every event.
 - The inbox and the contact panel open faster in a workspace with many conversations or visitors. The upgrade builds new indexes. A server that still runs waits for that, about half a second with 100,000 conversations.
+- The web and phone inboxes download only the conversations that changed when a message arrives, instead of the whole first page. The API does the same with `changedOnly=true` on `GET /conversations`.
 - On wide screens, the inbox contact panel shows more of each contact detail and page title.
 - The app's health check in `compose.yaml` no longer starts a Node process every 5 seconds, so an idle server uses less CPU and memory. It needs the image of 0.81.2 or later, which `compose.yaml` already names.
 - Every page of the website shows a new picture when you share its link. Each page has its own cartoon scene and a headline you can read in a feed. Most pages that compare Dinghy with a rival also show both prices.
