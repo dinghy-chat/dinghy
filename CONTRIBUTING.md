@@ -26,7 +26,7 @@ bun run dev
 - The operator app is at <http://localhost:3000>. The first run creates the owner `owner@example.com`, and every run prints a sign-in link for it, since development sends no email. A link works once, for 15 minutes.
 - A test site with the widget is at <http://localhost:3001>. Its messages reach the operator app.
 - If port 3000 or 3001 is taken, run `DINGHY_PORT=4000 bun run dev` to use 4000 and 4001.
-- Restart it to pick up a change. Ctrl-C stops the server, and `docker compose -f compose.dev.yaml down` stops the services.
+- Restart it to pick up a change. Ctrl-C stops the server, and `docker compose -f compose.dev.yaml down` stops the services. Every checkout and Git worktree on the machine shares them, so a change to `compose.dev.yaml` applies only after that `down`.
 - Its files, such as a generated auth secret and the images, live in `.dev/`, which git ignores. Delete that folder and the `dinghy_dev` database to start over.
 
 ### Demo data
@@ -48,6 +48,8 @@ bun run typecheck
 bun run lint
 bun run test
 ```
+
+The unit tests use half of the machine's cores, so two checkouts can run them at once. `bun run test --maxWorkers=4` sets another number.
 
 The browser tests use Playwright:
 

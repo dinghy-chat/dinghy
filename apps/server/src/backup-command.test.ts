@@ -112,7 +112,7 @@ dumpTest("with no heartbeat set, a backup pings nothing", async () => {
 dumpTest(
   "chat migrate names the backup it takes, which is the way back to the previous release",
   async () => {
-    const upgraded = await createTestDatabase();
+    const upgraded = await createTestDatabase({ empty: true });
     try {
       const first = await chat("migrate", { MIGRATIONS_DIR: await migrationsBefore() }, upgraded);
       expect(first.code).toBe(0);

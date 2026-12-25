@@ -1,9 +1,19 @@
 # Local development only. All three services listen on 127.0.0.1 and use no password.
+# One name for every checkout. Without it, each Git worktree would start its own copy on the same
+# ports, which fails, and leave its containers and volumes behind.
+name: dinghy-dev
 services:
   postgres:
     image: postgres:18-alpine@sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395
-    # The test suite opens more connections than the default 100.
-    command: ["postgres", "-c", "max_connections=300"]
+    # The test suite opens more connections than the default 100. The other three stop Postgres from
+    # waiting for the disk. A power cut can then corrupt this database, which holds only development
+    # and test data.
+    command:
+      - postgres
+      - -cmax_connections=300
+      - -cfsync=off
+      - -csynchronous_commit=off
+      - -cfull_page_writes=off
     environment:
       POSTGRES_HOST_AUTH_METHOD: trust
     ports:

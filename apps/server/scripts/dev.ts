@@ -38,7 +38,8 @@ function run(command: string, args: string[], env = process.env): void {
 }
 
 console.log("==> Starting Postgres and Valkey");
-run("docker", ["compose", "-f", "compose.dev.yaml", "up", "-d", "--wait"]);
+// Another checkout may be using them, so a change to the file waits for the next `down`.
+run("docker", ["compose", "-f", "compose.dev.yaml", "up", "-d", "--wait", "--no-recreate"]);
 
 console.log("==> Preparing the database");
 const admin = new pg.Client({ connectionString: postgres("postgres", "postgres") });

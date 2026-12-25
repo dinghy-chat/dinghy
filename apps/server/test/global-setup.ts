@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Redis } from "iovalkey";
 import pg from "pg";
 import { ensureRoles } from "../src/db/roles.ts";
+import { createTestDatabase, TEMPLATE_VARIABLE } from "./database.ts";
 import { DATABASE_URL, VALKEY_URL } from "./env.ts";
 import { clearLimits } from "./limits.ts";
 
@@ -42,9 +43,15 @@ export default async function setup(): Promise<() => Promise<void>> {
   } finally {
     valkey.disconnect();
   }
+  // The migrations run once here, and the workers inherit the variable.
+  const template = await createTestDatabase({ empty: true });
+  await template.migrate();
+  process.env[TEMPLATE_VARIABLE] = template.name;
   // The workers inherit TMPDIR, so every temporary file of this run is in one directory. /tmp is
   // memory on many Linux machines, and a file left there takes that memory until a restart.
   const directory = await mkdtemp(join(tmpdir(), "dinghy-tests-"));
   process.env.TMPDIR = directory;
-  return () => rm(directory, { recursive: true, force: true });
+  return async () => {
+    await Promise.all([template.drop(), rm(directory, { recursive: true, force: true })]);
+  };
 }

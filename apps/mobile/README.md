@@ -8,7 +8,7 @@ The app follows the workspace's change stream, as the web app does, and reads it
 
 ## Run a development build
 
-Install the repository dependencies with `bun install`. From `apps/mobile`, run `bun run ios` on a Mac with Xcode or `bun run android` with the Android SDK. Each command builds the native app and starts Metro. A pull request that changes `apps/mobile` or `bun.lock` compiles both apps in CI, without running them.
+Install the repository dependencies with `bun install`. From `apps/mobile`, run `bun run ios` on a Mac with Xcode or `bun run android` with the Android SDK. Each command builds the native app and starts Metro. A pull request that changes `apps/mobile` or `bun.lock` bundles the JavaScript in CI. When it changes a native input, such as `package.json`, `app.config.js`, `plugins`, `modules`, `assets` or `bun.lock`, CI also compiles both apps, without running them.
 
 Use a server that includes the mobile sign-in routes. To use a local server, run `DINGHY_PORT=4620 bun run dev` from the repository root. Set `EXPO_PUBLIC_DINGHY_ORIGIN=http://localhost:4620` when starting Metro. For an Android emulator, also run `adb reverse tcp:4620 tcp:4620`. Release builds use the Dinghy Cloud address for the Cloud sign-in option, unless `EXPO_PUBLIC_DINGHY_ORIGIN` holds a loopback address at build time, as in the simulator build for the App Store screenshots.
 
