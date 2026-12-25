@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pg from "pg";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { test as base, describe, expect, vi } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../../test/database.ts";
 import { copyMigrations, MIGRATIONS, migrationsBefore } from "../../test/migrations.ts";
 import { pgDumpWorks } from "../../test/pg-dump.ts";
@@ -17,25 +17,7 @@ import {
 } from "./migrate.ts";
 import { withWorkspace } from "./tenant.ts";
 
-let database: TestDatabase;
-let backups: number;
-const backup = async () => {
-  backups += 1;
-};
-
-beforeEach(async () => {
-  backups = 0;
-  database = await createTestDatabase({ empty: true });
-});
-
-afterEach(async () => {
-  await database.drop();
-});
-
-const run = (migrationsFolder = MIGRATIONS, onBackup = backup) =>
-  runMigrations({ adminUrl: database.adminUrl(), migrationsFolder, backup: onBackup });
-
-async function query<T extends pg.QueryResultRow>(text: string, url = database.adminUrl()) {
+async function queryAt<T extends pg.QueryResultRow>(url: string, text: string) {
   const client = new pg.Client({ connectionString: url });
   await client.connect();
   try {
@@ -45,10 +27,41 @@ async function query<T extends pg.QueryResultRow>(text: string, url = database.a
   }
 }
 
-const appliedCount = async () =>
-  Number(
-    (await query<{ count: string }>("select count(*) from drizzle.__drizzle_migrations"))[0]?.count,
-  );
+/** Each test has its own database, so the tests of a `describe.concurrent` run side by side. */
+const test = base.extend<{
+  database: TestDatabase;
+  backup: () => Promise<void>;
+  run: (
+    migrationsFolder?: string,
+    onBackup?: () => Promise<void>,
+  ) => ReturnType<typeof runMigrations>;
+  query: <T extends pg.QueryResultRow>(text: string, url?: string) => Promise<T[]>;
+  appliedCount: () => Promise<number>;
+}>({
+  // biome-ignore lint/correctness/noEmptyPattern: Vitest reads a fixture's needs from this pattern.
+  database: async ({}, use) => {
+    const database = await createTestDatabase({ empty: true });
+    await use(database);
+    await database.drop();
+  },
+  // biome-ignore lint/correctness/noEmptyPattern: as above.
+  backup: async ({}, use) => use(vi.fn(async () => {})),
+  run: async ({ database, backup }, use) =>
+    use((migrationsFolder = MIGRATIONS, onBackup = backup) =>
+      runMigrations({ adminUrl: database.adminUrl(), migrationsFolder, backup: onBackup }),
+    ),
+  query: async ({ database }, use) => use((text, url = database.adminUrl()) => queryAt(url, text)),
+  appliedCount: async ({ query }, use) =>
+    use(async () => {
+      const rows = await query<{ count: string }>(
+        "select count(*) from drizzle.__drizzle_migrations",
+      );
+      return Number(rows[0]?.count);
+    }),
+});
+
+/** The tests share the machine with each other and with other files, and each runs every migration. */
+const SIDE_BY_SIDE = { concurrent: true, timeout: 30_000 };
 
 /** The real migrations with one more, so an up-to-date database has something pending. */
 async function withExtraMigration(sql: string): Promise<string> {
@@ -68,19 +81,26 @@ async function withExtraMigration(sql: string): Promise<string> {
   return folder;
 }
 
-describe("chat migrate", () => {
-  test("a first install runs everything, with no backup, and the migrator owns the tables", async () => {
+describe("chat migrate", SIDE_BY_SIDE, () => {
+  test("a first install runs everything, with no backup, and the migrator owns the tables", async ({
+    backup,
+    run,
+    query,
+  }) => {
     const result = await run();
     expect(result.applied).toBeGreaterThan(10);
     expect(result.backedUp).toBe(false);
-    expect(backups).toBe(0);
+    expect(backup).not.toHaveBeenCalled();
     const owners = await query<{ tableowner: string }>(
       "select distinct tableowner from pg_tables where schemaname = 'public'",
     );
     expect(owners.map((row) => row.tableowner)).toEqual(["dinghy_migrator"]);
   });
 
-  test("accounts and visitor tokens from before verification and expiry keep working", async () => {
+  test("accounts and visitor tokens from before verification and expiry keep working", async ({
+    run,
+    query,
+  }) => {
     await run(await migrationsBefore("0038_"));
     await query(
       `insert into operator (id, name, email, email_verified)
@@ -106,7 +126,10 @@ describe("chat migrate", () => {
     expect(fresh?.fresh).toBe(true);
   });
 
-  test("an account BetterAuth did not count as verified stays unproven in email_proven", async () => {
+  test("an account BetterAuth did not count as verified stays unproven in email_proven", async ({
+    run,
+    query,
+  }) => {
     await run(await migrationsBefore("0041_"));
     await query(
       `insert into operator (name, email, email_verified) values
@@ -121,7 +144,10 @@ describe("chat migrate", () => {
     ]);
   });
 
-  test("the widget's words and the logo's time move to widget_settings, with the defaults", async () => {
+  test("the widget's words and the logo's time move to widget_settings, with the defaults", async ({
+    run,
+    query,
+  }) => {
     await run(await migrationsBefore("0066_"));
     const [worded, plain] = [
       "00000000-0000-4000-8000-000000000011",
@@ -164,7 +190,7 @@ describe("chat migrate", () => {
     ]);
   });
 
-  test("stored passwords go, and the accounts and their sessions stay", async () => {
+  test("stored passwords go, and the accounts and their sessions stay", async ({ run, query }) => {
     await run(await migrationsBefore("0040_"));
     const id = "00000000-0000-4000-8000-0000000000bb";
     await query(
@@ -185,7 +211,7 @@ describe("chat migrate", () => {
     expect(await query("select token from session")).toEqual([{ token: "kept-session" }]);
   });
 
-  test("a visitor's claims from 0.5.0 become its attributes", async () => {
+  test("a visitor's claims from 0.5.0 become its attributes", async ({ run, query }) => {
     await run(await migrationsBefore("0043_"));
     const workspace = "00000000-0000-4000-8000-0000000000cc";
     await query(
@@ -202,7 +228,10 @@ describe("chat migrate", () => {
     ]);
   });
 
-  test("saved rules on the visitor's opt-out become rules with the same answer", async () => {
+  test("saved rules on the visitor's opt-out become rules with the same answer", async ({
+    run,
+    query,
+  }) => {
     await run(await migrationsBefore("0125_"));
     const workspace = "00000000-0000-4000-8000-0000000000ee";
     const campaign = "00000000-0000-4000-8000-0000000000ef";
@@ -263,7 +292,10 @@ describe("chat migrate", () => {
     expect(await query("select field_times from visitor")).toEqual([{ field_times: { email: 2 } }]);
   });
 
-  test("the page journey and the search index arrive on a database with messages", async () => {
+  test("the page journey and the search index arrive on a database with messages", async ({
+    run,
+    query,
+  }) => {
     await run(await migrationsBefore("0046_"));
     const workspace = "00000000-0000-4000-8000-0000000000dd";
     const visitor = "00000000-0000-4000-8000-0000000000de";
@@ -305,7 +337,7 @@ describe("chat migrate", () => {
     expect(await query("select count(*)::int as count from page_view")).toEqual([{ count: 0 }]);
   });
 
-  test("a message event without fromVisitor gets it from its message", async () => {
+  test("a message event without fromVisitor gets it from its message", async ({ run, query }) => {
     await run(await migrationsBefore("0052_"));
     const workspace = "00000000-0000-4000-8000-0000000000ee";
     const visitor = "00000000-0000-4000-8000-0000000000e1";
@@ -341,7 +373,11 @@ describe("chat migrate", () => {
     ]);
   });
 
-  test("replies emailed before ranges were recorded stay sent by email, and cannot change", async () => {
+  test("replies emailed before ranges were recorded stay sent by email, and cannot change", async ({
+    database,
+    run,
+    query,
+  }) => {
     await run(await migrationsBefore("0082_"));
     const workspace = "00000000-0000-4000-8000-0000000000f1";
     const visitor = "00000000-0000-4000-8000-0000000000f2";
@@ -408,7 +444,7 @@ describe("chat migrate", () => {
     expect(after.laterEdit.kind).toBe("seen");
   });
 
-  test("keys made before reply modes keep sending, and new keys draft", async () => {
+  test("keys made before reply modes keep sending, and new keys draft", async ({ run, query }) => {
     await run(await migrationsBefore("0089_"));
     const workspace = "00000000-0000-4000-8000-0000000000e1";
     const anna = "00000000-0000-4000-8000-0000000000e2";
@@ -439,7 +475,10 @@ describe("chat migrate", () => {
     ]);
   });
 
-  test("existing widgets keep English, and new ones follow the visitor's language", async () => {
+  test("existing widgets keep English, and new ones follow the visitor's language", async ({
+    run,
+    query,
+  }) => {
     await run(await migrationsBefore("0096_"));
     const old = "00000000-0000-4000-8000-0000000000f1";
     const made = "00000000-0000-4000-8000-0000000000f2";
@@ -462,7 +501,10 @@ describe("chat migrate", () => {
     ]);
   });
 
-  test("existing widgets keep visitors' files off, and new ones have them on", async () => {
+  test("existing widgets keep visitors' files off, and new ones have them on", async ({
+    run,
+    query,
+  }) => {
     await run(await migrationsBefore("0095_"));
     const old = "00000000-0000-4000-8000-0000000000f3";
     const made = "00000000-0000-4000-8000-0000000000f4";
@@ -485,7 +527,10 @@ describe("chat migrate", () => {
     ]);
   });
 
-  test("existing conversations start read for their workspace's current members", async () => {
+  test("existing conversations start read for their workspace's current members", async ({
+    run,
+    query,
+  }) => {
     await run(await migrationsBefore("0085_"));
     const workspace = "00000000-0000-4000-8000-0000000000e1";
     const visitor = "00000000-0000-4000-8000-0000000000e2";
@@ -524,7 +569,7 @@ describe("chat migrate", () => {
     ).toEqual([{ conversation_id: conversation, operator_id: anna, read_seq: "3" }]);
   });
 
-  test("page addresses longer than 2,000 characters are shortened", async () => {
+  test("page addresses longer than 2,000 characters are shortened", async ({ run, query }) => {
     await run(await migrationsBefore("0053_"));
     const workspace = "00000000-0000-4000-8000-0000000000ef";
     const visitor = "00000000-0000-4000-8000-0000000000f1";
@@ -549,36 +594,48 @@ describe("chat migrate", () => {
     ]);
   });
 
-  test("a run with no pending migration takes no backup and changes nothing", async () => {
+  test("a run with no pending migration takes no backup and changes nothing", async ({
+    backup,
+    run,
+    appliedCount,
+  }) => {
     await run();
     const before = await appliedCount();
     const result = await run();
     expect(result).toEqual({ applied: 0, backedUp: false });
-    expect(backups).toBe(0);
+    expect(backup).not.toHaveBeenCalled();
     expect(await appliedCount()).toBe(before);
   });
 
-  test("instances that start together run the migrations once", async () => {
+  test("instances that start together run the migrations once", async ({
+    backup,
+    run,
+    appliedCount,
+  }) => {
     const results = await Promise.all([run(), run(), run(), run()]);
     const applied = results.map((result) => result.applied).sort((a, b) => b - a);
     expect(applied[0]).toBeGreaterThan(10);
     expect(applied.slice(1)).toEqual([0, 0, 0]);
-    expect(backups).toBe(0);
+    expect(backup).not.toHaveBeenCalled();
     expect(await appliedCount()).toBe(applied[0]);
-  }, 30_000);
+  });
 
-  test("a pending migration on an install with data takes a backup first", async () => {
+  test("a pending migration on an install with data takes a backup first", async ({
+    backup,
+    run,
+    query,
+  }) => {
     await run();
     const folder = await withExtraMigration("CREATE TABLE extra_table (id integer);");
     let tableAtBackup: unknown;
     const result = await run(folder, async () => {
-      backups += 1;
+      await backup();
       tableAtBackup = (
         await query<{ exists: string | null }>("select to_regclass('extra_table') as exists")
       )[0]?.exists;
     });
     expect(result).toEqual({ applied: 1, backedUp: true });
-    expect(backups).toBe(1);
+    expect(backup).toHaveBeenCalledTimes(1);
     // The backup ran before the change.
     expect(tableAtBackup).toBeNull();
     const [after] = await query<{ exists: string | null }>(
@@ -588,7 +645,7 @@ describe("chat migrate", () => {
     await rm(folder, { recursive: true });
   });
 
-  test("a failed backup stops the run before anything changes", async () => {
+  test("a failed backup stops the run before anything changes", async ({ run, appliedCount }) => {
     await run();
     const before = await appliedCount();
     const folder = await withExtraMigration("CREATE TABLE extra_table (id integer);");
@@ -601,7 +658,7 @@ describe("chat migrate", () => {
     await rm(folder, { recursive: true });
   });
 
-  test("a failed migration can run again, and another run is not blocked", async () => {
+  test("a failed migration can run again, and another run is not blocked", async ({ run }) => {
     await run();
     const folder = await withExtraMigration("CREATE TABLE this is not sql;");
     await expect(run(folder)).rejects.toThrow();
@@ -611,7 +668,11 @@ describe("chat migrate", () => {
     await rm(folder, { recursive: true });
   });
 
-  test("the app role still cannot change the schema after a migrate", async () => {
+  test("the app role still cannot change the schema after a migrate", async ({
+    database,
+    run,
+    query,
+  }) => {
     await run();
     await expect(
       query("create table not_allowed (id integer)", database.url("app")),
@@ -665,8 +726,8 @@ test("a malformed URL's password stays out of the error", () => {
   expect(message).not.toContain("cd-secret");
 });
 
-describe("the version checks", () => {
-  test("data from a newer release stops the run with a clear error", async () => {
+describe("the version checks", SIDE_BY_SIDE, () => {
+  test("data from a newer release stops the run with a clear error", async ({ run }) => {
     const folder = await withExtraMigration("CREATE TABLE extra_table (id integer);");
     await run(folder);
     // This image's list of migrations does not know the newest one that ran.
@@ -674,7 +735,12 @@ describe("the version checks", () => {
     await rm(folder, { recursive: true });
   });
 
-  test("data too old for a direct upgrade stops the run, before any backup", async () => {
+  test("data too old for a direct upgrade stops the run, before any backup", async ({
+    database,
+    backup,
+    run,
+    query,
+  }) => {
     await run();
     const folder = await withExtraMigration("CREATE TABLE extra_table (id integer);");
     await expect(
@@ -685,7 +751,7 @@ describe("the version checks", () => {
         oldestSupported: Date.now() + 86_400_000 * 3650,
       }),
     ).rejects.toThrow("too old");
-    expect(backups).toBe(0);
+    expect(backup).not.toHaveBeenCalled();
     const [row] = await query<{ exists: string | null }>(
       "select to_regclass('extra_table') as exists",
     );
@@ -707,11 +773,11 @@ describe("the feed generation after a restore", () => {
   });
 });
 
-describe("a dump and a restore", () => {
+describe("a dump and a restore", SIDE_BY_SIDE, () => {
   // Needs a pg_dump that can dump the test server, which CI's runner does not have.
   const dumpTest = test.skipIf(!pgDumpWorks);
 
-  test("a failed dump reports why", async () => {
+  test("a failed dump reports why", async ({ database }) => {
     const directory = await mkdtemp(join(tmpdir(), "dinghy-dump-"));
     const failing = join(directory, "fake");
     await writeFile(failing, "#!/bin/sh\necho broken >&2\nexit 1\n", { mode: 0o755 });
@@ -742,7 +808,11 @@ describe("a dump and a restore", () => {
     expect((await readFile(`${seen}.env`, "utf8")).trim()).toBe("s3cret-value");
   });
 
-  test("a failed restore leaves the old data, and removes its temporary database", async () => {
+  test("a failed restore leaves the old data, and removes its temporary database", async ({
+    database,
+    run,
+    query,
+  }) => {
     await run();
     await query(
       "insert into instance_setting (key, value) values ('marker', 'old data')",
@@ -769,7 +839,7 @@ describe("a dump and a restore", () => {
     expect(leftovers.filter((one) => one.datname.startsWith(name))).toEqual([]);
   });
 
-  test("a restore refuses to run while something is connected", async () => {
+  test("a restore refuses to run while something is connected", async ({ database, run }) => {
     await run();
     const holder = new pg.Client({ connectionString: database.adminUrl() });
     await holder.connect();
@@ -784,7 +854,7 @@ describe("a dump and a restore", () => {
 
   dumpTest(
     "a failure before the swap leaves the old data, and the step sees the new database",
-    async () => {
+    async ({ database, run, query }) => {
       await run();
       await query("insert into instance_setting (key, value) values ('marker', 'in the backup')");
       const file = join(await mkdtemp(join(tmpdir(), "dinghy-restore-")), "dump");
@@ -819,63 +889,69 @@ describe("a dump and a restore", () => {
     },
   );
 
-  dumpTest("a failed commit after the swap puts the old data back", async () => {
-    await run();
-    await query("insert into instance_setting (key, value) values ('marker', 'in the backup')");
-    const file = join(await mkdtemp(join(tmpdir(), "dinghy-restore-")), "dump");
-    await runDump({ url: database.url("backup"), file });
-    await query("update instance_setting set value = 'old data' where key = 'marker'");
-    const maintenance = new URL(database.adminUrl());
-    const databaseName = maintenance.pathname.slice(1);
-    maintenance.pathname = "/postgres";
-    const catalog = () =>
-      query(
-        `select oid from pg_database where datname = '${databaseName}'`,
-        maintenance.toString(),
+  dumpTest(
+    "a failed commit after the swap puts the old data back",
+    async ({ database, run, query }) => {
+      await run();
+      await query("insert into instance_setting (key, value) values ('marker', 'in the backup')");
+      const file = join(await mkdtemp(join(tmpdir(), "dinghy-restore-")), "dump");
+      await runDump({ url: database.url("backup"), file });
+      await query("update instance_setting set value = 'old data' where key = 'marker'");
+      const maintenance = new URL(database.adminUrl());
+      const databaseName = maintenance.pathname.slice(1);
+      maintenance.pathname = "/postgres";
+      const catalog = () =>
+        query(
+          `select oid from pg_database where datname = '${databaseName}'`,
+          maintenance.toString(),
+        );
+      const original = await catalog();
+      await expect(
+        restoreDatabase({
+          adminUrl: database.adminUrl(),
+          dumpFile: file,
+          commit: async () => {
+            expect(await catalog()).toEqual(original);
+            throw new Error("a secret cannot be replaced");
+          },
+        }),
+      ).rejects.toThrow("cannot be replaced");
+      const [row] = await query<{ value: string }>(
+        "select value from instance_setting where key = 'marker'",
       );
-    const original = await catalog();
-    await expect(
-      restoreDatabase({
+      expect(row?.value).toBe("old data");
+      const name = new URL(database.adminUrl()).pathname.slice(1);
+      const leftovers = await query<{ datname: string }>(
+        "select datname from pg_database where datname like '%_restore_%' or datname like '%_old_%'",
+      );
+      expect(leftovers.filter((one) => one.datname.startsWith(name))).toEqual([]);
+    },
+  );
+
+  dumpTest(
+    "a restore recovers a database that a killed restore left closed",
+    async ({ database, run, query }) => {
+      await run();
+      const file = join(await mkdtemp(join(tmpdir(), "dinghy-restore-")), "dump");
+      await runDump({ url: database.url("backup"), file });
+      const name = new URL(database.adminUrl()).pathname.slice(1);
+      const maintenance = new URL(database.adminUrl());
+      maintenance.pathname = "/postgres";
+      await query(`alter database "${name}" allow_connections false`, maintenance.toString());
+      await restoreDatabase({
         adminUrl: database.adminUrl(),
         dumpFile: file,
-        commit: async () => {
-          expect(await catalog()).toEqual(original);
-          throw new Error("a secret cannot be replaced");
+        prepare: async () => {
+          await query("select 1");
         },
-      }),
-    ).rejects.toThrow("cannot be replaced");
-    const [row] = await query<{ value: string }>(
-      "select value from instance_setting where key = 'marker'",
-    );
-    expect(row?.value).toBe("old data");
-    const name = new URL(database.adminUrl()).pathname.slice(1);
-    const leftovers = await query<{ datname: string }>(
-      "select datname from pg_database where datname like '%_restore_%' or datname like '%_old_%'",
-    );
-    expect(leftovers.filter((one) => one.datname.startsWith(name))).toEqual([]);
-  });
-
-  dumpTest("a restore recovers a database that a killed restore left closed", async () => {
-    await run();
-    const file = join(await mkdtemp(join(tmpdir(), "dinghy-restore-")), "dump");
-    await runDump({ url: database.url("backup"), file });
-    const name = new URL(database.adminUrl()).pathname.slice(1);
-    const maintenance = new URL(database.adminUrl());
-    maintenance.pathname = "/postgres";
-    await query(`alter database "${name}" allow_connections false`, maintenance.toString());
-    await restoreDatabase({
-      adminUrl: database.adminUrl(),
-      dumpFile: file,
-      prepare: async () => {
-        await query("select 1");
-      },
-    });
-    expect(await query("select 1 as ok")).toEqual([{ ok: 1 }]);
-  });
+      });
+      expect(await query("select 1 as ok")).toEqual([{ ok: 1 }]);
+    },
+  );
 
   dumpTest(
     "a dump with an object only a superuser can make is refused, and the old data stays",
-    async () => {
+    async ({ database, run, query }) => {
       await run();
       await query(
         "insert into instance_setting (key, value) values ('marker', 'kept') on conflict (key) do update set value = 'kept'",
@@ -910,7 +986,7 @@ describe("a dump and a restore", () => {
 
   dumpTest(
     "a dump's SQL runs as the migrator itself, so RESET ROLE cannot reach the superuser",
-    async () => {
+    async ({ database, run, query }) => {
       await run();
       const file = join(await mkdtemp(join(tmpdir(), "dinghy-restore-")), "dump");
       // A check constraint calls its function for each row the restore loads. This one records who
@@ -943,16 +1019,18 @@ describe("a dump and a restore", () => {
     },
   );
 
-  dumpTest("the steps after the load run nothing from the dump as the superuser", async () => {
-    await run();
-    await query(
-      `insert into workspace (id, name, public_key, signing_secret, feed_generation)
+  dumpTest(
+    "the steps after the load run nothing from the dump as the superuser",
+    async ({ backup, database, run, query }) => {
+      await run();
+      await query(
+        `insert into workspace (id, name, public_key, signing_secret, feed_generation)
        values ('00000000-0000-4000-8000-000000000001', 'Before', 'wk_before', 'secret', 5)`,
-    );
-    const file = join(await mkdtemp(join(tmpdir(), "dinghy-restore-")), "dump");
-    // A trigger on the table the restore updates, and a view in place of the migrations' history.
-    await query(
-      `create table seen (what text, superuser text);
+      );
+      const file = join(await mkdtemp(join(tmpdir(), "dinghy-restore-")), "dump");
+      // A trigger on the table the restore updates, and a view in place of the migrations' history.
+      await query(
+        `create table seen (what text, superuser text);
        create function see(what text) returns boolean language plpgsql as $$
        begin
          insert into public.seen values (what, current_setting('is_superuser'));
@@ -968,55 +1046,59 @@ describe("a dump and a restore", () => {
        alter table drizzle.__drizzle_migrations rename to history;
        create view drizzle.__drizzle_migrations as
          select * from drizzle.history where public.see('history');`,
-      database.url("migrator"),
-    );
-    await runDump({ url: database.adminUrl(), file });
-    await restoreDatabase({
-      adminUrl: database.adminUrl(),
-      dumpFile: file,
-      prepare: async (restoredUrl) => {
-        await runMigrations({ adminUrl: restoredUrl, migrationsFolder: MIGRATIONS, backup });
-      },
-    });
-    const seen = await query<{ what: string; superuser: string }>(
-      "select distinct what, superuser from seen order by what",
-      database.url("migrator"),
-    );
-    expect(seen).toEqual([
-      { what: "history", superuser: "off" },
-      { what: "workspace", superuser: "off" },
-    ]);
-  });
-
-  dumpTest("a database whose name needs encoding also gets a new generation", async () => {
-    await run();
-    await query(
-      `insert into workspace (id, name, public_key, signing_secret, feed_generation)
-       values ('00000000-0000-4000-8000-000000000001', 'Before', 'wk_before', 'secret', 5)`,
-    );
-    const file = join(await mkdtemp(join(tmpdir(), "dinghy-restore-")), "dump");
-    await runDump({ url: database.url("backup"), file });
-    const spaced = `${new URL(database.adminUrl()).pathname.slice(1)} spaced`;
-    const url = new URL(database.adminUrl());
-    url.pathname = `/${encodeURIComponent(spaced)}`;
-    const maintenance = new URL(database.adminUrl());
-    maintenance.pathname = "/postgres";
-    await query(`create database "${spaced}"`, maintenance.toString());
-    try {
-      await restoreDatabase({ adminUrl: url.toString(), dumpFile: file });
-      const [space] = await query<{ feed_generation: number }>(
-        "select feed_generation from workspace",
-        url.toString(),
+        database.url("migrator"),
       );
-      expect(space?.feed_generation).not.toBe(5);
-    } finally {
-      await query(`drop database "${spaced}"`, maintenance.toString());
-    }
-  });
+      await runDump({ url: database.adminUrl(), file });
+      await restoreDatabase({
+        adminUrl: database.adminUrl(),
+        dumpFile: file,
+        prepare: async (restoredUrl) => {
+          await runMigrations({ adminUrl: restoredUrl, migrationsFolder: MIGRATIONS, backup });
+        },
+      });
+      const seen = await query<{ what: string; superuser: string }>(
+        "select distinct what, superuser from seen order by what",
+        database.url("migrator"),
+      );
+      expect(seen).toEqual([
+        { what: "history", superuser: "off" },
+        { what: "workspace", superuser: "off" },
+      ]);
+    },
+  );
+
+  dumpTest(
+    "a database whose name needs encoding also gets a new generation",
+    async ({ database, run, query }) => {
+      await run();
+      await query(
+        `insert into workspace (id, name, public_key, signing_secret, feed_generation)
+       values ('00000000-0000-4000-8000-000000000001', 'Before', 'wk_before', 'secret', 5)`,
+      );
+      const file = join(await mkdtemp(join(tmpdir(), "dinghy-restore-")), "dump");
+      await runDump({ url: database.url("backup"), file });
+      const spaced = `${new URL(database.adminUrl()).pathname.slice(1)} spaced`;
+      const url = new URL(database.adminUrl());
+      url.pathname = `/${encodeURIComponent(spaced)}`;
+      const maintenance = new URL(database.adminUrl());
+      maintenance.pathname = "/postgres";
+      await query(`create database "${spaced}"`, maintenance.toString());
+      try {
+        await restoreDatabase({ adminUrl: url.toString(), dumpFile: file });
+        const [space] = await query<{ feed_generation: number }>(
+          "select feed_generation from workspace",
+          url.toString(),
+        );
+        expect(space?.feed_generation).not.toBe(5);
+      } finally {
+        await query(`drop database "${spaced}"`, maintenance.toString());
+      }
+    },
+  );
 
   dumpTest(
     "a real restore replaces the data, and gives each workspace a new generation",
-    async () => {
+    async ({ database, run, query }) => {
       await run();
       await query(
         `insert into workspace (id, name, public_key, signing_secret, feed_generation)
