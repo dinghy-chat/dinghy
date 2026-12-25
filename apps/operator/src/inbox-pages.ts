@@ -1,6 +1,6 @@
 /** The web and phone inboxes use the same ordering and continuation keys. */
 type Row = { id: string; updatedAt: string; queueAt?: string };
-export type ListPosition = { before: Row } | { changesAfter: string };
+export type ListPosition = { before: Row } | { changesAfter: string; changedOnly?: boolean };
 
 export interface InboxPage<T> {
   conversations: T[];
@@ -8,15 +8,18 @@ export interface InboxPage<T> {
   waiting: number;
   openBy: { all: number; mine: number; unassigned: number };
   snoozeEndsInMs: number | null;
-  sync?: { cursor: string; refreshOlder: boolean };
+  /** `changed` answers `changedOnly`: each conversation that changed, listed here or not. */
+  sync?: { cursor: string; refreshOlder: boolean; changed?: string[] };
 }
 
 export interface InboxSnapshot<T> extends InboxPage<T> {
   checkOlderAt: number;
 }
 
-// Read marks on a second device have no event. Bound how long an older row can keep its dot.
+// Read marks on a second device have no event. Bound how long a kept row can keep its dot.
 const CHECK_OLDER_MS = 2 * 60_000;
+/** How much of a page may be missing, after closes, before a refresh fills the list up again. */
+const MISSING_PART = 1 / 5;
 
 export function listQuery(limit: number, position: ListPosition) {
   const query = new URLSearchParams({ limit: String(limit) });
@@ -25,6 +28,7 @@ export function listQuery(limit: number, position: ListPosition) {
     query.set("beforeId", position.before.id);
   } else {
     query.set("changesAfter", position.changesAfter);
+    if (position.changedOnly) query.set("changedOnly", "true");
   }
   return query;
 }
@@ -64,16 +68,71 @@ export async function nextInboxPage<T extends Row>(current: InboxSnapshot<T>, re
   };
 }
 
-/** A refresh never walks past the pages the operator requested. */
+/** The list's own order, as in listConversations: queues rise by `queueAt`, activity falls. */
+function byListOrder(a: Row, b: Row) {
+  const [one, other] = a.queueAt === undefined ? [b, a] : [a, b];
+  const [time, otherTime] = [one.queueAt ?? one.updatedAt, other.queueAt ?? other.updatedAt];
+  if (time !== otherTime) return time < otherTime ? -1 : 1;
+  return one.id < other.id ? -1 : Number(one.id > other.id);
+}
+
+/**
+ * The list with its changed rows replaced. The server decides which rows belong and what they hold,
+ * so no kind of event needs its own rule here. Null when the list needs a whole page instead.
+ */
+function withChanges<T extends Row>(
+  current: InboxSnapshot<T>,
+  { conversations: listed, hasMore: _, ...answer }: InboxPage<T>,
+  changed: string[],
+  size: number,
+  askedAt: number,
+): InboxSnapshot<T> | null {
+  // A snooze can end while the request is on its way, with no event.
+  if (Date.now() >= current.checkOlderAt) return null;
+  const last = current.conversations.at(-1);
+  // Under the last loaded row there may be others that nobody asked for yet.
+  const reached = current.hasMore
+    ? listed.filter((row) => last !== undefined && byListOrder(row, last) <= 0)
+    : listed;
+  const gone = new Set(changed);
+  const rows = current.conversations
+    .filter((row) => !gone.has(row.id))
+    .concat(reached)
+    .sort(byListOrder);
+  const limit = Math.max(1, Math.ceil(current.conversations.length / size)) * size;
+  if (current.hasMore && rows.length < limit - size * MISSING_PART) return null;
+  return {
+    ...answer,
+    conversations: rows.slice(0, limit),
+    hasMore: current.hasMore || rows.length > limit,
+    checkOlderAt: Math.min(current.checkOlderAt, askedAt + (answer.snoozeEndsInMs ?? Infinity)),
+  };
+}
+
+/**
+ * A refresh never walks past the pages the operator requested. With `changesOnly`, for a refresh
+ * that an event asked for, it reads the changed rows alone where it can.
+ */
 export async function refreshInboxPages<T extends Row>(
   current: InboxSnapshot<T> | null,
   size: number,
   read: ReadPage<T>,
   cancelled: () => boolean,
+  changesOnly: boolean,
 ): Promise<InboxSnapshot<T>> {
   const now = Date.now();
   const older = current && current.conversations.length > size ? current : null;
-  const first = await read({ changesAfter: older?.sync?.cursor ?? "0" });
+  const whole = { changesAfter: older?.sync?.cursor ?? "0" };
+  let first: InboxPage<T>;
+  if (changesOnly && current?.sync && now < current.checkOlderAt) {
+    first = await read({ changesAfter: current.sync.cursor, changedOnly: true });
+    // An older server, or a change to more than some conversations, answers the whole page.
+    if (first.sync?.changed) {
+      const merged = withChanges(current, first, first.sync.changed, size, now);
+      if (merged) return merged;
+      first = await read(whole);
+    }
+  } else first = await read(whole);
   let result = {
     ...first,
     checkOlderAt: now + Math.min(CHECK_OLDER_MS, first.snoozeEndsInMs ?? CHECK_OLDER_MS),

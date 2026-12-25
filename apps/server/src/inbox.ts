@@ -425,6 +425,10 @@ const listRoute = createRoute({
           description:
             "On the first page, pass 0 to start or the last sync.cursor for the same filter. Ignored on older pages.",
         }),
+      changedOnly: z.literal("true").optional().openapi({
+        description:
+          "With changesAfter, answer only the listed conversations that changed, and name every change in sync.changed. Without sync.changed, the answer is the whole first page.",
+      }),
       beforeUpdatedAt: z.iso.datetime().optional(),
       beforeId: z.uuid().optional(),
       limit: z.coerce.number().int().min(1).max(100).default(50),
@@ -438,10 +442,17 @@ const listRoute = createRoute({
         "application/json": {
           schema: z.object({
             conversations: z.array(Conversation),
-            sync: z.object({ cursor: z.string(), refreshOlder: z.boolean() }).optional().openapi({
-              description:
-                "With changesAfter, refreshOlder asks you to reload any cached older pages. Otherwise merge the first page by ID. Expiring snoozes and read receipts can change without an event.",
-            }),
+            sync: z
+              .object({
+                cursor: z.string(),
+                refreshOlder: z.boolean(),
+                changed: z.array(z.string()).optional(),
+              })
+              .optional()
+              .openapi({
+                description:
+                  "With changesAfter, refreshOlder asks you to reload any cached older pages. Otherwise merge the first page by ID. Expiring snoozes and read receipts can change without an event. With changedOnly, changed holds the ID of each conversation that changed: one without a row in this answer is not in the list.",
+              }),
             hasMore: z.boolean(),
             // Open conversations whose newest message is from the visitor and that are not snoozed,
             // across all pages: for an operator, those assigned to them or to no one.
@@ -1303,6 +1314,7 @@ export function createInbox({
       before: { updatedAt: Date; id: string } | undefined,
       limit: number,
       changesAfter?: string,
+      changedOnly?: boolean,
     ) {
       const { pictures, ...page } = await withWorkspace(db, workspaceId, async (tx) => {
         const listed = await inboxPage(
@@ -1314,6 +1326,7 @@ export function createInbox({
           before,
           limit,
           changesAfter,
+          changedOnly,
         );
         return {
           ...listed,
@@ -1606,6 +1619,7 @@ export function registerInboxRoutes(app: App, options: InboxOptions & { imageUrl
       beforeId,
       limit,
       changesAfter,
+      changedOnly,
     } = c.req.valid("query");
     const actor = c.get("actor");
     if (assignee === "me" && actor.kind === "key") return c.json(KEY_HAS_NO_ASSIGNMENTS, 400);
@@ -1633,6 +1647,7 @@ export function registerInboxRoutes(app: App, options: InboxOptions & { imageUrl
       before,
       limit,
       changesAfter,
+      changedOnly === "true",
     );
     return c.json(page, 200);
   });

@@ -99,6 +99,8 @@ export interface paths {
           startedBy?: "team";
           /** @description On the first page, pass 0 to start or the last sync.cursor for the same filter. Ignored on older pages. */
           changesAfter?: "0" | string;
+          /** @description With changesAfter, answer only the listed conversations that changed, and name every change in sync.changed. Without sync.changed, the answer is the whole first page. */
+          changedOnly?: "true";
           beforeUpdatedAt?: string;
           beforeId?: string;
           limit?: number;
@@ -173,10 +175,11 @@ export interface paths {
              */
             "application/json": {
               conversations: components["schemas"]["Conversation"][];
-              /** @description With changesAfter, refreshOlder asks you to reload any cached older pages. Otherwise merge the first page by ID. Expiring snoozes and read receipts can change without an event. */
+              /** @description With changesAfter, refreshOlder asks you to reload any cached older pages. Otherwise merge the first page by ID. Expiring snoozes and read receipts can change without an event. With changedOnly, changed holds the ID of each conversation that changed: one without a row in this answer is not in the list. */
               sync?: {
                 cursor: string;
                 refreshOlder: boolean;
+                changed?: string[];
               };
               hasMore: boolean;
               waiting: number;

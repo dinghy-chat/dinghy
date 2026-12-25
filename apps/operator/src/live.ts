@@ -96,6 +96,7 @@ export function useChanges(
 ) {
   const [lost, setLost] = useState(false);
   const [version, setVersion] = useState(0);
+  const [readyVersion, setReadyVersion] = useState(0);
   const [teamVersion, setTeamVersion] = useState(0);
   const [accountVersion, setAccountVersion] = useState(0);
   // Campaigns and their numbers change only with these kinds, so a chat message loads none of it.
@@ -192,6 +193,7 @@ export function useChanges(
               retryMs = 1000;
               // Anything before this point is in these lists, and anything after is on the stream.
               setVersion((current) => current + 1);
+              setReadyVersion((current) => current + 1);
               setThreads((current) => ({ ...current, all: current.all + 1 }));
               setTeamVersion((current) => current + 1);
               setCampaignVersion((current) => current + 1);
@@ -245,6 +247,7 @@ export function useChanges(
     botTyping,
     lost,
     version,
+    readyVersion,
     threadVersion,
     receiptsVersion,
     typing,

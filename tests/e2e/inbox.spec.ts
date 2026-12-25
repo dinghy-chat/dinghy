@@ -548,6 +548,46 @@ test("each operator sees the conversations they have not read, with a dot", asyn
   for (const page of [customer, other, alice, bob]) await page.context().close();
 });
 
+test("a live message loads only the rows that changed, and a new stream the whole list", async ({
+  browser,
+}) => {
+  const first = await visitor(browser, server, PRICING, "First to ask");
+  const second = await visitor(browser, server, PRICING, "Second to ask");
+  const operator = await signedIn(browser, server, "alice@example.com");
+  const rows = operator.locator(".list .rows .row");
+  await expect(rows).toHaveText([/Second to ask/, /First to ask/]);
+  const listed = (changedOnly: boolean) =>
+    operator.waitForResponse(
+      (response) =>
+        response.url().includes("/conversations?status=open") &&
+        response.url().includes("changedOnly=true") === changedOnly,
+    );
+
+  const changed = listed(true);
+  await say(first, "First again");
+  expect((await (await changed).json()).conversations).toHaveLength(1);
+  await expect(rows).toHaveText([/First again/, /Second to ask/]);
+
+  // Alice reads it in another tab, which makes no event. The next stream's ready loads the mark.
+  const dot = row(operator, "First again").getByRole("img", { name: "Unread", exact: true });
+  await expect(dot).toBeVisible();
+  const other = await operator.context().newPage();
+  await other.goto(operator.url());
+  await row(other, "First again").click();
+  await expect(other.locator(".log")).toContainText("First again");
+  await expect(row(other, "First again")).not.toHaveClass(/\bunread\b/);
+  const whole = listed(false);
+  for (const state of ["hidden", "visible"]) {
+    await operator.evaluate((value) => {
+      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => value });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, state);
+  }
+  await whole;
+  await expect(dot).toHaveCount(0);
+  for (const page of [first, second, operator]) await page.context().close();
+});
+
 /** The row of the conversation on screen. */
 const current = (page: Page) => page.locator('.row[aria-current="true"]');
 

@@ -6,6 +6,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Changed
 
+- The web and phone inboxes download only the conversations that changed when a message arrives, instead of the whole first page. The API does the same with `changedOnly=true` on `GET /conversations`.
 - On wide screens, the inbox contact panel shows more of each contact detail and page title.
 - Every page of the website shows a new picture when you share its link. Each page has its own cartoon scene and a headline you can read in a feed. Most pages that compare Dinghy with a rival also show both prices.
 
