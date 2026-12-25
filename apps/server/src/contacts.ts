@@ -525,7 +525,7 @@ export async function readContact(tx: Transaction, workspaceId: string, visitorI
           await visitorConversations(
             tx,
             workspaceId,
-            sql`v.email IS NOT NULL AND lower(v.email) = lower(${row.email}) AND v.id <> ${visitorId}`,
+            sql`v.id IN (SELECT visitor_ids_with_email(${row.email})) AND v.id <> ${visitorId}`,
           )
         ).rows;
   const pages = await visitorPages(tx, workspaceId, visitorId);

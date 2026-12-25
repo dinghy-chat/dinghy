@@ -252,6 +252,7 @@ describe("migrations", () => {
     // A parent's delete runs one lookup per row. With no index, each lookup reads the whole table.
     const small: Record<string, string> = {
       alert_delivery_operator_fk: "a member's removal, at most 5 members per workspace",
+      conversation_assignee_fk: "a member's removal, which only the purge does",
       invite_created_by_fk: "a member's removal, a handful of invites per workspace",
       api_key_created_by_fk: "a member's removal, a handful of keys per workspace",
       webhook_created_by_operator_fk: "a member's removal, at most 5 webhooks per workspace",
