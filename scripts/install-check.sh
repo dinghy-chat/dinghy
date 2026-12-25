@@ -112,6 +112,14 @@ server_data="$("${compose[@]}" exec -T postgres sh -c 'echo "$PGDATA"')"
 backup="$("${compose[@]}" run --rm -T migrate chat backup)"
 grep -q 'Wrote ' <<<"$backup" && pass "a backup runs from the migrate service" || fail "the backup failed: $backup"
 
+# up --wait above proved that the health check passes. It must also fail, which only a real outage shows.
+app_id="$("${compose[@]}" ps -q app)"
+mapfile -t health_check < <(docker inspect -f '{{join (slice .Config.Healthcheck.Test 1) "\n"}}' "$app_id")
+health() { docker exec "$app_id" "${health_check[@]}" >/dev/null 2>&1; }
+health && healthy_before=1 || healthy_before=0
+"${compose[@]}" stop postgres >/dev/null 2>&1
+if [ "$healthy_before" = 1 ] && ! health; then pass "the health check fails while Postgres is down"; else fail "the health check does not follow Postgres"; fi
+
 # A later start keeps everything.
 "${compose[@]}" down >/dev/null 2>&1
 "${compose[@]}" up -d --wait >"$work/up2.log" 2>&1 || {
