@@ -15,6 +15,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Every page of the website shows a new picture when you share its link. Each page has its own cartoon scene and a headline you can read in a feed. Most pages that compare Dinghy with a rival also show both prices.
 - The inbox answers faster in a workspace with thousands of open conversations. It no longer reads every open conversation again to count the ones that wait for a reply. The upgrade fills a new column, and the inbox and sends wait while it runs: 1 to 10 seconds with 100,000 conversations and 1.2 million messages.
 - On a workspace with 100,000 contacts, the **Everyone** list in Contacts loads two to three times faster.
+- In a workspace with a long history, an inbox search for a common word answers in a fraction of a second. It took several seconds with a million messages. A search of the history you imported from another tool gets the same change.
 
 ### Fixed
 
