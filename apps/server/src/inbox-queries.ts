@@ -141,13 +141,17 @@ const startedByTeam = () =>
     where m.workspace_id = ${conversation}.workspace_id and m.conversation_id = ${conversation}.id
       and m.author_visitor_id is not null))`;
 
-/** Only when the filter names a label, so a list without one never reads the labels. */
+/**
+ * Only when the filter names a label, so a list without one never reads the labels. `offset 0` has
+ * Postgres read the label's conversations once: else it probes them for each conversation it walks,
+ * and a label that only old ones carry took 250 ms with 85,000 closed.
+ */
 function labelCondition(workspaceId: string, labelId: string | undefined) {
   if (labelId === undefined) return undefined;
   return inArray(
     conversation.id,
     sql`(select l.conversation_id from ${conversationLabel} as l
-         where l.workspace_id = ${workspaceId} and l.label_id = ${labelId})`,
+         where l.workspace_id = ${workspaceId} and l.label_id = ${labelId} offset 0)`,
   );
 }
 
@@ -216,7 +220,7 @@ export async function listConversations(
     .orderBy(desc(message.seq))
     .limit(1)
     .as("newest");
-  // The page first, through conversation_list_idx, so the joins below read its rows only. Joined
+  // The page first, through its status's index, so the joins below read its rows only. Joined
   // in one query, Postgres read the newest message of every conversation with the status, then
   // sorted them: 190 ms for 35,000 closed ones.
   const queue = filter.queue;
@@ -243,7 +247,7 @@ export async function listConversations(
         waiting ? waitsForReply(conversation) : queue === "snoozed" ? snoozedNow() : undefined,
         labelCondition(workspaceId, filter.labelId),
         filter.startedByTeam === true ? startedByTeam() : undefined,
-        // A row comparison bounds the scan of conversation_list_idx, where an OR would not.
+        // A row comparison bounds the index scan, where an OR would not.
         before === undefined
           ? undefined
           : sql`(${orderTime}, ${conversation.id}) ${rises ? sql`>` : sql`<`} (${before.updatedAt.toISOString()}::timestamptz, ${before.id}::uuid)`,

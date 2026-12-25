@@ -219,7 +219,8 @@ const contactView = (row: ContactRow) => ({ ...row, createdAt: row.createdAt.toI
  * user IDs that differ.
  */
 function matching(person: { email: string | null; userId: string | null }): SQL | null {
-  const sameEmail = sql`lower(${importedContact.email}) = lower(${person.email})`;
+  // An imported email is stored in lowercase, so its plain index serves this.
+  const sameEmail = sql`${importedContact.email} = lower(${person.email})`;
   const rules = [
     ...(person.email === null
       ? []

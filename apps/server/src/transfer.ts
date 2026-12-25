@@ -1526,9 +1526,14 @@ async function importArchiveTables(
     );
   }
   for (const rows of batches(data.importedContacts)) {
-    await tx
-      .insert(importedContact)
-      .values(rows.map((row) => ({ workspaceId, ...row, createdAt: new Date(row.createdAt) })));
+    await tx.insert(importedContact).values(
+      rows.map((row) => ({
+        workspaceId,
+        ...row,
+        email: row.email?.toLowerCase() ?? null,
+        createdAt: new Date(row.createdAt),
+      })),
+    );
   }
   for (const rows of batches(data.importedConversations)) {
     await tx.insert(importedConversation).values(

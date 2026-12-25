@@ -6,6 +6,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Changed
 
+- The inbox and the contact panel open faster in a workspace with many conversations or visitors. The upgrade builds new indexes. A server that still runs waits for that, about half a second with 100,000 conversations.
 - On wide screens, the inbox contact panel shows more of each contact detail and page title.
 - Every page of the website shows a new picture when you share its link. Each page has its own cartoon scene and a headline you can read in a feed. Most pages that compare Dinghy with a rival also show both prices.
 

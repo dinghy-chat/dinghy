@@ -9,6 +9,7 @@ import { createTestDatabase, type TestDatabase } from "../../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL } from "../../test/env.ts";
 import { fakeTool, type ToolAnswer, type ToolRoutes } from "../../test/import-tool.ts";
 import { signedInOperator } from "../../test/operators.ts";
+import { appPlan } from "../../test/plans.ts";
 import { asOperator } from "../../test/requests.ts";
 import { SITE, visitorStarts } from "../../test/visitors.ts";
 import { type App, createApp } from "../app.ts";
@@ -643,6 +644,15 @@ async function seedHistory(
 }
 
 describe("who sees imported history", () => {
+  test("an email finds its imported contact through the index", async () => {
+    const { space } = await team();
+    const plan = await appPlan(database, space.id, {
+      query: "select id from imported_contact where workspace_id = $1 and email = lower($2)",
+      params: [space.id, "Jo@Example.com"],
+    });
+    expect(plan).toMatch(/imported_contact_lowercase_email_idx.*\n\s*Index Cond: .*email = /);
+  });
+
   test("operators see it on a contact with the same email, in search, and in a read-only thread", async () => {
     const { space, call } = await team();
     const email = `jo-${randomUUID()}@example.com`;

@@ -1483,7 +1483,7 @@ describe("history imported from another tool", () => {
     });
     const [contact] = await install.owner
       .insert(importedContact)
-      .values({ ...scope, sourceId: "people:1", email: "jo@example.com", appUserId: "u-1" })
+      .values({ ...scope, sourceId: "people:1", email: "Jo@Example.com", appUserId: "u-1" })
       .returning();
     const [thread] = await install.owner
       .insert(importedConversation)
@@ -1550,6 +1550,7 @@ describe("history imported from another tool", () => {
     const stored = await target.store.get(file?.storageKey ?? "");
     expect(Buffer.from(await new Response(stored).arrayBuffer()).equals(pdf)).toBe(true);
     const [contact] = await target.owner.select().from(importedContact);
+    // In lowercase, as the lookups by email expect, even from an archive edited by hand.
     expect(contact).toMatchObject({ email: "jo@example.com", appUserId: "u-1" });
     expect(job?.skipped).toEqual([{ name: "x".repeat(200), reason: "shortcut_invalid" }]);
   }, 30_000);
