@@ -76,9 +76,14 @@ jobs:
       - run: bun run db:check
       # The suite opens more connections than Postgres's default 100. A service container takes
       # no command-line flags, so the limit is raised here and the container restarted.
-      - name: Raise the Postgres connection limit
+      # The other three stop Postgres from waiting for the disk, since the data lives as long as the job.
+      - name: Set up Postgres for the tests
         run: |
-          docker exec ${{ job.services.postgres.id }} psql -U postgres -c "ALTER SYSTEM SET max_connections = 300"
+          docker exec ${{ job.services.postgres.id }} psql -U postgres \
+            -c "ALTER SYSTEM SET max_connections = 300" \
+            -c "ALTER SYSTEM SET fsync = off" \
+            -c "ALTER SYSTEM SET synchronous_commit = off" \
+            -c "ALTER SYSTEM SET full_page_writes = off"
           docker restart ${{ job.services.postgres.id }}
           until docker exec ${{ job.services.postgres.id }} pg_isready -U postgres; do sleep 1; done
       - run: bun run test
