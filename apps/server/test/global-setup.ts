@@ -1,10 +1,13 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Redis } from "iovalkey";
 import pg from "pg";
 import { ensureRoles } from "../src/db/roles.ts";
 import { DATABASE_URL, VALKEY_URL } from "./env.ts";
 import { clearLimits } from "./limits.ts";
 
-export default async function setup(): Promise<void> {
+export default async function setup(): Promise<() => Promise<void>> {
   const admin = new pg.Client({ connectionString: DATABASE_URL });
   await admin.connect().catch((error: unknown) => {
     throw new Error(
@@ -39,4 +42,9 @@ export default async function setup(): Promise<void> {
   } finally {
     valkey.disconnect();
   }
+  // The workers inherit TMPDIR, so every temporary file of this run is in one directory. /tmp is
+  // memory on many Linux machines, and a file left there takes that memory until a restart.
+  const directory = await mkdtemp(join(tmpdir(), "dinghy-tests-"));
+  process.env.TMPDIR = directory;
+  return () => rm(directory, { recursive: true, force: true });
 }
