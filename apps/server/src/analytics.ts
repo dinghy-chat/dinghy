@@ -346,9 +346,13 @@ export function analyticsFor(
   db: Database,
   workspaceId: string,
   { days, tz }: z.output<typeof AnalyticsQuery>,
+  signal?: AbortSignal,
 ): Promise<AnalyticsResult | null> {
-  return readInZone(db, workspaceId, (tx) =>
-    readAnalytics(tx, workspaceId, { days, timeZone: tz, now: new Date() }),
+  return readInZone(
+    db,
+    workspaceId,
+    (tx) => readAnalytics(tx, workspaceId, { days, timeZone: tz, now: new Date() }),
+    signal,
   );
 }
 
@@ -452,14 +456,22 @@ async function reportPage(
 export function registerAnalyticsRoute(app: App, db: Database): void {
   app.openapi(reportRoute, async (c) => {
     const workspaceId = c.get("memberWorkspaceId");
-    const page = await readInZone(db, workspaceId, (tx) =>
-      reportPage(tx, workspaceId, c.req.valid("query")),
+    const page = await readInZone(
+      db,
+      workspaceId,
+      (tx) => reportPage(tx, workspaceId, c.req.valid("query")),
+      c.req.raw.signal,
     );
     if (page === null) return c.json(UNKNOWN_ZONE, 400);
     return c.json(page, 200);
   });
   app.openapi(analyticsRoute, async (c) => {
-    const numbers = await analyticsFor(db, c.get("memberWorkspaceId"), c.req.valid("query"));
+    const numbers = await analyticsFor(
+      db,
+      c.get("memberWorkspaceId"),
+      c.req.valid("query"),
+      c.req.raw.signal,
+    );
     if (numbers === null) return c.json(UNKNOWN_ZONE, 400);
     return c.json(numbers, 200);
   });

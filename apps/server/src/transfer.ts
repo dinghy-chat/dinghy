@@ -69,7 +69,7 @@ import {
   workspaceLogo,
   workspaceMember,
 } from "./db/schema.ts";
-import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
+import { type Database, readSlowly, type Transaction, withWorkspace } from "./db/tenant.ts";
 import { errorAnswer, failure, MEMBER_ERRORS } from "./errors.ts";
 import { allowedFileName, FILE_TYPE, FILENAME_INPUT_MAX } from "./files.ts";
 import { sha256Hex } from "./identity.ts";
@@ -730,7 +730,7 @@ async function readWorkspace(
   storageKeys: Map<string, string>;
   importedKeys: Map<string, string>;
 } | null> {
-  return withWorkspace(
+  return readSlowly(
     db,
     workspaceId,
     async (tx) => {
@@ -1011,7 +1011,7 @@ async function readWorkspace(
         importedKeys: fileKeys,
       };
     },
-    { isolationLevel: "repeatable read", accessMode: "read only" },
+    { isolationLevel: "repeatable read" },
   );
 }
 

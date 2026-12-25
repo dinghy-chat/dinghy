@@ -1,6 +1,6 @@
 import { z } from "@hono/zod-openapi";
 import { sql } from "drizzle-orm";
-import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
+import { type Database, readSlowly, type Transaction } from "./db/tenant.ts";
 import { failure } from "./errors.ts";
 import { TimeZone } from "./time.ts";
 
@@ -67,11 +67,12 @@ export async function readInZone<T>(
   db: Database,
   workspaceId: string,
   read: (tx: Transaction) => Promise<T>,
+  signal?: AbortSignal,
 ): Promise<T | null> {
   try {
-    return await withWorkspace(db, workspaceId, read, {
+    return await readSlowly(db, workspaceId, read, {
       isolationLevel: "repeatable read",
-      accessMode: "read only",
+      ...(signal && { signal }),
     });
   } catch (error) {
     if (!isUnknownZone(error)) throw error;

@@ -11,7 +11,7 @@ import {
   importedParticipant,
   visitor,
 } from "../db/schema.ts";
-import { type Database, type Transaction, withWorkspace } from "../db/tenant.ts";
+import { type Database, readSlowly, type Transaction, withWorkspace } from "../db/tenant.ts";
 import {
   errorAnswer,
   FORBIDDEN,
@@ -600,8 +600,11 @@ export function registerHistoryRoutes(app: App, { db, live, uploads }: HistoryOp
   app.openapi(listRoute, async (c) => {
     const id = c.get("memberWorkspaceId");
     const { q, before, limit } = c.req.valid("query");
-    const page = await withWorkspace(db, id, (tx) =>
-      listImportedContacts(tx, id, q, before, limit, before === undefined),
+    const page = await readSlowly(
+      db,
+      id,
+      (tx) => listImportedContacts(tx, id, q, before, limit, before === undefined),
+      { signal: c.req.raw.signal },
     );
     return c.json(page, 200);
   });

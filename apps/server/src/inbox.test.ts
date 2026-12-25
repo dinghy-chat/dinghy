@@ -1,10 +1,12 @@
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { SignJWT } from "jose";
+import pg from "pg";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL } from "../test/env.ts";
+import { lockWaiters, untilWaiting } from "../test/locks.ts";
 import { signedInOperator, signIn } from "../test/operators.ts";
 import { readStream } from "../test/sse.ts";
 import { visitorSays, visitorStarts } from "../test/visitors.ts";
@@ -13,6 +15,7 @@ import { createAuth } from "./auth.ts";
 import * as schema from "./db/schema.ts";
 import { session } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
+import { WORKSPACE_TURNS } from "./db/workspace-turns.ts";
 import { listConversations } from "./inbox-queries.ts";
 import type { Live, OperatorNotice } from "./live.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
@@ -1769,5 +1772,68 @@ describe("unread conversations", () => {
       body: JSON.stringify({ seq: "1" }),
     });
     expect(marked.status).toBe(403);
+  });
+});
+
+describe("slow reads", () => {
+  test("a search, a report, an export and a count answer while the sends hold every turn", async () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const sends = Array.from({ length: WORKSPACE_TURNS.write }, () =>
+      withWorkspace(db, a.id, () => held),
+    );
+    const asOf = new Date().toISOString();
+    const reads = [
+      get(inA("/conversations/search?q=Hello")),
+      get(inA("/analytics?days=30&tz=UTC")),
+      get(inA(`/analytics/conversations?days=30&tz=UTC&group=started&asOf=${asOf}`)),
+      get(inA("/visitors/stats?days=30&tz=UTC")),
+      get(inA("/imported-contacts")),
+      get(inA("/contacts/export")),
+      write("POST", inA("/campaigns/estimate"), {}),
+    ].map(async (request) => {
+      const response = await request;
+      // The export reads its rows after its headers.
+      await response.text();
+      return response.status;
+    });
+    const late = new Promise<string>((resolve) => setTimeout(resolve, 20_000, "waited for a send"));
+    try {
+      expect(await Promise.race([Promise.all(reads), late])).toEqual(reads.map(() => 200));
+    } finally {
+      release();
+      await Promise.all(sends);
+    }
+  });
+
+  test("slow reads whose requests ended leave Postgres, and never hold up a visitor", async () => {
+    const holder = new pg.Client({ connectionString: database.adminUrl() });
+    await holder.connect();
+    // These reads need the imported contacts or the site's hours, and a send does not.
+    await holder.query("begin");
+    await holder.query("lock table imported_contact, site_hour in access exclusive mode");
+    const leaving = new AbortController();
+    const reads = ["/conversations/search?q=Hello", "/imported-contacts", "/visitors/stats"]
+      .flatMap((path) => [path, path])
+      .map((path) => app.request(inA(path), { headers: { cookie }, signal: leaving.signal }));
+    try {
+      await untilWaiting(owner, WORKSPACE_TURNS.slow);
+      const sent = visitorStarts(app, a.publicKey, "Is anyone there?");
+      const late = new Promise((_, reject) =>
+        setTimeout(reject, 20_000, new Error("The send waited for the reads")),
+      );
+      await Promise.race([sent, late]);
+      expect(await lockWaiters(owner)).toBe(WORKSPACE_TURNS.slow);
+      leaving.abort();
+      // They end while the table is still locked, so only the cancel can have ended them.
+      const answers = await Promise.race([Promise.all(reads), late]);
+      expect((answers as Response[]).map((one) => one.status)).toEqual(reads.map(() => 499));
+      expect(await lockWaiters(owner)).toBe(0);
+    } finally {
+      await holder.query("rollback");
+      await holder.end();
+    }
   });
 });

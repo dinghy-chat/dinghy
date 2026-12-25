@@ -69,6 +69,58 @@ export function withKeyLookup<T>(
   return inWorkspace(db, workspaceId, "key", work, undefined);
 }
 
+/** A read whose request ended before the answer, because the client closed the connection. */
+export class AbandonedError extends Error {}
+
+/**
+ * Runs a read that can take seconds in a large workspace, such as a search. It waits for its own
+ * turns, so it never holds up a send. A route passes its request's `signal`: when it fires, Postgres
+ * stops the read, which would otherwise keep its turn until it finished, and this throws an
+ * AbandonedError.
+ */
+export function readSlowly<T>(
+  db: Database,
+  workspaceId: string,
+  work: (tx: Transaction) => Promise<T>,
+  { signal, isolationLevel }: { signal?: AbortSignal; isolationLevel?: "repeatable read" } = {},
+): Promise<T> {
+  const read =
+    signal === undefined
+      ? work
+      : (tx: Transaction) => untilAbandoned(db, tx, signal, () => work(tx));
+  return inWorkspace(db, workspaceId, "slow", read, {
+    accessMode: "read only",
+    ...(isolationLevel && { isolationLevel }),
+  });
+}
+
+async function untilAbandoned<T>(
+  db: Database,
+  tx: Transaction,
+  signal: AbortSignal,
+  work: () => Promise<T>,
+): Promise<T> {
+  const backend = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
+  if (signal.aborted) throw new AbandonedError();
+  let cancelled: Promise<unknown> | undefined;
+  const cancel = () => {
+    // A cancel that gets no connection leaves the read to finish by itself.
+    cancelled = db
+      .execute(sql`select pg_cancel_backend(${backend.rows[0]?.pid})`)
+      .catch(() => undefined);
+  };
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    return await work();
+  } catch (error) {
+    throw signal.aborted ? new AbandonedError(undefined, { cause: error }) : error;
+  } finally {
+    signal.removeEventListener("abort", cancel);
+    // Before the connection goes back to the pool, or the cancel could stop another request.
+    await cancelled;
+  }
+}
+
 function inWorkspace<T>(
   db: Database,
   workspaceId: string,

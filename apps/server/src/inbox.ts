@@ -16,6 +16,7 @@ import {
 } from "./db/schema.ts";
 import {
   type Database,
+  readSlowly,
   readWorkspace,
   type Transaction,
   WORKSPACE_ACCESS,
@@ -1392,16 +1393,24 @@ export function createInbox({
       return { view, assigneeName: result.found.assigneeName };
     },
 
-    /** `operatorId` reads which conversations are unread, and is null for an API key. */
-    async search(workspaceId: string, operatorId: string | null, q: string) {
-      const { rows, pictures, imported } = await withWorkspace(db, workspaceId, async (tx) => {
-        const found = await searchConversations(tx, workspaceId, operatorId, q, 50);
-        return {
-          rows: found,
-          pictures: await welcomePictures(tx, workspaceId, found, founderPicture),
-          imported: await searchImported(tx, workspaceId, q, IMPORTED_FOUND_MAX),
-        };
-      });
+    /**
+     * `operatorId` reads which conversations are unread, and is null for an API key. `signal` stops
+     * the search, as the inbox starts a new one at each pause in typing.
+     */
+    async search(workspaceId: string, operatorId: string | null, q: string, signal?: AbortSignal) {
+      const { rows, pictures, imported } = await readSlowly(
+        db,
+        workspaceId,
+        async (tx) => {
+          const found = await searchConversations(tx, workspaceId, operatorId, q, 50);
+          return {
+            rows: found,
+            pictures: await welcomePictures(tx, workspaceId, found, founderPicture),
+            imported: await searchImported(tx, workspaceId, q, IMPORTED_FOUND_MAX),
+          };
+        },
+        signal && { signal },
+      );
       return {
         conversations: rows.map((row) => ({
           ...listedView(row, pictures.get(row.id) ?? null),
@@ -1657,7 +1666,13 @@ export function registerInboxRoutes(app: App, options: InboxOptions & { imageUrl
 
   app.openapi(searchRoute, async (c) => {
     const { q } = c.req.valid("query");
-    return c.json(await inbox.search(c.get("memberWorkspaceId"), readerId(c.get("actor")), q), 200);
+    const found = await inbox.search(
+      c.get("memberWorkspaceId"),
+      readerId(c.get("actor")),
+      q,
+      c.req.raw.signal,
+    );
+    return c.json(found, 200);
   });
 
   app.openapi(replyRoute, async (c) => {
