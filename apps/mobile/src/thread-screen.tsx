@@ -55,6 +55,7 @@ import type {
   Label,
   Member,
   Message,
+  Older,
   SuggestedReply,
   Thread,
   Workspace,
@@ -67,6 +68,10 @@ import { VisitorDetails } from "./visitor-sheet";
 
 /** How close to the newest message, in points, still follows a new message. */
 const NEWEST_SLACK = 80;
+/** How many screens above the operator the next older page starts to load. */
+const OLDER_PREFETCH_SCREENS = 2;
+/** Drawing the log for each page would keep a slow phone busy while a find reads a long history. */
+const FIND_PAGES = 10;
 /** How many times the find tries again to scroll to a row the list had not measured. */
 const SHOW_TRIES = 3;
 const NO_MESSAGES: Message[] = [];
@@ -91,6 +96,32 @@ function OtherConversationsLink({
         {plural(count, "contactOtherConversationsOne", "contactOtherConversationsMany")}
       </Text>
       <Icon color={palette.blue} name="next" size={16} />
+    </Pressable>
+  );
+}
+
+/** Above the oldest loaded message, or above the log when a find cannot reach the older ones. */
+function OlderMessagesLink({
+  older,
+  onPress,
+  palette,
+}: {
+  older: Older;
+  onPress(): void;
+  palette: Palette;
+}) {
+  const isLoading = older === "loading";
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ busy: isLoading, disabled: isLoading }}
+      disabled={isLoading}
+      onPress={onPress}
+      style={({ pressed }) => [screenStyles.othersLink, { opacity: pressed ? 0.6 : 1 }]}
+    >
+      <Text style={[screenStyles.othersText, { color: palette.blue, fontFamily: fonts.semibold }]}>
+        {t(older === "failed" ? "retryOlder" : isLoading ? "loading" : "loadMore")}
+      </Text>
     </Pressable>
   );
 }
@@ -522,6 +553,7 @@ export function ThreadScreen({
   api,
   conversation,
   thread,
+  older,
   pending,
   isOffline,
   sendingId,
@@ -545,6 +577,7 @@ export function ThreadScreen({
   onDraftChange,
   onError,
   onMessage,
+  onOlder,
   onReload,
   onSend,
   onRetry,
@@ -555,6 +588,7 @@ export function ThreadScreen({
   api: DinghyApi;
   conversation: Conversation;
   thread: Thread | null;
+  older: Older;
   pending: PendingReply[];
   isOffline: boolean;
   sendingId: string | null;
@@ -584,6 +618,8 @@ export function ThreadScreen({
   onError(failure: unknown): void;
   /** Shows a message that the server just answered with. */
   onMessage(message: Message): void;
+  /** Loads some pages of the messages above the loaded ones. */
+  onOlder(pages: number): void;
   onReload(): void;
   onSend(
     body: string,
@@ -694,7 +730,21 @@ export function ThreadScreen({
     showing.current = { id, tries: 0 };
     list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: animated && !reduceMotion });
   };
-  const found = useThreadFind(finding, messages, thread !== null && !loading, showMessage);
+  // Offline, the find has what is on the phone.
+  const found = useThreadFind(
+    finding,
+    messages,
+    thread !== null && !loading,
+    older === "done" || isOffline,
+    showMessage,
+  );
+  // The find counts every match, so it needs the whole conversation.
+  const isSeeking = found.words !== "";
+  const loadOlder = useStableCallback(() => onOlder(isSeeking ? FIND_PAGES : 1));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a page that could not start yet starts after the next load.
+  useEffect(() => {
+    if (isSeeking && older === "ready" && !isOffline) loadOlder();
+  }, [isSeeking, older, isOffline, thread, loadOlder]);
   const foundIds = useMemo(() => new Set(found.ids), [found.ids]);
   const marks = useMemo(
     () => ({
@@ -1126,6 +1176,9 @@ export function ThreadScreen({
           />
         </ControlEntrance>
       )}
+      {isSeeking && older === "failed" && (
+        <OlderMessagesLink older={older} onPress={loadOlder} palette={palette} />
+      )}
       <View style={screenStyles.logWrap}>
         <FlatList
           ref={list}
@@ -1141,6 +1194,11 @@ export function ThreadScreen({
             centerEdit.current = null;
           }}
           scrollEventThrottle={100}
+          // The log is inverted, so its end is the oldest message.
+          onEndReached={() => {
+            if (older === "ready") loadOlder();
+          }}
+          onEndReachedThreshold={OLDER_PREFETCH_SCREENS}
           // A row the list has not measured yet: go near it, then to it once it is drawn.
           onScrollToIndexFailed={({ index, averageItemLength }) => {
             list.current?.scrollToOffset({ offset: index * averageItemLength, animated: false });
@@ -1175,10 +1233,12 @@ export function ThreadScreen({
           }
           // The log is inverted, so its footer shows above the oldest message.
           ListFooterComponent={
-            thread === null && isOffline ? (
+            isOffline && (thread === null || older !== "done") ? (
               <Text style={[screenStyles.offlineHistory, { color: palette.sub }]}>
                 {t("mobileThreadOffline")}
               </Text>
+            ) : older !== "done" ? (
+              <OlderMessagesLink older={older} onPress={loadOlder} palette={palette} />
             ) : otherCount > 0 ? (
               <OtherConversationsLink
                 count={otherCount}

@@ -50,6 +50,13 @@ export const UPDATES: Update[] = [
     text: "After a lost connection, the inbox in your browser catches up within about a second of your network's return. It could take up to 30 seconds.",
   },
   {
+    id: "mobile-older-messages",
+    date: "2026-12-25",
+    kind: "improvement",
+    title: "Open long conversations faster on your phone",
+    text: "The mobile apps open a conversation at its newest messages and load older ones as you scroll up. A busy conversation is now marked as read while messages still arrive. Find still searches the whole conversation.",
+  },
+  {
     id: "wider-contact-panel",
     date: "2026-12-23",
     kind: "improvement",

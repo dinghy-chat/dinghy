@@ -25,14 +25,16 @@ export type Finding = {
 };
 
 /**
- * The messages that hold the find bar's words, and the one it shows. Once the thread has loaded,
+ * The messages that hold the find bar's words, and the one it shows. Once the thread is up to date,
  * each opening of the bar and each new words go to their newest match, once, unless the operator
- * stepped first. A match that comes in later does not move the log.
+ * stepped first. It is above the loaded messages when they hold none, so the find waits for older
+ * pages then. A match that comes in later does not move the log.
  */
 export function useThreadFind(
   finding: Finding | null,
   messages: Message[],
-  loaded: boolean,
+  isUpToDate: boolean,
+  isComplete: boolean,
   show: (id: string, animated: boolean) => void,
 ) {
   const words = finding?.query.trim() ?? "";
@@ -54,13 +56,14 @@ export function useThreadFind(
   useEffect(() => {
     // Emptied words start again, so the same words typed back go to their newest match.
     if (words === "") started.current = null;
-    if (!loaded || opening === null || words === "") return;
+    if (!isUpToDate || opening === null || words === "") return;
+    if (newest === null && !isComplete) return;
     if (started.current?.opening === opening && started.current.words === words) return;
     started.current = { opening, words };
     if (newest === null) return;
     setPicked({ opening, words, id: newest });
     show(newest, false);
-  }, [loaded, opening, words, newest]);
+  }, [isUpToDate, isComplete, opening, words, newest]);
 
   /** Steps to the older match with -1 and the newer one with 1, around the ends. */
   const step = (by: -1 | 1) => {
@@ -76,6 +79,7 @@ export function useThreadFind(
     ids,
     shown,
     count: ids.length,
+    isComplete,
     /** 1 for the oldest match. */
     position: shown === null ? 0 : ids.indexOf(shown) + 1,
     step,
@@ -156,7 +160,7 @@ export function FindBar({
   onQuery(query: string): void;
   onClose(): void;
 }) {
-  const { words, count, position, step } = found;
+  const { words, count, isComplete, position, step } = found;
   return (
     <View style={[findStyles.bar, { borderBottomColor: palette.line }]}>
       <TextInput
@@ -182,7 +186,11 @@ export function FindBar({
           accessibilityLiveRegion="polite"
           style={[findStyles.count, { color: palette.sub, fontFamily: fonts.medium }]}
         >
-          {count === 0 ? t("findNone") : t("findPosition", { position, count })}
+          {!isComplete
+            ? t("loading")
+            : count === 0
+              ? t("findNone")
+              : t("findPosition", { position, count })}
         </Text>
       )}
       <BarButton

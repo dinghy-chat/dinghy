@@ -9,6 +9,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - The inbox, on the web and on phones, catches up faster when you come back to it after a busy time away. The operator stream sends `resync` instead of every change when it opens more than 100 changes behind. The event stream for API keys still sends every event.
 - The inbox and the contact panel open faster in a workspace with many conversations or visitors. The upgrade builds new indexes. A server that still runs waits for that, about half a second with 100,000 conversations.
 - The web and phone inboxes download only the conversations that changed when a message arrives, instead of the whole first page. The API does the same with `changedOnly=true` on `GET /conversations`.
+- The mobile apps open a long conversation with one request and load older messages as you scroll up. They used to download the whole history on each open. **Find** still searches the whole conversation. With a server before 0.79.0, the apps load the whole history as before.
 - On wide screens, the inbox contact panel shows more of each contact detail and page title.
 - The app's health check in `compose.yaml` no longer starts a Node process every 5 seconds, so an idle server uses less CPU and memory. It needs the image of 0.81.2 or later, which `compose.yaml` already names.
 - Every page of the website shows a new picture when you share its link. Each page has its own cartoon scene and a headline you can read in a feed. Most pages that compare Dinghy with a rival also show both prices.
@@ -20,10 +21,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - In **Contacts**, the **Imported, not visited yet** list opens in under a second with tens of thousands of imported contacts. It could take minutes, and opening it a few times made the inbox unavailable.
 - In a workspace with a long history, a search, an export or an analytics report no longer delays visitors' messages. When you change the words of a search, the server stops the previous one, so the new one starts sooner.
 - A webhook whose server hangs no longer holds back other webhooks. Before, two such webhooks could stop every other delivery on the server.
-
-### Fixed
-
 - When your network comes back, the operator app in the browser connects again within about a second. It could wait up to 30 seconds after an outage. A list that a busy server refuses also loads again by itself.
+- In the mobile apps, a long conversation that keeps getting new messages is marked as read. Each new message started its load again, so its alert and its unread mark could stay.
 
 ## [0.89.0] - 2026-12-23
 
