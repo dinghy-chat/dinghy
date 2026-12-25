@@ -3,6 +3,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../../test/database.ts";
@@ -13,6 +14,7 @@ import { asOperator } from "../../test/requests.ts";
 import { SITE, visitorStarts } from "../../test/visitors.ts";
 import { type App, createApp } from "../app.ts";
 import { type Auth, createAuth } from "../auth.ts";
+import * as schema from "../db/schema.ts";
 import {
   importedContact,
   importedConversation,
@@ -35,6 +37,7 @@ import { localStore, type ObjectStore } from "../storage.ts";
 import { createUploads } from "../uploads.ts";
 import { purgeDeletedWorkspaces } from "../workspace-delete.ts";
 import { createWorkspace, type NewWorkspace } from "../workspaces.ts";
+import { listImportedContacts } from "./history.ts";
 import { type ImportRunner, runImports } from "./runner.ts";
 import { type Imported, UNKNOWN } from "./source.ts";
 import { type JobScope, writePage } from "./writer.ts";
@@ -740,6 +743,83 @@ describe("who sees imported history", () => {
     expect(new Uint8Array(await download.arrayBuffer())).toEqual(PDF);
     url.searchParams.set("signature", "0".repeat(64));
     expect((await app.request(`${url.pathname}${url.search}`)).status).toBeGreaterThanOrEqual(400);
+  });
+
+  test("only an imported contact that matches no visitor's email or user ID is listed", async () => {
+    const { space, call } = await team();
+    const other = await createWorkspace(owner, "Other", [SITE]);
+    await owner.insert(visitor).values([
+      { workspaceId: space.id, tokenHash: randomUUID(), email: "ANN@Example.com" },
+      { workspaceId: space.id, userId: "u-bob" },
+      { workspaceId: other.id, userId: "u-eve", email: "eve@example.com" },
+    ]);
+    const people = [
+      { name: "same email", email: "ann@example.com", appUserId: null },
+      { name: "same email, another ID", email: "ann@example.com", appUserId: "u-ann" },
+      { name: "same ID", email: null, appUserId: "u-bob" },
+      { name: "same ID, another email", email: "bob@example.com", appUserId: "u-bob" },
+      { name: "another case of the ID", email: null, appUserId: "U-BOB" },
+      { name: "in another workspace", email: "eve@example.com", appUserId: "u-eve" },
+      { name: "neither", email: null, appUserId: null },
+    ];
+    await owner.insert(importedContact).values(
+      people.map((one, at) => ({
+        ...one,
+        workspaceId: space.id,
+        source: "crisp",
+        sourceAccount: WEBSITE,
+        sourceId: randomUUID(),
+        createdAt: new Date(Date.UTC(2025, 0, 1, 0, at)),
+      })),
+    );
+    const waiting = ["neither", "in another workspace", "another case of the ID"];
+    const page = async (query: string) =>
+      (await (await call("GET", `/imported-contacts?limit=2${query}`)).json()) as {
+        contacts: { name: string }[];
+        next: string | null;
+        total?: number;
+      };
+    const first = await page("");
+    expect(first).toMatchObject({ total: 3 });
+    const second = await page(`&before=${encodeURIComponent(first.next ?? "")}`);
+    expect(second.next).toBeNull();
+    expect([...first.contacts, ...second.contacts].map((one) => one.name)).toEqual(waiting);
+    const csv = await (await call("GET", "/contacts/export?imported=true")).text();
+    const lines = csv.trim().split("\r\n").slice(1);
+    expect(lines.map((line) => line.split(",")[0])).toEqual(waiting);
+  });
+
+  test("the list of imported contacts never compares each one with every visitor", async () => {
+    const { space } = await team();
+    const queries: { query: string; params: unknown[] }[] = [];
+    const { pool } = database.connect("app", 1);
+    const traced = drizzle(pool, {
+      schema,
+      logger: { logQuery: (query, params) => queries.push({ query, params }) },
+    });
+    await withWorkspace(traced, space.id, (tx) =>
+      listImportedContacts(tx, space.id, undefined, undefined, 50, true),
+    );
+    const list = queries.filter((one) => one.query.includes('from "imported_contact"'));
+    expect(list).toHaveLength(1);
+    const client = await pool.connect();
+    try {
+      await client.query("begin");
+      await client.query("select set_config('app.workspace_id', $1, true)", [space.id]);
+      // With so few rows any plan is cheap. This leaves a loop over pairs only where no other join works.
+      await client.query("set local enable_nestloop = off");
+      const plan = await client.query<{ "QUERY PLAN": string }>(
+        `explain ${list[0]?.query}`,
+        list[0]?.params,
+      );
+      const text = plan.rows.map((row) => row["QUERY PLAN"]).join("\n");
+      expect(text).not.toContain("Nested Loop");
+      // Two rules, for the page and for the total.
+      expect(text.match(/(Hash|Merge) (Right )?Anti Join/g)).toHaveLength(4);
+    } finally {
+      await client.query("rollback");
+      client.release();
+    }
   });
 
   test("an imported contact without a live visitor is listed, and deleting it queues its files", async () => {

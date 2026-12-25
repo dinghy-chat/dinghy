@@ -9,6 +9,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - On wide screens, the inbox contact panel shows more of each contact detail and page title.
 - Every page of the website shows a new picture when you share its link. Each page has its own cartoon scene and a headline you can read in a feed. Most pages that compare Dinghy with a rival also show both prices.
 
+### Fixed
+
+- In **Contacts**, the **Imported, not visited yet** list opens in under a second with tens of thousands of imported contacts. It could take minutes, and opening it a few times made the inbox unavailable.
+
 ## [0.89.0] - 2026-12-23
 
 ### Changed
