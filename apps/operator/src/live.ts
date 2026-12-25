@@ -4,8 +4,11 @@ import type { EventKind } from "../../server/src/db/schema.ts";
 import type { OperatorNotice } from "../../server/src/live.ts";
 import { ApiError, READ_ONLY_EVENT, type WorkspaceApi } from "./api.ts";
 
+const FIRST_RETRY_MS = 1000;
 const RETRY_LIMIT_MS = 30_000;
 const PRESENCE_EVERY_MS = 10_000;
+/** An office's tabs hear of the network's return together, so they connect spread over this time. */
+const ONLINE_SPREAD_MS = 1000;
 
 /**
  * Says which conversation is open, and learns who else has one open. This follows what is open, and
@@ -83,6 +86,19 @@ export const isCampaignChange = (kind: EventKind) =>
   kind.startsWith("outbound_message.");
 
 /**
+ * Waits before the stream's next try, or until soon after `online` aborts, which it does when the
+ * network comes back. It may have come back before the wait, while the last try was failing.
+ */
+export function waitForRetry(ms: number, online: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+    const retrySoon = () => setTimeout(resolve, Math.random() * ONLINE_SPREAD_MS);
+    if (online.aborted) retrySoon();
+    else online.addEventListener("abort", retrySoon, { once: true });
+  });
+}
+
+/**
  * Holds the stream of changes, and counts them. Only a visible tab holds a stream, because browsers
  * allow about six HTTP/1.1 connections per origin. A tab catches up from its cursor when it becomes
  * visible again.
@@ -117,14 +133,24 @@ export function useChanges(
   useEffect(() => {
     if (!visible) return;
     const controller = new AbortController();
-    let retryMs = 1000;
+    let retryMs = FIRST_RETRY_MS;
+    // Aborts when the network comes back after the current try started.
+    let online = new AbortController();
+    addEventListener("online", () => online.abort(), { signal: controller.signal });
     (async () => {
       while (!controller.signal.aborted) {
         let refusedMs: number | undefined;
         // What a stream replays before `ready` is catch-up, and makes no sound.
         let live = false;
+        online = new AbortController();
+        // A try that started on the dead network may never get an answer. A live stream stays.
+        const stuck = new AbortController();
+        online.signal.addEventListener("abort", () => {
+          if (!live) stuck.abort();
+        });
+        const signal = AbortSignal.any([controller.signal, stuck.signal]);
         try {
-          const reason = await api.stream(cursor.current, controller.signal, {
+          const reason = await api.stream(cursor.current, signal, {
             notice(value) {
               if (controller.signal.aborted) return;
               if (value.kind === "receipts") {
@@ -190,7 +216,7 @@ export function useChanges(
               if (cursor.current === null) setAccountVersion((current) => current + 1);
               cursor.current = next;
               setLost(false);
-              retryMs = 1000;
+              retryMs = FIRST_RETRY_MS;
               // Anything before this point is in these lists, and anything after is on the stream.
               setVersion((current) => current + 1);
               setReadyVersion((current) => current + 1);
@@ -220,10 +246,14 @@ export function useChanges(
         if (controller.signal.aborted) return;
         setLost(true);
         // A refused stream waits as long as the server says, and anything else backs off.
-        await new Promise((resolve) =>
-          setTimeout(resolve, refusedMs ?? retryMs * (0.5 + Math.random() / 2)),
-        );
-        if (refusedMs === undefined) retryMs = Math.min(retryMs * 2, RETRY_LIMIT_MS);
+        if (refusedMs !== undefined) {
+          await new Promise((resolve) => setTimeout(resolve, refusedMs));
+          continue;
+        }
+        await waitForRetry(retryMs * (0.5 + Math.random() / 2), online.signal);
+        // The network is often back a few seconds before the server can be reached, so the waits
+        // start short again and grow from there.
+        retryMs = online.signal.aborted ? FIRST_RETRY_MS : Math.min(retryMs * 2, RETRY_LIMIT_MS);
       }
     })();
     return () => controller.abort();

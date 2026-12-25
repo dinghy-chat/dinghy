@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { ApiError, loadInboxEarly, workspaceApi } from "./api.ts";
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -34,6 +35,34 @@ test("a test message over the limit fails with the server's 429", async () => {
     .catch((error: unknown) => error);
   expect(failure).toBeInstanceOf(ApiError);
   expect(failure).toMatchObject({ status: 429, code: "too_many_requests" });
+});
+
+test("a read that a busy server refused is asked once more, and a write is not", async () => {
+  vi.useFakeTimers();
+  const busy = () =>
+    new Response(JSON.stringify({ error: { code: "busy" } }), {
+      status: 503,
+      headers: { "retry-after": "1" },
+    });
+  const fetched = vi.fn(async () => busy());
+  vi.stubGlobal("fetch", fetched);
+  const api = workspaceApi(WORKSPACE);
+
+  fetched.mockResolvedValueOnce(busy()).mockResolvedValueOnce(new Response('{"members":[]}'));
+  const read = api.members();
+  await vi.advanceTimersByTimeAsync(999);
+  expect(fetched).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1001);
+  expect(await read).toEqual({ members: [] });
+  expect(fetched).toHaveBeenCalledTimes(2);
+
+  const refused = api.members().catch((error: unknown) => error);
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(await refused).toMatchObject({ status: 503, code: "busy" });
+  expect(fetched).toHaveBeenCalledTimes(4);
+
+  await expect(api.sendTestMessage("Hello")).rejects.toMatchObject({ status: 503 });
+  expect(fetched).toHaveBeenCalledTimes(5);
 });
 
 test("an early inbox page whose body was cut off is asked for again", async () => {

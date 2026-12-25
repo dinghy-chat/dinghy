@@ -390,6 +390,76 @@ test("an operator who was disconnected catches up", async ({ browser }) => {
   await expect(operator.getByText("This conversation is closed.")).toBeVisible();
 });
 
+test("an operator whose network comes back catches up at once", async ({ browser }) => {
+  const operator = await signedIn(browser, server, "anna@example.com");
+  const customer = await visitor(browser, server, "/plain", "Before the outage");
+  await expect(row(operator, "Before the outage")).toBeVisible();
+
+  let failedTries = 0;
+  operator.on("requestfailed", (request) => {
+    if (request.url().includes("/stream")) failedTries++;
+  });
+  await operator.clock.install();
+  // Going offline leaves an open stream alone here, so a hidden tab drops it first.
+  await setVisibility(operator, "hidden");
+  await operator.context().setOffline(true);
+  await setVisibility(operator, "visible");
+  // Each failed try doubles the wait. After these, the next one is at least 15 s away.
+  await expect(async () => {
+    await operator.clock.fastForward(30_000);
+    expect(failedTries).toBeGreaterThan(6);
+  }).toPass();
+  await say(customer, "Sent during the outage");
+  await expect(row(operator, "Sent during the outage")).toHaveCount(0);
+
+  await operator.context().setOffline(false);
+  await expect(row(operator, "Sent during the outage")).toBeVisible();
+});
+
+test("a try that hangs when the network comes back does not hold up the inbox", async ({
+  browser,
+}) => {
+  const operator = await signedIn(browser, server, "anna@example.com");
+  const customer = await visitor(browser, server, "/plain", "Before the bad network");
+  await expect(row(operator, "Before the bad network")).toBeVisible();
+
+  let network: "fails" | "hangs" | "works" = "fails";
+  let tries = 0;
+  await operator.route("**/stream*", async (route) => {
+    tries++;
+    if (network === "fails") await route.abort();
+    if (network === "works") await route.continue();
+  });
+  const comeBack = () => operator.evaluate(() => void dispatchEvent(new Event("online")));
+  /** Moves the clock until this many tries have started. */
+  const reach = (count: number) =>
+    expect(async () => {
+      await operator.clock.fastForward(30_000);
+      expect(tries).toBeGreaterThanOrEqual(count);
+    }).toPass();
+  await operator.clock.install();
+  await setVisibility(operator, "hidden");
+  await setVisibility(operator, "visible");
+  await reach(6);
+  network = "hangs";
+  await reach(tries + 1);
+  await say(customer, "Sent on the bad network");
+  await expect(row(operator, "Sent on the bad network")).toHaveCount(0);
+
+  network = "works";
+  await comeBack();
+  await expect(row(operator, "Sent on the bad network")).toBeVisible();
+
+  // The stream is live now, so another `online` leaves it open.
+  const before = tries;
+  await comeBack();
+  await comeBack();
+  await operator.clock.fastForward(5000);
+  await say(customer, "Sent after the bad network");
+  await expect(row(operator, "Sent after the bad network")).toBeVisible();
+  expect(tries).toBe(before);
+});
+
 test("a revoked session returns to the sign-in page", async ({ browser }) => {
   const operator = await signedIn(browser, server, "anna@example.com");
   await visitor(browser, server, "/plain", "Before the revoke");
