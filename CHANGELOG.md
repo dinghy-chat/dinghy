@@ -10,6 +10,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - On wide screens, the inbox contact panel shows more of each contact detail and page title.
 - The app's health check in `compose.yaml` no longer starts a Node process every 5 seconds, so an idle server uses less CPU and memory. It needs the image of 0.81.2 or later, which `compose.yaml` already names.
 - Every page of the website shows a new picture when you share its link. Each page has its own cartoon scene and a headline you can read in a feed. Most pages that compare Dinghy with a rival also show both prices.
+- The inbox answers faster in a workspace with thousands of open conversations. It no longer reads every open conversation again to count the ones that wait for a reply. The upgrade fills a new column, and the inbox and sends wait while it runs: 1 to 10 seconds with 100,000 conversations and 1.2 million messages.
 
 ### Fixed
 

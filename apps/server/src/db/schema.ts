@@ -456,6 +456,10 @@ export const conversation = pgTable(
     transcriptSentSeq: bigint("transcript_sent_seq", { mode: "bigint" }),
     // A history merge can lower the visitor-wide cursor without undoing reads in this conversation.
     visitorReadSeq: bigint("visitor_read_seq", { mode: "bigint" }).notNull().default(sql`0`),
+    // When the visitor's first chat message since the team's latest one was sent, or null when the
+    // team wrote last. The message_waiting triggers keep it right, so no writer can forget it. A close
+    // or a snooze leaves it, so a query for who waits checks the status and the snooze too.
+    waitingSince: timestamp("waiting_since", { withTimezone: true, precision: 3 }),
     createdAt: createdAt(),
     // Milliseconds, the precision of a JSON date, so a paging cursor can name a row exactly.
     updatedAt: timestamp("updated_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
@@ -496,6 +500,17 @@ export const conversation = pgTable(
     index("conversation_snooze_end_idx")
       .on(table.workspaceId, table.snoozedUntil)
       .where(sql`${table.snoozedUntil} is not null`),
+    // Who waits for a reply, longest first. The last three columns let a count read the index only.
+    index("conversation_waiting_idx")
+      .on(
+        table.workspaceId,
+        table.waitingSince,
+        table.id,
+        table.assigneeOperatorId,
+        table.snoozedAt,
+        table.snoozedUntil,
+      )
+      .where(sql`${table.status} = 'open' and ${table.waitingSince} is not null`),
     // Only an open conversation is snoozed, and a snooze's end needs a snooze.
     check(
       "conversation_snooze",

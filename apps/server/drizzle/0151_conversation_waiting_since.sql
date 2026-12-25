@@ -1,0 +1,2 @@
+ALTER TABLE "conversation" ADD COLUMN "waiting_since" timestamp (3) with time zone;--> statement-breakpoint
+CREATE INDEX "conversation_waiting_idx" ON "conversation" USING btree ("workspace_id","waiting_since","id","assignee_operator_id","snoozed_at","snoozed_until") WHERE "conversation"."status" = 'open' and "conversation"."waiting_since" is not null;
