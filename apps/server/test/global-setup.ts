@@ -1,10 +1,11 @@
 import { Redis } from "iovalkey";
 import pg from "pg";
 import { ensureRoles } from "../src/db/roles.ts";
+import { createTestDatabase, TEMPLATE_VARIABLE } from "./database.ts";
 import { DATABASE_URL, VALKEY_URL } from "./env.ts";
 import { clearLimits } from "./limits.ts";
 
-export default async function setup(): Promise<void> {
+export default async function setup(): Promise<() => Promise<void>> {
   const admin = new pg.Client({ connectionString: DATABASE_URL });
   await admin.connect().catch((error: unknown) => {
     throw new Error(
@@ -39,4 +40,9 @@ export default async function setup(): Promise<void> {
   } finally {
     valkey.disconnect();
   }
+  // The migrations run once here, and the workers inherit the variable.
+  const template = await createTestDatabase();
+  await template.migrate();
+  process.env[TEMPLATE_VARIABLE] = template.name;
+  return () => template.drop();
 }
