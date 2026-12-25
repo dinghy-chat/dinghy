@@ -1241,25 +1241,40 @@ function storedSubject(
   };
 }
 
-interface ClaimedWebhook {
+export interface ClaimedWebhook {
   workspaceId: string;
   id: string;
+  webhookId: string;
   attempts: number;
 }
 
-/** Claims due rows and commits, as alerts do, so no transaction stays open during a send. */
+/**
+ * Claims due rows and commits, as alerts do, so no transaction stays open during a send. `only`
+ * claims from those webhooks, and `not` from any others.
+ */
 export async function claimWebhookDeliveries(
   db: Database,
   limit: number,
   claimMs: number,
-  skipWorkspace?: string,
+  {
+    skipWorkspace,
+    only,
+    not = [],
+  }: { skipWorkspace?: string | undefined; only?: string[]; not?: string[] } = {},
 ): Promise<ClaimedWebhook[]> {
-  const result = await db.execute<{ workspace_id: string; id: string; attempts: number }>(sql`
+  const result = await db.execute<{
+    workspace_id: string;
+    id: string;
+    webhook_id: string;
+    attempts: number;
+  }>(sql`
     WITH due AS MATERIALIZED (
       SELECT workspace_id, id FROM webhook_delivery
       WHERE finished_at IS NULL
         AND next_attempt_at <= now()
         ${skipWorkspace === undefined ? sql`` : sql`AND workspace_id <> ${skipWorkspace}`}
+        ${only === undefined ? sql`` : sql`AND webhook_id = ANY(${sql.param(only)}::uuid[])`}
+        ${not.length === 0 ? sql`` : sql`AND webhook_id <> ALL(${sql.param(not)}::uuid[])`}
         AND (claimed_until IS NULL OR claimed_until < now())
       ORDER BY next_attempt_at, created_at
       LIMIT ${limit}
@@ -1270,10 +1285,11 @@ export async function claimWebhookDeliveries(
         claimed_until = now() + ${claimMs}::float8 * interval '1 millisecond'
     FROM due
     WHERE row.workspace_id = due.workspace_id AND row.id = due.id
-    RETURNING row.workspace_id, row.id, row.attempts`);
+    RETURNING row.workspace_id, row.id, row.webhook_id, row.attempts`);
   return result.rows.map((row) => ({
     workspaceId: row.workspace_id,
     id: row.id,
+    webhookId: row.webhook_id,
     attempts: row.attempts,
   }));
 }

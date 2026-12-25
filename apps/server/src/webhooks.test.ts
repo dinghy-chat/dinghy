@@ -806,50 +806,82 @@ describe("replays and refusals", () => {
   });
 });
 
-test("a workspace whose receiver never answers leaves a slot for another workspace", async () => {
-  const slow = await createWorkspace(db, "Slow", [SITE]);
-  const quick = await createWorkspace(db, "Quick", [SITE]);
+/** A receiver that takes requests and never answers them. */
+async function hangingReceiver() {
   const hanging: ServerResponse[] = [];
-  const stuck = createServer((_, response) => hanging.push(response));
-  await new Promise<void>((resolve) => stuck.listen(0, "127.0.0.1", resolve));
-  const stuckUrl = `http://127.0.0.1:${(stuck.address() as AddressInfo).port}/hook`;
-  for (const [workspace, url] of [
-    [slow, stuckUrl],
-    [quick, receiverUrl],
-  ] as const) {
-    await owner.insert(webhook).values({
-      workspaceId: workspace.id,
-      url,
-      secret: "whsec_test",
-      events: ["conversation.created"],
-    });
-  }
-  // More events than the worker has slots.
-  for (let index = 0; index < 25; index++) {
-    await visitorStarts(app, slow.publicKey, "Hello");
-  }
-  const worker = startWorker({
+  const server = createServer((_, response) => hanging.push(response));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return {
+    hanging,
+    url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/hook`,
+    close() {
+      server.close();
+      server.closeAllConnections();
+    },
+  };
+}
+
+const startHookWorker = () =>
+  startWorker({
     db: workerDb,
     appDb: db,
     logger,
-    push: undefined,
-    mailer: undefined,
     publicUrl: PUBLIC_URL,
     secret: AUTH_SECRET,
     webhooks: LOCAL,
     pollMs: 20,
     retryMs: 60_000,
   });
+
+test("webhooks that never answer leave slots for the others, also in their workspace", async () => {
+  const slow = await createWorkspace(db, "Slow", [SITE]);
+  const quick = await createWorkspace(db, "Quick", [SITE]);
+  const stuck = await hangingReceiver();
+  const addHook = (workspace: NewWorkspace, url: string) =>
+    owner.insert(webhook).values({
+      workspaceId: workspace.id,
+      url,
+      secret: "whsec_test",
+      events: ["conversation.created"],
+    });
+  await addHook(slow, stuck.url);
+  await addHook(slow, stuck.url);
+  // Each hanging webhook alone has more deliveries than the worker has slots.
+  for (let index = 0; index < 45; index++) {
+    await visitorStarts(app, slow.publicKey, "Hello");
+  }
+  while (await fanOutWebhooksOne(workerDb)) {}
+  await addHook(slow, receiverUrl);
+  await addHook(quick, receiverUrl);
+  const worker = startHookWorker();
   try {
-    await expect.poll(() => hanging.length, { timeout: 8000 }).toBe(19);
+    // One request each until they prove slow, and then one share for both.
+    await expect.poll(() => stuck.hanging.length, { timeout: 8000 }).toBe(20);
     const before = received.length;
+    await visitorStarts(app, slow.publicKey, "Hello");
     await visitorStarts(app, quick.publicKey, "Hello");
-    await expect.poll(() => received.length, { timeout: 4000 }).toBe(before + 1);
-    expect(hanging).toHaveLength(19);
+    await expect.poll(() => received.length, { timeout: 4000 }).toBe(before + 2);
+    expect(stuck.hanging).toHaveLength(20);
   } finally {
-    for (const response of hanging) response.writeHead(200).end();
     stuck.close();
-    stuck.closeAllConnections();
+    await worker.stop();
+  }
+});
+
+test("a worker that stops waits for an open request, so its answer is not lost", async () => {
+  await runWorker();
+  const stuck = await hangingReceiver();
+  const hook = await addWebhook(["conversation.created"], stuck.url);
+  await visitorStarts(app, space.publicKey, "Hello");
+  const worker = startHookWorker();
+  try {
+    await expect.poll(() => stuck.hanging.length, { timeout: 8000 }).toBe(1);
+    const stopped = worker.stop();
+    setTimeout(() => stuck.hanging[0]?.writeHead(200).end(), 200);
+    await stopped;
+    expect((await deliveriesOf(hook.id))[0]).toMatchObject({ outcome: "sent", attempts: 1 });
+  } finally {
+    stuck.close();
     await worker.stop();
   }
 });
