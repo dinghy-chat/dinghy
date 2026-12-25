@@ -365,8 +365,11 @@ export function registerLiveVisitorRoutes(app: App, db: Database, visitors: Live
   app.openapi(statsRoute, async (c) => {
     const id = c.get("memberWorkspaceId");
     const { days, tz } = c.req.valid("query");
-    const stats = await readInZone(db, id, (tx) =>
-      readSiteStats(tx, id, { days, timeZone: tz, now: new Date() }),
+    const stats = await readInZone(
+      db,
+      id,
+      (tx) => readSiteStats(tx, id, { days, timeZone: tz, now: new Date() }),
+      c.req.raw.signal,
     );
     if (stats === null) return c.json(UNKNOWN_ZONE, 400);
     return c.json(stats, 200);

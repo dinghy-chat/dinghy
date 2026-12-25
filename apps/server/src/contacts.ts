@@ -5,7 +5,7 @@ import type { App } from "./app.ts";
 import { ConditionSchema, conversationCount, hasChatted, toSql } from "./conditions.ts";
 import { upsertContactAndRecheck } from "./contact-checks.ts";
 import { CHAT_KINDS, conversation, outboundMessage, visitor, welcomeLink } from "./db/schema.ts";
-import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
+import { type Database, readSlowly, type Transaction, withWorkspace } from "./db/tenant.ts";
 import {
   errorAnswer,
   FORBIDDEN,
@@ -700,32 +700,37 @@ export function registerContactRoutes(
           started = true;
           controller.enqueue(encoder.encode(`${columns.join(",")}\r\n`));
         }
-        const page = await withWorkspace(db, id, async (tx) => {
-          if (options.imported) {
-            const { contacts, next } = await listImportedContacts(
-              tx,
-              id,
-              options.q,
+        const page = await readSlowly(
+          db,
+          id,
+          async (tx) => {
+            if (options.imported) {
+              const { contacts, next } = await listImportedContacts(
+                tx,
+                id,
+                options.q,
+                before,
+                EXPORT_BATCH,
+                false,
+              );
+              const lines = contacts.map(
+                (one) =>
+                  `${[one.name, one.email, one.appUserId, one.source, one.createdAt]
+                    .map(csvCell)
+                    .join(",")}\r\n`,
+              );
+              return { lines, next };
+            }
+            const { contacts, next } = await listContacts(tx, id, {
+              sort: "firstSeen",
               before,
-              EXPORT_BATCH,
-              false,
-            );
-            const lines = contacts.map(
-              (one) =>
-                `${[one.name, one.email, one.appUserId, one.source, one.createdAt]
-                  .map(csvCell)
-                  .join(",")}\r\n`,
-            );
-            return { lines, next };
-          }
-          const { contacts, next } = await listContacts(tx, id, {
-            sort: "firstSeen",
-            before,
-            limit: EXPORT_BATCH,
-            ...options,
-          });
-          return { lines: contacts.map(csvLine), next };
-        });
+              limit: EXPORT_BATCH,
+              ...options,
+            });
+            return { lines: contacts.map(csvLine), next };
+          },
+          { signal: c.req.raw.signal },
+        );
         controller.enqueue(encoder.encode(page.lines.join("")));
         if (page.next === null) controller.close();
         else before = page.next;

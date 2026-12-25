@@ -9,7 +9,7 @@ import { DATABASE_URL } from "../test/env.ts";
 import { type AppOptions, createApp, openApiDocument } from "./app.ts";
 import * as schema from "./db/schema.ts";
 import { workerHeartbeat } from "./db/schema.ts";
-import { inTurn, WORKSPACE_CONNECTIONS } from "./db/workspace-turns.ts";
+import { inTurn, WORKSPACE_TURNS } from "./db/workspace-turns.ts";
 import { ERROR_CODES } from "./errors.ts";
 import { startWorker } from "./worker.ts";
 
@@ -216,7 +216,7 @@ describe("/v1", () => {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    const running = Array.from({ length: WORKSPACE_CONNECTIONS }, () =>
+    const running = Array.from({ length: WORKSPACE_TURNS.write }, () =>
       inTurn(pool, workspaceId, "write", () => held),
     );
     try {
