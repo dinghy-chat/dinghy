@@ -1,4 +1,5 @@
 import { beforeEach, expect, test, vi } from "vitest";
+import type { ListPosition } from "../../operator/src/inbox-pages.ts";
 import type { LocalCache } from "../outbox";
 import type { DinghyApi } from "./api";
 import { setIconCount } from "./notifications";
@@ -46,7 +47,12 @@ function phone(...workspaceIds: string[]) {
   const workspaces = workspaceIds.map((workspaceId) => ({ workspaceId })) as Me["workspaces"];
   const api = {
     me: vi.fn(async () => ({ workspaces })),
-    conversations: vi.fn(async () => ({ conversations: [], hasMore: false, waiting: 0 })),
+    conversations: vi.fn(async (_position: ListPosition, _scope: string) => ({
+      conversations: [],
+      hasMore: false,
+      waiting: 0,
+      sync: { cursor: "1.5", refreshOlder: false },
+    })),
     waitingByWorkspace: vi.fn(async (): Promise<Record<string, number>> => ({ sales: 0 })),
   };
   const cache = { inbox: () => null, saveInbox: () => undefined } as unknown as LocalCache;
@@ -100,4 +106,16 @@ test("a refresh that fails leaves the icon as it is", async () => {
   await refresh();
   api.conversations.mockRejectedValueOnce(new Error("offline"));
   expect(await refresh()).toEqual([]);
+});
+
+test("a chat's event asks for the changed rows, and any other refresh for the whole page", async () => {
+  const { api, refresh } = phone("support");
+  await refresh();
+  await refresh(true);
+  expect(api.conversations).toHaveBeenLastCalledWith(
+    { changesAfter: "1.5", changedOnly: true },
+    "all",
+  );
+  await refresh();
+  expect(api.conversations).toHaveBeenLastCalledWith({ changesAfter: "0" }, "all");
 });

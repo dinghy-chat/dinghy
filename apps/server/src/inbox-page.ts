@@ -40,15 +40,21 @@ export async function inboxPage(
   before: { updatedAt: Date; id: string } | undefined,
   limit: number,
   changesAfter?: string,
+  changedOnly = false,
 ) {
   const changes =
     changesAfter === undefined || before ? null : await listChanges(tx, workspaceId, changesAfter);
+  // More changes than a page holds cost less as the page itself.
+  const changed =
+    changedOnly && changes?.changed && changes.changed.size <= limit
+      ? [...changes.changed]
+      : undefined;
   const listed = await listConversations(
     tx,
     workspaceId,
     operatorId,
     status,
-    filter,
+    { ...filter, ids: changed },
     before,
     limit,
   );
@@ -57,7 +63,14 @@ export async function inboxPage(
   for (const row of listed.conversations) changes?.changed?.delete(row.id);
   return {
     ...listed,
-    ...(changes && { sync: { cursor: changes.cursor, refreshOlder: changes.changed?.size !== 0 } }),
+    ...(changes && {
+      sync: {
+        cursor: changes.cursor,
+        refreshOlder: changed === undefined && changes.changed?.size !== 0,
+        // A changed conversation with no row here is not in the list, or no longer.
+        ...(changed && { changed }),
+      },
+    }),
     waiting: await countWaiting(tx, workspaceId, operatorId),
     snoozeEndsInMs: await nextSnoozeEndMs(tx, workspaceId),
     openBy: await countOpenByAssignee(tx, workspaceId, operatorId),

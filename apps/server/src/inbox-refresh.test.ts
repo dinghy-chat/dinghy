@@ -1,0 +1,242 @@
+import { randomUUID } from "node:crypto";
+import { sql } from "drizzle-orm";
+import { pino } from "pino";
+import { afterAll, beforeAll, expect, test } from "vitest";
+import {
+  type InboxPage,
+  type InboxSnapshot,
+  type ListPosition,
+  listQuery,
+  nextInboxPage,
+  refreshInboxPages,
+} from "../../operator/src/inbox-pages.ts";
+import { createTestDatabase, type TestDatabase } from "../test/database.ts";
+import { AUTH_SECRET, PUBLIC_URL } from "../test/env.ts";
+import { signedInOperator } from "../test/operators.ts";
+import { asOperator } from "../test/requests.ts";
+import { SITE, visitorSays, visitorStarts } from "../test/visitors.ts";
+import { type App, createApp } from "./app.ts";
+import { createAuth } from "./auth.ts";
+import { type Database, withWorkspace } from "./db/tenant.ts";
+import { recordConversationChanges } from "./messages.ts";
+import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
+
+interface Row {
+  id: string;
+  updatedAt: string;
+  queueAt?: string;
+  unread: boolean;
+}
+
+const PAGE = 10;
+const CONVERSATIONS = 45;
+const HOUR_MS = 60 * 60_000;
+const active = () => false;
+
+let database: TestDatabase;
+let db: Database;
+let owner: Database;
+let app: App;
+let space: NewWorkspace;
+let ana: { id: string; cookie: string };
+let ben: { id: string; cookie: string };
+const visitors: { id: string; token: string }[] = [];
+
+const path = (rest: string) => `/v1/operator/workspaces/${space.id}${rest}`;
+const send = async (method: string, rest: string, body?: unknown, as = ana) => {
+  const response = await asOperator(app, as.cookie, method, path(rest), body);
+  if (!response.ok) throw new Error(`${method} ${rest}: ${response.status}`);
+  return response.json();
+};
+const page = async (query: string) =>
+  (await send("GET", `/conversations?${query}`)) as InboxPage<Row>;
+
+beforeAll(async () => {
+  database = await createTestDatabase();
+  await database.migrate();
+  db = database.connect("app", 10).db;
+  owner = database.connect("migrator").db;
+  const auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
+  app = createApp({
+    db,
+    auth,
+    logger: pino({ level: "silent" }),
+    checks: { postgres: async () => {}, valkey: async () => {} },
+  });
+  space = await createWorkspace(db, "Refresh", [SITE]);
+  const member = (name: string) =>
+    signedInOperator({
+      app,
+      auth,
+      owner,
+      email: `${name}@example.com`,
+      name,
+      workspaceId: space.id,
+    });
+  ana = await member("ana");
+  ben = await member("ben");
+  for (let i = 0; i < CONVERSATIONS; i++) {
+    const started = await visitorStarts(app, space.publicKey, `Question ${i}`);
+    visitors.push({ id: started.conversationId, token: started.token });
+  }
+}, 60_000);
+
+afterAll(async () => {
+  await database.drop();
+});
+
+/** Mulberry32, so a failure repeats with its seed. */
+function randomFrom(seed: number) {
+  let state = seed;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32;
+  };
+}
+
+test("a list kept from its changed rows equals the list read again, after random changes", async () => {
+  const seed = Number(process.env.INBOX_REFRESH_SEED ?? 1);
+  const random = randomFrom(seed);
+  const below = (count: number) => Math.floor(random() * count);
+  const pick = <T>(from: T[]) => from[below(from.length)] as T;
+  const { id: labelId } = (await send("POST", "/labels", { name: "Bug", color: "red" })) as {
+    id: string;
+  };
+  /** Gives these conversations one time and their waits another, as an import or a bulk action can. */
+  const tie = async (ids: string[]) => {
+    const within = sql`(${sql.join(
+      ids.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    )})`;
+    await owner.execute(sql`update conversation set updated_at = now() where id in ${within}`);
+    await owner.execute(
+      sql`update message set created_at = date_trunc('minute', now()) where conversation_id in ${within}`,
+    );
+    await withWorkspace(db, space.id, (tx) =>
+      recordConversationChanges(tx, space.id, ids, "conversation.assigned"),
+    );
+  };
+  // Some that the team started and the visitor has not answered.
+  const byTeam = visitors.slice(0, 15).map((one) => sql`${one.id}::uuid`);
+  await owner.execute(sql`update conversation set started_by = 'team'
+    where id in (${sql.join(byTeam, sql`, `)})`);
+  await owner.execute(sql`update message set author_visitor_id = null, author_operator_id = ${ana.id}
+    where conversation_id in (${sql.join(byTeam, sql`, `)})`);
+
+  const lists = [
+    { query: "status=open", pages: 1 },
+    { query: "status=open", pages: 3 },
+    { query: "status=closed", pages: 1 },
+    { query: "status=open&sort=wait", pages: 2 },
+    { query: "status=open&queue=personal", pages: 1 },
+    { query: "status=open&queue=waiting", pages: 2 },
+    { query: "status=open&queue=snoozed", pages: 1 },
+    { query: "status=open&assignee=me", pages: 1 },
+    { query: "status=open&assignee=none", pages: 1 },
+    { query: `status=open&label=${labelId}`, pages: 1 },
+    { query: "status=open&startedBy=team", pages: 1 },
+  ].map((list) => ({
+    ...list,
+    shown: null as InboxSnapshot<Row> | null,
+    read: (position: ListPosition) => page(`${list.query}&${listQuery(PAGE, position)}`),
+  }));
+  const actions: Record<string, () => Promise<unknown>> = {
+    message: () => visitorSays(app, space.publicKey, pick(visitors).token, "And another thing"),
+    async reply() {
+      const { id } = pick(visitors);
+      await send("PATCH", `/conversations/${id}`, { status: "open" });
+      await send("POST", `/conversations/${id}/messages`, {
+        clientId: randomUUID(),
+        body: "An answer",
+      });
+    },
+    note: () =>
+      send("POST", `/conversations/${pick(visitors).id}/messages`, {
+        clientId: randomUUID(),
+        body: "Only the team sees this",
+        note: true,
+        mentions: [ana.id],
+      }),
+    status: () =>
+      send("PATCH", `/conversations/${pick(visitors).id}`, { status: pick(["open", "closed"]) }),
+    assign: () =>
+      send("PUT", `/conversations/${pick(visitors).id}/assignee`, {
+        operatorId: pick([ana.id, ben.id, null]),
+      }),
+    label: () =>
+      send(pick(["PUT", "DELETE"]), `/conversations/${pick(visitors).id}/labels/${labelId}`),
+    async snooze() {
+      const { id } = pick(visitors);
+      await send("PATCH", `/conversations/${id}`, { status: "open" });
+      const until = new Date(Date.now() + (1 + below(9)) * HOUR_MS).toISOString();
+      await send("PATCH", `/conversations/${id}`, {
+        snooze: pick([null, { until: null }, { until }]),
+      });
+    },
+    tie: () => tie(Array.from({ length: 4 }, () => pick(visitors).id)),
+    closeMany: () =>
+      send("POST", "/conversations/bulk", {
+        action: "close",
+        conversationIds: Array.from({ length: 3 + below(12) }, () => pick(visitors).id),
+      }),
+    async start() {
+      const started = await visitorStarts(app, space.publicKey, "Someone new");
+      visitors.push({ id: started.conversationId, token: started.token });
+    },
+    remove: () =>
+      send("DELETE", `/conversations/${visitors.splice(below(visitors.length), 1)[0]?.id}`),
+    async read() {
+      const { id } = pick(visitors);
+      await send("POST", `/conversations/${id}/read`, { seq: "999999999" });
+      // It makes no event, and the app that read it marks its own rows.
+      for (const list of lists) {
+        const row = list.shown?.conversations.find((row) => row.id === id);
+        if (row) row.unread = false;
+      }
+    },
+  };
+
+  const answers = { changes: 0, whole: 0 };
+  const refresh = async (list: (typeof lists)[number], done: string) => {
+    const read = async (position: ListPosition) => {
+      const answer = await list.read(position);
+      answers[answer.sync?.changed ? "changes" : "whole"] += 1;
+      return answer;
+    };
+    list.shown = await refreshInboxPages(list.shown, PAGE, read, active, true);
+    while (list.shown.hasMore && list.shown.conversations.length <= (list.pages - 1) * PAGE) {
+      const { length } = list.shown.conversations;
+      list.shown = await nextInboxPage(list.shown, read);
+      if (list.shown.conversations.length === length) break;
+    }
+    const { conversations, hasMore, waiting, openBy, snoozeEndsInMs } = list.shown;
+    const again = await page(`${list.query}&limit=100`);
+    const about = `${list.query} (${list.pages}) after ${done}, seed ${seed}`;
+    expect(conversations, about).toEqual(again.conversations.slice(0, conversations.length));
+    if (conversations.length < again.conversations.length) {
+      expect(hasMore, about).toBe(true);
+      expect(conversations.length, about).toBeGreaterThanOrEqual(PAGE * 0.8);
+    }
+    expect({ waiting, openBy }, about).toEqual({ waiting: again.waiting, openBy: again.openBy });
+    expect(snoozeEndsInMs === null, about).toBe(again.snoozeEndsInMs === null);
+  };
+
+  await tie(visitors.slice(0, 20).map((one) => one.id));
+  await tie(visitors.slice(20, 40).map((one) => one.id));
+  for (const list of lists) await refresh(list, "the first load");
+  answers.changes = 0;
+  answers.whole = 0;
+  for (let step = 0; step < 60; step++) {
+    const done: string[] = [];
+    for (let count = below(4); count >= 0; count--) {
+      const name = pick(Object.keys(actions));
+      done.push(name);
+      await actions[name]?.();
+    }
+    await Promise.all(lists.map((list) => refresh(list, done.join(", "))));
+  }
+  // Most refreshes stayed small, or this compared whole pages with whole pages.
+  expect(answers.changes).toBeGreaterThan(answers.whole);
+}, 120_000);
