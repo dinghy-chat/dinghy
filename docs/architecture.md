@@ -74,7 +74,7 @@ Before the web inbox posts a send, it saves the batch, including files and clien
 
 When the inbox opens, it skips and deletes entries at least 24 hours old. A successful sign-out or a 401 from the session check clears all saved sends in this browser. A network error leaves them in place. If storage is unavailable, the inbox keeps the send in memory and warns the operator on failure.
 
-A cursor is `generation.seq`. A restore or an import gives the workspace a new random generation. A client sends its cursor when it reconnects, and the server replays the events after it. When the cursor's generation is old, or its events were pruned, the server answers `resync`, and the client reloads the affected data. The stream sends `ready` at the end of each replay, including one that starts while the stream is open.
+A cursor is `generation.seq`. A restore or an import gives the workspace a new random generation. A client sends its cursor when it reconnects, and the server replays the events after it. When the cursor's generation is old, or its events were pruned, the server answers `resync`, and the client reloads the affected data. An operator stream that opens more than 100 events behind gets `resync` too, with the present cursor, because the inbox loads everything at `ready` anyway. Once open, it sends every event. The stream sends `ready` at the end of each replay, including one that starts while the stream is open.
 
 Each send carries an ID that the client made. A retry with the same ID returns the first message, so it cannot create a duplicate.
 

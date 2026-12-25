@@ -870,6 +870,93 @@ describe("the stream", () => {
     expect(text).not.toContain("Private to B");
   });
 
+  /** Commits this many changes at once, as a busy hour does. */
+  const addChanges = (workspaceId: string, count: number) =>
+    owner.execute(sql`
+      with moved as (
+        update workspace set event_seq = event_seq + ${count}
+        where id = ${workspaceId} returning event_seq
+      )
+      insert into event (workspace_id, seq, kind, payload, needs_alert)
+      select ${workspaceId}, event_seq - ${count} + n, 'team.changed', '{}', false
+      from moved, generate_series(1, ${count}::int) as n
+    `);
+  const changesIn = (text: string) => text.split("event: change").length - 1;
+  const lastCursor = (text: string) => [...text.matchAll(/"cursor":"(\d+\.\d+)"/g)].at(-1)?.[1];
+
+  test("a client one page behind gets each change, and further behind starts afresh", async () => {
+    const cursor = lastCursor(await read(inA("/stream"), cookie, "event: ready"));
+    await addChanges(a.id, 100);
+    // Another workspace's changes do not count.
+    await addChanges(b.id, 200);
+    const near = await read(inA(`/stream?after=${cursor}`), cookie, "event: ready");
+    expect(changesIn(near)).toBe(100);
+    expect(near).not.toContain("event: resync");
+
+    await addChanges(a.id, 1);
+    const far = await read(inA(`/stream?after=${cursor}`), cookie, "event: ready");
+    expect(changesIn(far)).toBe(0);
+    expect(far.match(/^event: \w+/gm)).toEqual(["event: resync", "event: ready"]);
+    const present = await read(inA("/stream"), cookie, "event: ready");
+    expect(lastCursor(far)).toBe(lastCursor(present));
+  });
+
+  test("a fresh start skips no change that commits at the same moment", async () => {
+    const cursor = lastCursor(await read(inA("/stream"), cookie, "event: ready"));
+    await addChanges(a.id, 101);
+    let far = "";
+    await owner.transaction(async (tx) => {
+      // It holds its place in the sequence, and nobody else sees it yet.
+      await tx.execute(sql`
+        with moved as (
+          update workspace set event_seq = event_seq + 1 where id = ${a.id} returning event_seq
+        )
+        insert into event (workspace_id, seq, kind, payload, needs_alert)
+        select ${a.id}, event_seq, 'billing.changed', '{}', false from moved
+      `);
+      far = await read(inA(`/stream?after=${cursor}`), cookie, "event: ready");
+    });
+    expect(far).toContain("event: resync");
+    const next = await read(inA(`/stream?after=${lastCursor(far)}`), cookie, "event: ready");
+    expect(changesIn(next)).toBe(1);
+    expect(next).toContain('"kind":"billing.changed"');
+  });
+
+  test("an open stream sends each change of a burst longer than a page", async () => {
+    let wake = () => {};
+    const instance = createApp({
+      db,
+      live: {
+        ...live,
+        async subscribe(_workspaceId, _subscriber, session) {
+          wake = () => session.wake();
+          return () => {};
+        },
+      },
+      logger,
+      checks: { postgres: async () => {}, valkey: async () => {} },
+      auth: createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL }),
+    });
+    const response = await instance.request(inA("/stream"), { headers: { cookie } });
+    const reader = response.body?.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    const until = async (isDone: () => boolean) => {
+      while (reader !== undefined && !isDone()) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        text += decoder.decode(value);
+      }
+    };
+    await until(() => text.includes("event: ready"));
+    await addChanges(a.id, 250);
+    wake();
+    await until(() => changesIn(text) === 250 || text.includes("event: resync"));
+    expect(changesIn(text)).toBe(250);
+    expect(text).not.toContain("event: resync");
+    await reader?.cancel();
+  });
+
   test("a stream's session check leaves renewal to requests that can set the cookie", async () => {
     const renewing = await operatorSession("no-refresh@example.com", a.id);
     let wake = () => {};

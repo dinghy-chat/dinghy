@@ -791,6 +791,8 @@ const FoundConversation = Conversation.extend({
 
 /** Search shows at most this many imported conversations, under their own heading. */
 const IMPORTED_FOUND_MAX = 20;
+/** The most changes one read of the live stream takes. A client further behind starts afresh. */
+const STREAM_PAGE = 100;
 
 const searchRoute = createRoute({
   method: "get",
@@ -1850,6 +1852,7 @@ export function registerInboxRoutes(app: App, options: InboxOptions & { imageUrl
       c.header("retry-after", String(STREAM_RETRY_SECONDS));
       return c.json(STREAM_LIMIT, 429);
     }
+    let isFirstPage = true;
     return openLiveStream(c, {
       live,
       release: admitted.release,
@@ -1864,11 +1867,15 @@ export function registerInboxRoutes(app: App, options: InboxOptions & { imageUrl
         // The session and the membership, read again before each page in the read's own
         // transaction, so a sign-out or a removal ends this at the next wake. It never renews the
         // session, because a new cookie would be lost on this response.
-        const page = await readWorkspace(db, id, async (tx) =>
-          (await mayStillRead(tx, sessionId, operatorId, id))
-            ? listWorkspaceEvents(tx, id, position, 100)
-            : null,
-        );
+        const page = await readWorkspace(db, id, async (tx) => {
+          if (!(await mayStillRead(tx, sessionId, operatorId, id))) return null;
+          const changes = await listWorkspaceEvents(tx, id, position, STREAM_PAGE);
+          if (!isFirstPage || !changes.hasMore) return changes;
+          // The client loads everything at `ready` anyway, so a long absence skips to the present.
+          // Only here: an open stream sends each change, as a new message makes a sound.
+          return { ...(await listWorkspaceEvents(tx, id, undefined, STREAM_PAGE)), resync: true };
+        });
+        isFirstPage = false;
         if (page === null) return null;
         return {
           ...page,
