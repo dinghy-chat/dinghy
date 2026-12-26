@@ -170,8 +170,8 @@ export function createClient(
   const page = () => (hostPage ? pageAddress() : undefined);
 
   async function call<T>(path: string, token: string | null, init: RequestInit = {}): Promise<T> {
+    // No cache: "no-store", which costs a preflight each time. The server's answers say it instead.
     const response = await fetch(url(path), {
-      cache: "no-store",
       signal: AbortSignal.timeout(deadlines.requestMs),
       ...init,
       headers: {
@@ -228,7 +228,6 @@ export function createClient(
         ),
         {
           method: "POST",
-          cache: "no-store",
           signal: AbortSignal.timeout(deadlines.uploadMs),
           headers: { authorization: `Bearer ${token}`, "content-type": file.type },
           body,

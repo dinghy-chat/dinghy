@@ -782,6 +782,14 @@ describe("origins", () => {
     expect((await preflight(OTHER_ORIGIN)).status).toBe(403);
   });
 
+  test("a browser keeps no answer, except what the server says it may", async () => {
+    expect((await me(await hostToken())).headers.get("cache-control")).toBe("no-store");
+    const appearance = await app.request(`/v1/widget/${a.publicKey}/appearance`, {
+      headers: { origin: ORIGIN },
+    });
+    expect(appearance.headers.get("cache-control")).toMatch(/^public, max-age=/);
+  });
+
   test("no widget response holds the signing secret", async () => {
     const responses = [await newVisitor(), await me(await hostToken())];
     for (const response of responses) {
