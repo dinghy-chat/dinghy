@@ -22,7 +22,13 @@ import {
 import { openRuns, runCampaignRuns } from "./campaign-runs.ts";
 import { endDueCampaigns } from "./campaigns.ts";
 import type { Database } from "./db/tenant.ts";
-import { type ImportRunner, runImports } from "./imports/index.ts";
+import {
+  type DueImport,
+  dueImports,
+  type ImportRunner,
+  runImportPage,
+  sweepEndedJobs,
+} from "./imports/index.ts";
 import { type Limits, NO_LIMITS } from "./limits.ts";
 import { noLive, type Signals } from "./live.ts";
 import { MAIL_CONNECTIONS, type Mailer, recipientRejected } from "./mailer.ts";
@@ -156,7 +162,12 @@ const WEBHOOK_PACE_MS = 5 * MINUTE_MS;
 /** How long a claimed delivery or deletion stays with this worker before another may take it. */
 const CLAIM_MS = MINUTE_MS;
 const FAN_OUT_BATCH = 50;
-/** Import jobs that get a page in one pass of the import loop. */
+/**
+ * Imports that read a page at once, each of another workspace. Two let a quick import pass a slow
+ * one. More take memory and CPU from the chats: five with large files took 160 MB more than one.
+ */
+const IMPORTS_IN_FLIGHT = 2;
+/** Due imports that take turns for those slots. */
 const IMPORT_BATCH = 5;
 const PRUNE_EVERY_MS = 60 * MINUTE_MS;
 const LIFECYCLE_EVERY_MS = MINUTE_MS;
@@ -286,6 +297,7 @@ export function startWorker({
   const pushesIdle = idleWait(stopping.signal);
   const mailIdle = idleWait(stopping.signal);
   const hooksIdle = idleWait(stopping.signal);
+  const importsIdle = idleWait(stopping.signal);
 
   const send = async (
     plan: Exclude<AlertPlan, { channel: "later" }>,
@@ -694,10 +706,40 @@ export function startWorker({
     logger,
     transport: importTransport,
   };
+  // Each import's page has a slot of its own, so one with many files or a slow tool holds up no
+  // other import. By job, so a page that has not claimed its job yet is not started twice.
+  const importPages = new Map<string, Promise<void>>();
+  /** The jobs that got a page last, the latest at the end, so the imports take turns. */
+  let importTurns: string[] = [];
+  const runPage = async (job: DueImport) => {
+    let wasDue = false;
+    try {
+      wasDue = await runImportPage(importRunner, job);
+    } catch (err) {
+      logger.error({ err, stage: "imports", importJobId: job.jobId }, "worker stage failed");
+    }
+    importPages.delete(job.jobId);
+    // The job's next page may be due now. A page that failed waits for the next poll.
+    if (wasDue) importsIdle.wake();
+  };
+  const startImports = async () => {
+    if (importPages.size < IMPORTS_IN_FLIGHT) {
+      const due = await dueImports(importRunner, IMPORT_BATCH);
+      due.sort((a, b) => importTurns.indexOf(a.jobId) - importTurns.indexOf(b.jobId));
+      for (const job of due) {
+        if (importPages.size >= IMPORTS_IN_FLIGHT) break;
+        if (importPages.has(job.jobId)) continue;
+        importPages.set(job.jobId, runPage(job));
+        importTurns = [...importTurns.filter((jobId) => jobId !== job.jobId), job.jobId].slice(
+          -(IMPORT_BATCH + IMPORTS_IN_FLIGHT),
+        );
+      }
+    }
+    return sweepEndedJobs(importRunner, IMPORT_BATCH);
+  };
   const importing = (async () => {
     while (!stopping.signal.aborted) {
-      const busy = await stage("imports", () => runImports(importRunner, IMPORT_BATCH));
-      if (!busy) await delay(pollMs, undefined, { signal: stopping.signal }).catch(() => {});
+      if (!(await stage("imports", startImports))) await importsIdle.wait(pollMs);
     }
   })();
 
@@ -708,6 +750,7 @@ export function startWorker({
       fanOutIdle.wake();
       wakeAlerts();
       hooksIdle.wake();
+      importsIdle.wake();
       await Promise.race([
         Promise.allSettled([
           makingDeliveries,
@@ -715,14 +758,15 @@ export function startWorker({
           sendingPushes,
           sendingMail,
           sendingHooks,
+          importing,
         ]).then(() =>
           Promise.allSettled([
             ...pushes.inFlight.keys(),
             ...mails.inFlight.keys(),
             ...hooksInFlight.keys(),
             ...[...steps.values()].map(({ ended }) => ended),
+            ...importPages.values(),
             sweepRun,
-            importing,
           ]),
         ),
         delay(STOP_WAIT_MS, undefined, { ref: false }),

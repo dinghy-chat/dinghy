@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -36,10 +36,11 @@ import { NO_LIMITS } from "../limits.ts";
 import { noLive } from "../live.ts";
 import { localStore, type ObjectStore } from "../storage.ts";
 import { createUploads } from "../uploads.ts";
+import { startWorker, type Worker } from "../worker.ts";
 import { purgeDeletedWorkspaces } from "../workspace-delete.ts";
 import { createWorkspace, type NewWorkspace } from "../workspaces.ts";
 import { listImportedContacts } from "./history.ts";
-import { type ImportRunner, runImports } from "./runner.ts";
+import { dueImports, type ImportRunner, runImportPage, sweepEndedJobs } from "./runner.ts";
 import { type Imported, UNKNOWN } from "./source.ts";
 import { type JobScope, writePage } from "./writer.ts";
 
@@ -90,10 +91,12 @@ const runner = (more: Partial<ImportRunner> = {}): ImportRunner => ({
   ...more,
 });
 
-/** Runs pages until no job is due, as the worker loop would. */
+/** Runs pages until no job is due, as the worker loop would, but one at a time. */
 async function runAll(using = runner()) {
   for (let pages = 0; pages < 50; pages += 1) {
-    if (!(await runImports(using, 5))) return;
+    let busy = false;
+    for (const job of await dueImports(using, 5)) busy = (await runImportPage(using, job)) || busy;
+    if (!(await sweepEndedJobs(using, 5)) && !busy) return;
   }
   throw new Error("The imports did not end");
 }
@@ -1325,4 +1328,133 @@ describe("an object stored before its page commits", () => {
     expect(await queued(space.id)).toEqual([old]);
     expect(await stagedKeys(space.id)).toEqual([recent]);
   });
+});
+
+describe("imports side by side", () => {
+  /** Far above what a page takes, for a slow machine. */
+  const WAIT = { timeout: 20_000 };
+  const workers: Worker[] = [];
+  const work = () => {
+    const worker = startWorker({
+      db: database.connect("worker").db,
+      appDb: db,
+      logger,
+      store,
+      importTransport: tool.transport,
+      publicUrl: PUBLIC_URL,
+      secret: AUTH_SECRET,
+      pollMs: 20,
+    });
+    workers.push(worker);
+  };
+  const stopWorkers = async () => {
+    await Promise.all(workers.splice(0).map((worker) => worker.stop()));
+  };
+  const talksFromCrisp = {
+    source: "crisp",
+    credential: crispKey(),
+    bring: ["conversations"],
+    appUserIdsConfirmed: false,
+  };
+  /** Contacts from a file, which needs no tool. A page reads 1,000 of them. */
+  const contactsFile = (rows: number) => ({
+    source: "csv",
+    credential: {
+      contacts: `email\n${Array.from({ length: rows }, (_, n) => `c${n}@example.com`).join("\n")}`,
+    },
+    bring: ["contacts"],
+    appUserIdsConfirmed: false,
+  });
+
+  test("an import that waits for a file holds up no other workspace's import", async () => {
+    const slow = await team();
+    crisp(slow.email);
+    const asked = Promise.withResolvers<void>();
+    const file = Promise.withResolvers<ToolAnswer>();
+    routes.set("https://files.crisp.test/r.pdf", () => {
+      asked.resolve();
+      return file.promise;
+    });
+    const waiting = await slow.start(talksFromCrisp);
+    try {
+      work();
+      await asked.promise;
+      const quick = await team();
+      const { id } = await quick.start(contactsFile(3));
+      await expect.poll(async () => (await quick.job(id)).status, WAIT).toBe("done");
+      expect((await slow.job(waiting.id)).status).toBe("running");
+      file.resolve({ bytes: PDF });
+      await expect.poll(async () => (await slow.job(waiting.id)).status, WAIT).toBe("done");
+      expect((await rowsOf(slow.space.id)).files).toBe(1);
+    } finally {
+      file.resolve({ bytes: PDF });
+      await stopWorkers();
+    }
+  }, 60_000);
+
+  test("more imports than slots take turns, so a long one does not keep a later one waiting", async () => {
+    const teams = [await team(), await team(), await team()];
+    const ids: string[] = [];
+    for (const [index, one] of teams.entries()) {
+      ids.push((await one.start(contactsFile(index === 2 ? 1 : 12_000))).id);
+    }
+    try {
+      work();
+      for (const [index, one] of teams.entries()) {
+        const id = ids[index] ?? "";
+        await expect.poll(async () => (await one.job(id)).status, WAIT).toBe("done");
+      }
+      const ended = await owner
+        .select({ id: importJob.id })
+        .from(importJob)
+        .where(inArray(importJob.id, ids))
+        .orderBy(importJob.finishedAt);
+      expect(ended[0]?.id).toBe(ids[2]);
+    } finally {
+      await stopWorkers();
+    }
+  }, 90_000);
+
+  test("an import that cannot even be claimed stops no other import", async () => {
+    const broken = await team();
+    const healthy = await team();
+    const { id } = await broken.start(contactsFile(3));
+    const other = await healthy.start(contactsFile(3));
+    await owner.execute(sql`
+      create function refuse_claim() returns trigger language plpgsql as $$
+        begin raise exception 'refused'; end $$`);
+    await owner.execute(sql`
+      create trigger refuse_claim before update on import_job
+        for each row when (old.id = ${sql.raw(`'${id}'`)}) execute function refuse_claim()`);
+    try {
+      work();
+      await expect.poll(async () => (await healthy.job(other.id)).status, WAIT).toBe("done");
+      expect((await broken.job(id)).status).toBe("running");
+    } finally {
+      await owner.execute(sql`drop function refuse_claim() cascade`);
+      await expect.poll(async () => (await broken.job(id)).status, WAIT).toBe("done");
+      await stopWorkers();
+    }
+  }, 60_000);
+
+  test("two workers never read the same page twice", async () => {
+    const one = await team();
+    crisp(one.email);
+    const two = await team();
+    const talks = await one.start(talksFromCrisp);
+    const people = await two.start(contactsFile(5000));
+    const seen = tool.seen.length;
+    try {
+      work();
+      work();
+      await expect.poll(async () => (await one.job(talks.id)).status, WAIT).toBe("done");
+      await expect.poll(async () => (await two.job(people.id)).status, WAIT).toBe("done");
+    } finally {
+      await stopWorkers();
+    }
+    const urls = tool.seen.slice(seen).map((request) => request.url);
+    expect(urls.filter((url) => url === "https://files.crisp.test/r.pdf")).toHaveLength(1);
+    expect((await two.job(people.id)).counts).toEqual({ contacts: 5000 });
+    expect(await rowsOf(one.space.id)).toMatchObject({ conversations: 1, messages: 4, files: 1 });
+  }, 60_000);
 });

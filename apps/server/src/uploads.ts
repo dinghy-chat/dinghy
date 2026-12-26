@@ -25,6 +25,7 @@ import {
 } from "./messages.ts";
 import { type ObjectStore, smallKey } from "./storage.ts";
 import { MINUTE_MS } from "./time.ts";
+import { createTurns } from "./turns.ts";
 
 /** Whether a database call failed with its outcome unknown, because the connection went away. */
 export function lostConnection(error: unknown): boolean {
@@ -77,13 +78,8 @@ sharp.concurrency(1);
 // A cache would keep decoded images in memory after the response.
 sharp.cache(false);
 
-// One image decodes at a time in this process. A chain of promises is the whole queue.
-let turn: Promise<unknown> = Promise.resolve();
-const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
-  const run = turn.then(work, work);
-  turn = run.catch(() => undefined);
-  return run;
-};
+// One upload decodes at a time in this process.
+const inTurn = createTurns();
 
 const OUTPUT = { jpeg: "image/jpeg", png: "image/png", webp: "image/webp" } as const;
 type Format = keyof typeof OUTPUT;

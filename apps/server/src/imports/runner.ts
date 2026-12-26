@@ -13,6 +13,7 @@ import { allowedFileName, FILE_TYPE } from "../files.ts";
 import type { Limits } from "../limits.ts";
 import type { ObjectStore } from "../storage.ts";
 import { MINUTE_MS } from "../time.ts";
+import { createTurns } from "../turns.ts";
 import { imageFormat, MAX_BYTES, MAX_FILE_BYTES, processImage } from "../uploads.ts";
 import { sourceHttp, type Transport } from "./http.ts";
 import { openCredential } from "./secret.ts";
@@ -29,7 +30,7 @@ import { type JobScope, knownFiles, type StagedFile, skippedEntry, writePage } f
 
 /** A worker holds a job this long while it fetches a page, which may hold many files. */
 const CLAIM_MS = 10 * MINUTE_MS;
-/** What one page may bring, so one job cannot hold the loop that every workspace's imports share. */
+/** What one page may bring, so one job cannot hold a slot that every workspace's imports share. */
 const FILES_PER_MESSAGE_MAX = 50;
 /** How many of one message's files a lookup asks about at once. */
 const FILES_PER_LOOKUP = 200;
@@ -152,7 +153,7 @@ const aClaimAgo = sql`now() - ${CLAIM_MS}::float8 * interval '1 millisecond'`;
 const settled = sql`${importStagedFile.createdAt} < ${aClaimAgo}`;
 
 /** The staged objects of ended jobs, which no next page will sweep. True when it found some. */
-async function sweepEndedJobs(runner: ImportRunner, limit: number): Promise<boolean> {
+export async function sweepEndedJobs(runner: ImportRunner, limit: number): Promise<boolean> {
   const found = await runner.finder.execute<{ workspace_id: string; job_id: string }>(
     sql`select workspace_id, job_id from import_staged_ended(${aClaimAgo}, ${limit})`,
   );
@@ -232,11 +233,14 @@ async function recordFailure(runner: ImportRunner, job: Claimed, error: unknown)
   });
 }
 
+// One imported image decodes at a time, however many imports run, so they leave the CPU to the chats.
+const inTurn = createTurns();
+
 /** One file as an upload stores it: an image encoded again, a file of an allowed type as it came. */
 async function checkedFile(bytes: Uint8Array, name: string) {
   if (imageFormat(bytes) !== null) {
     if (bytes.byteLength > MAX_BYTES) return null;
-    const image = await processImage(bytes);
+    const image = await inTurn(() => processImage(bytes));
     return typeof image === "string"
       ? null
       : { data: image.data, contentType: image.contentType, name: null };
@@ -444,11 +448,26 @@ async function releaseStaged(runner: ImportRunner, workspaceId: string, staged: 
   });
 }
 
-/** One page of one job. True when it found the job due. */
-async function runImportPage(
+export interface DueImport {
+  workspaceId: string;
+  jobId: string;
+}
+
+/** The due jobs that no worker holds, oldest first. A workspace runs one job at a time. */
+export async function dueImports(runner: ImportRunner, limit: number): Promise<DueImport[]> {
+  const found = await runner.finder.execute<{ workspace_id: string; id: string }>(
+    sql`select workspace_id, id from import_jobs_due(${limit})`,
+  );
+  return found.rows.map((row) => ({ workspaceId: row.workspace_id, jobId: row.id }));
+}
+
+/**
+ * One page of one job. True when it found the job due. The claim decides that again, so two workers
+ * that found the same job never run it together.
+ */
+export async function runImportPage(
   runner: ImportRunner,
-  workspaceId: string,
-  jobId: string,
+  { workspaceId, jobId }: DueImport,
 ): Promise<boolean> {
   const job = await claim(runner.db, workspaceId, jobId);
   if (job === null) return false;
@@ -483,19 +502,4 @@ async function runImportPage(
     await recordFailure(runner, job, error);
   }
   return true;
-}
-
-/**
- * One page of each due job, at most `limit` jobs, then the staged objects of ended jobs. True when it
- * found work.
- */
-export async function runImports(runner: ImportRunner, limit: number): Promise<boolean> {
-  const found = await runner.finder.execute<{ workspace_id: string; id: string }>(
-    sql`select workspace_id, id from import_jobs_due(${limit})`,
-  );
-  let busy = false;
-  for (const row of found.rows) {
-    busy = (await runImportPage(runner, row.workspace_id, row.id)) || busy;
-  }
-  return (await sweepEndedJobs(runner, limit)) || busy;
 }

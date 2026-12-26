@@ -1,5 +1,6 @@
 import { Worker } from "node:worker_threads";
 import { MINUTE_MS } from "../time.ts";
+import { createTurns } from "../turns.ts";
 import {
   type ImportSource,
   type Preview,
@@ -100,16 +101,14 @@ async function answerFrom(
   }
 }
 
-let turn: Promise<unknown> = Promise.resolve();
+const inTurn = createTurns();
 
 /**
  * Reads the export in a thread. Unzipping and parsing up to 100 MB takes a second or more, and in
  * the main thread every other request of the server would wait for it.
  */
 async function readExport(credential: TawkCredential, question: ExportQuestion) {
-  const run = turn.then(() => answerFrom(credential, question));
-  turn = run.catch(() => undefined);
-  const answer = await run;
+  const answer = await inTurn(() => answerFrom(credential, question));
   if ("refused" in answer) throw new SourceError(answer.refused);
   return answer;
 }

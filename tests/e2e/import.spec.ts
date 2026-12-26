@@ -6,7 +6,11 @@ import {
   importedMessage,
   visitor,
 } from "../../apps/server/src/db/schema.ts";
-import { type ImportRunner, runImports } from "../../apps/server/src/imports/runner.ts";
+import {
+  dueImports,
+  type ImportRunner,
+  runImportPage,
+} from "../../apps/server/src/imports/runner.ts";
 import { NO_LIMITS } from "../../apps/server/src/limits.ts";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
 import { AUTH_SECRET } from "../../apps/server/test/env.ts";
@@ -32,7 +36,12 @@ async function runImportWorker() {
     logger: logger as unknown as ImportRunner["logger"],
   };
   let isBusy = true;
-  while (isBusy) isBusy = await runImports(runner, 5);
+  while (isBusy) {
+    isBusy = false;
+    for (const job of await dueImports(runner, 5)) {
+      isBusy = (await runImportPage(runner, job)) || isBusy;
+    }
+  }
   expect(warnings).toEqual([]);
 }
 
