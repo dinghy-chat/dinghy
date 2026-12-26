@@ -22,6 +22,7 @@ import { WEB_CONNECTIONS } from "./db/workspace-turns.ts";
 import { startErrorReports } from "./error-reports.ts";
 import { loadCountries } from "./geo.ts";
 import { createEmailIntake } from "./inbound-email.ts";
+import { createLastSeen } from "./last-seen.ts";
 import { NO_LIMITS } from "./limits.ts";
 import { createLive, createSignals, type Signals, WORKER_CHANNEL } from "./live.ts";
 import { createMailer } from "./mailer.ts";
@@ -129,6 +130,7 @@ if (role === "web" || role === "all") {
     logger.error(problem);
     process.exit(2);
   }
+  const lastSeen = createLastSeen(db, logger);
   const app = createApp({
     appReview: appReviewFromConfig(config),
     trustedProxyHops: config.TRUSTED_PROXY_HOPS,
@@ -149,6 +151,7 @@ if (role === "web" || role === "all") {
     inboundEmail,
     webhooks,
     live,
+    lastSeen,
     valkey,
     countryOf: loadCountries(config.GEOIP_COUNTRY_FILE, logger),
     logger,
@@ -176,6 +179,8 @@ if (role === "web" || role === "all") {
         }, 2000);
         drop.unref();
       }),
+    // The streams that just ended still note when their visitors left.
+    () => lastSeen.settled(),
     () => pool.end(),
     async () => valkey.disconnect(),
   );

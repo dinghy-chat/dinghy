@@ -15,6 +15,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - `chat import` takes an export of any size, also one you already have. It used to refuse a workspace whose conversations and other text took more than 500 MB, about 500,000 messages, and needed over 2 GB of memory for half of that.
 - The web inbox notices a connection that dies without closing, as when Wi-Fi drops or a proxy goes silent. It connects again after at most 1 minute without a sign from the server, and shows the messages it missed. It used to show nothing new and no warning.
 - After someone deletes a workspace with a long history, scheduled messages, campaigns and file deletions in the other workspaces go on while its data is removed. They used to wait until all of it was gone, 6 minutes for 1.2 million messages.
+- When a proxy restarts and 1,000 visitors with the chat open lose their connection at once, their chats come back sooner, and other visitors' messages wait about 1 second instead of 5. The time each visitor was last seen is no longer lost.
 
 ## [0.91.0] - 2026-12-26
 
