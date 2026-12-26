@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
@@ -8,7 +8,7 @@ import { signedInOperator } from "../test/operators.ts";
 import { asOperator, callTool } from "../test/requests.ts";
 import { SITE, visitorSays, visitorStarts } from "../test/visitors.ts";
 import { type App, createApp } from "./app.ts";
-import { createAuth } from "./auth.ts";
+import { type Auth, createAuth } from "./auth.ts";
 import { conversation, message, visitor } from "./db/schema.ts";
 import type { Database } from "./db/tenant.ts";
 import { UNTRUSTED_TEXT } from "./inputs.ts";
@@ -20,6 +20,7 @@ const ok = async () => {};
 let database: TestDatabase;
 let db: Database;
 let owner: Database;
+let auth: Auth;
 let app: App;
 let space: NewWorkspace;
 let boss: { id: string; cookie: string };
@@ -55,7 +56,7 @@ beforeAll(async () => {
   await database.migrate();
   db = database.connect("app", 10).db;
   owner = database.connect("migrator").db;
-  const auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
+  auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
   app = createApp({ db, logger, auth, checks: { postgres: ok, valkey: ok } });
   space = await createWorkspace(db, "Acme", [SITE]);
   const made = await signedInOperator({ app, auth, owner, name: "Mona", workspaceId: space.id });
@@ -455,6 +456,41 @@ describe("the tools", () => {
     });
   });
 
+  test("get_conversation keeps each workspace's reply time for 5 minutes", async () => {
+    // Each workspace's visitor waited this long for the first reply.
+    const answered = async (minutes: number) => {
+      const own = await createWorkspace(db, `Waits ${minutes}`, [SITE]);
+      const made = await signedInOperator({ app, auth, owner, workspaceId: own.id });
+      const keys = `/v1/operator/workspaces/${own.id}/api-keys`;
+      const key = await asOperator(app, made.cookie, "POST", keys, { name: "Claude" });
+      const created = (await key.json()) as { id: string; token: string };
+      await setReplyMode(owner, created.id, "send");
+      const chat = await visitorStarts(app, own.publicKey, "Hello?");
+      const target = { conversationId: chat.conversationId };
+      await callTool(app, created.token, "reply", { ...target, body: "Hi", clientId: "w1" });
+      const waited = (more: number) =>
+        owner
+          .update(conversation)
+          .set({ createdAt: sql`${conversation.createdAt} - make_interval(mins => ${more})` })
+          .where(eq(conversation.id, chat.conversationId));
+      await waited(minutes);
+      const read = async () =>
+        Number(
+          (await callTool(app, created.token, "get_conversation", target)).structuredContent
+            .replySeconds,
+        );
+      return { waited, read };
+    };
+    const quick = await answered(2);
+    const slow = await answered(60);
+    const seconds = await quick.read();
+    expect(seconds).toBeGreaterThanOrEqual(120);
+    expect(seconds).toBeLessThan(3600);
+    expect(await slow.read()).toBeGreaterThanOrEqual(3600);
+    await quick.waited(600);
+    expect(await quick.read()).toBe(seconds);
+  });
+
   test("reply writes under the key's name, and the same clientId does not write twice", async () => {
     const first = await callTool(app, token, "reply", {
       conversationId,
@@ -659,8 +695,8 @@ describe("answering chats", () => {
     const json = await callTool(app, token, "get_conversation", target);
     expect(json.structuredContent).toMatchObject({
       conversation: { handler: { kind: "team", since: expect.any(String) } },
-      replySeconds: expect.any(Number),
     });
+    expect(json.structuredContent).toHaveProperty("replySeconds");
     const { messages } = json.structuredContent as { messages: { kind: string; body: string }[] };
     expect(messages.filter((one) => one.kind === "note").map((one) => one.body)).toEqual([
       "Checked Stripe",

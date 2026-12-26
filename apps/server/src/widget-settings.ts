@@ -57,8 +57,8 @@ const PREFIX = "/v1/operator/workspaces/{workspaceId}/widget";
  * change reaches a site within 5 minutes.
  */
 const APPEARANCE_MAX_AGE_S = 300;
-/** The days of first replies behind the header's usual reply time, as Analytics' default. */
-const REPLY_TIME_DAYS = 30;
+/** The days of first replies behind `usualReplySeconds`, as Analytics' default. */
+export const REPLY_TIME_DAYS = 30;
 /** Appearance requests one address may make in a minute: one per page view, cached for 5. */
 const APPEARANCE_PER_MINUTE = 600;
 
@@ -318,11 +318,19 @@ const REPLY_TIME_CACHE_MAX = 10_000;
 // Every open panel asks every 30 seconds, and the median reads 30 days of conversations.
 const replyTimes = createCache<number | null>(REPLY_TIME_CACHE_MS, REPLY_TIME_CACHE_MAX);
 
+/** The 30-day median first reply time, up to 5 minutes old, or null with no reply in those days. */
+export function usualReplySeconds(db: Database, workspaceId: string): Promise<number | null> {
+  return replyTimes(workspaceId, () =>
+    withWorkspace(db, workspaceId, (tx) =>
+      medianFirstReplySeconds(tx, workspaceId, REPLY_TIME_DAYS),
+    ),
+  );
+}
+
 /**
  * What an open panel says about replies. `emailsReplies` is false when the workspace never emails
- * unread replies. `replySeconds` is the 30-day median first reply time for a header that shows it,
- * up to 5 minutes old: null when nobody is online, when the header shows "Online" instead, or with
- * no reply in those days.
+ * unread replies. `replySeconds` is `usualReplySeconds` for a header that shows it, and null when
+ * nobody is online or when the header shows "Online" instead.
  */
 export async function replyFacts(
   db: Database,
@@ -342,13 +350,7 @@ export async function replyFacts(
   const showsTime = isOnline && row?.headerStatus === "reply_time";
   return {
     emailsReplies: row !== undefined && row.emailDelay !== 0,
-    replySeconds: showsTime
-      ? await replyTimes(workspaceId, () =>
-          withWorkspace(db, workspaceId, (tx) =>
-            medianFirstReplySeconds(tx, workspaceId, REPLY_TIME_DAYS),
-          ),
-        )
-      : null,
+    replySeconds: showsTime ? await usualReplySeconds(db, workspaceId) : null,
   };
 }
 
