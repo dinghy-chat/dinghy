@@ -1,10 +1,9 @@
 /** @jsxImportSource react */
 import { useState } from "react";
 import { plainText } from "../../../packages/widget/src/markdown.ts";
-import type { Message, Quote, ReplyReceipts, WorkspaceApi } from "./api.ts";
+import type { Message, Quote, WorkspaceApi } from "./api.ts";
 import { Icon, type IconName } from "./icons.tsx";
 import type { MenuItem } from "./popup.tsx";
-import { seenReason } from "./receipts.tsx";
 import { type TextId, t } from "./text.ts";
 import { isStatusLine } from "./thread-line.tsx";
 import type { Line } from "./thread-lines.ts";
@@ -42,11 +41,14 @@ export interface Rights {
   canReply: boolean;
 }
 
-/** A line's menu, in its fixed order, without the items that do not apply. */
+/**
+ * A line's menu, in its fixed order, without the items that do not apply. `seen` is why the visitor
+ * may have seen it, so it can no longer change, or null.
+ */
 export function lineMenu(
   line: Line,
   who: Rights,
-  receipts: ReplyReceipts | null,
+  seen: TextId | null,
   act: LineActions,
 ): MenuItem[] {
   if (line.seq === null || isStatusLine(line)) return [];
@@ -65,7 +67,6 @@ export function lineMenu(
   if (isText) items.push(item("messageCopyText", "copy", act.copyText));
   if (isMine && isText && who.canWrite) {
     if (line.kind === "text") items.push(item("messageSaveReply", "reply", act.saveReply));
-    const seen = seenReason(line, receipts);
     items.push({
       ...item("messageEdit", "pencil", act.edit),
       ...(seen !== null && { unavailable: t(seen) }),

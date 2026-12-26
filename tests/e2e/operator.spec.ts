@@ -136,6 +136,39 @@ test("a message in another conversation does not reload the open thread", async 
   for (const page of [operator, open, other]) await page.context().close();
 });
 
+test("a key and a new message render only the lines that changed", async ({ browser }) => {
+  const operator = await signedIn(browser, server, "anna@example.com");
+  const customer = await visitor(browser, server, "/plain", "The first line stays");
+  await row(operator, "The first line stays").click();
+  const line = operator.locator(".bubble-row", { hasText: "The first line stays" });
+  await expect(line).toBeVisible();
+  await say(customer, "A line in between");
+  await expect(operator.locator(".msg.visitor", { hasText: "A line in between" })).toBeVisible();
+  // React gives an element new props on each render, also when nothing in the page changes.
+  const props = await line.evaluateHandle((element) =>
+    Object.entries(element).find(([key]) => key.startsWith("__reactProps$")),
+  );
+  expect(await props.evaluate((found) => found?.length)).toBe(2);
+  const isSame = () =>
+    line.evaluate(
+      (element, found) =>
+        found !== undefined && Object.entries(element).some(([, value]) => value === found[1]),
+      props,
+    );
+  expect(await isSame()).toBe(true);
+
+  await reply(operator).pressSequentially("Typing an answer");
+  // The thread renders when the draft saves, a moment after the last key.
+  await expect
+    .poll(() => operator.evaluate(() => JSON.stringify(Object.values(sessionStorage))))
+    .toContain("Typing an answer");
+  expect(await isSame()).toBe(true);
+  await say(customer, "The newest line");
+  await expect(operator.locator(".msg.visitor", { hasText: "The newest line" })).toBeVisible();
+  expect(await isSame()).toBe(true);
+  for (const page of [operator, customer]) await page.context().close();
+});
+
 test("the reply shows its formatting, typed or pasted as Markdown, and sends Markdown", async ({
   browser,
 }) => {

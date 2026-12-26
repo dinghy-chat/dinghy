@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
 import { editorAfterSave, lineMenu, quoteOf } from "./message-actions.tsx";
+import { seenReason } from "./receipts.tsx";
 import type { Line } from "./thread-lines.ts";
 
 const editing = (draft: string) => ({ id: "m1", draft, problem: null });
@@ -56,7 +57,10 @@ const act = {
   remove: noop,
 };
 const menuOf = (line: Line) =>
-  lineMenu(line, who, readPast, act).map(({ label, unavailable }) => ({ label, unavailable }));
+  lineMenu(line, who, seenReason(line, readPast), act).map(({ label, unavailable }) => ({
+    label,
+    unavailable,
+  }));
 
 test("a note offers no quote in a reply, and its author edits it after the visitor read past it", () => {
   const items = menuOf(mine("note"));
