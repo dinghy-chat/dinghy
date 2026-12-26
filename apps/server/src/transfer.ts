@@ -1,7 +1,11 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { type FileHandle, open, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Readable } from "node:stream";
 import { createRoute, z } from "@hono/zod-openapi";
-import { and, asc, eq, gt, inArray } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray, sql } from "drizzle-orm";
+import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 import { firstBareLink } from "../../../packages/widget/src/markdown.ts";
 import {
   ARTICLE_BODY_MAX,
@@ -17,7 +21,17 @@ import {
 } from "../../../packages/widget/src/shared.ts";
 import { SESSION } from "./api-security.ts";
 import type { App } from "./app.ts";
-import { BadArchiveError, readTar, tarEnd, tarEntry, tarEntryParts } from "./archive.ts";
+import {
+  BadArchiveError,
+  entryBytes,
+  MAX_ENTRY_BYTES,
+  type TarEntry,
+  tarEnd,
+  tarEntries,
+  tarEntry,
+  tarHeader,
+  tarPadding,
+} from "./archive.ts";
 import { recordAudit } from "./audit.ts";
 import { AutomationsSchema, readAutomations, saveAutomations } from "./automations.ts";
 import { BusinessHoursSchema, readBusinessHours, saveBusinessHours } from "./business-hours.ts";
@@ -81,6 +95,7 @@ import {
   PageContextSchema,
   StoredPageContextSchema,
 } from "./journey.ts";
+import { BadJsonError, type JsonPart, readJsonObject } from "./json-stream.ts";
 import { workspaceParams } from "./member.ts";
 import { markHistoryRead } from "./messages.ts";
 import { ButtonSchema, ChosenButtonSchema, OutboundMetadataSchema } from "./outbound-schemas.ts";
@@ -96,8 +111,8 @@ const UPLOAD_PREFIX = "images/";
 /** The files of imported history. */
 const IMPORTED_PREFIX = "imported-files/";
 const INSERT_BATCH = 500;
-/** Messages are read and written to JSON this many at a time, so no export holds them all. */
-const EXPORT_PAGE = 5000;
+/** An export reads this many rows at a time, so no page keeps the server from its chats for long. */
+const EXPORT_PAGE = 500;
 // Dates stay as ISO text and sequences as decimal text, because JSON numbers cannot hold a bigint.
 const date = z.iso.datetime({ offset: true });
 const nullableDate = date.nullable();
@@ -501,6 +516,30 @@ const ExportFile = z.strictObject({
 });
 
 type ExportData = z.infer<typeof ExportFile>;
+
+/**
+ * The tables that can hold more rows than fit in memory. An import reads these a batch at a time, in
+ * the file's order, so each table comes after the ones it names.
+ */
+const LargeTables = ExportFile.pick({
+  visitors: true,
+  conversations: true,
+  messages: true,
+  conversationLabels: true,
+  outboundMessages: true,
+  outboundDedupe: true,
+  contactEvents: true,
+  pageViews: true,
+  importedContacts: true,
+  importedConversations: true,
+  importedParticipants: true,
+  importedMessages: true,
+});
+type LargeData = z.infer<typeof LargeTables>;
+type LargeTable = keyof LargeData;
+/** The rest of the file, which an import holds whole. */
+type SmallData = Omit<ExportData, LargeTable>;
+
 const iso = (value: Date) => value.toISOString();
 const isoOrNull = (value: Date | null) => (value === null ? null : value.toISOString());
 const dateOrNull = (value: string | null | undefined) => (value == null ? null : new Date(value));
@@ -566,7 +605,7 @@ function withCheckedLink(
   };
 }
 
-const messageJson = (row: MessageRow): ExportData["messages"][number] => ({
+const messageJson = (row: MessageRow): LargeData["messages"][number] => ({
   id: row.id,
   conversationId: row.conversationId,
   seq: row.seq.toString(),
@@ -584,157 +623,76 @@ const messageJson = (row: MessageRow): ExportData["messages"][number] => ({
   createdAt: iso(row.createdAt),
 });
 
-/** The items of the `messages` array, in order, one piece per page of EXPORT_PAGE messages. */
-async function messagesJson(tx: Transaction, workspaceId: string): Promise<Buffer[]> {
-  const pieces: Buffer[] = [];
-  for (let after = -1n; ; ) {
-    const page = await tx
-      .select()
-      .from(message)
-      .where(and(eq(message.workspaceId, workspaceId), gt(message.seq, after)))
-      .orderBy(asc(message.seq))
-      .limit(EXPORT_PAGE);
-    if (page.length > 0) {
-      const text = page.map((row) => JSON.stringify(messageJson(row))).join(",");
-      pieces.push(Buffer.from(pieces.length === 0 ? text : `,${text}`));
-    }
-    const last = page.at(-1);
-    if (last === undefined || page.length < EXPORT_PAGE) return pieces;
-    after = last.seq;
-  }
-}
-
-const FIRST_ID = "00000000-0000-0000-0000-000000000000";
-
-/** The items of an array read a page of EXPORT_PAGE rows at a time by ID, one piece per page. */
-async function pagedJson<T extends { id: string }>(
-  readPage: (after: string) => Promise<T[]>,
-  view: (row: T) => unknown,
-): Promise<Buffer[]> {
-  const pieces: Buffer[] = [];
-  for (let after = FIRST_ID; ; ) {
-    const page = await readPage(after);
-    if (page.length > 0) {
-      const text = page.map((row) => JSON.stringify(view(row))).join(",");
-      pieces.push(Buffer.from(pieces.length === 0 ? text : `,${text}`));
-    }
-    const last = page.at(-1);
-    if (last === undefined || page.length < EXPORT_PAGE) return pieces;
-    after = last.id;
-  }
-}
-
-const pageViewsJson = (tx: Transaction, workspaceId: string) =>
-  pagedJson(
-    (after) =>
-      tx
-        .select()
-        .from(pageView)
-        .where(and(eq(pageView.workspaceId, workspaceId), gt(pageView.id, after)))
-        .orderBy(asc(pageView.id))
-        .limit(EXPORT_PAGE),
-    (row): ExportData["pageViews"][number] => ({
-      visitorId: row.visitorId,
-      path: row.path,
-      title: row.title,
-      viewedAt: iso(row.viewedAt),
-    }),
-  );
-
-const importedMessagesJson = (tx: Transaction, workspaceId: string) =>
-  pagedJson(
-    (after) =>
-      tx
-        .select()
-        .from(importedMessage)
-        .where(and(eq(importedMessage.workspaceId, workspaceId), gt(importedMessage.id, after)))
-        .orderBy(asc(importedMessage.id))
-        .limit(EXPORT_PAGE),
-    ({ workspaceId: _workspace, ...row }): ExportData["importedMessages"][number] => ({
-      ...row,
-      createdAt: iso(row.createdAt),
-    }),
-  );
-
 /**
- * The imported history and its jobs, without their credentials. A running job goes as cancelled,
- * since its credential stays behind, and it must not hold the restored workspace's running slot.
+ * A large table's rows, in pages. One cursor reads the whole table in the order of the disk, which
+ * takes less than looking each page up in an index. Only messages need an order.
  */
-async function archiveJson(tx: Transaction, workspaceId: string, exportedAt: Date) {
-  const jobs = await tx.select().from(importJob).where(eq(importJob.workspaceId, workspaceId));
-  const contacts = await tx
+async function* pages<Table extends PgTable & { workspaceId: PgColumn }, View>(
+  tx: Transaction,
+  workspaceId: string,
+  table: Table,
+  view: (row: Table["$inferSelect"]) => View,
+  order: PgColumn[] = [],
+): AsyncGenerator<View[]> {
+  const columns = Object.entries(getTableColumns<PgTable>(table));
+  const rows = tx
     .select()
-    .from(importedContact)
-    .where(eq(importedContact.workspaceId, workspaceId));
-  const conversations = await tx
-    .select()
-    .from(importedConversation)
-    .where(eq(importedConversation.workspaceId, workspaceId));
-  const participants = await tx
-    .select()
-    .from(importedParticipant)
-    .where(eq(importedParticipant.workspaceId, workspaceId));
-  const files = await tx
-    .select()
-    .from(importedFile)
-    .where(eq(importedFile.workspaceId, workspaceId));
-  const archive: Pick<
-    ExportData,
-    | "importJobs"
-    | "importedContacts"
-    | "importedConversations"
-    | "importedParticipants"
-    | "importedFiles"
-  > = {
-    importJobs: jobs.map((row) => ({
-      id: row.id,
-      source: row.source,
-      sourceAccount: row.sourceAccount,
-      status: row.status === "running" ? "cancelled" : row.status,
-      options: row.options,
-      counts: row.counts,
-      skipped: row.skipped,
-      error: row.error,
-      createdBy: row.createdBy,
-      createdAt: iso(row.createdAt),
-      finishedAt: isoOrNull(row.finishedAt ?? (row.status === "running" ? exportedAt : null)),
-    })),
-    importedContacts: contacts.map(({ workspaceId: _workspace, ...row }) => ({
-      ...row,
-      createdAt: iso(row.createdAt),
-    })),
-    importedConversations: conversations.map(({ workspaceId: _workspace, ...row }) => ({
-      ...row,
-      startedAt: iso(row.startedAt),
-      endedAt: isoOrNull(row.endedAt),
-    })),
-    importedParticipants: participants.map(({ workspaceId: _workspace, ...row }) => row),
-    importedFiles: files.map((row) => ({
-      id: row.id,
-      source: row.source,
-      sourceAccount: row.sourceAccount,
-      sourceId: row.sourceId,
-      messageId: row.messageId,
-      name: row.name,
-      createdAt: iso(row.createdAt),
-    })),
-  };
-  return { archive, fileKeys: new Map(files.map((row) => [row.id, row.storageKey])) };
+    .from(table as PgTable)
+    .where(eq(table.workspaceId, workspaceId))
+    .orderBy(...order);
+  await tx.execute(sql`declare export_rows no scroll cursor for ${rows}`);
+  for (;;) {
+    const page = await tx.execute(sql`fetch ${sql.raw(String(EXPORT_PAGE))} from export_rows`);
+    if (page.rows.length === 0) break;
+    yield page.rows.map((raw) =>
+      // As the query builder maps its own rows.
+      view(
+        Object.fromEntries(
+          columns.map(([key, column]) => {
+            const value = raw[column.name];
+            return [key, value === null ? null : column.mapFromDriverValue(value)];
+          }),
+        ),
+      ),
+    );
+  }
+  await tx.execute(sql`close export_rows`);
+}
+
+/** Writes one JSON object, as one JSON.stringify of it whole would. */
+async function writeJson(
+  file: FileHandle,
+  parts: { [Key in keyof SmallData]: SmallData[Key] } & {
+    [Key in LargeTable]: AsyncIterable<LargeData[Key]>;
+  },
+) {
+  let before = "{";
+  for (const [key, part] of Object.entries(parts)) {
+    await file.appendFile(`${before}${JSON.stringify(key)}:`);
+    before = ",";
+    if (typeof part !== "object" || part === null || !(Symbol.asyncIterator in part)) {
+      await file.appendFile(JSON.stringify(part));
+      continue;
+    }
+    let beforeRows = "[";
+    for await (const rows of part) {
+      await file.appendFile(`${beforeRows}${JSON.stringify(rows).slice(1, -1)}`);
+      beforeRows = ",";
+    }
+    await file.appendFile(beforeRows === "[" ? "[]" : "]");
+  }
+  await file.appendFile("}");
 }
 
 /**
- * One workspace's data at one moment, as the pieces of its JSON file. The repeatable read means a
- * send cannot split the result. Messages, by far the most rows, go to JSON a page at a time, so
- * the export holds about the file's size and never one string past V8's limit.
+ * Writes one workspace's data at one moment to `file`, as its JSON. The repeatable read means a send
+ * cannot split the result. Returns where its images and files are, or null with no such workspace.
  */
-async function readWorkspace(
+async function writeWorkspace(
   db: Database,
   workspaceId: string,
-): Promise<{
-  json: Buffer[];
-  storageKeys: Map<string, string>;
-  importedKeys: Map<string, string>;
-} | null> {
+  file: FileHandle,
+): Promise<{ storageKeys: Map<string, string>; importedKeys: Map<string, string> } | null> {
   return readSlowly(
     db,
     workspaceId,
@@ -771,11 +729,6 @@ async function readWorkspace(
         .innerJoin(operator, eq(operator.id, workspaceMember.operatorId))
         .where(eq(workspaceMember.workspaceId, workspaceId));
       const keys = await tx.select().from(apiKey).where(eq(apiKey.workspaceId, workspaceId));
-      const visitors = await tx.select().from(visitor).where(eq(visitor.workspaceId, workspaceId));
-      const conversations = await tx
-        .select()
-        .from(conversation)
-        .where(eq(conversation.workspaceId, workspaceId));
       const attachments = await tx
         .select()
         .from(attachment)
@@ -788,35 +741,25 @@ async function readWorkspace(
       const articles = await tx.select().from(article).where(eq(article.workspaceId, workspaceId));
       const automations = await readAutomations(tx, workspaceId);
       const labels = await tx.select().from(label).where(eq(label.workspaceId, workspaceId));
-      const onConversations = await tx
+      const campaigns = await tx
         .select()
-        .from(conversationLabel)
-        .where(eq(conversationLabel.workspaceId, workspaceId));
-      // The same bytes as one JSON.stringify of the whole file, in the schema's key order.
-      const head: Omit<
-        ExportData,
-        | "messages"
-        | "attachments"
-        | "emailStops"
-        | "savedReplies"
-        | "articles"
-        | "automations"
-        | "labels"
-        | "conversationLabels"
-        | "outboundMessages"
-        | "outboundDedupe"
-        | "campaigns"
-        | "campaignRuns"
-        | "campaignDays"
-        | "contactEvents"
-        | "pageViews"
-        | "importJobs"
-        | "importedContacts"
-        | "importedConversations"
-        | "importedParticipants"
-        | "importedFiles"
-        | "importedMessages"
-      > = {
+        .from(campaign)
+        .where(eq(campaign.workspaceId, workspaceId));
+      const runs = await tx
+        .select()
+        .from(campaignRun)
+        .where(eq(campaignRun.workspaceId, workspaceId));
+      const days = await tx
+        .select()
+        .from(campaignDay)
+        .where(eq(campaignDay.workspaceId, workspaceId));
+      const jobs = await tx.select().from(importJob).where(eq(importJob.workspaceId, workspaceId));
+      const files = await tx
+        .select()
+        .from(importedFile)
+        .where(eq(importedFile.workspaceId, workspaceId));
+      const exportedAt = new Date();
+      await writeJson(file, {
         version: VERSION,
         // The signing secret stays out. An export travels, and that secret signs in any user.
         workspace: {
@@ -848,7 +791,7 @@ async function readWorkspace(
           revokedAt: isoOrNull(row.revokedAt),
           createdAt: iso(row.createdAt),
         })),
-        visitors: visitors.map((row) => ({
+        visitors: pages(tx, workspaceId, visitor, (row) => ({
           id: row.id,
           userId: row.userId,
           tokenHash: row.tokenHash,
@@ -869,7 +812,7 @@ async function readWorkspace(
           isTest: row.isTest,
           createdAt: iso(row.createdAt),
         })),
-        conversations: conversations.map((row) => ({
+        conversations: pages(tx, workspaceId, conversation, (row) => ({
           id: row.id,
           visitorId: row.visitorId,
           status: row.status,
@@ -885,47 +828,7 @@ async function readWorkspace(
           createdAt: iso(row.createdAt),
           updatedAt: iso(row.updatedAt),
         })),
-      };
-      const outbound = await tx
-        .select()
-        .from(outboundMessage)
-        .where(eq(outboundMessage.workspaceId, workspaceId));
-      const dedupeKeys = await tx
-        .select()
-        .from(outboundDedupe)
-        .where(eq(outboundDedupe.workspaceId, workspaceId));
-      const campaigns = await tx
-        .select()
-        .from(campaign)
-        .where(eq(campaign.workspaceId, workspaceId));
-      const runs = await tx
-        .select()
-        .from(campaignRun)
-        .where(eq(campaignRun.workspaceId, workspaceId));
-      const days = await tx
-        .select()
-        .from(campaignDay)
-        .where(eq(campaignDay.workspaceId, workspaceId));
-      const events = await tx
-        .select()
-        .from(contactEvent)
-        .where(eq(contactEvent.workspaceId, workspaceId));
-      const tail: Pick<
-        ExportData,
-        | "attachments"
-        | "emailStops"
-        | "savedReplies"
-        | "articles"
-        | "automations"
-        | "labels"
-        | "conversationLabels"
-        | "outboundMessages"
-        | "outboundDedupe"
-        | "campaigns"
-        | "campaignRuns"
-        | "campaignDays"
-        | "contactEvents"
-      > = {
+        messages: pages(tx, workspaceId, message, messageJson, [message.seq]),
         attachments: attachments.map((row) => ({
           id: row.id,
           messageId: row.messageId,
@@ -958,27 +861,37 @@ async function readWorkspace(
           color: row.color,
           createdAt: iso(row.createdAt),
         })),
-        conversationLabels: onConversations.map((row) => ({
+        conversationLabels: pages(tx, workspaceId, conversationLabel, (row) => ({
           conversationId: row.conversationId,
           labelId: row.labelId,
           createdAt: iso(row.createdAt),
         })),
-        outboundMessages: outbound.map(({ workspaceId: _workspace, ...row }) => ({
-          ...row,
-          sendAt: iso(row.sendAt),
-          expiresAt: isoOrNull(row.expiresAt),
-          dueAt: isoOrNull(row.dueAt),
-          deliveredAt: isoOrNull(row.deliveredAt),
-          readAt: isoOrNull(row.readAt),
-          repliedAt: isoOrNull(row.repliedAt),
-          dismissedAt: isoOrNull(row.dismissedAt),
-          cancelledAt: isoOrNull(row.cancelledAt),
-          sentAt: isoOrNull(row.sentAt),
-          goalReachedAt: isoOrNull(row.goalReachedAt),
-          emailIfUnreadAt: isoOrNull(row.emailIfUnreadAt),
-          createdAt: iso(row.createdAt),
-        })),
-        outboundDedupe: dedupeKeys.map(({ workspaceId: _workspace, ...row }) => row),
+        outboundMessages: pages(
+          tx,
+          workspaceId,
+          outboundMessage,
+          ({ workspaceId: _workspace, ...row }) => ({
+            ...row,
+            sendAt: iso(row.sendAt),
+            expiresAt: isoOrNull(row.expiresAt),
+            dueAt: isoOrNull(row.dueAt),
+            deliveredAt: isoOrNull(row.deliveredAt),
+            readAt: isoOrNull(row.readAt),
+            repliedAt: isoOrNull(row.repliedAt),
+            dismissedAt: isoOrNull(row.dismissedAt),
+            cancelledAt: isoOrNull(row.cancelledAt),
+            sentAt: isoOrNull(row.sentAt),
+            goalReachedAt: isoOrNull(row.goalReachedAt),
+            emailIfUnreadAt: isoOrNull(row.emailIfUnreadAt),
+            createdAt: iso(row.createdAt),
+          }),
+        ),
+        outboundDedupe: pages(
+          tx,
+          workspaceId,
+          outboundDedupe,
+          ({ workspaceId: _workspace, ...row }) => row,
+        ),
         // The key and the name are in the definition.
         campaigns: campaigns.map(({ workspaceId: _workspace, key: _key, name: _name, ...row }) => ({
           ...row,
@@ -994,26 +907,78 @@ async function readWorkspace(
           createdAt: iso(row.createdAt),
         })),
         campaignDays: days.map(({ workspaceId: _workspace, ...row }) => row),
-        contactEvents: events.map(({ workspaceId: _workspace, ...row }) => ({
-          ...row,
-          firstAt: iso(row.firstAt),
-          lastAt: iso(row.lastAt),
+        contactEvents: pages(
+          tx,
+          workspaceId,
+          contactEvent,
+          ({ workspaceId: _workspace, ...row }) => ({
+            ...row,
+            firstAt: iso(row.firstAt),
+            lastAt: iso(row.lastAt),
+          }),
+        ),
+        pageViews: pages(tx, workspaceId, pageView, (row) => ({
+          visitorId: row.visitorId,
+          path: row.path,
+          title: row.title,
+          viewedAt: iso(row.viewedAt),
         })),
-      };
-      const { archive, fileKeys } = await archiveJson(tx, workspaceId, new Date());
-      const json = [
-        Buffer.from(`${JSON.stringify(head).slice(0, -1)},"messages":[`),
-        ...(await messagesJson(tx, workspaceId)),
-        Buffer.from(`],${JSON.stringify(tail).slice(1, -1)},"pageViews":[`),
-        ...(await pageViewsJson(tx, workspaceId)),
-        Buffer.from(`],${JSON.stringify(archive).slice(1, -1)},"importedMessages":[`),
-        ...(await importedMessagesJson(tx, workspaceId)),
-        Buffer.from("]}"),
-      ];
+        // Without their credentials. A running job goes as cancelled, since its credential stays
+        // behind, and it must not hold the restored workspace's running slot.
+        importJobs: jobs.map((row) => ({
+          id: row.id,
+          source: row.source,
+          sourceAccount: row.sourceAccount,
+          status: row.status === "running" ? "cancelled" : row.status,
+          options: row.options,
+          counts: row.counts,
+          skipped: row.skipped,
+          error: row.error,
+          createdBy: row.createdBy,
+          createdAt: iso(row.createdAt),
+          finishedAt: isoOrNull(row.finishedAt ?? (row.status === "running" ? exportedAt : null)),
+        })),
+        importedContacts: pages(
+          tx,
+          workspaceId,
+          importedContact,
+          ({ workspaceId: _workspace, ...row }) => ({ ...row, createdAt: iso(row.createdAt) }),
+        ),
+        importedConversations: pages(
+          tx,
+          workspaceId,
+          importedConversation,
+          ({ workspaceId: _workspace, ...row }) => ({
+            ...row,
+            startedAt: iso(row.startedAt),
+            endedAt: isoOrNull(row.endedAt),
+          }),
+        ),
+        importedParticipants: pages(
+          tx,
+          workspaceId,
+          importedParticipant,
+          ({ workspaceId: _workspace, ...row }) => row,
+        ),
+        importedFiles: files.map((row) => ({
+          id: row.id,
+          source: row.source,
+          sourceAccount: row.sourceAccount,
+          sourceId: row.sourceId,
+          messageId: row.messageId,
+          name: row.name,
+          createdAt: iso(row.createdAt),
+        })),
+        importedMessages: pages(
+          tx,
+          workspaceId,
+          importedMessage,
+          ({ workspaceId: _workspace, ...row }) => ({ ...row, createdAt: iso(row.createdAt) }),
+        ),
+      });
       return {
-        json,
         storageKeys: new Map(attachments.map((row) => [row.id, row.storageKey])),
-        importedKeys: fileKeys,
+        importedKeys: new Map(files.map((row) => [row.id, row.storageKey])),
       };
     },
     { isolationLevel: "repeatable read" },
@@ -1021,17 +986,39 @@ async function readWorkspace(
 }
 
 /**
- * Writes the archive piece by piece, so images and files never all sit in memory. A store that fails ends the
- * stream with an error, and the missing end marker then makes an import refuse the file.
+ * A private temporary file that no longer has a name, so the disk gets its space back when it closes,
+ * also after a crash.
+ */
+async function temporaryFile(): Promise<FileHandle> {
+  const path = join(tmpdir(), `dinghy-export-${randomUUID()}`);
+  const file = await open(path, "wx+", 0o600);
+  await rm(path);
+  return file;
+}
+
+/**
+ * Writes the archive piece by piece, so no large workspace sits in memory. The JSON goes through a
+ * temporary file, because its size comes before it in the archive, and a slow download must not hold
+ * a database connection. A store that fails ends the stream with an error, and the missing end marker
+ * then makes an import refuse the file.
  */
 export async function* exportArchive(
   db: Database,
   store: ObjectStore,
   workspaceId: string,
 ): AsyncGenerator<Uint8Array> {
-  const read = await readWorkspace(db, workspaceId);
-  if (read === null) throw new Error("The workspace does not exist");
-  yield* tarEntryParts(JSON_NAME, read.json);
+  const json = await temporaryFile();
+  let read: Awaited<ReturnType<typeof writeWorkspace>>;
+  try {
+    read = await writeWorkspace(db, workspaceId, json);
+    if (read === null) throw new Error("The workspace does not exist");
+    const { size } = await json.stat();
+    yield tarHeader(JSON_NAME, size);
+    yield* json.createReadStream({ start: 0, autoClose: false });
+    yield tarPadding(size);
+  } finally {
+    await json.close();
+  }
   const stillThere = (table: typeof attachment | typeof importedFile, rowId: string) =>
     withWorkspace(db, workspaceId, async (tx) => {
       const rows = await tx
@@ -1104,31 +1091,56 @@ const batches = <T>(rows: T[]): T[][] => {
   return result;
 };
 
-type Entries = ReturnType<typeof readTar>;
+/** The file's rows or settings, as this version's format has them. */
+function checked<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (parsed.success) return parsed.data;
+  throw new ImportError(`${JSON_NAME} does not match this version's format.`);
+}
 
-/** Reads and checks the JSON at the start of the file, before anything is written. */
-async function readExportFile(entries: Entries): Promise<ExportData> {
+type Entries = AsyncGenerator<TarEntry>;
+type ExportPart = Exclude<JsonPart, { items: unknown[] }> | { key: LargeTable; items: unknown[] };
+
+/** The JSON at the start of the file, with the large tables a few rows at a time. */
+async function* exportParts(entries: Entries): AsyncGenerator<ExportPart> {
   const first = await entries.next();
   if (first.done || first.value.name !== JSON_NAME) {
     throw new ImportError(`This file has no ${JSON_NAME} at its start.`);
   }
-  let raw: unknown;
+  const large = new Set(Object.keys(LargeTables.shape));
   try {
-    raw = JSON.parse(Buffer.from(first.value.bytes).toString("utf8"));
-  } catch {
-    throw new ImportError(`${JSON_NAME} is not valid JSON.`);
+    yield* readJsonObject(
+      first.value.contents,
+      large,
+      MAX_ENTRY_BYTES,
+    ) as AsyncGenerator<ExportPart>;
+  } catch (error) {
+    if (error instanceof BadJsonError) throw new ImportError(`${JSON_NAME} ${error.message}`);
+    throw error;
   }
-  const parsed = ExportFile.safeParse(raw);
-  if (!parsed.success) {
-    throw new ImportError(`${JSON_NAME} does not match this version's format.`);
+}
+
+/** Reads and checks the JSON at the start of the file, before anything is written. */
+async function readExportFile(entries: Entries): Promise<SmallData> {
+  const small = new Map<string, unknown>();
+  let lastSeq = 0n;
+  for await (const part of exportParts(entries)) {
+    if ("value" in part) {
+      small.set(part.key, part.value);
+      continue;
+    }
+    // Checked here, so that a missing table still shows below.
+    small.set(part.key, []);
+    for (const row of checked<LargeData[LargeTable]>(LargeTables.shape[part.key], part.items)) {
+      if ("seq" in row && BigInt(row.seq) > lastSeq) lastSeq = BigInt(row.seq);
+    }
   }
-  const data = parsed.data;
+  const data = checked(ExportFile, Object.fromEntries(small));
   if (!data.members.some((member) => member.role === "owner" && member.removedAt === null)) {
     throw new ImportError("This export has no active owner.");
   }
   // A counter below an existing sequence would make every later send fail on the unique key.
-  const counter = BigInt(data.workspace.eventSeq);
-  if (data.messages.some((row) => BigInt(row.seq) > counter)) {
+  if (lastSeq > BigInt(data.workspace.eventSeq)) {
     throw new ImportError("A message's position is past the workspace's counter.");
   }
   return data;
@@ -1138,7 +1150,7 @@ async function readExportFile(entries: Entries): Promise<ExportData> {
  * An entry's bytes as an upload stores them, because this file may have come from anywhere: an
  * image encoded again, and a file as it came, after the same check of its type.
  */
-async function checkedUpload(row: ExportData["attachments"][number], bytes: Uint8Array) {
+async function checkedUpload(row: SmallData["attachments"][number], bytes: Uint8Array) {
   if (row.kind === "image") {
     const processed = await processImage(bytes);
     if (typeof processed === "string") {
@@ -1162,7 +1174,7 @@ interface StoredUploads {
  */
 async function storeUploads(
   entries: Entries,
-  data: ExportData,
+  data: SmallData,
   store: ObjectStore,
   stored: string[],
 ): Promise<StoredUploads> {
@@ -1176,7 +1188,9 @@ async function storeUploads(
     stored.push(storageKey);
     return storageKey;
   };
-  for await (const { name, bytes } of entries) {
+  for await (const entry of entries) {
+    const { name } = entry;
+    const bytes = await entryBytes(entry);
     const imported = name.startsWith(IMPORTED_PREFIX)
       ? importedWanted.get(name.slice(IMPORTED_PREFIX.length))
       : undefined;
@@ -1219,7 +1233,7 @@ async function storeUploads(
 }
 
 /** The file's logo, encoded again as an upload is, because this file may have come from anywhere. */
-async function readLogo(data: ExportData): Promise<Buffer | null> {
+async function readLogo(data: SmallData): Promise<Buffer | null> {
   if (data.workspace.logo === null) return null;
   const logo = await processLogo(Buffer.from(data.workspace.logo, "base64"));
   if (typeof logo === "string") throw new ImportError(`The logo cannot be used: ${logo}.`);
@@ -1230,7 +1244,7 @@ async function readLogo(data: ExportData): Promise<Buffer | null> {
  * Refuses a file whose members have accounts on this server, unless the person who imports it said
  * to link them: the file decides each member's role, and anyone may have written it.
  */
-function checkLinkedMembers(data: ExportData, known: Map<string, string>, linkMembers: boolean) {
+function checkLinkedMembers(data: SmallData, known: Map<string, string>, linkMembers: boolean) {
   const linked = data.members.filter(
     (member) => member.removedAt === null && known.has(member.email.toLowerCase()),
   );
@@ -1241,14 +1255,52 @@ function checkLinkedMembers(data: ExportData, known: Map<string, string>, linkMe
   );
 }
 
-/** Inserts the workspace and its rows. Returns the emails of the operators it created. */
+/** How many rows of each large table an import inserted. */
+type Counts = Record<LargeTable, number>;
+
+/** Inserts the large tables' rows as it reads them, one batch at a time. */
+async function insertLargeTables(
+  entries: Entries,
+  insert: { [Key in LargeTable]: (rows: LargeData[Key]) => Promise<unknown> },
+): Promise<Counts> {
+  const counts = Object.fromEntries(
+    Object.keys(LargeTables.shape).map((key) => [key, 0]),
+  ) as Counts;
+  const insertRows = <Key extends LargeTable>(key: Key, items: unknown[]) => {
+    counts[key] += items.length;
+    const rows = checked<LargeData[LargeTable]>(LargeTables.shape[key], items);
+    return insert[key](rows as LargeData[Key]);
+  };
+  let table: LargeTable = "visitors";
+  let batch: unknown[] = [];
+  for await (const part of exportParts(entries)) {
+    if ("value" in part) continue;
+    if (part.key !== table && batch.length > 0) {
+      await insertRows(table, batch);
+      batch = [];
+    }
+    table = part.key;
+    for (const item of part.items) {
+      if (batch.push(item) < INSERT_BATCH) continue;
+      await insertRows(table, batch);
+      batch = [];
+    }
+  }
+  if (batch.length > 0) await insertRows(table, batch);
+  // The uploads that follow are in already, so this closes the file.
+  await entries.return(undefined);
+  return counts;
+}
+
+/** Inserts the workspace and its rows. It reads the large tables from `entries`, the file again. */
 async function insertWorkspace(
   tx: Transaction,
-  data: ExportData,
+  data: SmallData,
+  entries: Entries,
   uploads: StoredUploads,
   logo: Buffer | null,
   linkMembers: boolean,
-): Promise<string[]> {
+): Promise<{ newOperators: string[]; counts: Counts }> {
   const workspaceId = data.workspace.id;
   await tx.insert(workspace).values({
     id: workspaceId,
@@ -1334,134 +1386,6 @@ async function insertWorkspace(
       })),
     );
   }
-  for (const rows of batches(data.visitors)) {
-    await tx.insert(visitor).values(
-      rows.map((row) => ({
-        workspaceId,
-        id: row.id,
-        userId: row.userId,
-        tokenHash: row.tokenHash,
-        email: row.email,
-        name: row.name,
-        attributes: row.attributes,
-        pageContext: row.pageContext,
-        lastReadSeq: BigInt(row.lastReadSeq),
-        emailedSeq: BigInt(row.emailedSeq),
-        blockedAt: dateOrNull(row.blockedAt),
-        device: row.device,
-        lastPage: row.lastPage,
-        lastSeenAt: dateOrNull(row.lastSeenAt),
-        note: row.note,
-        country: row.country,
-        timeZone: row.timeZone,
-        locale: row.locale,
-        isTest: row.isTest,
-        createdAt: new Date(row.createdAt),
-      })),
-    );
-  }
-  for (const rows of batches(data.contactEvents)) {
-    await tx.insert(contactEvent).values(
-      rows.map((row) => ({
-        workspaceId,
-        ...row,
-        firstAt: new Date(row.firstAt),
-        lastAt: new Date(row.lastAt),
-      })),
-    );
-  }
-  await importCampaigns(tx, workspaceId, data, operatorOf);
-  for (const rows of batches(data.conversations)) {
-    await tx.insert(conversation).values(
-      rows.map((row) => ({
-        workspaceId,
-        id: row.id,
-        visitorId: row.visitorId,
-        status: row.status,
-        assigneeOperatorId: mapOperator(row.assigneeOperatorId),
-        snoozedAt: dateOrNull(row.snoozedAt),
-        snoozedUntil: dateOrNull(row.snoozedUntil),
-        startedPage: row.startedPage,
-        humanSince: dateOrNull(row.humanSince),
-        handoffByApiKeyId: row.handoffByApiKeyId,
-        startedBy: row.startedBy,
-        transcriptSentSeq: row.transcriptSentSeq === null ? null : BigInt(row.transcriptSentSeq),
-        visitorReadSeq: BigInt(row.visitorReadSeq),
-        createdAt: new Date(row.createdAt),
-        updatedAt: new Date(row.updatedAt),
-      })),
-    );
-  }
-  const importedImages = new Map(
-    uploads.attachments.flatMap(({ messageId, id: attachmentId, width, height }) =>
-      width == null || height == null ? [] : [[`${messageId}/${attachmentId}`, { width, height }]],
-    ),
-  );
-  for (const rows of batches(data.messages)) {
-    await tx.insert(message).values(
-      rows.map((row) => ({
-        workspaceId,
-        id: row.id,
-        conversationId: row.conversationId,
-        seq: BigInt(row.seq),
-        kind: row.kind,
-        authorOperatorId: mapOperator(row.authorOperatorId),
-        authorVisitorId: row.authorVisitorId,
-        authorApiKeyId: row.authorApiKeyId,
-        clientId: row.clientId,
-        body: row.body,
-        metadata: withCheckedLink(
-          withMappedOperators(row.metadata ?? {}, mapOperator),
-          row,
-          importedImages,
-        ),
-        // Messages go in commit order, so a quoted one is always in already.
-        replyToMessageId: row.replyToMessageId ?? null,
-        editedAt: dateOrNull(row.editedAt),
-        deletedAt: dateOrNull(row.deletedAt),
-        readAt: dateOrNull(row.readAt),
-        createdAt: new Date(row.createdAt),
-      })),
-    );
-  }
-  for (const rows of batches(uploads.attachments)) await tx.insert(attachment).values(rows);
-  // After the messages, which they name.
-  for (const rows of batches(data.outboundMessages)) {
-    await tx.insert(outboundMessage).values(
-      rows.map((row) => ({
-        workspaceId,
-        ...row,
-        authorOperatorId: mapOperator(row.authorOperatorId),
-        senderOperatorId: mapOperator(row.senderOperatorId),
-        sendAt: new Date(row.sendAt),
-        expiresAt: dateOrNull(row.expiresAt),
-        dueAt: dateOrNull(row.dueAt),
-        deliveredAt: dateOrNull(row.deliveredAt),
-        readAt: dateOrNull(row.readAt),
-        repliedAt: dateOrNull(row.repliedAt),
-        dismissedAt: dateOrNull(row.dismissedAt),
-        cancelledAt: dateOrNull(row.cancelledAt),
-        sentAt: dateOrNull(row.sentAt),
-        goalReachedAt: dateOrNull(row.goalReachedAt),
-        emailIfUnreadAt: dateOrNull(row.emailIfUnreadAt),
-        createdAt: new Date(row.createdAt),
-      })),
-    );
-  }
-  for (const rows of batches(data.outboundDedupe)) {
-    await tx.insert(outboundDedupe).values(rows.map((row) => ({ workspaceId, ...row })));
-  }
-  for (const rows of batches(data.pageViews)) {
-    await tx.insert(pageView).values(
-      rows.map((row) => ({
-        workspaceId,
-        visitorId: row.visitorId,
-        path: row.path,
-        title: row.title,
-        viewedAt: new Date(row.viewedAt),
-      })),
-    );
-  }
   for (const rows of batches(data.savedReplies)) {
     await tx
       .insert(savedReply)
@@ -1484,12 +1408,9 @@ async function insertWorkspace(
   }
   // After the labels that its pages name.
   if (data.automations !== null) await saveAutomations(tx, workspaceId, data.automations);
-  for (const rows of batches(data.conversationLabels)) {
-    await tx
-      .insert(conversationLabel)
-      .values(rows.map((row) => ({ workspaceId, ...row, createdAt: new Date(row.createdAt) })));
-  }
-  await importArchiveTables(tx, workspaceId, data, uploads.importedFiles, operatorOf);
+  await importJobs(tx, workspaceId, data, operatorOf);
+  // After the labels, which their triggers may name, and before the messages that they sent.
+  await importCampaigns(tx, workspaceId, data, operatorOf);
   for (const rows of batches(data.emailStops)) {
     await tx.insert(emailStop).values(
       rows.map((row) => ({
@@ -1499,15 +1420,171 @@ async function insertWorkspace(
       })),
     );
   }
-  return created;
+  const importedImages = new Map(
+    uploads.attachments.flatMap(({ messageId, id: attachmentId, width, height }) =>
+      width == null || height == null ? [] : [[`${messageId}/${attachmentId}`, { width, height }]],
+    ),
+  );
+  const counts = await insertLargeTables(entries, {
+    visitors: (rows) =>
+      tx.insert(visitor).values(
+        rows.map((row) => ({
+          workspaceId,
+          id: row.id,
+          userId: row.userId,
+          tokenHash: row.tokenHash,
+          email: row.email,
+          name: row.name,
+          attributes: row.attributes,
+          pageContext: row.pageContext,
+          lastReadSeq: BigInt(row.lastReadSeq),
+          emailedSeq: BigInt(row.emailedSeq),
+          blockedAt: dateOrNull(row.blockedAt),
+          device: row.device,
+          lastPage: row.lastPage,
+          lastSeenAt: dateOrNull(row.lastSeenAt),
+          note: row.note,
+          country: row.country,
+          timeZone: row.timeZone,
+          locale: row.locale,
+          isTest: row.isTest,
+          createdAt: new Date(row.createdAt),
+        })),
+      ),
+    conversations: (rows) =>
+      tx.insert(conversation).values(
+        rows.map((row) => ({
+          workspaceId,
+          id: row.id,
+          visitorId: row.visitorId,
+          status: row.status,
+          assigneeOperatorId: mapOperator(row.assigneeOperatorId),
+          snoozedAt: dateOrNull(row.snoozedAt),
+          snoozedUntil: dateOrNull(row.snoozedUntil),
+          startedPage: row.startedPage,
+          humanSince: dateOrNull(row.humanSince),
+          handoffByApiKeyId: row.handoffByApiKeyId,
+          startedBy: row.startedBy,
+          transcriptSentSeq: row.transcriptSentSeq === null ? null : BigInt(row.transcriptSentSeq),
+          visitorReadSeq: BigInt(row.visitorReadSeq),
+          createdAt: new Date(row.createdAt),
+          updatedAt: new Date(row.updatedAt),
+        })),
+      ),
+    messages: (rows) =>
+      tx.insert(message).values(
+        rows.map((row) => ({
+          workspaceId,
+          id: row.id,
+          conversationId: row.conversationId,
+          seq: BigInt(row.seq),
+          kind: row.kind,
+          authorOperatorId: mapOperator(row.authorOperatorId),
+          authorVisitorId: row.authorVisitorId,
+          authorApiKeyId: row.authorApiKeyId,
+          clientId: row.clientId,
+          body: row.body,
+          metadata: withCheckedLink(
+            withMappedOperators(row.metadata ?? {}, mapOperator),
+            row,
+            importedImages,
+          ),
+          // Messages go in commit order, so a quoted one is always in already.
+          replyToMessageId: row.replyToMessageId ?? null,
+          editedAt: dateOrNull(row.editedAt),
+          deletedAt: dateOrNull(row.deletedAt),
+          readAt: dateOrNull(row.readAt),
+          createdAt: new Date(row.createdAt),
+        })),
+      ),
+    conversationLabels: (rows) =>
+      tx
+        .insert(conversationLabel)
+        .values(rows.map((row) => ({ workspaceId, ...row, createdAt: new Date(row.createdAt) }))),
+    outboundMessages: (rows) =>
+      tx.insert(outboundMessage).values(
+        rows.map((row) => ({
+          workspaceId,
+          ...row,
+          authorOperatorId: mapOperator(row.authorOperatorId),
+          senderOperatorId: mapOperator(row.senderOperatorId),
+          sendAt: new Date(row.sendAt),
+          expiresAt: dateOrNull(row.expiresAt),
+          dueAt: dateOrNull(row.dueAt),
+          deliveredAt: dateOrNull(row.deliveredAt),
+          readAt: dateOrNull(row.readAt),
+          repliedAt: dateOrNull(row.repliedAt),
+          dismissedAt: dateOrNull(row.dismissedAt),
+          cancelledAt: dateOrNull(row.cancelledAt),
+          sentAt: dateOrNull(row.sentAt),
+          goalReachedAt: dateOrNull(row.goalReachedAt),
+          emailIfUnreadAt: dateOrNull(row.emailIfUnreadAt),
+          createdAt: new Date(row.createdAt),
+        })),
+      ),
+    outboundDedupe: (rows) =>
+      tx.insert(outboundDedupe).values(rows.map((row) => ({ workspaceId, ...row }))),
+    contactEvents: (rows) =>
+      tx.insert(contactEvent).values(
+        rows.map((row) => ({
+          workspaceId,
+          ...row,
+          firstAt: new Date(row.firstAt),
+          lastAt: new Date(row.lastAt),
+        })),
+      ),
+    pageViews: (rows) =>
+      tx.insert(pageView).values(
+        rows.map((row) => ({
+          workspaceId,
+          visitorId: row.visitorId,
+          path: row.path,
+          title: row.title,
+          viewedAt: new Date(row.viewedAt),
+        })),
+      ),
+    importedContacts: (rows) =>
+      tx.insert(importedContact).values(
+        rows.map((row) => ({
+          workspaceId,
+          ...row,
+          email: row.email?.toLowerCase() ?? null,
+          createdAt: new Date(row.createdAt),
+        })),
+      ),
+    importedConversations: (rows) =>
+      tx.insert(importedConversation).values(
+        rows.map((row) => ({
+          workspaceId,
+          ...row,
+          startedAt: new Date(row.startedAt),
+          endedAt: dateOrNull(row.endedAt),
+        })),
+      ),
+    importedParticipants: (rows) =>
+      tx.insert(importedParticipant).values(rows.map((row) => ({ workspaceId, ...row }))),
+    importedMessages: (rows) =>
+      tx.insert(importedMessage).values(
+        rows.map((row) => ({
+          workspaceId,
+          ...row,
+          operatorId: row.operatorId === null ? null : operatorOf(row.operatorId),
+          createdAt: new Date(row.createdAt),
+        })),
+      ),
+  });
+  for (const rows of batches(uploads.attachments)) await tx.insert(attachment).values(rows);
+  for (const rows of batches(uploads.importedFiles)) {
+    await tx.insert(importedFile).values(rows);
+  }
+  return { newOperators: created, counts };
 }
 
-/** The history imported from another tool, its files and its jobs, with members mapped here. */
-async function importArchiveTables(
+/** The jobs that brought history from another tool, with members mapped here. */
+async function importJobs(
   tx: Transaction,
   workspaceId: string,
-  data: ExportData,
-  files: (typeof importedFile.$inferInsert)[],
+  data: SmallData,
   operatorOf: (exported: string) => string,
 ) {
   for (const rows of batches(data.importJobs)) {
@@ -1530,40 +1607,6 @@ async function importArchiveTables(
       })),
     );
   }
-  for (const rows of batches(data.importedContacts)) {
-    await tx.insert(importedContact).values(
-      rows.map((row) => ({
-        workspaceId,
-        ...row,
-        email: row.email?.toLowerCase() ?? null,
-        createdAt: new Date(row.createdAt),
-      })),
-    );
-  }
-  for (const rows of batches(data.importedConversations)) {
-    await tx.insert(importedConversation).values(
-      rows.map((row) => ({
-        workspaceId,
-        ...row,
-        startedAt: new Date(row.startedAt),
-        endedAt: dateOrNull(row.endedAt),
-      })),
-    );
-  }
-  for (const rows of batches(data.importedParticipants)) {
-    await tx.insert(importedParticipant).values(rows.map((row) => ({ workspaceId, ...row })));
-  }
-  for (const rows of batches(data.importedMessages)) {
-    await tx.insert(importedMessage).values(
-      rows.map((row) => ({
-        workspaceId,
-        ...row,
-        operatorId: row.operatorId === null ? null : operatorOf(row.operatorId),
-        createdAt: new Date(row.createdAt),
-      })),
-    );
-  }
-  for (const rows of batches(files)) await tx.insert(importedFile).values(rows);
 }
 
 type Definition = ExportData["campaigns"][number]["definition"];
@@ -1589,7 +1632,7 @@ function withMappedSenders(definition: Definition, operatorOf: (exported: string
 async function importCampaigns(
   tx: Transaction,
   workspaceId: string,
-  data: ExportData,
+  data: SmallData,
   operatorOf: (exported: string) => string,
 ) {
   for (const rows of batches(data.campaigns)) {
@@ -1631,14 +1674,15 @@ async function importCampaigns(
 }
 
 /**
- * Adds an exported workspace to this install. It stores the uploads first and commits every row in
- * one transaction, so a failure at any point leaves nothing behind. A workspace that exists here is
+ * Adds an exported workspace to this install. `open` starts the file from its beginning, because this
+ * reads it twice: once to check it and store the uploads, and once for the rows of the large tables,
+ * which may not fit in memory. It commits every row in one transaction, so a failure at any point leaves nothing behind. A workspace that exists here is
  * refused, so a repeated import changes nothing.
  */
 export async function importArchive(
   db: Database,
   store: ObjectStore,
-  chunks: AsyncIterable<Uint8Array>,
+  open: () => AsyncIterable<Uint8Array>,
   { linkMembers = false }: { linkMembers?: boolean } = {},
 ): Promise<ImportResult> {
   const stored: string[] = [];
@@ -1646,7 +1690,7 @@ export async function importArchive(
   // worked, and a stray file costs less than rows whose uploads are gone.
   let reachedCommit = false;
   try {
-    const entries = readTar(chunks);
+    const entries = tarEntries(open());
     const data = await readExportFile(entries);
     const workspaceId = data.workspace.id;
     const exists = await withWorkspace(db, workspaceId, (tx) =>
@@ -1658,17 +1702,18 @@ export async function importArchive(
 
     const logo = await readLogo(data);
     const uploads = await storeUploads(entries, data, store, stored);
-    const newOperators = await withWorkspace(db, workspaceId, async (tx) => {
-      const created = await insertWorkspace(tx, data, uploads, logo, linkMembers);
+    const { newOperators, counts } = await withWorkspace(db, workspaceId, async (tx) => {
+      const again = tarEntries(open());
+      const inserted = await insertWorkspace(tx, data, again, uploads, logo, linkMembers);
       await markHistoryRead(tx, workspaceId);
       reachedCommit = true;
-      return created;
+      return inserted;
     });
     return {
       workspaceId,
       name: data.workspace.name,
-      conversations: data.conversations.length,
-      messages: data.messages.length,
+      conversations: counts.conversations,
+      messages: counts.messages,
       uploads: uploads.attachments.length + uploads.importedFiles.length,
       missingUploads:
         data.attachments.length +

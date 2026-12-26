@@ -964,9 +964,9 @@ describe("when the new workspace stops taking messages", () => {
     await importArchive(
       db,
       store,
-      (async function* () {
+      async function* () {
         yield archive;
-      })(),
+      },
       { linkMembers: true },
     );
     const chats = await owner

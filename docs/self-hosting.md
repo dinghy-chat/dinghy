@@ -326,6 +326,8 @@ A suspended workspace cannot send messages or images, its widget answers as if i
 
 An export holds a workspace's conversations, visitors, outbound messages, team, settings and images. It moves a workspace from one Dinghy server to another, such as from the cloud to your own server.
 
+While the server prepares an export, it keeps the workspace's text in a file in its temporary folder, `/tmp` in the container, and frees the space when the download ends. That file takes about 1 GB for 1 million messages.
+
 1. On the old server, an owner selects **Download an export** in **Settings > Workspace**. Or run the export command from the table above.
 2. Install the new server. If you sign up there with the same email as on the old one, your account can join the imported workspace.
 3. Import the file with the import command above. It refuses a workspace that is already on this server. If members of the workspace have an account on this server, the command names them with their roles and stops. Check the list, then run it again with `--link-members` at the end. Email alerts come in off, and each member can turn them on in **Settings > Notifications**.
