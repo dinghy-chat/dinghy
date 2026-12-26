@@ -17,6 +17,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - A visitor's message arrives sooner. The browser used to ask the server for permission before each request of the chat, which doubled the wait on a slow or distant connection. In Chrome, Edge and Firefox it now asks once and remembers the answer, as Safari already did.
 - The first request after a quiet moment is faster, because the server keeps 2 connections to Postgres open. They take about 9 MB of memory.
 
+### Changed
+
+- The Analytics page no longer draws itself again on each chat message, so an open one stays smooth on a slow computer while chats arrive.
+
 ### Fixed
 
 - The widget and the web inbox take a JPEG photo of up to 20 MB, and resize it before it goes. They used to refuse one over 5 MB when it was picked, although it goes as less than 1 MB. The server's limits stay as they were.

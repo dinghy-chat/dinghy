@@ -59,6 +59,13 @@ export const weekdayNames = (weekday: "short" | "long") =>
     new Date(2024, 0, 1 + index).toLocaleDateString([], { weekday }),
   );
 
+/**
+ * A calendar day, "2026-11-08", as "Nov 8". It has no time zone, so its midnight is read and written
+ * in UTC, and a move to another zone cannot show the day before.
+ */
+export const dayName = (date: string, options: Intl.DateTimeFormatOptions = SHORT_DAY) =>
+  formatted({ ...options, timeZone: "UTC" }, date);
+
 /** "3:07 PM", in this browser's time zone or in the one given. */
 export const clockTime = (at: string | Date, timeZone?: string) =>
   formatted(timeZone === undefined ? CLOCK : { ...CLOCK, timeZone }, at);

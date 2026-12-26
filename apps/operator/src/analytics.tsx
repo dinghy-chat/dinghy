@@ -1,8 +1,8 @@
 /** @jsxImportSource react */
-import { type ReactNode, useEffect, useState } from "react";
+import { memo, type ReactNode, useEffect, useState } from "react";
 import { ReportConversations } from "./analytics-conversations.tsx";
 import type { Analytics, AnalyticsDays, ReportGroup, VisitorStats, WorkspaceApi } from "./api.ts";
-import { browserTimeZone, dayAndTime, duration, weekdayNames } from "./format.ts";
+import { browserTimeZone, dayAndTime, dayName, duration, weekdayNames } from "./format.ts";
 import { LabelDot } from "./labels.tsx";
 import { Lookout } from "./lookout.tsx";
 import { AnalyticsSkeleton, SiteSkeleton } from "./skeleton.tsx";
@@ -30,23 +30,14 @@ const PERIODS: readonly Option<Period>[] = [
   { value: "90", label: "period90" },
 ];
 
-/** A date of the period, "2026-11-08", as "Nov 8". */
-export function dayName(
-  date: string,
-  options: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" },
-) {
-  const [year, month, day] = date.split("-").map(Number);
-  return new Date(year ?? 0, (month ?? 1) - 1, day ?? 1).toLocaleDateString([], options);
-}
-
 /** A day of the period in full, "Sunday, Nov 8", as a chart's card names it. */
 const FULL_DAY: Intl.DateTimeFormatOptions = { weekday: "long", month: "short", day: "numeric" };
 
 const DAY_NAMES_SHORT = weekdayNames("short");
 const DAY_NAMES = weekdayNames("long");
-const hourName = (hour: number) =>
-  new Date(2024, 0, 1, hour).toLocaleTimeString([], { hour: "numeric" });
-const HOURS = Array.from({ length: 24 }, (_, hour) => hourName(hour));
+const HOURS = Array.from({ length: 24 }, (_, hour) =>
+  new Date(2024, 0, 1, hour).toLocaleTimeString([], { hour: "numeric" }),
+);
 
 const conversations = (count: number) => plural(count, "chartOne", "chartMany");
 
@@ -325,16 +316,13 @@ function Hours({ hours }: { hours: number[][] }) {
       if (count > peak.count) peak = { day, hour, count };
     });
   });
+  const peakNames = { day: DAY_NAMES[peak.day] ?? "", hour: HOURS[peak.hour] ?? "" };
   return (
-    <Card
-      title="hoursTitle"
-      hint={t("hoursBusiest", { day: DAY_NAMES[peak.day] ?? "", hour: hourName(peak.hour) })}
-    >
+    <Card title="hoursTitle" hint={t("hoursBusiest", peakNames)}>
       <figure className="hours">
         <figcaption className="visually-hidden">
           {t("hoursSummary", {
-            day: DAY_NAMES[peak.day] ?? "",
-            hour: hourName(peak.hour),
+            ...peakNames,
             conversations: conversations(peak.count),
           })}
         </figcaption>
@@ -357,7 +345,7 @@ function Hours({ hours }: { hours: number[][] }) {
                   day === peak.day && hour === peak.hour ? " peak" : ""
                 }`}
                 data-value={conversations(count)}
-                data-label={t("hoursCell", { day: DAY_NAMES[day] ?? "", hour: hourName(hour) })}
+                data-label={t("hoursCell", { day: DAY_NAMES[day] ?? "", hour: HOURS[hour] ?? "" })}
               />
             )),
           ])}
@@ -673,7 +661,17 @@ const TABS: readonly Option<Tab>[] = [
   { value: "site", label: "siteTitle" },
 ];
 
-export function AnalyticsPage({ api }: { api: WorkspaceApi }) {
+/** Memoized, as the inbox around it renders on each chat event, and this page has 168 hour cells. */
+export const AnalyticsPage = memo(function AnalyticsPage({
+  api,
+}: {
+  api: WorkspaceApi;
+  /**
+   * Today's date and the time zone, unused here but by the page's days, so a page drawn yesterday or
+   * in another zone draws again.
+   */
+  day: string;
+}) {
   const [days, setDays] = useState<Period>("30");
   const [tab, setTab] = useState<Tab>("support");
   // The server checks the zone, and days and hours read in it.
@@ -731,4 +729,4 @@ export function AnalyticsPage({ api }: { api: WorkspaceApi }) {
       )}
     </Page>
   );
-}
+});

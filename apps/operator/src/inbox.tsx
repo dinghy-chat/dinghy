@@ -9,6 +9,7 @@ import { focusComposer, useComposerEditor } from "./composer.tsx";
 import { ContactsPage } from "./contacts.tsx";
 import { NO_DRAFT, useDrafts } from "./drafts.ts";
 import type { PaneLook } from "./empty-look.ts";
+import { currentZone } from "./format.ts";
 import { GetStarted, isStepsSettled } from "./get-started.tsx";
 import { GullPane } from "./gull.tsx";
 import {
@@ -490,7 +491,9 @@ export function Inbox({
                 onAccountDeleted={onAccountDeleted}
               />
             )}
-            {view === "analytics" && <AnalyticsPage api={api} />}
+            {view === "analytics" && (
+              <AnalyticsPage api={api} day={`${new Date().toDateString()} ${currentZone()}`} />
+            )}
             {view === "visitors" && (
               <VisitorsPage
                 members={members}
