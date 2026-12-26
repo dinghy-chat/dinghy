@@ -6,10 +6,11 @@ import {
   type CampaignCount,
   emptyCounts,
 } from "../../server/src/campaign-parts.ts";
-import { Card, dayName, ShareList } from "./analytics.tsx";
+import { Card, ShareList } from "./analytics.tsx";
 import { ReportConversations } from "./analytics-conversations.tsx";
 import type { Campaign, CampaignCounts, WorkspaceApi } from "./api.ts";
 import { qualification, triggerWords } from "./campaign-summary.ts";
+import { dayName } from "./format.ts";
 import { useLoad } from "./load.ts";
 
 import { Pond } from "./scene.tsx";

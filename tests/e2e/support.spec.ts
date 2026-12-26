@@ -290,6 +290,45 @@ test("Analytics compares the period with the one just before", async ({ browser 
   ).toContainText("vs previous 7 days");
 });
 
+test("Analytics draws once for its numbers, not on each chat message, and follows a new time zone", async ({
+  browser,
+}) => {
+  const customer = await visitor(browser, server, "/pricing", "Before the page opens");
+  const owner = await signedIn(browser, server, "owner@example.com");
+  await owner.getByRole("button", { name: "Analytics" }).click();
+  const cell = owner.locator(".heat-cell").first();
+  await expect(cell).toBeAttached();
+  // React gives an element new props on each render, also when nothing in the page changes.
+  const props = await cell.evaluateHandle((element) =>
+    Object.entries(element).find(([key]) => key.startsWith("__reactProps$")),
+  );
+  expect(await props.evaluate((found) => found?.length)).toBe(2);
+  const isSame = () =>
+    cell.evaluate(
+      (element, found) =>
+        found !== undefined && Object.entries(element).some(([, value]) => value === found[1]),
+      props,
+    );
+  await say(customer, "While the page is open");
+  await expect(
+    owner.locator(".row .preview", { hasText: "While the page is open" }),
+  ).toBeAttached();
+  expect(await isSame()).toBe(true);
+
+  // The computer moves to another zone. The app looks at most once a minute.
+  const browserTools = await owner.context().newCDPSession(owner);
+  await browserTools.send("Emulation.setTimezoneOverride", { timezoneId: "Pacific/Kiritimati" });
+  const asked = owner.waitForRequest((request) =>
+    request.url().includes("tz=Pacific%2FKiritimati"),
+  );
+  await owner.clock.install();
+  await owner.clock.setFixedTime(Date.now() + 61_000);
+  await say(customer, "After the move");
+  await asked;
+  await expect(owner.getByText("in Pacific/Kiritimati time")).toBeVisible();
+  for (const page of [owner, customer]) await page.context().close();
+});
+
 test("a message in the open conversation chimes while another page hides it", async ({
   browser,
 }) => {

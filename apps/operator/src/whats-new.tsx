@@ -1,7 +1,7 @@
 /** @jsxImportSource react */
 import { useEffect, useId, useState } from "react";
 
-import { dayName } from "./analytics.tsx";
+import { dayName } from "./format.ts";
 import { Icon } from "./icons.tsx";
 import { PAGE_TEXT, type SettingsPage } from "./settings.tsx";
 import { type TextId, t } from "./text.ts";

@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import {
   clockTime,
   dayAndTime,
+  dayName,
   dayTime,
   MINUTE_MS,
   mailtoHref,
@@ -17,6 +18,7 @@ const SHORT_DAY = { month: "short", day: "numeric" } as const;
 const SHORT_DATE = { month: "short", day: "numeric", year: "numeric" } as const;
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -41,6 +43,24 @@ test("today, the helpers that know the day show only the time", () => {
   expect(shortTime(AT)).toBe(time);
   expect(timeOrDate(AT)).toBe(time);
   expect(dayAndTime(AT)).toBe(t("statsPeakToday", { time }));
+});
+
+test("a calendar day reads as the browser's own words, and its many days share one formatter", () => {
+  const FULL_DAY = { weekday: "long", month: "short", day: "numeric" } as const;
+  const local = new Date(2026, 10, 8);
+  const words = [
+    local.toLocaleDateString([], SHORT_DAY),
+    local.toLocaleDateString([], FULL_DAY),
+    local.toLocaleDateString([], SHORT_DATE),
+  ];
+  // Each of these calls makes a formatter of its own.
+  const made = vi.spyOn(Date.prototype, "toLocaleDateString");
+  expect([
+    dayName("2026-11-08"),
+    dayName("2026-11-08", FULL_DAY),
+    dayName("2026-11-08", SHORT_DATE),
+  ]).toEqual(words);
+  expect(made).not.toHaveBeenCalled();
 });
 
 test("a time zone gets its own formatter, so one zone never shows another's time", () => {
@@ -105,6 +125,17 @@ test("a formatter made during a brief move to another zone follows the zone back
     process.env.TZ = "Europe/Athens";
     vi.advanceTimersByTime(MINUTE_MS);
     expect(dayTime(at)).toBe(new Date(at).toLocaleString([], { weekday: "short", ...CLOCK }));
+  });
+});
+
+test("a calendar day stays the same day right after a move to another time zone", async () => {
+  await inZone("Asia/Tokyo", ({ dayName }) => {
+    const day = dayName("2026-11-08");
+    // Before the next check of the zone, when the formatters still use the old one.
+    process.env.TZ = "America/Los_Angeles";
+    expect(dayName("2026-11-08")).toBe(day);
+    process.env.TZ = "Pacific/Kiritimati";
+    expect(dayName("2026-11-08")).toBe(day);
   });
 });
 
