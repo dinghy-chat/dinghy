@@ -9,11 +9,13 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - The API description at `/v1/openapi.json` goes out compressed, about 52 KB in place of 520 KB, and has an ETag. The server builds it once, not for each request.
 - After an update or a restart, the operator app and the widget load as soon as the server answers. The server used to compress their files at each start, which took about 5 seconds of CPU on a small server. The image now holds them compressed.
 - The inbox opens faster on a slow network, on the web and on phones. The server sends the list of conversations compressed, about 9 KB in place of 60 KB. A request that another site caused gets it uncompressed.
+- A scheduled campaign to many contacts sends about 15 times faster, and visitors' messages no longer wait long while it runs. 100,000 contacts take minutes instead of most of an hour. This is for messages that wait for the visitor's reply to start a conversation (`startConversation: "on_reply"`).
 
 ### Fixed
 
 - The server no longer keeps a little more memory each time it lists conversations. Each full page of the inbox left about 46 KB behind until the next restart.
 - When a visitor's network comes back, the chat on your site connects again in about a second and shows the replies sent meanwhile. It could wait up to 30 seconds after an outage.
+- A campaign's run to many contacts no longer stops for good when two of its contacts merge while it goes on.
 
 ## [0.90.0] - 2026-12-26
 

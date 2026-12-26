@@ -69,6 +69,48 @@ export async function tally(
     DO UPDATE SET ${sql.join(added, sql`, `)}`);
 }
 
+/**
+ * Adds a batch of contacts that entered the campaign, and the messages that became sent at once, to
+ * today's row of each variant, as `tally` does for one. The caller left test visitors out.
+ */
+export async function tallyEntered(
+  tx: Transaction,
+  workspaceId: string,
+  campaignId: string,
+  entries: { variant: string | null; sent: boolean }[],
+): Promise<void> {
+  if (entries.length === 0) return;
+  const byVariant = new Map<string, { entered: number; sent: number }>();
+  for (const { variant, sent } of entries) {
+    const counts = byVariant.get(variant ?? "") ?? { entered: 0, sent: 0 };
+    counts.entered += 1;
+    if (sent) counts.sent += 1;
+    byVariant.set(variant ?? "", counts);
+  }
+  const added = (count: "entered" | "sent") =>
+    sql`${campaignDay[count]} + excluded.${sql.identifier(campaignDay[count].name)}`;
+  await tx
+    .insert(campaignDay)
+    .values(
+      [...byVariant].map(([variant, counts]) => ({
+        workspaceId,
+        campaignId,
+        day: sql`(now() at time zone 'UTC')::date`,
+        variant,
+        ...counts,
+      })),
+    )
+    .onConflictDoUpdate({
+      target: [
+        campaignDay.workspaceId,
+        campaignDay.campaignId,
+        campaignDay.day,
+        campaignDay.variant,
+      ],
+      set: { entered: added("entered"), sent: added("sent") },
+    });
+}
+
 /** What a change of a campaign's message adds to its results. */
 export async function tallyChange(
   tx: Transaction,

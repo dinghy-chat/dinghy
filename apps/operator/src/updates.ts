@@ -35,6 +35,15 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "faster-campaign-runs",
+    date: "2026-12-26",
+    kind: "improvement",
+    title: "Send a scheduled campaign to thousands of contacts in minutes",
+    text: "Scheduled campaigns that wait for a reply to start a conversation now go out about 15 times faster. Visitors who write meanwhile no longer wait long. Who gets a message does not change.",
+    docs: "campaigns",
+    opens: { view: "campaigns" },
+  },
+  {
     id: "widget-faster-reconnect",
     date: "2026-12-26",
     kind: "fix",
