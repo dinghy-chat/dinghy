@@ -902,6 +902,9 @@ function widgetAccess(db: Database, ownOrigin: string | undefined, sites: SiteSi
       return c.body(null, 204);
     }
     c.set("workspace", found);
+    // The widget does not ask for this with its request: a browser sends a preflight before every
+    // fetch with cache: "no-store", as it then skips the preflight it keeps.
+    c.header("cache-control", "no-store");
     await next();
   });
 }

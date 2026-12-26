@@ -1167,6 +1167,25 @@ async function startLongChat(page: Page) {
   await expect(launcher(page)).toBeVisible();
 }
 
+test("a second message goes without a preflight before it", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "Only Chromium tells a test about its preflights.");
+  const cdp = await page.context().newCDPSession(page);
+  const preflights: string[] = [];
+  cdp.on("Network.requestWillBeSent", ({ request }) => {
+    if (request.method === "OPTIONS") preflights.push(new URL(request.url).pathname);
+  });
+  await cdp.send("Network.enable");
+  await page.goto(`${server.hostOrigin}/plain`);
+  await sendMessage(page, "First");
+  const sent = () => preflights.filter((path) => path.endsWith("/messages")).length;
+  expect(sent()).toBe(1);
+  await input(page).fill("Second");
+  await input(page).press("Enter");
+  await expect(page.locator(".msg.mine", { hasText: "Second" })).toBeVisible();
+  await expect(page.locator(".state", { hasText: "Sending" })).toHaveCount(0);
+  expect(sent()).toBe(1);
+});
+
 const scrollToTop = (page: Page) =>
   page.getByRole("log").evaluate((element) => {
     element.scrollTop = 0;
