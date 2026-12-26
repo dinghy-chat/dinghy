@@ -1,4 +1,5 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { brotliCompress, constants, gzip } from "node:zlib";
 import type { Context } from "hono";
@@ -10,7 +11,7 @@ const gzipped = promisify(gzip);
 /** For a file whose URL carries its hash: a new release changes the URL. */
 export const VERSIONED_CACHE = "public, max-age=31536000, immutable";
 
-/** A file kept in memory with its compressed forms, which are made once and not per request. */
+/** A file kept in memory with its compressed forms, which are never made per request. */
 export type StaticFile = {
   raw: Uint8Array<ArrayBuffer>;
   br: Uint8Array<ArrayBuffer> | null;
@@ -19,20 +20,16 @@ export type StaticFile = {
   hash: string;
 };
 
-// The image of a release never changes its files, so each is read and compressed once per process.
+// The image of a release never changes its files, so each is read once per process.
 const files = new Map<string, Promise<StaticFile | null>>();
 
 // Fonts and PNGs are compressed already.
 const isText = (type: string) =>
   type.startsWith("text/") || type.includes("json") || type.includes("svg");
 
-async function load(path: string, type: string): Promise<StaticFile | null> {
-  const raw = await readFile(path).catch(() => null);
-  if (raw === null) return null;
-  const hash = contentHash(raw);
-  if (!isText(type)) return { raw, br: null, gzip: null, hash };
-  // On the thread pool, since the best brotli takes about a second for the operator app's bundle.
-  const [br, gz] = await Promise.all([
+// On the thread pool, since the best brotli takes seconds for the operator app's bundle.
+const COMPRESS = {
+  br: (raw: Uint8Array) =>
     brotli(raw, {
       params: {
         [constants.BROTLI_PARAM_QUALITY]: constants.BROTLI_MAX_QUALITY,
@@ -40,11 +37,40 @@ async function load(path: string, type: string): Promise<StaticFile | null> {
         [constants.BROTLI_PARAM_SIZE_HINT]: raw.length,
       },
     }),
-    gzipped(raw, { level: constants.Z_BEST_COMPRESSION }),
-  ]);
+  gz: (raw: Uint8Array) => gzipped(raw, { level: constants.Z_BEST_COMPRESSION }),
+};
+type Form = keyof typeof COMPRESS;
+
+/** The name holds the contents' hash, so a file that changed never gets an older one's forms. */
+const formPath = (path: string, hash: string, form: Form) => `${path}.${hash}.${form}`;
+
+/** Writes the compressed forms beside a build's files, for the image, whose start then reads them. */
+export async function writeCompressed(directory: string): Promise<void> {
+  const names = await readdir(directory);
+  await Promise.all(
+    names
+      .filter((name) => /\.(js|css|json|svg|webmanifest)$/.test(name))
+      .map(async (name) => {
+        const path = join(directory, name);
+        const raw = await readFile(path);
+        const write = async (form: Form) =>
+          writeFile(formPath(path, contentHash(raw), form), await COMPRESS[form](raw));
+        await Promise.all([write("br"), write("gz")]);
+      }),
+  );
+}
+
+async function load(path: string, type: string): Promise<StaticFile | null> {
+  const raw = await readFile(path).catch(() => null);
+  if (raw === null) return null;
+  const hash = contentHash(raw);
+  if (!isText(type)) return { raw, br: null, gzip: null, hash };
+  // Development and the tests have no written forms, so there it compresses.
+  const compressed = async (form: Form) =>
+    (await readFile(formPath(path, hash, form)).catch(() => null)) ?? COMPRESS[form](raw);
+  const [br, gz] = await Promise.all([compressed("br"), compressed("gz")]);
   // Copied out of zlib's buffers, whose type allows shared memory that a response body may not use.
-  const smaller = (compressed: Buffer) =>
-    compressed.length < raw.length ? new Uint8Array(compressed) : null;
+  const smaller = (bytes: Buffer) => (bytes.length < raw.length ? new Uint8Array(bytes) : null);
   return { raw, br: smaller(br), gzip: smaller(gz), hash };
 }
 

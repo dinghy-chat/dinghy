@@ -21,12 +21,16 @@ COPY apps/operator apps/operator
 COPY packages/widget packages/widget
 COPY ee/operator ee/operator
 COPY ee/plans.ts ee/
-COPY apps/server/src/campaign-parts.ts apps/server/src/
+COPY apps/server/src/campaign-parts.ts apps/server/src/static-files.ts apps/server/src/
+# Compressed here, because it takes seconds of CPU, and the server would do it again at each start.
 RUN node --input-type=module -e " \
   const { buildWidget } = await import('./packages/widget/build.ts'); \
   const { buildOperator } = await import('./apps/operator/build.ts'); \
+  const { writeCompressed } = await import('./apps/server/src/static-files.ts'); \
   await buildWidget('/out/widget'); \
-  await buildOperator('/out/operator');"
+  await buildOperator('/out/operator'); \
+  await writeCompressed('/out/widget'); \
+  await writeCompressed('/out/operator');"
 
 # DB-IP's IP to Country Lite (CC BY 4.0, no account), for the live view's countries. This month's file
 # comes out during the month, so the previous month's is the fallback. Without either, the image
