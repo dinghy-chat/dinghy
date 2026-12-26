@@ -645,7 +645,11 @@ export const nextSeq = (tx: Transaction, workspaceId: string): Promise<bigint> =
   takeSeqs(tx, workspaceId, 1);
 
 /** Takes `count` positions in a row and the workspace row lock. Answers the first position. */
-async function takeSeqs(tx: Transaction, workspaceId: string, count: number): Promise<bigint> {
+export async function takeSeqs(
+  tx: Transaction,
+  workspaceId: string,
+  count: number,
+): Promise<bigint> {
   const [last] = await tx
     .update(workspace)
     .set({ eventSeq: sql`${workspace.eventSeq} + ${count}` })

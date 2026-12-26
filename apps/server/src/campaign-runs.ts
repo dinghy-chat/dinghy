@@ -13,9 +13,9 @@ import {
 } from "drizzle-orm";
 import { zonedDay, zonedTime } from "../../../packages/widget/src/hours.ts";
 import { WEEKDAYS } from "../../../packages/widget/src/shared.ts";
-import { type CampaignRow, campaignRow, triggerIs } from "./campaign-checks.ts";
-import { enterCampaign, keepsOut } from "./campaign-entry.ts";
-import type { CampaignTrigger } from "./campaign-schemas.ts";
+import { type CampaignRow, campaignRow, ofContact, triggerIs } from "./campaign-checks.ts";
+import { enterBatch, enterCampaign, keepsOut } from "./campaign-entry.ts";
+import type { CampaignDefinition, CampaignTrigger } from "./campaign-schemas.ts";
 import { toSql } from "./conditions.ts";
 import { TIME_FIELD } from "./contact-checks.ts";
 import { campaign, campaignRun, campaignTrigger, outboundMessage, visitor } from "./db/schema.ts";
@@ -35,8 +35,14 @@ type Schedule = Extract<CampaignTrigger, { type: "schedule" }>;
 
 /** How far back the newest occurrence may be: a monthly schedule's longest month. */
 const LOOK_BACK_DAYS = 31;
-/** Contacts per batch and transaction, so a send in the workspace waits for a few at most. */
-const RUN_BATCH = 5;
+/**
+ * Contacts per batch and transaction, so a send in the workspace waits for a few at most. Messages
+ * that start `on_reply` go in with one insert. Each of the others writes a conversation of its own.
+ */
+const RUN_BATCH = { on_reply: 25, now: 5 } satisfies Record<
+  CampaignDefinition["presentation"]["startConversation"],
+  number
+>;
 /** Batches of one run per worker pass, so one run does not hold back the others. */
 const BATCHES_PER_PASS = 10;
 
@@ -139,7 +145,8 @@ function nextContacts(
   tx: Transaction,
   workspaceId: string,
   found: CampaignRow,
-  cursor: string | null,
+  run: Pick<typeof campaignRun.$inferSelect, "id" | "cursor">,
+  limit: number,
 ) {
   const { audience, trigger } = found.definition;
   return tx
@@ -148,28 +155,26 @@ function nextContacts(
     .where(
       and(
         eq(visitor.workspaceId, workspaceId),
-        cursor === null ? undefined : gt(visitor.id, cursor),
+        run.cursor === null ? undefined : gt(visitor.id, run.cursor),
         eq(visitor.isTest, false),
         isNull(visitor.blockedAt),
         trigger.type === "match" ? isNotNull(visitor.email) : undefined,
         audience === undefined ? undefined : toSql(audience),
         notExists(
-          tx
-            .select({ id: outboundMessage.id })
-            .from(outboundMessage)
-            .where(
-              and(
-                eq(outboundMessage.workspaceId, workspaceId),
-                eq(outboundMessage.campaignId, found.id),
-                eq(outboundMessage.visitorId, visitor.id),
-                keepsOut(found.definition),
-              ),
+          ofContact(
+            tx,
+            workspaceId,
+            and(
+              eq(outboundMessage.campaignId, found.id),
+              // A message of this run, even a cancelled one, came with a contact who merged in.
+              or(keepsOut(found.definition), eq(outboundMessage.campaignRunId, run.id)),
             ),
+          ),
         ),
       ),
     )
     .orderBy(asc(visitor.id))
-    .limit(RUN_BATCH);
+    .limit(limit);
 }
 
 /**
@@ -200,25 +205,31 @@ async function runBatch(tx: Transaction, workspaceId: string, runId: string) {
   // An end leaves its runs to this, so it never waits for a run's lock.
   if (found === undefined || found.status === "ended") {
     await save(run.cursor, true);
-    return [];
+    return { ids: [], finished: true };
   }
   // A paused campaign's run waits for the resume, where it left off.
   if (found.status !== "live" || found.allPaused) return null;
-  const contacts = await nextContacts(tx, workspaceId, found, run.cursor);
+  const limit = RUN_BATCH[found.definition.presentation.startConversation];
+  const contacts = await nextContacts(tx, workspaceId, found, run, limit);
   const ids = contacts.map((one) => one.id);
+  const finished = ids.length < limit;
   if (ids.length > 0) {
     const { botsPaused } = await lockForSend(tx, workspaceId, ids);
-    const { trigger } = found.definition;
+    // A pause, an end or a save that committed while this waited for the lock counts for the whole
+    // batch. Nothing is written yet, so the run goes on from its cursor, or finishes, next time.
+    const now = await campaignRow(tx, workspaceId, eq(campaign.id, run.campaignId));
+    if (now === undefined || now.status !== "live" || now.allPaused) return null;
+    const { trigger, presentation } = now.definition;
     const delay = trigger.type === "match" ? trigger.delay : undefined;
-    for (const visitorId of ids) {
-      await enterCampaign(tx, workspaceId, found, visitorId, {
-        botsPaused,
-        options: { runId: run.id, delay },
-      });
+    const entry = { botsPaused, options: { runId: run.id, delay } };
+    if (presentation.startConversation === "on_reply") {
+      await enterBatch(tx, workspaceId, now, ids, entry);
+    } else {
+      for (const visitorId of ids) await enterCampaign(tx, workspaceId, now, visitorId, entry);
     }
   }
-  await save(ids.at(-1) ?? run.cursor, ids.length < RUN_BATCH);
-  return ids;
+  await save(ids.at(-1) ?? run.cursor, finished);
+  return { ids, finished };
 }
 
 /**
@@ -264,8 +275,8 @@ export async function runCampaignRuns(
       );
       if (reached === null) break;
       busy = true;
-      for (const visitorId of reached) tellOutbound(live, workspaceId, visitorId);
-      if (reached.length < RUN_BATCH) break;
+      for (const visitorId of reached.ids) tellOutbound(live, workspaceId, visitorId);
+      if (reached.finished) break;
     }
   }
   return busy;

@@ -123,7 +123,7 @@ With `delay`, the message is `scheduled` until then. At its send time, Dinghy ch
 | `endDate` | Optional. The last day it runs |
 | `timeZone` | An IANA time zone for `time` and the dates. `UTC` by default |
 
-Each time comes, the worker starts a run over the audience. A run goes through the contacts in batches of 50, and each batch commits its messages with its place in the list. A contact gets at most one message per run, so a crash or a restart resumes the run with no double and no gap. A run leaves out test visitors and blocked visitors. A paused campaign's run waits, as do the runs of a workspace that paused every campaign, and goes on from where it stopped after the resume. A time that came before the campaign went live, or while it was paused, is skipped.
+Each time comes, the worker starts a run over the audience. A run goes through the contacts in batches of 25, or of 5 when the message starts its conversation at once (`startConversation: "now"`), and each batch commits its messages with its place in the list. A pause or an end counts from the next batch. A contact gets at most one message per run, so a crash or a restart resumes the run with no double and no gap. A run leaves out test visitors and blocked visitors. A paused campaign's run waits, as do the runs of a workspace that paused every campaign, and goes on from where it stopped after the resume. A time that came before the campaign went live, or while it was paused, is skipped.
 
 ### event
 

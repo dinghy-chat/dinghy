@@ -699,7 +699,7 @@ describe("a schedule", () => {
 
   test("a run survives a worker restart with no double and no gap", async () => {
     const plan = `plan-${randomUUID().slice(0, 8)}`;
-    const users = Array.from({ length: 120 }, () => userId());
+    const users = Array.from({ length: 320 }, () => userId());
     await owner
       .insert(visitor)
       .values(users.map((user) => ({ workspaceId: space.id, userId: user, attributes: { plan } })));
@@ -725,7 +725,7 @@ describe("a schedule", () => {
     expect(runs).toHaveLength(1);
     // One pass, then a crash: the next worker starts from the committed cursor.
     await runCampaignRuns(workerDb, db, noLive, 1);
-    expect(await campaignMessages(made.id)).toHaveLength(50);
+    expect(await campaignMessages(made.id)).toHaveLength(250);
     const ordered = await owner
       .select({ id: visitor.id })
       .from(visitor)
@@ -733,7 +733,7 @@ describe("a schedule", () => {
       .orderBy(visitor.id);
     // Each small batch commits its messages and its cursor together, so a batch that fails rolls
     // back only its own, and the workspace's lock is never held across a whole pass.
-    const failing = ordered[72]?.id ?? "";
+    const failing = ordered[290]?.id ?? "";
     await owner.execute(
       sql.raw(`
       create function campaign_test_crash() returns trigger language plpgsql as $$
@@ -750,18 +750,18 @@ describe("a schedule", () => {
       drop trigger campaign_test_crash on outbound_message;
       drop function campaign_test_crash();`),
     );
-    expect(await campaignMessages(made.id)).toHaveLength(70);
+    expect(await campaignMessages(made.id)).toHaveLength(275);
     const [after] = await owner
       .select()
       .from(campaignRun)
       .where(eq(campaignRun.campaignId, made.id));
-    expect(after?.cursor).toBe(ordered[69]?.id);
+    expect(after?.cursor).toBe(ordered[274]?.id);
     while (await runCampaignRuns(workerDb, db, noLive, 5)) {
       /* Each pass runs one batch. */
     }
     const sent = await campaignMessages(made.id);
-    expect(sent).toHaveLength(120);
-    expect(new Set(sent.map((row) => row.visitorId)).size).toBe(120);
+    expect(sent).toHaveLength(320);
+    expect(new Set(sent.map((row) => row.visitorId)).size).toBe(320);
     const [finished] = await owner
       .select()
       .from(campaignRun)
@@ -789,7 +789,7 @@ describe("a schedule", () => {
       .from(campaignRun)
       .where(eq(campaignRun.campaignId, made.id));
     expect(again?.finishedAt).not.toBeNull();
-    expect(await campaignMessages(made.id)).toHaveLength(120);
+    expect(await campaignMessages(made.id)).toHaveLength(320);
   }, 20_000);
 });
 

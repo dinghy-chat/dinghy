@@ -7,6 +7,7 @@ import {
   type ChosenButton,
   conversation,
   type OutboundButton,
+  type OutboundEventKind,
   outboundMessage,
   visitor,
 } from "./db/schema.ts";
@@ -22,14 +23,17 @@ import {
 } from "./messages.ts";
 import {
   authorRef,
+  cancelledFor,
   change,
   decide,
   end,
   hasExpired,
   isMember,
   isOneOf,
+  type Message,
   ofRow,
   SHOWN_STATUSES,
+  type Situation,
   situation,
   WAITING_STATUSES,
 } from "./outbound-rules.ts";
@@ -166,8 +170,7 @@ export async function advance(
   }
   // A scheduled message that may not go yet, or a `now` message that waits: the worker looks again.
   if (verdict.kind === "wait" && (scheduled || !showsLater)) {
-    const { until = new Date(Date.now() + RECHECK_MS) } = verdict;
-    return change(tx, workspaceId, row, { statusReason: verdict.reason, dueAt: until });
+    return change(tx, workspaceId, row, waitingFor(verdict));
   }
   const sent = scheduled
     ? await becomeSent(tx, workspaceId, row, state.campaign?.emailIfUnread ?? null)
@@ -185,25 +188,53 @@ export async function advance(
 }
 
 /** A message that may go now: sent, and when its campaign asks, set to go by email if unread. */
-function becomeSent(tx: Transaction, workspaceId: string, row: Row, emailIfUnread: string | null) {
+const becomeSent = (tx: Transaction, workspaceId: string, row: Row, emailIfUnread: string | null) =>
+  change(tx, workspaceId, row, sentNow(row, emailIfUnread), "outbound_message.sent");
+
+/** What a message that may not go yet gets: why, and when the worker looks again. */
+const waitingFor = ({
+  reason,
+  until = new Date(Date.now() + RECHECK_MS),
+}: Extract<ReturnType<typeof decide>, { kind: "wait" }>) => ({
+  statusReason: reason,
+  dueAt: until,
+});
+
+/** What a message gets when it becomes sent. */
+function sentNow(row: Pick<Row, "expiresAt" | "startConversation">, emailIfUnread: string | null) {
   const now = Date.now();
-  return change(
-    tx,
-    workspaceId,
-    row,
-    {
-      status: "sent",
-      statusReason: null,
-      dueAt: null,
-      sentAt: new Date(now),
-      expiresAt: row.expiresAt ?? new Date(now + EXPIRES_AFTER_MS),
-      emailIfUnreadAt:
-        emailIfUnread === null || row.startConversation !== "on_reply"
-          ? null
-          : new Date(now + toMs(emailIfUnread)),
-    },
-    "outbound_message.sent",
+  return {
+    status: "sent" as const,
+    statusReason: null,
+    dueAt: null,
+    sentAt: new Date(now),
+    expiresAt: row.expiresAt ?? new Date(now + EXPIRES_AFTER_MS),
+    emailIfUnreadAt:
+      emailIfUnread === null || row.startConversation !== "on_reply"
+        ? null
+        : new Date(now + toMs(emailIfUnread)),
+  };
+}
+
+/**
+ * What `advance` makes of a new `on_reply` message that is due now, as the columns to insert and
+ * the event to record, so a campaign's run inserts a batch of them as they end up.
+ */
+export function firstStep(
+  message: Message & Pick<Row, "expiresAt">,
+  state: Omit<Situation, "open">,
+): { values: Partial<typeof outboundMessage.$inferInsert>; kind: OutboundEventKind | null } {
+  // The widget decides about an open conversation when the message would show.
+  const verdict = decide(message, { ...state, open: null });
+  if (verdict.kind === "cancel") {
+    return { values: cancelledFor(verdict.reason), kind: "outbound_message.cancelled" };
+  }
+  if (verdict.kind === "wait") return { values: waitingFor(verdict), kind: null };
+  const sent = sentNow(
+    { expiresAt: message.expiresAt, startConversation: "on_reply" },
+    state.campaign?.emailIfUnread ?? null,
   );
+  return { values: { ...sent, dueAt: sent.emailIfUnreadAt }, kind: "outbound_message.sent" };
 }
 
 /**

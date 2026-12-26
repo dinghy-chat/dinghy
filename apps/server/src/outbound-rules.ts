@@ -17,7 +17,7 @@ import {
   workspaceMember,
 } from "./db/schema.ts";
 import { type Transaction, workspaceAccess, writable } from "./db/tenant.ts";
-import { nextSeq, wantsWebhook } from "./messages.ts";
+import { takeSeqs, wantsWebhook } from "./messages.ts";
 
 // What may happen to an outbound message, and the writes that record each change.
 
@@ -58,21 +58,23 @@ export function authorRef(row: Pick<Row, "authorApiKeyId" | "authorOperatorId">)
 
 // Changes ------------------------------------------------------------------------------------------
 
-/** Records a change of an outbound message. The worker sends its webhooks. */
-async function record(
+/** Records changes of outbound messages, in order. The worker sends their webhooks. */
+export async function recordChanges(
   tx: Transaction,
   workspaceId: string,
-  row: Pick<Row, "id" | "visitorId">,
-  kind: OutboundEventKind,
+  changes: { row: Pick<Row, "id" | "visitorId">; kind: OutboundEventKind }[],
 ): Promise<void> {
-  const seq = await nextSeq(tx, workspaceId);
-  await tx.insert(event).values({
-    workspaceId,
-    seq,
-    kind,
-    payload: { outboundMessageId: row.id, visitorId: row.visitorId } satisfies OutboundPayload,
-    needsWebhook: wantsWebhook(workspaceId),
-  });
+  if (changes.length === 0) return;
+  const first = await takeSeqs(tx, workspaceId, changes.length);
+  await tx.insert(event).values(
+    changes.map(({ row, kind }, index) => ({
+      workspaceId,
+      seq: first + BigInt(index),
+      kind,
+      payload: { outboundMessageId: row.id, visitorId: row.visitorId } satisfies OutboundPayload,
+      needsWebhook: wantsWebhook(workspaceId),
+    })),
+  );
 }
 
 export const ofRow = (workspaceId: string, id: string) =>
@@ -104,10 +106,18 @@ export async function change(
     )
     .returning();
   if (changed === undefined) throw new Error("The outbound message changed since it was read");
-  if (kind !== undefined) await record(tx, workspaceId, changed, kind);
+  if (kind !== undefined) await recordChanges(tx, workspaceId, [{ row: changed, kind }]);
   await tallyChange(tx, workspaceId, row, changed, kind);
   return changed;
 }
+
+/** What a cancel sets on a message. */
+export const cancelledFor = (reason: OutboundStatusReason) => ({
+  status: "cancelled" as const,
+  statusReason: reason,
+  cancelledAt: new Date(),
+  dueAt: null,
+});
 
 /** Ends a message that waited: cancelled, and its `dedupeKey` free again, or expired. */
 export async function end(
@@ -133,13 +143,7 @@ export async function end(
         eq(outboundDedupe.outboundMessageId, row.id),
       ),
     );
-  return change(
-    tx,
-    workspaceId,
-    row,
-    { status: "cancelled", statusReason: outcome.reason, cancelledAt: new Date(), dueAt: null },
-    "outbound_message.cancelled",
-  );
+  return change(tx, workspaceId, row, cancelledFor(outcome.reason), "outbound_message.cancelled");
 }
 
 /**
@@ -164,7 +168,7 @@ export async function cancelWhere(
 // The decision -----------------------------------------------------------------------------------
 
 /** What a message may do now, from everything that can stop it. */
-interface Situation {
+export interface Situation {
   writable: boolean;
   blocked: boolean;
   botsPaused: boolean;
@@ -196,7 +200,7 @@ type Verdict =
   | { kind: "wait"; reason: OutboundStatusReason; until?: Date | null | undefined }
   | { kind: "cancel"; reason: OutboundStatusReason };
 
-type Message = Pick<
+export type Message = Pick<
   Row,
   "authorApiKeyId" | "campaignId" | "senderKind" | "ifConversationOpen" | "sendEmail"
 >;

@@ -7,14 +7,29 @@ import {
   VARIABLE_PREFIXES,
   valueIn,
 } from "../../../packages/widget/src/template.ts";
-import { type CampaignRow, inAudience, newestMessage, reachedContact } from "./campaign-checks.ts";
+import {
+  batchCheck,
+  type CampaignRow,
+  contactChecks,
+  inAudience,
+  newestMessage,
+  ofContact,
+  reachedContact,
+} from "./campaign-checks.ts";
 import { sendsEmail, variantMessage } from "./campaign-parts.ts";
 import type { CampaignDefinition, CampaignMessage } from "./campaign-schemas.ts";
 import { outboundMessage, visitor } from "./db/schema.ts";
-import type { Transaction } from "./db/tenant.ts";
+import { type Transaction, workspaceAccess, writable } from "./db/tenant.ts";
 import { toMs } from "./inputs.ts";
-import { placeOutbound, type SendRefusal, sendsAs } from "./outbound-place.ts";
-import { authorRef, keyState } from "./outbound-rules.ts";
+import {
+  type NewSend,
+  placeBatch,
+  placeOutbound,
+  type SendRefusal,
+  type SendsAs,
+  sendsAs,
+} from "./outbound-place.ts";
+import { authorRef, endable, isMember, keyState } from "./outbound-rules.ts";
 
 // A contact entering a campaign: its frequency, its A/B variant, its text in the contact's
 // language with the variables filled, and then the one way any outbound message is made.
@@ -147,17 +162,19 @@ function variantFor(
 }
 
 /** The contact's fields that a campaign's text may read, and its language. */
+const CONTACT = {
+  name: visitor.name,
+  email: visitor.email,
+  userId: visitor.userId,
+  language: visitor.locale,
+  country: visitor.country,
+  timeZone: visitor.timeZone,
+  attributes: visitor.attributes,
+};
+
 async function contactOf(tx: Transaction, workspaceId: string, visitorId: string) {
   const [found] = await tx
-    .select({
-      name: visitor.name,
-      email: visitor.email,
-      userId: visitor.userId,
-      language: visitor.locale,
-      country: visitor.country,
-      timeZone: visitor.timeZone,
-      attributes: visitor.attributes,
-    })
+    .select(CONTACT)
     .from(visitor)
     .where(and(eq(visitor.workspaceId, workspaceId), eq(visitor.id, visitorId)));
   if (found === undefined) throw new Error("The contact is missing");
@@ -223,25 +240,79 @@ export async function composeMessage(
   visitorId: string | null,
   options: EntryOptions,
 ) {
-  const { variant, chosen } = variantOf(found, visitorId);
   const contact = visitorId === null ? null : await contactOf(tx, workspaceId, visitorId);
-  const { version, buttons } = inLanguage(chosen, options.language ?? contact?.language ?? null);
-  const lookup = contact === null ? () => undefined : lookupIn(contact, options);
-  const body = renderTemplate(version.body, lookup).trim().slice(0, MESSAGE_MAX);
+  const { chosen, ...text } = textFor(found, visitorId, contact, options);
   // The member or key that saved the campaign last makes its messages.
   const actor = authorRef(found);
   const key = actor.kind === "key" ? await keyState(tx, workspaceId, actor.apiKeyId) : null;
   const as = await sendsAs(tx, workspaceId, actor, key, chosen.sender);
   if (typeof as === "string") return as;
+  return { ...text, actor, as };
+}
+
+/** The contact's A/B variant, and its message in their language with the variables filled. */
+function textFor(
+  found: CampaignRow,
+  visitorId: string | null,
+  contact: Contact | null,
+  options: EntryOptions,
+) {
+  const { variant, chosen } = variantOf(found, visitorId);
+  const { version, buttons } = inLanguage(chosen, options.language ?? contact?.language ?? null);
+  const lookup = contact === null ? () => undefined : lookupIn(contact, options);
+  const body = renderTemplate(version.body, lookup).trim().slice(0, MESSAGE_MAX);
   return {
+    chosen,
     variant: variant?.key ?? null,
     control: variant !== null && "control" in variant,
     // A text whose variables were all empty still says something.
     body: body === "" ? version.body : body,
     buttons,
-    actor,
-    as,
   };
+}
+
+type Composed = Exclude<Awaited<ReturnType<typeof composeMessage>>, string>;
+
+/** The campaign's message to a contact, as every outbound message is made from. */
+function sendOf(
+  workspaceId: string,
+  found: CampaignRow,
+  visitorId: string,
+  composed: Composed,
+  options: EntryOptions,
+) {
+  const { presentation, delivery } = found.definition;
+  const sendAt = new Date(Date.now() + (options.delay === undefined ? 0 : toMs(options.delay)));
+  const kind = composed.control ? "control" : options.fromPage === true ? "page" : "message";
+  return {
+    workspaceId,
+    visitorId,
+    actor: composed.actor,
+    via: null,
+    as: composed.as,
+    input: {
+      clientId: campaignClientId(found.id, options.clientId ?? crypto.randomUUID()),
+      body: composed.body,
+      buttons: composed.buttons,
+      ...presentation,
+      assignOnReply: delivery.assignOnReply,
+      sendEmail: sendsEmail(delivery),
+    },
+    times: {
+      sendAt,
+      expiresAt:
+        delivery.expiresIn === undefined
+          ? null
+          : new Date(sendAt.getTime() + toMs(delivery.expiresIn)),
+    },
+    campaign: {
+      id: found.id,
+      runId: options.runId ?? null,
+      variant: composed.variant,
+      kind,
+      fromCode: options.clientId !== undefined,
+    },
+  } satisfies NewSend;
 }
 
 /**
@@ -261,42 +332,87 @@ export async function enterCampaign(
   if (blocker !== null) return { kind: "existing", id: blocker };
   const composed = await composeMessage(tx, workspaceId, found, visitorId, options);
   if (typeof composed === "string") return { kind: "refused", refusal: composed };
-  const { presentation, delivery } = found.definition;
-  const sendAt = new Date(Date.now() + (options.delay === undefined ? 0 : toMs(options.delay)));
   const placed = await placeOutbound(
     tx,
-    {
-      workspaceId,
-      visitorId,
-      actor: composed.actor,
-      via: null,
-      as: composed.as,
-      input: {
-        clientId: campaignClientId(found.id, options.clientId ?? crypto.randomUUID()),
-        body: composed.body,
-        buttons: composed.buttons,
-        ...presentation,
-        assignOnReply: delivery.assignOnReply,
-        sendEmail: sendsEmail(delivery),
-      },
-      times: {
-        sendAt,
-        expiresAt:
-          delivery.expiresIn === undefined
-            ? null
-            : new Date(sendAt.getTime() + toMs(delivery.expiresIn)),
-      },
-      campaign: {
-        id: found.id,
-        runId: options.runId ?? null,
-        variant: composed.variant,
-        kind: composed.control ? "control" : options.fromPage === true ? "page" : "message",
-        fromCode: options.clientId !== undefined,
-      },
-    },
+    sendOf(workspaceId, found, visitorId, composed, options),
     botsPaused,
   );
   return typeof placed === "string"
     ? { kind: "refused", refusal: placed }
     : { kind: "entered", row: placed };
+}
+
+/**
+ * Puts each contact in the campaign as `enterCampaign` does, with one query for what the rules read
+ * about all of them. For a campaign whose messages start `on_reply`: one that starts `now` goes in a
+ * conversation, which only `enterCampaign` does. None is a test visitor. The caller holds the
+ * visitors' locks, then the workspace's.
+ */
+export async function enterBatch(
+  tx: Transaction,
+  workspaceId: string,
+  found: CampaignRow,
+  visitorIds: string[],
+  { botsPaused, options }: { botsPaused: boolean; options: EntryOptions },
+): Promise<void> {
+  const contacts = await tx
+    .select({
+      id: visitor.id,
+      contact: CONTACT,
+      blocked: sql<boolean>`${visitor.blockedAt} is not null`,
+      keptOut: sql<boolean>`exists ${ofContact(
+        tx,
+        workspaceId,
+        and(eq(outboundMessage.campaignId, found.id), keepsOut(found.definition)),
+      )}`,
+      unread: sql<number>`(select count(*)::int from ${ofContact(tx, workspaceId, endable)} as unread)`,
+      ...contactChecks(tx, workspaceId, found),
+    })
+    .from(visitor)
+    .where(and(eq(visitor.workspaceId, workspaceId), inArray(visitor.id, visitorIds)))
+    .orderBy(visitor.id);
+  const actor = authorRef(found);
+  const key = actor.kind === "key" ? await keyState(tx, workspaceId, actor.apiKeyId) : null;
+  const mayWrite = writable(await workspaceAccess(tx, workspaceId));
+  const check = await batchCheck(tx, workspaceId, found);
+  // Each message of the campaign may name its own sender.
+  const senders = new Map<CampaignMessage, { as: SendsAs; active: boolean } | null>();
+  const senderOf = async (message: CampaignMessage) => {
+    const known = senders.get(message);
+    if (known !== undefined) return known;
+    const as = await sendsAs(tx, workspaceId, actor, key, message.sender);
+    const sender =
+      typeof as === "string"
+        ? null
+        : {
+            as,
+            active:
+              as.senderOperatorId === null ||
+              (await isMember(tx, workspaceId, as.senderOperatorId)),
+          };
+    senders.set(message, sender);
+    return sender;
+  };
+  const batch: Parameters<typeof placeBatch>[3] = [];
+  for (const { id, contact, blocked, keptOut, unread, ...own } of contacts) {
+    if (keptOut) continue;
+    const { chosen, ...text } = textFor(found, id, contact, options);
+    const sender = await senderOf(chosen);
+    if (sender === null) continue;
+    batch.push({
+      send: sendOf(workspaceId, found, id, { ...text, actor, as: sender.as }, options),
+      blocked,
+      unread,
+      state: {
+        writable: mayWrite,
+        blocked,
+        botsPaused,
+        key,
+        senderActive: sender.active,
+        unlessMatched: false,
+        campaign: check({ ...own, timeZone: contact.timeZone }),
+      },
+    });
+  }
+  await placeBatch(tx, workspaceId, found.id, batch);
 }
