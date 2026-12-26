@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { constants, gzipSync } from "node:zlib";
 import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import { bearerAuth } from "hono/bearer-auth";
 import { HTTPException } from "hono/http-exception";
@@ -6,6 +7,7 @@ import { requestId } from "hono/request-id";
 import type { Redis } from "iovalkey";
 import type { Logger } from "pino";
 import { type CloudSettings, createCloud } from "../../../ee/server/index.ts";
+import { contentHash } from "../../../packages/widget/content-hash.ts";
 import serverPackage from "../package.json" with { type: "json" };
 import { registerAccountDelete } from "./account-delete.ts";
 import { registerAlertRoutes, registerEmailStop } from "./alert-routes.ts";
@@ -73,6 +75,7 @@ import { createRateLimit, createSlots } from "./rate-limit.ts";
 import { registerSavedReplyRoutes } from "./saved-replies.ts";
 import { createSetup, registerSetupRoutes } from "./setup.ts";
 import { registerShipmailInbound } from "./shipmail-inbound.ts";
+import { type StaticFile, sendStatic } from "./static-files.ts";
 import { DEFAULT_STREAM, type StreamOptions } from "./stream.ts";
 import { type Role, registerTeamRoutes } from "./team.ts";
 import type { TelegramBot } from "./telegram-bot.ts";
@@ -663,14 +666,34 @@ export function createApp({
   if (widgetDirectory !== undefined) registerWidgetFiles(app, widgetDirectory, operatorDirectory);
 
   registerSecuritySchemes(app.openAPIRegistry);
-  app.doc31("/v1/openapi.json", {
-    openapi: "3.1.0",
-    info: {
-      title: "Dinghy API",
-      version,
-      description:
-        "The widget API (`/v1/widget/{key}`, with the visitor's bearer token) and the operator API (`/v1/operator`, with the session cookie, or a workspace API key on the routes whose security lists `apiKey`). MCP lives at `/v1/mcp`, with an API key. Every error answer is `{ error: { code, message } }`, and clients branch on `code`. Sign-in lives at `/v1/auth`; the native app routes appear below, while the browser's BetterAuth routes are not part of the versioned API.",
-    },
+  // The routes are fixed once the app is made, and nothing in the document comes from the request. So
+  // it is built once, on first use: a build takes tens of milliseconds, and anyone may ask for it.
+  const buildOpenApi = (): StaticFile => {
+    const document = app.getOpenAPI31Document({
+      openapi: "3.1.0",
+      info: {
+        title: "Dinghy API",
+        version,
+        description:
+          "The widget API (`/v1/widget/{key}`, with the visitor's bearer token) and the operator API (`/v1/operator`, with the session cookie, or a workspace API key on the routes whose security lists `apiKey`). MCP lives at `/v1/mcp`, with an API key. Every error answer is `{ error: { code, message } }`, and clients branch on `code`. Sign-in lives at `/v1/auth`; the native app routes appear below, while the browser's BetterAuth routes are not part of the versioned API.",
+      },
+    });
+    const raw = new TextEncoder().encode(JSON.stringify(document));
+    return {
+      raw,
+      br: null,
+      gzip: new Uint8Array(gzipSync(raw, { level: constants.Z_BEST_COMPRESSION })),
+      hash: contentHash(raw),
+    };
+  };
+  let openApi: StaticFile | undefined;
+  app.get("/v1/openapi.json", (c) => {
+    openApi ??= buildOpenApi();
+    return sendStatic(c, openApi, {
+      "content-type": "application/json",
+      // A client that keeps a copy asks each time whether it is still right, so an upgrade shows.
+      "cache-control": "no-cache",
+    });
   });
 
   app.notFound((c) =>

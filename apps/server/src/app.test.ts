@@ -1,9 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { createRoute, z } from "@hono/zod-openapi";
 import { drizzle } from "drizzle-orm/node-postgres";
 import pg from "pg";
 import { pino } from "pino";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { createTestDatabase } from "../test/database.ts";
 import { DATABASE_URL } from "../test/env.ts";
 import { type AppOptions, createApp, openApiDocument } from "./app.ts";
@@ -238,6 +239,38 @@ describe("/v1", () => {
       JSON.parse(committed),
       "Run bun run openapi:generate, then bun x biome format --write apps/server/openapi.json",
     ).toEqual(await openApiDocument());
+  });
+
+  test("the OpenAPI spec is built once, whoever asks, and a client that holds it gets 304", async () => {
+    const instance = app();
+    const build = vi.spyOn(instance, "getOpenAPI31Document");
+    const get = (headers: Record<string, string> = {}, host = "localhost", method = "GET") =>
+      instance.request(`http://${host}/v1/openapi.json`, { method, headers });
+    const plain = await get();
+    expect(plain.status).toBe(200);
+    expect(plain.headers.get("content-type")).toBe("application/json");
+    expect(plain.headers.get("content-encoding")).toBeNull();
+    const text = await plain.text();
+    // Another host, another client and a proxy's headers change nothing.
+    const other = await get(
+      { "x-forwarded-proto": "https", cookie: "dinghy.session=other", "accept-language": "fr" },
+      "chat.example.com",
+    );
+    expect(await other.text()).toBe(text);
+    const zipped = await get({ "accept-encoding": "gzip, deflate, br" });
+    expect(zipped.headers.get("content-encoding")).toBe("gzip");
+    expect(zipped.headers.get("vary")).toBe("Accept-Encoding");
+    const bytes = Buffer.from(await zipped.arrayBuffer());
+    expect(bytes.length).toBeLessThan(text.length / 5);
+    expect(gunzipSync(bytes).toString()).toBe(text);
+    const head = await get({}, "localhost", "HEAD");
+    expect(head.status).toBe(200);
+    expect(head.headers.get("etag")).toBe(plain.headers.get("etag"));
+    expect(await head.text()).toBe("");
+    const held = await get({ "if-none-match": plain.headers.get("etag") ?? "" });
+    expect(held.status).toBe(304);
+    expect(await held.text()).toBe("");
+    expect(build).toHaveBeenCalledTimes(1);
   });
 
   test("the OpenAPI spec lists the answers that the middleware gives", async () => {
