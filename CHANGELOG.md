@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.92.0] - 2026-12-26
+
 ### Changed
 
 - The export of a large workspace no longer slows everyone's chats while the server prepares it, and takes far less memory. For 1.2 million messages, the server's memory peaked at 510 MB instead of 2.7 GB. The export now needs free disk space in the server's temporary folder, about 1.3 GB for that workspace, until its download ends.
@@ -1419,7 +1421,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.91.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.92.0...HEAD
+[0.92.0]: https://github.com/dinghy-chat/dinghy/compare/v0.91.0...v0.92.0
 [0.91.0]: https://github.com/dinghy-chat/dinghy/compare/v0.90.0...v0.91.0
 [0.90.0]: https://github.com/dinghy-chat/dinghy/compare/v0.89.0...v0.90.0
 [0.89.0]: https://github.com/dinghy-chat/dinghy/compare/v0.88.0...v0.89.0
