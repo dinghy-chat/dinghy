@@ -131,6 +131,8 @@ interface WorkerOptions {
   deleteTimeoutMs?: number;
   /** How long one email may take before it becomes a retry. */
   mailTimeoutMs?: number;
+  /** How long a step beside the maintenance loop may run before the worker counts as stuck. */
+  stuckStepMs?: number;
 }
 
 const BATCH = 10;
@@ -167,6 +169,12 @@ const POLL_MS = 2000;
 const RETRY_MS = 30_000;
 /** How long one file deletion may take before it becomes a retry. */
 const DELETE_TIMEOUT_MS = 30_000;
+/**
+ * How long a step beside the maintenance loop may run before the worker counts as stuck. Twenty
+ * billing emails to a mail server that hangs take over 3 minutes, and that is not stuck. It is the
+ * lifecycle's own claim time, after which another worker may take the step's rows.
+ */
+const STUCK_STEP_MS = 10 * MINUTE_MS;
 /** How often a worker records that its passes still finish. */
 const HEARTBEAT_EVERY_MS = 30_000;
 // A stop must finish before the process's 8-second limit.
@@ -251,6 +259,7 @@ export function startWorker({
   retryMs = RETRY_MS,
   deleteTimeoutMs = DELETE_TIMEOUT_MS,
   mailTimeoutMs = MAIL_TIMEOUT_MS,
+  stuckStepMs = STUCK_STEP_MS,
 }: WorkerOptions): Worker {
   const stopping = new AbortController();
   const bounded =
@@ -538,6 +547,26 @@ export function startWorker({
     return moreSlow || moreNew || moreQuick;
   };
 
+  /** The steps that run beside the maintenance loop, with when each one's current run started. */
+  const steps = new Map<string, { startedAt: number; ended: Promise<void> }>();
+  /**
+   * Starts a step that waits on another service, and does not wait for it, so a file store or a
+   * mail server that hangs never holds the maintenance loop. A step that still runs is not started
+   * again. One that was busy runs again at once, as more may be due.
+   */
+  const startStep = (name: string, work: () => Promise<boolean> | Promise<void>) => {
+    if (steps.has(name)) return;
+    const step = { startedAt: performance.now(), ended: Promise.resolve() };
+    steps.set(name, step);
+    const run = async () => {
+      while ((await stage(name, work)) && !stopping.signal.aborted) {
+        step.startedAt = performance.now();
+      }
+      steps.delete(name);
+    };
+    step.ended = run();
+  };
+
   // Its Shipmail calls can take minutes, so the sweep goes beside the pass and never holds it.
   let sweepRun: Promise<void> | undefined;
   const startSweep = () => {
@@ -576,8 +605,11 @@ export function startWorker({
 
   let beatAt = 0;
   const heartbeat = async () => {
-    // Record progress only after both maintenance and fan-out have finished a pass.
+    // Record progress only after both maintenance and fan-out have finished a pass, and while no
+    // step beside them is stuck, because nothing else would show that its work stopped.
     if (!fanOutPassed || Date.now() < beatAt) return;
+    const now = performance.now();
+    if ([...steps.values()].some(({ startedAt }) => now - startedAt > stuckStepMs)) return;
     fanOutPassed = false;
     await recordHeartbeat(db);
     beatAt = Date.now() + HEARTBEAT_EVERY_MS;
@@ -589,14 +621,12 @@ export function startWorker({
     let rollUpAt = 0;
     let purging = false;
     while (!stopping.signal.aborted) {
-      let busy = await stage("file deletions", deleteFiles);
-      if (!stopping.signal.aborted) {
-        // Each pass, so a removal request's first warning goes out within seconds.
-        busy = (await stage("two-factor removal", removalStep)) || busy;
-        busy = (await stage("outbound messages", outboundStep)) || busy;
-        busy =
-          (await stage("campaign runs", () => runCampaignRuns(db, appDb, signals, BATCH))) || busy;
-      }
+      startStep("file deletions", deleteFiles);
+      // Each pass, so a removal request's first warning goes out within seconds.
+      startStep("two-factor removal", removalStep);
+      let busy = await stage("outbound messages", outboundStep);
+      busy =
+        (await stage("campaign runs", () => runCampaignRuns(db, appDb, signals, BATCH))) || busy;
       if (Date.now() >= pruneAt) {
         pruneAt = Date.now() + PRUNE_EVERY_MS;
         await stage("prune", async () => {
@@ -608,10 +638,19 @@ export function startWorker({
         rollUpAt = Date.now() + ROLL_UP_EVERY_MS;
         await stage("site hours", () => rollUpHours(db, valkey));
       }
+      // One batch a pass, so a large workspace's purge never holds up the other stages. Its uploads
+      // go through the deletions above, and the purge keeps the workspace row until they are done.
+      // It waits for the cloud step, which clears a deleted workspace's billing first, and which
+      // could lock the same old uploads in another order. It comes before the next cloud step
+      // starts, or that step could keep it waiting for good.
+      if (purging && !steps.has("cloud") && !stopping.signal.aborted) {
+        purging = await stage("purge", () => purgeDeletedWorkspaces(db));
+        busy = purging || busy;
+      }
       if (Date.now() >= lifecycleAt) {
         lifecycleAt = Date.now() + lifecycleMs;
         // The cloud step keeps its own claim time, sized for slow Stripe calls and emails.
-        await stage("cloud", async () => cloudStep?.({ mailer: bounded }));
+        startStep("cloud", async () => cloudStep?.({ mailer: bounded }));
         // A schedule's time is a minute at the finest, and an end date passes once.
         await stage("campaign schedules", async () => {
           await endDueCampaigns(db, appDb, signals);
@@ -622,12 +661,6 @@ export function startWorker({
         });
         purging = true;
         startSweep();
-      }
-      // One batch a pass, so a large workspace's purge never holds up the other stages. Its uploads
-      // go through the deletions above, and the workspace row after them.
-      if (purging && !stopping.signal.aborted) {
-        purging = await stage("purge", () => purgeDeletedWorkspaces(db));
-        busy = purging || busy;
       }
       await stage("heartbeat", heartbeat);
       if (busy) fanOutIdle.wake();
@@ -687,6 +720,7 @@ export function startWorker({
             ...pushes.inFlight.keys(),
             ...mails.inFlight.keys(),
             ...hooksInFlight.keys(),
+            ...[...steps.values()].map(({ ended }) => ended),
             sweepRun,
             importing,
           ]),

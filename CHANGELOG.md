@@ -23,6 +23,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - The mobile app refreshes the icon count when you return to any tab or conversation. A delayed alert could put an old count back on the iPhone icon while the app was open.
 - The mobile apps notice a connection that dies without closing, as when the phone changes networks. They connect again after at most about 1 minute without a sign from the server, and show the messages they missed. A new message could take up to 2 minutes to show in the inbox before.
 - Push and Telegram alerts go out at once while your mail server hangs or is slow. They used to wait behind the emails: with 60 visitor messages a minute, half of the alerts took over 11 seconds.
+- Scheduled messages, campaigns and alerts about long waits go out on time while your file store or your mail server hangs. They used to wait for it, up to 30 seconds for each batch of deleted files.
 
 ## [0.92.0] - 2026-12-26
 
