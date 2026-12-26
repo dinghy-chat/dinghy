@@ -69,6 +69,14 @@ else
   fail "sharp does not work"
 fi
 
+# Without them the server still works, but it compresses for seconds at each start.
+if docker run --rm "${platform_args[@]}" --entrypoint sh "$image" \
+  -c 'ls public/operator/app.js.*.br public/operator/app.js.*.gz public/widget/widget.js.*.br public/widget/widget.js.*.gz' >/dev/null; then
+  pass "the bundles are compressed in the image"
+else
+  fail "the image lacks the compressed bundles"
+fi
+
 # Instances that start together.
 pids=()
 for index in 1 2 3; do

@@ -7,6 +7,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 ### Changed
 
 - The API description at `/v1/openapi.json` goes out compressed, about 52 KB in place of 520 KB, and has an ETag. The server builds it once, not for each request.
+- After an update or a restart, the operator app and the widget load as soon as the server answers. The server used to compress their files at each start, which took about 5 seconds of CPU on a small server. The image now holds them compressed.
 
 ### Fixed
 
