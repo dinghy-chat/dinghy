@@ -42,6 +42,7 @@ type Role = (typeof ROLES)[number];
 // A stop must finish before Docker's 10-second kill.
 const STOP_TIMEOUT_MS = 8000;
 const CHECK_TIMEOUT_MS = 2000;
+const IDLE_CLOSE_INTERVAL_MS = 50;
 
 function isRole(value: string | undefined): value is Role {
   return ROLES.some((role) => role === value);
@@ -177,7 +178,18 @@ if (role === "web" || role === "all") {
     async () => live.stop(),
     () =>
       new Promise((resolve) => {
-        server.close(resolve);
+        // Each connection closes once it is idle, as close waits for all of them. A new request on an
+        // open one still gets its answer, which tells a proxy to send no other there.
+        server.prependListener("request", (_request, response) => {
+          response.setHeader("connection", "close");
+        });
+        const idle = setInterval(() => {
+          if ("closeIdleConnections" in server) server.closeIdleConnections();
+        }, IDLE_CLOSE_INTERVAL_MS);
+        server.close((error) => {
+          clearInterval(idle);
+          resolve(error);
+        });
         // A client that stopped reading would hold its connection open past Docker's kill.
         const drop = setTimeout(() => {
           if ("closeAllConnections" in server) server.closeAllConnections();
