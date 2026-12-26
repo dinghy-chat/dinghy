@@ -75,7 +75,12 @@ import { allowedFileName, FILE_TYPE, FILENAME_INPUT_MAX } from "./files.ts";
 import { sha256Hex } from "./identity.ts";
 import { IMPORT_KINDS, SKIP_REASONS } from "./imports/types.ts";
 import { ClientId, CONTACT_ATTRIBUTES_MAX_BYTES, DedupeKey } from "./inputs.ts";
-import { PAGE_PATH_MAX, PAGE_TITLE_MAX, PageContextSchema } from "./journey.ts";
+import {
+  PAGE_PATH_MAX,
+  PAGE_TITLE_MAX,
+  PageContextSchema,
+  StoredPageContextSchema,
+} from "./journey.ts";
 import { workspaceParams } from "./member.ts";
 import { markHistoryRead } from "./messages.ts";
 import { ButtonSchema, ChosenButtonSchema, OutboundMetadataSchema } from "./outbound-schemas.ts";
@@ -850,7 +855,7 @@ async function readWorkspace(
           email: row.email,
           name: row.name,
           attributes: row.attributes,
-          pageContext: PageContextSchema.nullable().catch(null).parse(row.pageContext),
+          pageContext: StoredPageContextSchema.parse(row.pageContext),
           lastReadSeq: row.lastReadSeq.toString(),
           emailedSeq: row.emailedSeq.toString(),
           blockedAt: isoOrNull(row.blockedAt),
