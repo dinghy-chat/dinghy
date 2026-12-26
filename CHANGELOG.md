@@ -22,6 +22,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - The widget and the web inbox take a JPEG photo of up to 20 MB, and resize it before it goes. They used to refuse one over 5 MB when it was picked, although it goes as less than 1 MB. The server's limits stay as they were.
 - The mobile app refreshes the icon count when you return to any tab or conversation. A delayed alert could put an old count back on the iPhone icon while the app was open.
 - The mobile apps notice a connection that dies without closing, as when the phone changes networks. They connect again after at most about 1 minute without a sign from the server, and show the messages they missed. A new message could take up to 2 minutes to show in the inbox before.
+- Push and Telegram alerts go out at once while your mail server hangs or is slow. They used to wait behind the emails: with 60 visitor messages a minute, half of the alerts took over 11 seconds.
 
 ## [0.92.0] - 2026-12-26
 

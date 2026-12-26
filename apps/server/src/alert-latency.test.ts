@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, gt, sql } from "drizzle-orm";
 import { pino } from "pino";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL } from "../test/env.ts";
+import { hungServer } from "../test/hung-server.ts";
 import { untilWaiting } from "../test/locks.ts";
 import {
   claimDeliveries,
@@ -22,6 +23,7 @@ import {
   workspaceMember,
 } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
+import { createMailer } from "./mailer.ts";
 import { appendMessage } from "./messages.ts";
 import { startWorker } from "./worker.ts";
 import { createWorkspace } from "./workspaces.ts";
@@ -290,3 +292,114 @@ test("two workspaces can use all 20 slots together", async () => {
     await worker.stop();
   }
 }, 15_000);
+
+/** Mail for one operator about `count` conversations, each of a visitor of its own. */
+async function emailsWaiting(name: string, count: number) {
+  const { workspaceId } = await inbox(name);
+  await withWorkspace(owner, workspaceId, (tx) =>
+    tx
+      .update(workspaceMember)
+      .set({ alertEmail: true })
+      .where(eq(workspaceMember.workspaceId, workspaceId)),
+  );
+  for (let n = 0; n < count; n++) {
+    const visitorId = randomUUID();
+    await withWorkspace(owner, workspaceId, (tx) =>
+      tx.insert(visitor).values({ workspaceId, id: visitorId, tokenHash: visitorId }),
+    );
+    await withWorkspace(app, workspaceId, (tx) =>
+      appendMessage(
+        tx,
+        workspaceId,
+        { kind: "visitor", visitorId },
+        { clientId: randomUUID(), body: "Hello" },
+      ),
+    );
+  }
+  while (await fanOutAlerts(workerDb, { push: false, telegram: false, email: true }));
+  return workspaceId;
+}
+
+test("a push goes out while a mail server that never answers holds a queue of emails", async () => {
+  // More due emails than the worker has slots of any kind.
+  const workspaceId = await emailsWaiting("busy", 24);
+  const mail = await hungServer();
+  let givenUpAtPush: number | undefined;
+  const worker = startWorker({
+    db: workerDb,
+    appDb: app,
+    logger,
+    publicUrl: PUBLIC_URL,
+    secret: AUTH_SECRET,
+    retryMs: 60_000,
+    mailer: createMailer(`smtp://${mail.address}`, "dinghy@example.com"),
+    push: {
+      publicKey: "test",
+      async send() {
+        givenUpAtPush ??= mail.counts.closed;
+        return "sent";
+      },
+    },
+  });
+  try {
+    await expect.poll(() => mail.counts.opened, { timeout: 20_000 }).toBeGreaterThanOrEqual(3);
+    const [someone] = await owner
+      .select({ id: visitor.id })
+      .from(visitor)
+      .where(eq(visitor.workspaceId, workspaceId))
+      .limit(1);
+    if (someone === undefined) throw new Error("Missing visitor");
+    await withWorkspace(app, workspaceId, (tx) =>
+      appendMessage(
+        tx,
+        workspaceId,
+        { kind: "visitor", visitorId: someone.id },
+        { clientId: randomUUID(), body: "Still there?" },
+      ),
+    );
+    worker.wake();
+    await expect.poll(() => givenUpAtPush, { timeout: 40_000 }).toBeDefined();
+    // The push needed no email to give up first, which is what frees a slot of a hung server.
+    expect(givenUpAtPush).toBe(0);
+  } finally {
+    await worker.stop();
+    mail.close();
+  }
+}, 90_000);
+
+test("a workspace with stalled emails leaves an email slot for a different workspace", async () => {
+  const busy = await emailsWaiting("busy", 12);
+  const quiet = await emailsWaiting("quiet", 1);
+  const worker = startWorker({
+    db: workerDb,
+    appDb: app,
+    logger,
+    publicUrl: PUBLIC_URL,
+    secret: AUTH_SECRET,
+    mailTimeoutMs: 60_000,
+    mailer: { send: () => new Promise(() => {}) },
+  });
+  const claimed = async (workspaceId: string) =>
+    owner.$count(
+      alertDelivery,
+      and(eq(alertDelivery.workspaceId, workspaceId), gt(alertDelivery.attempts, 0)),
+    );
+  try {
+    await expect.poll(() => claimed(quiet), { timeout: 20_000 }).toBe(1);
+    expect(await claimed(busy)).toBe(5);
+  } finally {
+    await worker.stop();
+  }
+}, 60_000);
+
+test("each kind of sender claims only its own alerts, and both together claim them all", async () => {
+  await emailsWaiting("mail", 3);
+  const { write } = await inbox("pushes");
+  await write();
+  await fanOutAlerts(workerDb, channels);
+  const pushes = await claimDeliveries(workerDb, 10, 60_000, { sender: "devices" });
+  const mails = await claimDeliveries(workerDb, 10, 60_000, { sender: "mail" });
+  expect(pushes.map((row) => row.channel)).toEqual(["push"]);
+  expect(mails.map((row) => row.channel)).toEqual(["email", "email", "email"]);
+  expect(await claimDeliveries(workerDb, 10, 60_000)).toEqual([]);
+});

@@ -7,6 +7,23 @@ import { repliesEmailed } from "./visitor-email.ts";
 
 type AlertChannel = (typeof alertChannel.enumValues)[number];
 
+/** What sends an alert. Each kind has its own slots, so a slow mail server never holds a push. */
+export type AlertSender = "devices" | "mail";
+
+const SENDERS: Record<AlertChannel, AlertSender> = {
+  push: "devices",
+  mention_push: "devices",
+  wait_push: "devices",
+  email: "mail",
+  mention_email: "mail",
+  wait_email: "mail",
+  transcript: "mail",
+};
+
+/** The channels that one kind of sender sends. */
+const channelsOf = (sender: AlertSender) =>
+  Object.entries(SENDERS).flatMap(([channel, by]) => (by === sender ? [channel] : []));
+
 export interface ClaimedDelivery {
   workspaceId: string;
   id: string;
@@ -23,13 +40,13 @@ export interface ClaimedDelivery {
  * Claims due rows and commits, so no transaction stays open during a send. A worker that dies keeps
  * its claim until it expires, and then another worker sends again. The claim counts as an attempt,
  * so a row that kills its worker each time still stops. A claim clears the range of an earlier try,
- * so a claimed row that has one is an email being sent.
+ * so a claimed row that has one is an email being sent. `sender` claims only what it sends.
  */
 export async function claimDeliveries(
   db: Database,
   limit: number,
   claimMs: number,
-  skipWorkspace?: string,
+  { sender, skipWorkspace }: { sender?: AlertSender; skipWorkspace?: string | undefined } = {},
 ): Promise<ClaimedDelivery[]> {
   const result = await db.execute<{
     workspace_id: string;
@@ -46,6 +63,7 @@ export async function claimDeliveries(
       SELECT workspace_id, id FROM alert_delivery
       WHERE finished_at IS NULL
         AND next_attempt_at <= now()
+        ${sender === undefined ? sql`` : sql`AND channel = ANY(${sql.param(channelsOf(sender))}::alert_channel[])`}
         ${skipWorkspace === undefined ? sql`` : sql`AND workspace_id <> ${skipWorkspace}`}
         AND (claimed_until IS NULL OR claimed_until < now())
       ORDER BY next_attempt_at
