@@ -2,7 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { z } from "@hono/zod-openapi";
 import { and, eq, inArray } from "drizzle-orm";
 import { BOT_TYPING_MS, MENTIONS_MAX } from "../../../packages/widget/src/shared.ts";
-import { AnalyticsQuery, analyticsFor, medianFirstReplySeconds } from "./analytics.ts";
+import { AnalyticsQuery, analyticsFor } from "./analytics.ts";
 import { ArticleSearch, listArticles, readArticle } from "./articles.ts";
 import { upsertContactAndRecheck } from "./contact-checks.ts";
 import { ContactListQuery, listContacts, readContact } from "./contacts.ts";
@@ -58,9 +58,8 @@ import { listSavedReplies } from "./saved-replies.ts";
 import { listMembers } from "./team.ts";
 import { isTimeZone, MINUTE_MS } from "./time.ts";
 import type { Uploads } from "./uploads.ts";
+import { REPLY_TIME_DAYS, usualReplySeconds } from "./widget-settings.ts";
 
-/** The days of first replies that `replySeconds` takes its median from, as the widget's header does. */
-const REPLY_TIME_DAYS = 30;
 /** A long poll holds a stream slot this long at most, past its 30 seconds. */
 const WAIT_LEASE_MS = MINUTE_MS;
 /** Events read per pass of a long poll. */
@@ -350,9 +349,7 @@ export function chatTools(options: ChatToolsOptions): Tool[] {
           input.limit,
         );
         if (found === null) return { error: NOT_FOUND };
-        const replySeconds = await withWorkspace(db, workspaceId, (tx) =>
-          medianFirstReplySeconds(tx, workspaceId, REPLY_TIME_DAYS),
-        );
+        const replySeconds = await usualReplySeconds(db, workspaceId);
         if (input.format === "json") return { data: { ...found.view, replySeconds } };
         return { data: { markdown: transcript(found.view, found.assigneeName, replySeconds) } };
       },
