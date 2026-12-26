@@ -22,7 +22,12 @@ import { listImportedContacts } from "./imports/history.ts";
 import { deleteMatchedImported } from "./imports/index.ts";
 import type { FounderPicture } from "./inbox.ts";
 import { ContactFields, UserId, VisitorEmail } from "./inputs.ts";
-import { forgetVisitor, PageContextSchema, visitorPages } from "./journey.ts";
+import {
+  forgetVisitor,
+  PageContextSchema,
+  StoredPageContextSchema,
+  visitorPages,
+} from "./journey.ts";
 import { type Live, OPERATORS } from "./live.ts";
 import { WORKSPACE_PREFIX as PREFIX, workspaceParams } from "./member.ts";
 import { containing, isChat, previewBody } from "./messages.ts";
@@ -533,7 +538,7 @@ export async function readContact(tx: Transaction, workspaceId: string, visitorI
   return {
     ...contactView(contact),
     attributes: (attributes as Record<string, unknown> | null) ?? null,
-    pageContext: PageContextSchema.nullable().catch(null).parse(pageContext),
+    pageContext: StoredPageContextSchema.parse(pageContext),
     note,
     conversations: own.rows.map(({ visitorId: _, signedIn: __, ...one }) => one),
     sameEmail,

@@ -32,6 +32,11 @@ export const PageContextSchema = z
   .refine((value) => Object.keys(value).length <= 20)
   .openapi("PageContext", { example: { plan: "pro", seats: 4, trial: false } });
 export type PageContext = z.infer<typeof PageContextSchema>;
+/**
+ * Reads a stored value, and one from before a limit changed reads as none. Made once, because
+ * zod-openapi keeps every schema that comes from a named one for the life of the process.
+ */
+export const StoredPageContextSchema = PageContextSchema.nullable().catch(null);
 
 interface PageSeen {
   path: string;

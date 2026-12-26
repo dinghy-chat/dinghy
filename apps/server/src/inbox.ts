@@ -52,7 +52,7 @@ import {
   searchConversations,
 } from "./inbox-queries.ts";
 import { Body, ClientId, Filename, Mentions } from "./inputs.ts";
-import { PageContextSchema, visitorPages } from "./journey.ts";
+import { PageContextSchema, StoredPageContextSchema, visitorPages } from "./journey.ts";
 import { type Limits, STREAM_LIMIT, STREAM_RETRY_SECONDS } from "./limits.ts";
 import { LinkSchema, linkView, previewFromToken, SentPreview } from "./link-preview.ts";
 import { type Live, OPERATORS, wakeConversation } from "./live.ts";
@@ -1030,7 +1030,7 @@ export function conversationView(
     welcome: row.welcome,
     handler: handlerOf(row),
     bot: row.botKey === null ? null : { apiKeyId: row.botKey.id, name: row.botKey.name },
-    pageContext: PageContextSchema.nullable().catch(null).parse(row.visitorPageContext),
+    pageContext: StoredPageContextSchema.parse(row.visitorPageContext),
     visitor: {
       id: row.visitorId,
       blocked: row.visitorBlockedAt !== null,
