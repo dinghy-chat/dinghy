@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- The API description at `/v1/openapi.json` goes out compressed, about 52 KB in place of 520 KB, and has an ETag. The server builds it once, not for each request.
+
 ### Fixed
 
 - The server no longer keeps a little more memory each time it lists conversations. Each full page of the inbox left about 46 KB behind until the next restart.
