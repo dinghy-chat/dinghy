@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { Redis } from "iovalkey";
 import { SignJWT } from "jose";
 import { pino } from "pino";
@@ -568,6 +568,37 @@ describe("visitor details for operators", () => {
     }
     expect((await read()).visitorOnline).toBe(false);
   });
+
+  test("a send goes through while the visitors who all left at once are noted", async () => {
+    const leaving = await Promise.all(Array.from({ length: 12 }, () => newVisitor()));
+    const { token: writer } = await newVisitor();
+    const ids = leaving.map(({ visitorId }) => visitorId);
+    const readers = await Promise.all(
+      leaving.map(async ({ token }) => {
+        const stream = await widget(a.publicKey, "stream", token);
+        return (await readUntil(stream, "event: ready")).reader;
+      }),
+    );
+    const noted = async () =>
+      (
+        await owner
+          .select({ id: visitor.id })
+          .from(visitor)
+          .where(and(inArray(visitor.id, ids), isNotNull(visitor.lastSeenAt)))
+      ).length;
+    expect(await noted()).toBe(0);
+
+    // Holds their rows, so the writes that note them cannot end.
+    await owner.transaction(async (tx) => {
+      await tx.select().from(visitor).where(inArray(visitor.id, ids)).for("update");
+      await Promise.all(readers.map((reader) => reader.cancel()));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const sent = send(writer, "Still here").then(({ conversationId }) => conversationId);
+      const late = new Promise((resolve) => setTimeout(resolve, 3000, "late"));
+      expect(await Promise.race([sent, late])).toMatch(/-/);
+    });
+    await expect.poll(noted, { timeout: 5000 }).toBe(ids.length);
+  }, 15_000);
 
   test("with no Valkey, the online state is unknown, not false", async () => {
     const ok = async () => {};

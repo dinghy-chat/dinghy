@@ -5,7 +5,9 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { newToken, STATIC_KEY_PREFIX } from "./oauth-grants.ts";
+import { createWorkspace } from "./workspaces.ts";
 
+const SITE = "https://app.example.com";
 const MAIN = fileURLToPath(new URL("./main.ts", import.meta.url));
 
 let database: TestDatabase;
@@ -88,6 +90,41 @@ test("the web role serves readiness against real services", async () => {
   child.kill("SIGTERM");
   await exited;
 }, 15_000);
+
+test("a stop notes when the visitors with an open stream left", async () => {
+  const space = await createWorkspace(database.connect("app").db, "Stop", [SITE]);
+  const { child, output } = start("web");
+  const port = await listeningPort(output);
+  const widget = `http://localhost:${port}/v1/widget/${space.publicKey}`;
+  for (let i = 0; i < 12; i++) {
+    const created = await fetch(`${widget}/visitors`, {
+      method: "POST",
+      headers: { origin: SITE },
+    });
+    const { token } = (await created.json()) as { token: string };
+    const stream = await fetch(`${widget}/stream`, {
+      headers: { origin: SITE, authorization: `Bearer ${token}` },
+    });
+    expect(stream.status).toBe(200);
+  }
+  const exited = exitCode(child);
+  const { pool } = database.connect("migrator");
+  // The rows stay locked until after the server closed its last connection.
+  const busy = await pool.connect();
+  await busy.query("begin");
+  await busy.query("select 1 from visitor where workspace_id = $1 for update", [space.id]);
+  child.kill("SIGTERM");
+  await new Promise((resolve) => setTimeout(resolve, 3000));
+  await busy.query("rollback");
+  busy.release();
+  expect(await exited).toBe(0);
+  const { rows } = await pool.query(
+    "select count(*)::int as visitors, count(last_seen_at)::int as noted from visitor where workspace_id = $1",
+    [space.id],
+  );
+  expect(rows).toEqual([{ visitors: 12, noted: 12 }]);
+  expect(output()).not.toContain("could not note");
+}, 30_000);
 
 test("the web role reports not ready when Postgres is down", async () => {
   const { child, output } = start("web", { DATABASE_URL: "postgres://x@127.0.0.1:1/x" });
