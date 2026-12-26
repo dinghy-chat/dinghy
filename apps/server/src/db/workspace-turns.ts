@@ -19,6 +19,8 @@ export const WORKSPACE_TURNS: Record<TurnLane, number> = { write: 3, read: 3, ke
 
 /** The web role's pool. Over the sum of WORKSPACE_TURNS, so one workspace never holds it all. */
 export const WEB_CONNECTIONS = 12;
+/** The connections the web role keeps open when nobody asks for one, so a quiet server answers fast. */
+export const WARM_CONNECTIONS = 2;
 
 /** What pg's pool says when no connection frees up within `connectionTimeoutMillis`. */
 export const POOL_TIMEOUT = "timeout exceeded when trying to connect";
