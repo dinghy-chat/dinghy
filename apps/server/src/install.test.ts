@@ -118,6 +118,37 @@ describe("chat init", () => {
     expect((await stat(join(root, "app", "auth_secret"))).mode & 0o077).toBe(0);
     expect((await stat(join(root, "migrate"))).mode & 0o077).toBe(0);
   });
+
+  test("chat init and chat migrate load nothing of the app, as an upgrade waits for them", async () => {
+    // Prints each module that Node loads.
+    const hook = `data:text/javascript,${encodeURIComponent(`
+      import { registerHooks } from "node:module";
+      registerHooks({ load: (url, context, next) => (console.log(url), next(url, context)) });
+    `)}`;
+    const loadedBy = (command: string, env: Record<string, string>) => {
+      const { stdout } = spawnSync(process.execPath, ["--import", hook, CLI, command], {
+        encoding: "utf8",
+        env: { PATH: process.env.PATH, ...env },
+      });
+      const own = /^file:.*\/(?:apps\/server\/src|ee)\/(.*)$/gm;
+      return Array.from(stdout.matchAll(own), (match) => match[1]).sort();
+    };
+    expect(loadedBy("init", { INIT_DIR: await newRoot() })).toEqual([
+      "cli-usage.ts",
+      "cli.ts",
+      "install.ts",
+    ]);
+    // With no settings it stops once it has loaded.
+    expect(loadedBy("migrate", {})).toEqual([
+      "archive.ts",
+      "backup.ts",
+      "cli-database.ts",
+      "cli-usage.ts",
+      "cli.ts",
+      "db/migrate.ts",
+      "db/roles.ts",
+    ]);
+  });
 });
 
 describe("the settings", () => {
