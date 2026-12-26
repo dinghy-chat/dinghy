@@ -4,6 +4,12 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- An import from Intercom is about 6 times faster, because Dinghy reads 10 conversations at once. In our test, 100 conversations took about 7 seconds instead of 44. It uses about a tenth of the requests that Intercom allows, so your other tools keep working.
+- An import from Zendesk is about a third faster, and now reads about 100 tickets a minute. That is the most Zendesk allows without its High Volume add-on.
+- After the upgrade to this release, an upgrade downloads 1 to 4 MB instead of 74, unless a dependency or Debian changed. The image's files now carry a fixed date, so `docker images` shows it as created on 1 January 2026.
+
 ## [0.93.0] - 2026-12-26
 
 ### Added
