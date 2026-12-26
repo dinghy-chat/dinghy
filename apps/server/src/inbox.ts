@@ -41,6 +41,7 @@ import {
   ROLE_WRITE_ERRORS,
   UPLOAD_ERRORS,
 } from "./errors.ts";
+import { gzipJson } from "./gzip-json.ts";
 import { SearchImportedSchema, searchImported } from "./imports/index.ts";
 import { inboxPage } from "./inbox-page.ts";
 import {
@@ -395,6 +396,9 @@ const listRoute = createRoute({
   method: "get",
   path: `${PREFIX}/{workspaceId}/conversations`,
   security: SESSION_OR_KEY,
+  // The inbox's first row waits for this answer, 60 KB for a full page. A thread is not compressed,
+  // because its messages hold signed links to files.
+  middleware: gzipJson,
   summary: "List conversations by activity, wait time or snooze end",
   request: {
     params: workspaceParams,

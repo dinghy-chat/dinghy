@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { gunzipSync } from "node:zlib";
 import { sql } from "drizzle-orm";
 import { pino } from "pino";
 import { afterAll, beforeAll, expect, test } from "vitest";
@@ -240,3 +241,51 @@ test("a list kept from its changed rows equals the list read again, after random
   // Most refreshes stayed small, or this compared whole pages with whole pages.
   expect(answers.changes).toBeGreaterThan(answers.whole);
 }, 120_000);
+
+test("the inbox list is gzipped for the app itself, and never for a request that another site caused", async () => {
+  const get = (rest: string, headers: Record<string, string> = {}) =>
+    app.request(path(rest), { headers: { cookie: ana.cookie, ...headers } });
+  const list = "/conversations?limit=40";
+  const plain = await get(list);
+  expect(plain.headers.get("content-encoding")).toBeNull();
+  const text = await plain.text();
+
+  // A browser on the app's own page, and a mobile app, which sends no Sec-Fetch-Site.
+  for (const from of [{ "sec-fetch-site": "same-origin" }, {}]) {
+    const zipped = await get(list, { "accept-encoding": "gzip, deflate, br", ...from });
+    expect(zipped.status).toBe(200);
+    expect(zipped.headers.get("content-encoding")).toBe("gzip");
+    expect(zipped.headers.get("content-type")).toBe(plain.headers.get("content-type"));
+    expect(zipped.headers.get("cache-control")).toBe("no-store");
+    expect(zipped.headers.get("vary")).toContain("Accept-Encoding");
+    const bytes = Buffer.from(await zipped.arrayBuffer());
+    expect(bytes.length).toBeLessThan(text.length / 3);
+    expect(gunzipSync(bytes).toString()).toBe(text);
+  }
+
+  // A link on another site opens this address with the operator's cookie.
+  for (const site of ["cross-site", "same-site", "none"]) {
+    const response = await get(list, { "accept-encoding": "gzip", "sec-fetch-site": site });
+    expect(response.headers.get("content-encoding")).toBeNull();
+    expect(await response.text()).toBe(text);
+  }
+  const refused = await get(list, { "accept-encoding": "gzip;q=0, br" });
+  expect(refused.headers.get("content-encoding")).toBeNull();
+  expect(await refused.text()).toBe(text);
+  const small = await get("/conversations?limit=1", { "accept-encoding": "gzip" });
+  expect(small.headers.get("content-encoding")).toBeNull();
+  expect(((await small.json()) as InboxPage<Row>).conversations).toHaveLength(1);
+});
+
+test("an answer that holds a secret or a signed link is never compressed", async () => {
+  const [first] = (await page("limit=1")).conversations;
+  for (const rest of [`/conversations/${first?.id}/messages`, "/settings", "/api-keys"]) {
+    const response = await app.request(path(rest), {
+      headers: { cookie: ana.cookie, "accept-encoding": "gzip" },
+    });
+    expect(response.status, rest).toBe(200);
+    expect(response.headers.get("content-encoding"), rest).toBeNull();
+    // Also not for a longer answer, which `vary` would name.
+    expect(response.headers.get("vary"), rest).toBeNull();
+  }
+});
