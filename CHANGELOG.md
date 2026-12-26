@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.94.0] - 2026-12-26
+
 ### Changed
 
 - An import from Intercom is about 6 times faster, because Dinghy reads 10 conversations at once. In our test, 100 conversations took about 7 seconds instead of 44. It uses about a tenth of the requests that Intercom allows, so your other tools keep working.
@@ -1458,7 +1460,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.93.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.94.0...HEAD
+[0.94.0]: https://github.com/dinghy-chat/dinghy/compare/v0.93.0...v0.94.0
 [0.93.0]: https://github.com/dinghy-chat/dinghy/compare/v0.92.0...v0.93.0
 [0.92.0]: https://github.com/dinghy-chat/dinghy/compare/v0.91.0...v0.92.0
 [0.91.0]: https://github.com/dinghy-chat/dinghy/compare/v0.90.0...v0.91.0
