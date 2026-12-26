@@ -209,8 +209,9 @@ if (role === "worker" || role === "all") {
   publisher.on("error", (err) => logger.error({ err }, "valkey error"));
   const signals = createSignals(publisher, logger);
   const sweep = mailboxSweepFor(signals, publisher);
-  // The outbound messages whose time came write messages, through the app's role.
-  const appPool = openPool({ connectionString: config.DATABASE_URL, max: 2 });
+  // The outbound messages whose time came write messages, through the app's role. Two imports can
+  // hold a connection each while they write a page, and the third stays free for the messages.
+  const appPool = openPool({ connectionString: config.DATABASE_URL, max: 3 });
   // `all` checked this role already, for the web side.
   if (role === "worker") await requireSafeRole(appPool);
   const worker = startWorker({
