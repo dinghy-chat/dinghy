@@ -16,11 +16,9 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - The mobile apps do less work in an open conversation. While the visitor types, they draw only the typing line again. They used to draw the whole conversation and every tab you had opened, and to do so every 10 seconds when nothing changed.
 - A visitor's message arrives sooner. The browser used to ask the server for permission before each request of the chat, which doubled the wait on a slow or distant connection. In Chrome, Edge and Firefox it now asks once and remembers the answer, as Safari already did.
 - The first request after a quiet moment is faster, because the server keeps 2 connections to Postgres open. They take about 9 MB of memory.
-
-### Changed
-
 - The Analytics page no longer draws itself again on each chat message, so an open one stays smooth on a slow computer while chats arrive.
 - The inbox shows its list sooner on a slow network when you reload with a conversation open, or open one from a notification's link.
+- The Visitors page takes about half the time to draw its list again, which it does on each refresh and chat message. You notice it with hundreds of people on your site.
 
 ### Fixed
 
