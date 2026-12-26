@@ -917,7 +917,7 @@ describe("the subscription lifecycle", () => {
       purgeDeletedWorkspaces(workerDb),
     ]);
     // The uploads are queued once, and none is removed twice.
-    expect(purged).toEqual([0, 0]);
+    expect(purged).toEqual([false, false]);
     const queued = await owner.execute<{ count: string }>(
       sql`select count(*) as count from storage_deletion where workspace_id = ${paid.workspaceId}`,
     );
@@ -1567,10 +1567,10 @@ describe("the owner's delete", () => {
     stripe.sessions.set("cs_after", { id: "cs_after", url: "http://x/pay/cs_after", params });
 
     // The purge waits for the worker, and the worker waits out any request still running.
-    expect(await purgeDeletedWorkspaces(workerDb)).toBe(0);
+    expect(await purgeDeletedWorkspaces(workerDb)).toBe(false);
     await lifecycle();
     expect(stripe.sessions.get("cs_after")?.expired).toBeUndefined();
-    expect(await purgeDeletedWorkspaces(workerDb)).toBe(0);
+    expect(await purgeDeletedWorkspaces(workerDb)).toBe(false);
     expect(await leftovers(paid.workspaceId)).toContain("subscription");
 
     clock = new Date(clock.getTime() + BILLING_CLEAR_DELAY_MS);
@@ -1596,7 +1596,7 @@ describe("the owner's delete", () => {
     await lifecycle();
     expect(stripe.sessions.get("cs_retry")?.expired).toBeUndefined();
     expect((await row(paid.workspaceId))?.billingClearedAt).toBeNull();
-    expect(await purgeDeletedWorkspaces(workerDb)).toBe(0);
+    expect(await purgeDeletedWorkspaces(workerDb)).toBe(false);
     expect(await leftovers(paid.workspaceId)).toEqual(
       expect.arrayContaining(["subscription", "conversation", "message"]),
     );
@@ -1647,7 +1647,7 @@ describe("the owner's delete", () => {
     clock = new Date(clock.getTime() + BILLING_CLEAR_DELAY_MS);
     await lifecycle();
     expect((await row(paid.workspaceId))?.billingClearedAt).toBeNull();
-    expect(await purgeDeletedWorkspaces(workerDb)).toBe(0);
+    expect(await purgeDeletedWorkspaces(workerDb)).toBe(false);
   });
 });
 

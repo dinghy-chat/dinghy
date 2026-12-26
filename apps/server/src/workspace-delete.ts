@@ -28,15 +28,19 @@ export async function isOnlyWorkspace(tx: Transaction, workspaceId: string): Pro
 
 const ONLY_WORKSPACE = failure("last_workspace", "This is the only workspace on this server.");
 
+/** How many rows one call of the purge removes, so the worker's other jobs run between two calls. */
+const PURGE_ROWS = 1000;
+
 /**
- * Removes deleted workspaces' data. A workspace row goes once the worker has removed its images,
- * and, on the cloud, once its billing is cleared.
+ * Removes up to PURGE_ROWS rows of deleted workspaces, and says whether more may be left. A
+ * workspace row goes once the worker has removed its images, and, on the cloud, once its billing is
+ * cleared.
  */
-export async function purgeDeletedWorkspaces(db: Database): Promise<number> {
+export async function purgeDeletedWorkspaces(db: Database): Promise<boolean> {
   const result = await db.execute<{ removed: number }>(
-    sql`select purge_deleted_workspaces() as removed`,
+    sql`select purge_deleted_workspaces(${PURGE_ROWS}) as removed`,
   );
-  return Number(result.rows[0]?.removed ?? 0);
+  return Number(result.rows[0]?.removed ?? 0) >= PURGE_ROWS;
 }
 
 const deleteRoute = createRoute({
