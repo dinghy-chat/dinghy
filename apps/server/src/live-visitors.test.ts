@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { Redis } from "iovalkey";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
@@ -10,6 +11,7 @@ import { asOperator } from "../test/requests.ts";
 import { pruneOnce } from "./alerts.ts";
 import { type App, createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
+import * as schema from "./db/schema.ts";
 import { conversation, siteHour, visitor } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
 import { createLiveVisitors, LIVE_TAB_CAP } from "./live-visitors.ts";
@@ -643,6 +645,61 @@ describe("the periods", () => {
       { referrer: "https://a.example", count: 4 },
       { referrer: null, count: 2 },
     ]);
+  });
+
+  test("a page with no title in the period has none, whoever else has one", async () => {
+    const { id } = await createWorkspace(db, "Titles", [SITE]);
+    const { id: neighbour } = await createWorkspace(db, "Titles too", [SITE]);
+    const now = new Date("2026-11-18T10:30:00Z");
+    const titles = { [`${SITE}/a`]: "Not this one" };
+    await owner
+      .insert(siteHour)
+      .values([
+        hourRow(id, new Date("2026-11-18T09:00:00Z"), 1, { pages: { [`${SITE}/a`]: 1 } }),
+        hourRow(id, new Date("2026-11-01T09:00:00Z"), 1, { titles }),
+        hourRow(neighbour, new Date("2026-11-18T09:00:00Z"), 1, { titles }),
+      ]);
+    expect((await read(id, { days: 7, now })).pages).toEqual([
+      { page: `${SITE}/a`, title: null, count: 1 },
+    ]);
+  });
+
+  test("a page's title is read from its newest hour alone", async () => {
+    const { id } = await createWorkspace(db, "Hours", [SITE]);
+    const now = Date.now();
+    const page = `${SITE}/a`;
+    await owner.insert(siteHour).values(
+      Array.from({ length: 60 * 24 }, (_, index) =>
+        hourRow(id, new Date((hourOf(now) - index) * HOUR_MS), 1, {
+          pages: { [page]: 1 },
+          titles: { [page]: `Title ${index}` },
+        }),
+      ),
+    );
+    await owner.execute(sql`analyze site_hour`);
+    const statements: { text: string; params: unknown[] }[] = [];
+    const { pool } = database.connect("app", 1);
+    const logged = drizzle(pool, {
+      schema,
+      logger: { logQuery: (text, params) => statements.push({ text, params }) },
+    });
+    const found = await withWorkspace(logged, id, (tx) =>
+      readSiteStats(tx, id, { days: 90, timeZone: "UTC", now: new Date(now) }),
+    );
+    expect(found.pages).toEqual([{ page, title: "Title 0", count: 60 * 24 }]);
+
+    const statement = statements.find(({ text }) => text.includes("titles"));
+    if (statement === undefined) throw new Error("No statement read the titles");
+    // The same session and role, so row-level security has its part in the plan.
+    await pool.query("select set_config('app.workspace_id', $1, false)", [id]);
+    const { rows } = await pool.query<{ "QUERY PLAN": string }>(
+      `explain (analyze, costs off, timing off) ${statement.text}`,
+      statement.params,
+    );
+    const plan = rows.map((row) => row["QUERY PLAN"]).join("\n");
+    expect(plan).toMatch(
+      /Index Scan Backward using \S+ on site_hour t \(actual rows=1(\.00)? loops=1\)/,
+    );
   });
 });
 
