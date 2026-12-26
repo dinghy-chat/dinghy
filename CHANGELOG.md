@@ -13,6 +13,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 ### Fixed
 
 - The server no longer keeps a little more memory each time it lists conversations. Each full page of the inbox left about 46 KB behind until the next restart.
+- When a visitor's network comes back, the chat on your site connects again in about a second and shows the replies sent meanwhile. It could wait up to 30 seconds after an outage.
 
 ## [0.90.0] - 2026-12-26
 

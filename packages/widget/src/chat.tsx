@@ -73,18 +73,11 @@ interface TypingNotice {
 }
 
 /** The server's notices are not parsed, so these check a notice's shape before it acts. */
-function isTypingNotice(value: unknown): value is TypingNotice {
-  if (typeof value !== "object" || value === null) return false;
-  const notice = value as Record<string, unknown>;
-  return (
-    notice.kind === "typing" &&
-    typeof notice.name === "string" &&
-    typeof notice.typing === "boolean"
-  );
-}
+const isNotice = (value: unknown, kind: string): value is Record<string, unknown> =>
+  (value as { kind?: unknown } | null)?.kind === kind;
 
-const isOutboundNotice = (value: unknown) =>
-  typeof value === "object" && value !== null && (value as { kind?: unknown }).kind === "outbound";
+const isTypingNotice = (value: unknown): value is TypingNotice =>
+  isNotice(value, "typing") && typeof value.name === "string" && typeof value.typing === "boolean";
 
 /** Says once that the visitor exists, with their ID, or that a new session does not know it yet. */
 function knowVisitor(context: WidgetContext, visitorId: string | null) {
@@ -528,8 +521,18 @@ function Chat({
   useEffect(() => {
     if (!wantsStream || token === null) return;
     streaming.current = true;
-    const controller = new AbortController();
+    let stopped = false;
+    let attempt = new AbortController();
     let retryMs = 1000;
+    let waitToRetry = noop;
+    // The network is back, so the wait starts short again. A try that started on the dead network may
+    // never get an answer, and a stream that was live on it may be dead without a sign, so both end.
+    const online = () => {
+      retryMs = 1000;
+      attempt.abort();
+      waitToRetry();
+    };
+    addEventListener("online", online);
     let reconnecting = replayed.current;
     if (cursor.current === null && !open && readCursor.current !== null) {
       cursor.current = readCursor.current;
@@ -580,16 +583,17 @@ function Chat({
       setLines((current) => merge(current, messages, oldest.current));
     };
     (async () => {
-      while (!controller.signal.aborted) {
+      while (!stopped) {
+        attempt = new AbortController();
         let refusedMs: number | undefined;
         // A replay's messages wait for its `ready`, so a long one renders once. The cursor moves only
         // then, so a connection that drops first sends them again.
         let held: ChatMessage[] = [];
         let isReplay = true;
         try {
-          const reason = await client.stream(token, cursor.current, controller.signal, {
+          const reason = await client.stream(token, cursor.current, attempt.signal, {
             message(message, next) {
-              if (controller.signal.aborted) return;
+              if (stopped) return;
               if (isReplay) {
                 held.push(message);
                 return;
@@ -599,10 +603,10 @@ function Chat({
             },
             notice(value) {
               if (isTypingNotice(value)) setBotTyping(value.typing ? { name: value.name } : null);
-              if (isOutboundNotice(value)) outbound.ask();
+              if (isNotice(value, "outbound")) outbound.ask();
             },
             ready(next, older) {
-              if (controller.signal.aborted) return;
+              if (stopped) return;
               if (next !== null) cursor.current = next;
               if (older !== undefined) oldest.current = older ? position(held[0]) : 0n;
               receive(held);
@@ -615,7 +619,7 @@ function Chat({
               retryMs = 1000;
             },
             resync(next) {
-              if (controller.signal.aborted) return;
+              if (stopped) return;
               cursor.current = next;
               held = [];
               isReplay = true;
@@ -638,27 +642,33 @@ function Chat({
           }
           if (reason === "lifetime") continue;
         } catch (error) {
-          if (controller.signal.aborted) return;
-          if (error instanceof ApiError && error.status === 401) {
-            if (typeof identity === "function") setRenewing(true);
-            return;
+          if (stopped) return;
+          if (error instanceof ApiError) {
+            if (error.status === 401) {
+              if (typeof identity === "function") setRenewing(true);
+              return;
+            }
+            refusedMs = error.retryMs;
           }
-          if (error instanceof ApiError) refusedMs = error.retryMs;
         }
-        if (controller.signal.aborted) return;
+        if (stopped) return;
         setLost(true);
         reconnecting = true;
         // A refused stream waits as long as the server says. Otherwise, jitter, so clients do not all
         // return at once after an outage.
-        await new Promise((resolve) =>
-          setTimeout(resolve, refusedMs ?? retryMs * (0.5 + Math.random() / 2)),
-        );
+        await new Promise((resolve) => {
+          // A second timer can only end the wait sooner, so a refused stream still waits it out.
+          waitToRetry = () => setTimeout(resolve, refusedMs ?? retryMs * (0.5 + Math.random() / 2));
+          waitToRetry();
+        });
         if (refusedMs === undefined) retryMs = Math.min(retryMs * 2, RETRY_LIMIT_MS);
       }
     })();
     return () => {
       streaming.current = false;
-      controller.abort();
+      stopped = true;
+      removeEventListener("online", online);
+      attempt.abort();
     };
   }, [client, identity, token, tokenEpoch, wantsStream]);
 
