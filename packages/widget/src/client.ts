@@ -331,12 +331,7 @@ export function createClient(
           response.status === 429 ? retryAfterMs(response.headers.get("retry-after")) : undefined,
         );
       }
-      return readStream<ChatMessage>(response, "message", {
-        data: handlers.message,
-        ready: handlers.ready,
-        resync: handlers.resync,
-        notice: handlers.notice,
-      });
+      return readStream(response, "message", { ...handlers, data: handlers.message });
     },
   };
 }

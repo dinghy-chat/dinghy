@@ -299,6 +299,8 @@ test("a refused stream waits for Retry-After before it tries again", async ({ br
   });
   await page.goto(`${server.hostOrigin}/plain`);
   await sendMessage(page, "Busy server");
+  await expect.poll(() => tries.length).toBe(1);
+  await page.evaluate(() => void dispatchEvent(new Event("online")));
   await expect.poll(() => tries.length, { timeout: 6000 }).toBe(2);
   expect((tries[1] ?? 0) - (tries[0] ?? 0)).toBeGreaterThanOrEqual(2900);
   await context.close();
@@ -352,6 +354,51 @@ test("a hidden tab catches up when it becomes visible", async ({ browser }) => {
   await setVisibility(page, "visible");
   await expect(page.locator(".msg", { hasText: "Sent while hidden" })).toBeVisible();
   await context.close();
+});
+
+test("a visitor whose network comes back sees the reply at once", async ({ page }) => {
+  await page.goto(`${server.hostOrigin}/plain`);
+  await sendMessage(page, "Before the outage");
+  let network: "fails" | "hangs" | "works" = "fails";
+  let tries = 0;
+  await page.route("**/stream?*", async (route) => {
+    tries++;
+    if (network === "fails") await route.abort();
+    if (network === "works") await route.continue();
+  });
+  const comeBack = () => page.evaluate(() => void dispatchEvent(new Event("online")));
+  /** Moves the clock until this many tries have started. Each failed one doubles the next wait. */
+  const reach = (count: number) =>
+    expect(async () => {
+      await page.clock.fastForward(30_000);
+      expect(tries).toBeGreaterThanOrEqual(count);
+    }).toPass();
+  const replies = page.locator(".msg:not(.mine)");
+  await page.clock.install();
+  await setVisibility(page, "hidden");
+  await setVisibility(page, "visible");
+  await reach(7);
+  await server.reply("Sent during the outage");
+  await expect(page.getByText("Reconnecting")).toBeVisible();
+  await expect(replies).toHaveCount(0);
+
+  // The next try is at least 15 s away.
+  network = "works";
+  await comeBack();
+  await expect(replies).toHaveText(["Sent during the outage"]);
+
+  // It also ends a stream that was live, as that one can be dead with no sign of it. The next try
+  // gets no answer, and never closes.
+  network = "hangs";
+  const before = tries;
+  await comeBack();
+  await expect.poll(() => tries).toBe(before + 1);
+  await server.reply("Sent on the bad network");
+  await expect(replies).toHaveCount(1);
+  network = "works";
+  await comeBack();
+  await expect(replies).toHaveText(["Sent during the outage", "Sent on the bad network"]);
+  await expect(page.getByText("Reconnecting")).toHaveCount(0);
 });
 
 test("seven open tabs on HTTP/1.1 can still send", async ({ browser }) => {

@@ -35,6 +35,13 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "widget-faster-reconnect",
+    date: "2026-12-26",
+    kind: "fix",
+    title: "Visitors see your reply as soon as their network is back",
+    text: "After a lost connection, the chat on your site catches up within about a second of the network's return. It could take up to 30 seconds.",
+  },
+  {
     id: "widget-newest-messages-first",
     date: "2026-12-25",
     kind: "improvement",
