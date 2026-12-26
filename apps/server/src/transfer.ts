@@ -101,7 +101,13 @@ import { markHistoryRead } from "./messages.ts";
 import { ButtonSchema, ChosenButtonSchema, OutboundMetadataSchema } from "./outbound-schemas.ts";
 import { type RateLimit, tooManyRequests } from "./rate-limit.ts";
 import type { ObjectStore } from "./storage.ts";
-import { PUBLIC_IMAGE_MAX_BYTES, processImage, processLogo } from "./uploads.ts";
+import {
+  PUBLIC_IMAGE_MAX_BYTES,
+  processImage,
+  processLogo,
+  putWithSmall,
+  smallCopy,
+} from "./uploads.ts";
 import { WidgetSettingsSchema } from "./widget-settings.ts";
 
 const VERSION = 1;
@@ -583,6 +589,17 @@ const ImportedLink = z.object({
   title: z.string(),
   image: z.object({ attachmentId: id }).nullable(),
 });
+
+const ImportedImage = z.looseObject({ attachmentId: id });
+
+/** A message's metadata whose image says if this server has its small copy. An export holds none. */
+function withOwnSmallCopy(metadata: Record<string, unknown>, smallCopies: ReadonlySet<string>) {
+  const { data: image } = ImportedImage.safeParse(metadata.image);
+  if (image === undefined) return metadata;
+  const { hasSmall: _theirs, ...rest } = image;
+  const hasSmall = smallCopies.has(image.attachmentId);
+  return { ...metadata, image: { ...rest, ...(hasSmall && { hasSmall }) } };
+}
 
 /**
  * A message's metadata with its link's card only when the card is for the body's first bare link,
@@ -1166,6 +1183,8 @@ async function checkedUpload(row: SmallData["attachments"][number], bytes: Uint8
 interface StoredUploads {
   attachments: (typeof attachment.$inferInsert)[];
   importedFiles: (typeof importedFile.$inferInsert)[];
+  /** The attachments whose small copy was made here. */
+  smallCopies: Set<string>;
 }
 
 /**
@@ -1181,11 +1200,16 @@ async function storeUploads(
   const workspaceId = data.workspace.id;
   const wanted = new Map(data.attachments.map((row) => [row.id, row]));
   const importedWanted = new Map(data.importedFiles.map((row) => [row.id, row]));
-  const uploads: StoredUploads = { attachments: [], importedFiles: [] };
+  const uploads: StoredUploads = { attachments: [], importedFiles: [], smallCopies: new Set() };
   const put = async (rowId: string, bytes: Uint8Array, contentType: string) => {
     const storageKey = `${workspaceId}/${rowId}-${randomUUID()}`;
-    await store.put(storageKey, bytes, contentType);
+    // Before the write, because a write that failed may have stored something.
     stored.push(storageKey);
+    // An imported conversation shows its images in full, so only a chat's image gets a small copy.
+    const small = wanted.get(rowId)?.kind === "image" ? await smallCopy(bytes) : null;
+    if (await putWithSmall(store, storageKey, bytes, contentType, small)) {
+      uploads.smallCopies.add(rowId);
+    }
     return storageKey;
   };
   for await (const entry of entries) {
@@ -1485,7 +1509,10 @@ async function insertWorkspace(
           clientId: row.clientId,
           body: row.body,
           metadata: withCheckedLink(
-            withMappedOperators(row.metadata ?? {}, mapOperator),
+            withOwnSmallCopy(
+              withMappedOperators(row.metadata ?? {}, mapOperator),
+              uploads.smallCopies,
+            ),
             row,
             importedImages,
           ),

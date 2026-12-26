@@ -35,6 +35,13 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "faster-chat-pictures",
+    date: "2026-12-26",
+    kind: "improvement",
+    title: "Pictures in a chat load faster",
+    text: "Your inbox and the chat on your site now load a small copy of each new picture, about 100 KB for a phone photo instead of 730 KB. Select a picture to see it in full size, as before.",
+  },
+  {
     id: "mobile-silent-connection",
     date: "2026-12-26",
     kind: "fix",

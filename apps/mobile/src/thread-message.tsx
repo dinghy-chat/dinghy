@@ -18,7 +18,7 @@ import { plainText } from "../../../packages/widget/src/markdown.ts";
 import { t } from "../../operator/src/text.ts";
 import { AnchoredMenu, type MenuItem } from "./anchored-menu";
 import type { DinghyApi } from "./api";
-import { imageRatio, MessageAttachmentView, messageImage } from "./attachments";
+import { imageRatio, MessageAttachmentView, messagePreview } from "./attachments";
 import { fonts } from "./fonts";
 import { tapFeedback } from "./haptics";
 import { Icon } from "./icon";
@@ -62,7 +62,7 @@ export function MessageQuote({
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const image = quote.image && quote.image.url !== failedUrl ? quote.image : null;
   const source: ImageSource | null =
-    image && (quote.id === null ? { uri: image.url } : messageImage(quote.id, image.url));
+    image && (quote.id === null ? { uri: image.url } : messagePreview(quote.id, image));
   return (
     <View style={[messageStyles.quote, { borderLeftColor: palette.blue }]}>
       <Text

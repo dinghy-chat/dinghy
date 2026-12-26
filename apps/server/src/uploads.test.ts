@@ -9,12 +9,12 @@ import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { S3 } from "../test/env.ts";
-import { noise, png } from "../test/images.ts";
+import { jpeg, noise, png } from "../test/images.ts";
 import { type App, createApp } from "./app.ts";
 import { attachment, visitor, widgetSettings, workspace } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
 import { appendMessage, ConversationClosedError } from "./messages.ts";
-import { localStore, type ObjectStore, s3Store } from "./storage.ts";
+import { localStore, type ObjectStore, s3Store, smallKey } from "./storage.ts";
 import {
   createUploads,
   MAX_BYTES,
@@ -123,7 +123,13 @@ describe.each([
     id: string;
     kind: string;
     body: string | null;
-    attachment: { type: "image"; url: string; width: number; height: number };
+    attachment: {
+      type: "image";
+      url: string;
+      previewUrl?: string;
+      width: number;
+      height: number;
+    };
   }
 
   const uploadFile = (token: string, body: Uint8Array, filename?: string, key = a.publicKey) =>
@@ -220,6 +226,164 @@ describe.each([
     await expect(exists(rows[0]?.storageKey ?? "")).resolves.toBe(true);
     // The retry's own copy was discarded, so the file serves the original.
     expect((await fetchFile(first.attachment.url)).status).toBe(200);
+  });
+
+  describe("the small copy of a large picture", () => {
+    let photo: Buffer;
+    beforeAll(async () => {
+      photo = await jpeg(2000, 1500);
+    });
+    const sendPhoto = async () =>
+      (await (await upload(await newVisitor(), photo)).json()) as Sent & {
+        attachment: { previewUrl: string };
+      };
+    const keyOf = (url: string) => new URL(url).pathname.split("/").slice(3).join("/");
+    const appWith = (changed: Partial<ObjectStore>) =>
+      createApp({
+        db,
+        logger,
+        checks: { postgres: ok, valkey: ok },
+        uploads: createUploads({
+          store: { ...store, ...changed },
+          secret: "a-test-secret",
+          publicUrl: PUBLIC_URL,
+        }),
+      });
+
+    test("the preview URL serves it, and the URL still serves the full picture", async () => {
+      const { attachment: shown } = await sendPhoto();
+      expect(shown).toMatchObject({ width: 2000, height: 1500 });
+      const small = await fetchFile(shown.previewUrl);
+      expect(small.status).toBe(200);
+      const full = await fetchFile(shown.url);
+      expect(full.headers.get("content-type")).toBe("image/jpeg");
+      const headersOf = (response: Response) => {
+        const {
+          "content-type": type,
+          "content-length": _length,
+          "x-request-id": _id,
+          ...rest
+        } = Object.fromEntries(response.headers);
+        return { type, rest };
+      };
+      expect(headersOf(small)).toEqual({ type: "image/webp", rest: headersOf(full).rest });
+      const [smallBytes, fullBytes] = [await small.arrayBuffer(), await full.arrayBuffer()];
+      expect(await sharp(Buffer.from(smallBytes)).metadata()).toMatchObject({ width: 900 });
+      expect(await sharp(Buffer.from(fullBytes)).metadata()).toMatchObject({ width: 2000 });
+      expect(smallBytes.byteLength).toBeLessThan(fullBytes.byteLength / 2);
+      const head = await app.request(shown.previewUrl.replace(PUBLIC_URL, ""), { method: "HEAD" });
+      expect(head.headers.get("content-type")).toBe("image/webp");
+    });
+
+    test("it needs the same signature and expiry, and any other size is the full picture", async () => {
+      const { previewUrl } = (await sendPhoto()).attachment;
+      for (const [name, value, status, type] of [
+        ["signature", "forged", 404, "application/json"],
+        ["expires", "1", 404, "application/json"],
+        ["size", "huge", 200, "image/jpeg"],
+      ] as const) {
+        const url = new URL(previewUrl);
+        url.searchParams.set(name, value);
+        const response = await fetchFile(url.toString());
+        expect(response.status).toBe(status);
+        expect(response.headers.get("content-type")).toContain(type);
+        await response.body?.cancel();
+      }
+    });
+
+    test("a store without it, or that fails to read it, serves the full picture", async () => {
+      const { previewUrl } = (await sendPhoto()).attachment;
+      for (const answer of [
+        () => Promise.resolve(null),
+        () => Promise.reject(new Error("The store timed out")),
+      ]) {
+        const restored = appWith({
+          get: (key) => (key.endsWith(smallKey("")) ? answer() : store.get(key)),
+        });
+        const response = await restored.request(previewUrl.replace(PUBLIC_URL, ""));
+        expect(response.status).toBe(200);
+        expect(response.headers.get("content-type")).toBe("image/jpeg");
+        await response.body?.cancel();
+      }
+    });
+
+    test("deleting the picture deletes it too", async () => {
+      const key = keyOf((await sendPhoto()).attachment.url);
+      expect([await exists(key), await exists(smallKey(key))]).toEqual([true, true]);
+      await store.delete(key);
+      expect([await exists(key), await exists(smallKey(key))]).toEqual([false, false]);
+    });
+
+    test("a retry leaves the first upload's 2 objects and none of its own", async () => {
+      const put: string[] = [];
+      const watching = appWith({
+        put: (key, bytes, type) => {
+          put.push(key);
+          return store.put(key, bytes, type);
+        },
+      });
+      const token = await newVisitor();
+      const send = () =>
+        watching.request(`/v1/widget/${a.publicKey}/uploads?clientId=retry-photo`, {
+          method: "POST",
+          headers: { origin: ORIGIN, authorization: `Bearer ${token}` },
+          body: photo as Uint8Array<ArrayBuffer>,
+        });
+      const key = keyOf(((await (await send()).json()) as Sent).attachment.url);
+      expect((await send()).status).toBe(200);
+      expect(put).toHaveLength(4);
+      const left = [];
+      for (const one of put) if (await exists(one)) left.push(one);
+      // The copy goes first, so nothing follows the full picture's write under its key.
+      expect(left).toEqual([smallKey(key), key]);
+    });
+
+    test("a store that refuses it does not fail the upload", async () => {
+      const refusing = appWith({
+        put: (key, bytes, type) =>
+          key.endsWith(smallKey(""))
+            ? Promise.reject(new Error("The store is full"))
+            : store.put(key, bytes, type),
+      });
+      const response = await refusing.request(
+        `/v1/widget/${a.publicKey}/uploads?clientId=no-copy`,
+        {
+          method: "POST",
+          headers: { origin: ORIGIN, authorization: `Bearer ${await newVisitor()}` },
+          body: photo as Uint8Array<ArrayBuffer>,
+        },
+      );
+      expect(response.status).toBe(201);
+      const { attachment: shown } = (await response.json()) as Sent;
+      expect(shown).not.toHaveProperty("previewUrl");
+      expect((await fetchFile(shown.url)).status).toBe(200);
+    });
+
+    test("an upload whose full picture cannot be stored leaves no copy", async () => {
+      let copy = "";
+      const failing = createUploads({
+        store: {
+          ...store,
+          put: (key, bytes, type) => {
+            if (!key.endsWith(smallKey(""))) return Promise.reject(new Error("The store is full"));
+            copy = key;
+            return store.put(key, bytes, type);
+          },
+        },
+        secret: "s",
+        publicUrl: PUBLIC_URL,
+      });
+      await expect(
+        failing.receiveBytes(photo, a.id, async () => ({ created: true }), null),
+      ).rejects.toThrow("The store is full");
+      expect(copy).not.toBe("");
+      await vi.waitFor(async () => expect(await exists(copy)).toBe(false));
+    });
+
+    test("a picture that is small already has no preview URL", async () => {
+      const sent = (await (await upload(await newVisitor(), await png())).json()) as Sent;
+      expect(sent.attachment).not.toHaveProperty("previewUrl");
+    });
   });
 
   test.each([

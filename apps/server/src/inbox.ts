@@ -101,6 +101,7 @@ import { twoFactorState } from "./two-factor.ts";
 import {
   AttachmentSchema,
   attachmentView,
+  imageView,
   lostConnection,
   refuseUpload,
   type Uploads,
@@ -961,7 +962,7 @@ export function messageView(
     editedAt: editedAt?.toISOString() ?? null,
     readAt: readAt?.toISOString() ?? null,
     attachment: attachmentView(uploads, workspaceId, attachment),
-    replyTo: quoteView(replyTo, (id) => uploads?.url(workspaceId, id)),
+    replyTo: quoteView(replyTo, (image) => uploads && imageView(uploads, workspaceId, image)),
   };
 }
 

@@ -1,7 +1,7 @@
 import sharp from "sharp";
 import { describe, expect, test } from "vitest";
 import { jpeg, noise, png, webp } from "../test/images.ts";
-import { imageFormat, MAX_BYTES, processImage } from "./uploads.ts";
+import { imageFormat, MAX_BYTES, processImage, smallCopy } from "./uploads.ts";
 
 describe("processing an image", () => {
   test.each([
@@ -95,5 +95,42 @@ describe("processing an image", () => {
     const result = await processImage(payload);
     if (typeof result === "string") throw new Error(result);
     expect(Buffer.from(result.data).includes("<script>")).toBe(false);
+  });
+});
+
+describe("the small copy a chat draws", () => {
+  const sizeOf = async (image: Buffer) => {
+    const small = await smallCopy(image);
+    if (small === null) return null;
+    const { format, width, height, hasAlpha } = await sharp(small).metadata();
+    return { format, width, height, hasAlpha };
+  };
+
+  test("a picture is at most 900 pixels wide, however tall it is", async () => {
+    const wide = await noise(2560, 1920).jpeg().toBuffer();
+    expect(await sizeOf(wide)).toMatchObject({ format: "webp", width: 900, height: 675 });
+    const portrait = await noise(1920, 2560).jpeg().toBuffer();
+    expect(await sizeOf(portrait)).toMatchObject({ width: 900, height: 1200 });
+  });
+
+  test("a narrow, very tall screenshot is never enlarged, and keeps its clear background", async () => {
+    const tall = await noise(300, 2560).blur(2).ensureAlpha(0.5).png().toBuffer();
+    expect(await sizeOf(tall)).toEqual({
+      format: "webp",
+      width: 300,
+      height: 2560,
+      hasAlpha: true,
+    });
+  });
+
+  test("a picture has none when the copy would save less than half, or cannot be made", async () => {
+    const icon = await sharp({
+      create: { width: 32, height: 32, channels: 4, background: "#336699" },
+    })
+      .png()
+      .toBuffer();
+    expect(await smallCopy(icon)).toBeNull();
+    expect(await smallCopy(await webp(600, 400))).toBeNull();
+    expect(await smallCopy(Buffer.from("not an image"))).toBeNull();
   });
 });

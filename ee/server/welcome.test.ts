@@ -28,13 +28,14 @@ import {
 import { type Database, withWorkspace } from "../../apps/server/src/db/tenant.ts";
 import { appendMessage } from "../../apps/server/src/messages.ts";
 import { createRateLimit } from "../../apps/server/src/rate-limit.ts";
-import { localStore, type ObjectStore } from "../../apps/server/src/storage.ts";
+import { localStore, type ObjectStore, smallKey } from "../../apps/server/src/storage.ts";
 import { exportArchive, importArchive } from "../../apps/server/src/transfer.ts";
 import { createUploads } from "../../apps/server/src/uploads.ts";
 import { purgeDeletedWorkspaces } from "../../apps/server/src/workspace-delete.ts";
 import { createWorkspace, type NewWorkspace } from "../../apps/server/src/workspaces.ts";
 import { createTestDatabase, type TestDatabase } from "../../apps/server/test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../../apps/server/test/env.ts";
+import { noise } from "../../apps/server/test/images.ts";
 import { setReplyMode } from "../../apps/server/test/keys.ts";
 import { signedInOperator } from "../../apps/server/test/operators.ts";
 import { cloudProblem } from "./index.ts";
@@ -143,13 +144,19 @@ const PNG = Buffer.from(
   "base64",
 );
 
-const replyImage = (server: App, cookie: string, workspaceId: string, chatId: string) =>
+const replyImage = (
+  server: App,
+  cookie: string,
+  workspaceId: string,
+  chatId: string,
+  image: Uint8Array = PNG,
+) =>
   server.request(
     inWorkspace(workspaceId, `/conversations/${chatId}/uploads?clientId=${randomUUID()}`),
     {
       method: "POST",
       headers: { origin: ORIGIN, cookie, "content-type": "image/png" },
-      body: PNG,
+      body: image as Uint8Array<ArrayBuffer>,
     },
   );
 
@@ -537,6 +544,24 @@ describe("copies between the two sides", () => {
       expect(file?.storageKey.startsWith(`${workspaceId}/`)).toBe(true);
       expect(await store.get(file?.storageKey ?? "")).not.toBeNull();
     }
+  });
+
+  test("a picture's small copy goes along", async () => {
+    const acme = await signUp(early);
+    const link = await linkOf(acme.workspaceId);
+    // Under this server's limit of 10 KB, and its WebP copy is far smaller.
+    const photo = await noise(60, 40).blur(1).png().toBuffer();
+    const chat = link.founderConversationId;
+    expect((await replyImage(early, julien.cookie, dinghy.id, chat, photo)).status).toBe(201);
+    const copy = (await messagesIn(acme.workspaceId, link.customerConversationId)).at(-1);
+    expect(copy?.metadata).toMatchObject({ image: { width: 60, hasSmall: true } });
+    const [file] = await owner
+      .select()
+      .from(attachment)
+      .where(eq(attachment.messageId, copy?.id ?? ""));
+    const small = await store.get(smallKey(file?.storageKey ?? ""));
+    expect(small).not.toBeNull();
+    await small?.cancel();
   });
 
   test("a link's card goes with the copy, its thumbnail stored under the other workspace", async () => {

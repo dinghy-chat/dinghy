@@ -13,8 +13,12 @@ export interface ObjectStore {
   put(key: string, bytes: Uint8Array, contentType: string, signal?: AbortSignal): Promise<void>;
   /** Returns null if the object does not exist. */
   get(key: string, signal?: AbortSignal): Promise<ReadableStream<Uint8Array> | null>;
+  /** Also removes the object's small copy, so no caller can leave one behind. */
   delete(key: string, signal?: AbortSignal): Promise<void>;
 }
+
+/** Where the small copy of the picture at `key` lives, when it has one. */
+export const smallKey = (key: string) => `${key}-small`;
 
 /** How long one call to the object store may wait for its answer. */
 const STORE_TIMEOUT_MS = 30_000;
@@ -41,10 +45,11 @@ export function localStore(directory: string): ObjectStore {
       }
     },
     async delete(key) {
-      const path = join(directory, key);
-      await rm(path, { force: true });
-      // A put that stopped before its rename left its bytes here.
-      await rm(temporaryOf(path), { force: true });
+      const paths = [key, smallKey(key)].map((one) => join(directory, one));
+      // A put that stopped before its rename left its bytes under the temporary name.
+      await Promise.all(
+        [...paths, ...paths.map(temporaryOf)].map((path) => rm(path, { force: true })),
+      );
     },
   };
 }
@@ -108,10 +113,14 @@ export function s3Store({
       return response.body;
     },
     async delete(key, signal) {
-      const response = await call(key, { method: "DELETE" }, signal);
-      if (!response.ok && response.status !== 404) {
-        throw new Error(`The object store answered ${response.status}`);
-      }
+      await Promise.all(
+        [key, smallKey(key)].map(async (one) => {
+          const response = await call(one, { method: "DELETE" }, signal);
+          if (!response.ok && response.status !== 404) {
+            throw new Error(`The object store answered ${response.status}`);
+          }
+        }),
+      );
     },
   };
   return store;

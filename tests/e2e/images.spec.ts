@@ -210,10 +210,23 @@ test("the widget resizes a large photo to the edge the server keeps before it up
   );
   expect(sentBytes).toBeGreaterThan(0);
   expect(sentBytes).toBeLessThan(photo.length / 2);
-  await expect
-    .poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth))
-    .toBe(2560);
+  const widthOf = (shown: Locator) =>
+    shown.evaluate((element: HTMLImageElement) => element.naturalWidth);
+  // The chat draws the small copy at the full picture's shape, and the viewer the full picture.
+  await expect.poll(() => widthOf(image)).toBe(900);
+  await expect(image).toHaveAttribute("width", "2560");
+  await page.getByRole("button", { name: "View the image at full size" }).click();
+  await expect.poll(() => widthOf(page.locator("dialog img"))).toBe(2560);
   await context.close();
+
+  const operatorContext = await browser.newContext();
+  const operator = await operatorContext.newPage();
+  await openInbox(operator, server, "anna@example.com");
+  await operator.locator(".row").first().click();
+  await expect.poll(() => widthOf(operator.locator(".shot.visitor img").first())).toBe(900);
+  await operator.getByRole("button", { name: "View the image at full size" }).first().click();
+  await expect.poll(() => widthOf(operator.locator("dialog img"))).toBe(2560);
+  await operatorContext.close();
 });
 
 test("the widget refuses a file it cannot send, with a message", async ({ browser }) => {

@@ -17,9 +17,9 @@ export interface Presence {
   replySeconds: number | null;
 }
 
-/** An image, or a file that only downloads. `size` is in bytes. */
+/** An image, or a file that only downloads. `size` is in bytes. `previewUrl` is a small copy to draw. */
 export type Attachment = { url: string; removed?: never } & (
-  | { type: "image"; width: number; height: number }
+  | { type: "image"; previewUrl?: string; width: number; height: number }
   | { type: "file"; name: string; size: number }
 );
 

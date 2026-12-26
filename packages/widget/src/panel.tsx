@@ -455,7 +455,7 @@ function Quoted({ quote, onImageError }: { quote: Quote; onImageError?: () => vo
       <b>{quote.fromVisitor ? t("you") : quote.authorName}</b>
       {quote.image ? (
         <img
-          src={quote.image.url}
+          src={quote.image.previewUrl ?? quote.image.url}
           width={quote.image.width}
           height={quote.image.height}
           alt={t("imageAlt")}
@@ -543,7 +543,7 @@ export function ChatLine({
           onClick={onView}
         >
           <img
-            src={line.attachment.url}
+            src={line.attachment.previewUrl ?? line.attachment.url}
             width={line.attachment.width}
             height={line.attachment.height}
             alt={t("imageAlt")}

@@ -285,7 +285,15 @@ export type FileAttachment = {
 
 /** A message's image or file. One deleted after 12 months, on Dinghy Cloud, keeps only its type. */
 type Attachment =
-  | { type: "image"; url: string; width: number; height: number; removed?: never }
+  | {
+      type: "image";
+      url: string;
+      /** A small copy to draw in the thread. An image from before 0.93 has none. */
+      previewUrl?: string;
+      width: number;
+      height: number;
+      removed?: never;
+    }
   | FileAttachment
   | { type: "image" | "file"; removed: true };
 

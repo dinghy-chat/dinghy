@@ -43,7 +43,7 @@ export function QuoteBlock({
         </span>
       ) : (
         <img
-          src={quote.image.url}
+          src={quote.image.previewUrl ?? quote.image.url}
           width={quote.image.width}
           height={quote.image.height}
           alt={t("imageAlt")}
@@ -85,7 +85,7 @@ export function QuoteChip({
         <strong>{t("replyingTo", { name })}</strong>
         <span>{quoteText(quote)}</span>
       </span>
-      {quote.image !== null && <img src={quote.image.url} alt="" />}
+      {quote.image !== null && <img src={quote.image.previewUrl ?? quote.image.url} alt="" />}
       <button
         type="button"
         className="icon-button"

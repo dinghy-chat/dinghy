@@ -545,6 +545,9 @@
           "url": {
             "type": "string"
           },
+          "previewUrl": {
+            "type": "string"
+          },
           "width": {
             "type": "number"
           },
@@ -609,6 +612,9 @@
             "type": ["object", "null"],
             "properties": {
               "url": {
+                "type": "string"
+              },
+              "previewUrl": {
                 "type": "string"
               },
               "width": {

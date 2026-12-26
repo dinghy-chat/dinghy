@@ -113,7 +113,13 @@ import { limitByIp, type RateLimit, type Slots, tooManyRequests } from "./rate-l
 import type { SiteSignals } from "./setup.ts";
 import { CLOSE_REASONS_TEXT, openLiveStream, type StreamOptions, streamLeaseMs } from "./stream.ts";
 import { canonicalTimeZone, isTimeZone, MINUTE_SECONDS } from "./time.ts";
-import { AttachmentSchema, attachmentView, refuseUpload, type Uploads } from "./uploads.ts";
+import {
+  AttachmentSchema,
+  attachmentView,
+  imageView,
+  refuseUpload,
+  type Uploads,
+} from "./uploads.ts";
 import { mergeBrowserVisitor } from "./visitor-merge.ts";
 import { sentClientIds, spendVisitorUpload } from "./visitor-uploads.ts";
 import {
@@ -823,7 +829,7 @@ function messageView(
   return {
     ...shown,
     ...visitorSender(urls, workspaceId, senders, { ...message, outbound }),
-    replyTo: visitorQuote(replyTo, (id) => uploads?.url(workspaceId, id)),
+    replyTo: visitorQuote(replyTo, (image) => uploads && imageView(uploads, workspaceId, image)),
     // A visitor gets only its own client IDs, to match a stream copy to a pending line.
     clientId: message.fromVisitor ? clientId : null,
     seq: seq.toString(),

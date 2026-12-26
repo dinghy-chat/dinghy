@@ -32,8 +32,9 @@ import {
   type StoredMessage,
 } from "../../apps/server/src/messages.ts";
 import type { RateLimit } from "../../apps/server/src/rate-limit.ts";
-import type { ObjectStore } from "../../apps/server/src/storage.ts";
+import { type ObjectStore, smallKey } from "../../apps/server/src/storage.ts";
 import { DAY_MS, MINUTE_SECONDS } from "../../apps/server/src/time.ts";
+import { putWithSmall } from "../../apps/server/src/uploads.ts";
 
 /** Dinghy's own workspace, and the operator there who welcomes each new workspace. */
 export interface WelcomeSettings {
@@ -298,13 +299,20 @@ async function copyInto(
 
 /** A copy of an image or a file under the other workspace's own key, made before the transaction. */
 async function copyAttachment(store: ObjectStore, workspaceId: string, upload: NewAttachment) {
-  const contents = await store.get(upload.storageKey);
-  if (contents === null) return undefined;
-  const bytes = new Uint8Array(await new Response(contents).arrayBuffer());
+  const read = async (key: string) => {
+    const contents = await store.get(key);
+    return contents && new Uint8Array(await new Response(contents).arrayBuffer());
+  };
+  const bytes = await read(upload.storageKey);
+  if (bytes === null) return undefined;
+  const small =
+    upload.type === "image" && upload.hasSmall === true
+      ? await read(smallKey(upload.storageKey)).catch(() => null)
+      : null;
   const attachmentId = randomUUID();
   const storageKey = `${workspaceId}/${attachmentId}`;
-  await store.put(storageKey, bytes, upload.contentType);
-  return { ...upload, attachmentId, storageKey };
+  const hasSmall = await putWithSmall(store, storageKey, bytes, upload.contentType, small);
+  return { ...upload, attachmentId, storageKey, hasSmall };
 }
 
 interface CopyDeps {
