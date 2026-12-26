@@ -10,6 +10,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - After an update or a restart, the operator app and the widget load as soon as the server answers. The server used to compress their files at each start, which took about 5 seconds of CPU on a small server. The image now holds them compressed.
 - The inbox opens faster on a slow network, on the web and on phones. The server sends the list of conversations compressed, about 9 KB in place of 60 KB. A request that another site caused gets it uncompressed.
 - A scheduled campaign to many contacts sends about 15 times faster, and visitors' messages no longer wait long while it runs. 100,000 contacts take minutes instead of most of an hour. This is for messages that wait for the visitor's reply to start a conversation (`startConversation: "on_reply"`).
+- In the web inbox, typing in a long conversation keeps up on a slow computer. With 500 messages loaded, a key shows in about 0.1 seconds instead of almost 0.2.
 
 ### Fixed
 

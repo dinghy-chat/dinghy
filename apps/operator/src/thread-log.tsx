@@ -1,6 +1,7 @@
 /** @jsxImportSource react */
 import {
   Fragment,
+  memo,
   type ReactNode,
   type RefObject,
   useEffect,
@@ -17,8 +18,8 @@ import { mentionsIn } from "./mentions.ts";
 import { MessageMenu, QuoteBlock } from "./message.tsx";
 import { lineMenu, type MessageActions, type Rights } from "./message-actions.tsx";
 import { composerPicks } from "./picker.tsx";
-import { shownReceipts } from "./receipts.tsx";
-import { t } from "./text.ts";
+import { type Receipt, seenReason, shownReceipts } from "./receipts.tsx";
+import { type TextId, t } from "./text.ts";
 import { type Find, FindBar, firstMatch, useFind } from "./thread-find.tsx";
 import {
   BotTyping,
@@ -232,6 +233,84 @@ function useLogScroll(
   return { onScroll, onLeave, missed, toNewest };
 }
 
+/** What a line does, the same object on each render of the log. */
+interface LineActs extends Pick<MessageActions, "actionsFor"> {
+  openQuote(id: string): void;
+  view(id: string): void;
+  refreshUploads(): void;
+  retry(line: Line): void;
+  discard(id: string): void;
+}
+
+/**
+ * One message. Memoized, as an inbox row is, so a key, an event or a new message renders the lines
+ * that changed, not the whole log: every prop is data, or stays the same between renders.
+ */
+const LogLine = memo(function LogLine({
+  line,
+  face,
+  visitorName,
+  seen,
+  editor,
+  flash,
+  receipt,
+  meta,
+  acts,
+  ...who
+}: Rights & {
+  line: Line;
+  /** The visitor's picture above the first line of their run, or null. */
+  face: string | null;
+  visitorName: string;
+  /** Why the visitor may have seen it, so an edit is off. */
+  seen: TextId | null;
+  /** The inline editor, new on each render, or null for every line but the one being edited. */
+  editor: ReactNode;
+  flash: boolean;
+  receipt: Receipt | null;
+  meta: string | null;
+  acts: LineActs;
+}) {
+  return (
+    <>
+      {face !== null && (
+        <div className="author-face">
+          <img src={face} alt="" />
+          {visitorName}
+        </div>
+      )}
+      <ThreadLine
+        line={line}
+        noteBy={line.kind === "note" ? replyAuthor(line, who.meId) : null}
+        quote={
+          line.replyTo === null ? null : (
+            <QuoteBlock
+              quote={line.replyTo}
+              visitorName={visitorName}
+              onOpen={acts.openQuote}
+              onImageError={acts.refreshUploads}
+            />
+          )
+        }
+        menu={
+          <MessageMenu
+            items={lineMenu(line, who, seen, acts.actionsFor(line))}
+            side={line.fromVisitor ? "start" : "end"}
+          />
+        }
+        editor={editor}
+        flash={flash}
+        receipt={receipt}
+        meta={meta}
+        onView={() => acts.view(line.id)}
+        onUploadError={acts.refreshUploads}
+        onRetry={() => acts.retry(line)}
+        onDiscard={() => acts.discard(line.id)}
+      />
+    </>
+  );
+});
+
 /**
  * The thread's messages and notes, day by day, with each one's menu, its editor and the image
  * viewer. Under the last one: the bot's suggested replies and who is typing.
@@ -354,72 +433,41 @@ export function ThreadLog({
       loadOlder();
   };
 
-  const renderLine = (line: Line, index: number) => {
-    const meta = groupMeta(lines, index, who.meId);
-    return (
-      <>
-        {/* The welcome chat's founder has a face, as an operator does in the widget. */}
-        {face !== null && line.fromVisitor && !sameSender(lines[index - 1], line) && (
-          <div className="author-face">
-            <img src={face} alt="" />
-            {visitorName}
-          </div>
+  const latest = useRef({ actions, openQuote, onUploadError, onRetry, onDiscard });
+  latest.current = { actions, openQuote, onUploadError, onRetry, onDiscard };
+  // The same functions on each render, so a line renders again only when its own data changes.
+  const [lineActs] = useState<LineActs>(() => ({
+    actionsFor: (line) => latest.current.actions.actionsFor(line),
+    openQuote: (id) => latest.current.openQuote(id),
+    view: setViewing,
+    refreshUploads: () => latest.current.onUploadError(),
+    retry: (line) => latest.current.onRetry(line),
+    discard: (id) => latest.current.onDiscard(id),
+  }));
+  const editorOf = (line: Line) =>
+    editing?.id === line.id ? (
+      <EditComposer
+        draft={editing.draft}
+        setDraft={(draft) => setEditing({ ...editing, draft })}
+        onSend={(body, picked) =>
+          void actions.saveEdit(
+            line.id,
+            body,
+            line.kind === "note" ? mentionsIn(body, members, picked, line.mentions) : [],
+          )
+        }
+        onFiles={undefined}
+        picks={composerPicks(
+          savedReplies,
+          conversation.visitor,
+          members,
+          who.meId,
+          line.kind === "note",
         )}
-        <ThreadLine
-          line={line}
-          noteBy={line.kind === "note" ? replyAuthor(line, who.meId) : null}
-          quote={
-            line.replyTo === null ? null : (
-              <QuoteBlock
-                quote={line.replyTo}
-                visitorName={visitorName}
-                onOpen={openQuote}
-                onImageError={onUploadError}
-              />
-            )
-          }
-          menu={
-            <MessageMenu
-              items={lineMenu(line, who, receipts, actions.actionsFor(line))}
-              side={line.fromVisitor ? "start" : "end"}
-            />
-          }
-          editor={
-            editing?.id === line.id ? (
-              <EditComposer
-                draft={editing.draft}
-                setDraft={(draft) => setEditing({ ...editing, draft })}
-                onSend={(body, picked) =>
-                  void actions.saveEdit(
-                    line.id,
-                    body,
-                    line.kind === "note" ? mentionsIn(body, members, picked, line.mentions) : [],
-                  )
-                }
-                onFiles={undefined}
-                picks={composerPicks(
-                  savedReplies,
-                  conversation.visitor,
-                  members,
-                  who.meId,
-                  line.kind === "note",
-                )}
-                onEscape={() => setEditing(null)}
-                above={<ErrorNote text={editing.problem} />}
-              />
-            ) : null
-          }
-          flash={flashId === line.id}
-          receipt={receiptFor.get(line.id) ?? null}
-          meta={meta}
-          onView={() => setViewing(line.id)}
-          onUploadError={onUploadError}
-          onRetry={() => onRetry(line)}
-          onDiscard={() => onDiscard(line.id)}
-        />
-      </>
-    );
-  };
+        onEscape={() => setEditing(null)}
+        above={<ErrorNote text={editing.problem} />}
+      />
+    ) : null;
 
   const more = older !== "done" && (
     <button
@@ -461,7 +509,19 @@ export function ThreadLog({
                 ) : line.handoff !== null && !line.deleted ? (
                   <HandoffNote line={line} meId={who.meId} members={members} />
                 ) : (
-                  renderLine(line, index)
+                  <LogLine
+                    line={line}
+                    // The welcome chat's founder has a face, as an operator does in the widget.
+                    face={line.fromVisitor && !sameSender(lines[index - 1], line) ? face : null}
+                    visitorName={visitorName}
+                    {...who}
+                    seen={seenReason(line, receipts)}
+                    editor={editorOf(line)}
+                    flash={flashId === line.id}
+                    receipt={receiptFor.get(line.id) ?? null}
+                    meta={groupMeta(lines, index, who.meId)}
+                    acts={lineActs}
+                  />
                 )}
               </Fragment>
             ))}

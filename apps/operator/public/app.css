@@ -3394,8 +3394,14 @@ img.ws-tile {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  min-height: 100%;
   padding: 24px 28px;
+}
+/*
+ * Fills the log to center "No messages.". Not with messages: a percentage here makes a typed key
+ * lay out every one of them again.
+ */
+.log-body:has(> .empty) {
+  min-height: 100%;
 }
 .empty {
   margin: auto;
