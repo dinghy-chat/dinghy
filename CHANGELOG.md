@@ -12,6 +12,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 ### Changed
 
 - Pictures in a chat load faster, in the widget, the web inbox and the mobile apps. The chat loads a small copy, about 100 KB for a phone photo in place of 730 KB, and the full picture when you open it. The server keeps the copy beside each new picture, which usually takes 5 to 20% more storage and never more than half. Pictures sent before the upgrade load as they did.
+- In the web inbox, a JPEG photo of 1 MB or more is resized before it goes, as in the widget. A phone photo of 3 MB sends less than 1 MB. A PNG goes as it is.
 
 ### Changed
 
