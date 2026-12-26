@@ -43,6 +43,13 @@ export const UPDATES: Update[] = [
     opens: { settings: "workspace" },
   },
   {
+    id: "silent-connection",
+    date: "2026-12-26",
+    kind: "fix",
+    title: "Get new messages again after a connection dies unnoticed",
+    text: "When Wi-Fi drops or a network goes silent, the inbox in your browser now notices within about a minute. It connects again and shows the messages it missed. It used to stay as it was, with no warning.",
+  },
+  {
     id: "faster-campaign-runs",
     date: "2026-12-26",
     kind: "improvement",

@@ -961,6 +961,11 @@ export class ApiError extends Error {
 }
 
 const REQUEST_TIMEOUT_MS = 30_000;
+/**
+ * A stream with no byte for this long is lost, as after a dropped Wi-Fi that closed nothing. It is a
+ * little more than 2 of the server's heartbeats (`heartbeatMs` in apps/server/src/stream.ts).
+ */
+export const STREAM_SILENCE_MS = 60_000;
 /** At least the second that a busy server asks for. */
 const BUSY_RETRY_MS = 1000;
 
@@ -979,6 +984,18 @@ async function failed(response: Response): Promise<never> {
   const detail = typeof body?.error?.message === "string" ? body.error.message : null;
   if (code === "read_only" || code === "suspended") dispatchEvent(new Event(READ_ONLY_EVENT));
   throw new ApiError(response.status, code, undefined, detail);
+}
+
+/** Aborts `signal` once nothing was heard for STREAM_SILENCE_MS, which does no harm after the end. */
+function watchSilence() {
+  const silence = new AbortController();
+  let timer: ReturnType<typeof setTimeout>;
+  const heard = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => silence.abort(), STREAM_SILENCE_MS);
+  };
+  heard();
+  return { signal: silence.signal, heard };
 }
 
 /** The inbox's page of conversations. */
@@ -1668,7 +1685,10 @@ export function workspaceApi(workspaceId: string) {
         body: JSON.stringify({ snooze }),
       }),
 
-    /** Reads the stream until it ends, and resolves with the reason the server gave. */
+    /**
+     * Reads the stream until it ends, and resolves with the reason the server gave. It rejects when
+     * the connection breaks or goes silent.
+     */
     async stream(
       after: string | null,
       signal: AbortSignal,
@@ -1690,7 +1710,11 @@ export function workspaceApi(workspaceId: string) {
       },
     ): Promise<string | null> {
       const query = after === null ? "" : `?after=${encodeURIComponent(after)}`;
-      const response = await fetch(`${base}/stream${query}`, { cache: "no-store", signal });
+      const silence = watchSilence();
+      const response = await fetch(`${base}/stream${query}`, {
+        cache: "no-store",
+        signal: AbortSignal.any([signal, silence.signal]),
+      });
       // A 429 means the server holds too many streams, and the client must wait as long as it says.
       if (!response.ok) {
         throw new ApiError(
@@ -1699,11 +1723,18 @@ export function workspaceApi(workspaceId: string) {
           response.status === 429 ? retryAfterMs(response.headers.get("retry-after")) : undefined,
         );
       }
+      // Every byte counts, as a heartbeat is a comment, which readStream skips.
+      const heard = new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
+        transform(chunk, out) {
+          silence.heard();
+          out.enqueue(chunk);
+        },
+      });
       return readStream<{
         kind: EventKind;
         conversationId?: string | null;
         fromVisitor?: boolean;
-      }>(response, "change", {
+      }>(new Response(response.body?.pipeThrough(heard)), "change", {
         data: (value, cursor) =>
           handlers.change(
             cursor,
