@@ -34,13 +34,11 @@ The app needs a Dinghy account. Sign in to Dinghy Cloud, or enter the address of
   keywords:
     "live chat,support,helpdesk,customer service,inbox,website chat,chat widget,crm,messaging",
   /** What changed since the version people have now. Google Play takes the same text, up to 500. */
-  whatsNew: `• New messages, typing and your teammates' changes show up right away.
-• Snooze, label or hand over a chat, and select several chats at once.
-• Send files, camera photos and up to 10 photos together.
-• Edit and send suggested replies.
-• Choose which chats alert you.
-• Lock the app with your face, your fingerprint or your passcode.
-• Read your recent chats without a connection.`,
+  whatsNew: `• The app connects again within about a minute after your phone changes networks, and shows the messages you missed.
+• Pictures in a chat load faster.
+• Long chats open faster, and load older messages as you scroll up.
+• The number on the app icon is right again when you return to the app.
+• Copy the app version from the bottom of Settings.`,
   supportUrl: "https://dinghy.chat/support",
   marketingUrl: "https://dinghy.chat",
   privacyPolicyUrl: "https://dinghy.chat/privacy",
