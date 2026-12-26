@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.90.0] - 2026-12-26
+
 ### Changed
 
 - The widget opens a long chat faster. It loads the newest 50 messages, and older ones as the visitor scrolls up. The API has the same: `newest=true` on the visitor's stream, and `GET /v1/widget/{key}/messages/older`. A client that uses neither still gets the whole history.
@@ -1388,7 +1390,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.89.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.90.0...HEAD
+[0.90.0]: https://github.com/dinghy-chat/dinghy/compare/v0.89.0...v0.90.0
 [0.89.0]: https://github.com/dinghy-chat/dinghy/compare/v0.88.0...v0.89.0
 [0.88.0]: https://github.com/dinghy-chat/dinghy/compare/v0.87.0...v0.88.0
 [0.87.0]: https://github.com/dinghy-chat/dinghy/compare/v0.86.0...v0.87.0
