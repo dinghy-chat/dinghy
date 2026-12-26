@@ -3,6 +3,11 @@ import type { LiveNotice } from "./types";
 
 const FIRST_RETRY_MS = 1000;
 const RETRY_LIMIT_MS = 30_000;
+/**
+ * A stream with no byte for this long is lost, as after a change of network that closed nothing. It
+ * is a little more than 2 of the server's heartbeats (`heartbeatMs` in apps/server/src/stream.ts).
+ */
+const SILENCE_LIMIT_MS = 60_000;
 /** A close or a busy chat makes several events at once, and one refresh answers them all. */
 const BATCH_MS = 150;
 
@@ -21,7 +26,7 @@ export type ChangeBatch = {
 export type ChangeHandlers = {
   /** The feed's position, kept so a new stream catches up from there. */
   cursor: { current: string | null };
-  open(after: string | null, signal: AbortSignal): Promise<Response>;
+  open(after: string | null, signal: AbortSignal): Promise<Pick<Response, "body">>;
   onBatch(batch: ChangeBatch): void;
   onNotice(notice: LiveNotice): void;
   onLive(isLive: boolean): void;
@@ -52,6 +57,45 @@ const statusOf = (failure: unknown) =>
     ? (failure as { status?: number; retryMs?: number })
     : {};
 
+/**
+ * Reads one stream until it ends, and resolves with the reason the server gave. It rejects when the
+ * connection breaks, goes silent or never answers, and when `signal` ends it.
+ */
+async function readFeed(
+  open: ChangeHandlers["open"],
+  after: string | null,
+  signal: AbortSignal,
+  handlers: Parameters<typeof readStream<Change>>[2],
+) {
+  const connection = new AbortController();
+  let silence: ReturnType<typeof setTimeout> | undefined;
+  const drop = () => {
+    clearTimeout(silence);
+    connection.abort();
+  };
+  const heard = () => {
+    clearTimeout(silence);
+    silence = setTimeout(drop, SILENCE_LIMIT_MS);
+  };
+  signal.addEventListener("abort", drop);
+  heard();
+  try {
+    const { body } = await open(after, connection.signal);
+    // Every byte counts, as a heartbeat is a comment, which readStream skips.
+    const bytes = new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
+      transform(chunk, out) {
+        heard();
+        out.enqueue(chunk);
+      },
+    });
+    // Not a new Response: React Native's has no body for a stream.
+    return await readStream<Change>({ body: body?.pipeThrough(bytes) ?? null }, "change", handlers);
+  } finally {
+    clearTimeout(silence);
+    signal.removeEventListener("abort", drop);
+  }
+}
+
 /** Holds the workspace's change feed until `signal` ends it, and opens it again when it drops. */
 export async function watchChanges(
   { cursor, open, onBatch, onNotice, onLive, onRefused }: ChangeHandlers,
@@ -74,7 +118,7 @@ export async function watchChanges(
   while (!signal.aborted) {
     let refusedMs: number | undefined;
     try {
-      const reason = await readStream<Change>(await open(cursor.current, signal), "change", {
+      const reason = await readFeed(open, cursor.current, signal, {
         data(change, next) {
           if (signal.aborted) return;
           cursor.current = next;
