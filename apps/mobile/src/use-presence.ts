@@ -4,13 +4,25 @@ import type { DinghyApi } from "./api";
 /** The server forgets an operator 30 seconds after their last beat. */
 const PRESENCE_EVERY_MS = 10_000;
 
+type Viewers = Record<string, string[]>;
+
+/** Whether the same operators have the same conversations open. The server's order says nothing. */
+function isSame(a: Viewers, b: Viewers) {
+  const marks = (viewers: Viewers) =>
+    Object.entries(viewers)
+      .flatMap(([conversationId, ids]) => ids.map((id) => `${conversationId} ${id}`))
+      .sort()
+      .join();
+  return marks(a) === marks(b);
+}
+
 /**
  * Keeps the operator online for visitors while the app is open, as the web app does, and says who
  * else has a conversation open. Presence is best effort: the next beat, or the server's expiry,
  * puts a lost one right.
  */
 export function usePresence(api: DinghyApi, openedId: string | null, isActive: boolean) {
-  const [viewers, setViewers] = useState<Record<string, string[]>>({});
+  const [viewers, setViewers] = useState<Viewers>({});
   const last = useRef<{ api: DinghyApi; viewing: string | null }>({ api, viewing: null });
   const signedOut = useRef(false);
 
@@ -24,7 +36,9 @@ export function usePresence(api: DinghyApi, openedId: string | null, isActive: b
       if (signedOut.current) return;
       api.beat(openedId, previous).then(
         (state) => {
-          if (!stopped) setViewers(state.viewers);
+          if (stopped) return;
+          // Almost every beat answers the same, and the old value draws nothing again.
+          setViewers((shown) => (isSame(shown, state.viewers) ? shown : state.viewers));
         },
         () => undefined,
       );
