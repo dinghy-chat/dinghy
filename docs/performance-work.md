@@ -123,6 +123,7 @@ connection. Pushing payloads past Postgres could lose a message, which AGENTS.md
 | `widgetWorkspace` inside a transaction | dropped | The middleware runs it as one statement outside any transaction, so moving it in saves a pool checkout, not a round trip. |
 | `markAnswered` and `recheckCampaigns` under the lock | dropped | Tried for `recheckCampaigns`: a reply read the live campaigns before the append took the workspace row lock. The review found that an edit of a campaign's message committed meanwhile would send the old text, so the read stays under the lock. `markAnswered`'s read needs the conversation the append picks, and a read by visitor would need a new index on `outbound_message`. |
 | Cache `widgetWorkspace` and `/appearance` | done | See 1.2 in phase 1. |
+| A held outbound message asks for no list | done | While a conversation is open, a message with `ifConversationOpen: "hold"` waits. Each beat of the widget counted it, so the widget asked for the list each time, under the workspace's lock, and got none. `shownCount` now applies the rule of `waiting`. A beat with 1 held message takes 20 SQL statements instead of 32, and 22 ms instead of 40. |
 | Push past Postgres, raw sockets, timing wheel | dropped | Risk of lost messages; the profile shows the database round trips, not the stream, as the cost. |
 
 Measured back to back on the same machine load (labels `baseline-again`, `phase2-noturns`,

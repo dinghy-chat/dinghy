@@ -797,6 +797,44 @@ describe("when a conversation is open", () => {
     expect((await waiting(token)).map((one) => one.body)).toEqual(["Held"]);
   });
 
+  test("the beat counts a held message only when the list has something to do with it", async () => {
+    const { visitorId, token, conversationId } = await visitorStarts(app, space.publicKey, "Hi");
+    const beat = async () =>
+      (await widget(token, "POST", "/beat", { tab: "tab123456", page: `${SITE}/pricing` })).json
+        .waiting;
+    const held = await send({ visitor: { id: visitorId }, body: "Held" });
+    // The first list notes why it waits, and nothing changes until the conversation closes.
+    expect(await beat()).toBe(1);
+    expect(await waiting(token)).toEqual([]);
+    expect((await rowOf(held.outboundMessage.id))?.statusReason).toBe("open_conversation");
+    expect(await beat()).toBe(0);
+    await asOperator(app, boss.cookie, "PATCH", inSpace(`/conversations/${conversationId}`), {
+      status: "closed",
+    });
+    expect(await beat()).toBe(1);
+    expect((await waiting(token)).map((one) => one.body)).toEqual(["Held"]);
+    // It shows until the visitor answers or dismisses it, so each beat counts it.
+    expect(await beat()).toBe(1);
+  });
+
+  test("the beat counts a held message again when its time runs out", async () => {
+    const { visitorId, token } = await visitorStarts(app, space.publicKey, "Hi");
+    const beat = async () =>
+      (await widget(token, "POST", "/beat", { tab: "tab123456", page: `${SITE}/pricing` })).json
+        .waiting;
+    const held = await send({ visitor: { id: visitorId }, body: "Held" });
+    await waiting(token);
+    expect(await beat()).toBe(0);
+    await owner
+      .update(outboundMessage)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(outboundMessage.id, held.outboundMessage.id));
+    expect(await beat()).toBe(1);
+    expect(await waiting(token)).toEqual([]);
+    expect((await rowOf(held.outboundMessage.id))?.status).toBe("expired");
+    expect(await beat()).toBe(0);
+  });
+
   test("a key's message never joins a conversation that a person handles", async () => {
     const { visitorId, token, conversationId } = await visitorStarts(app, space.publicKey, "Hi");
     await asOperator(
