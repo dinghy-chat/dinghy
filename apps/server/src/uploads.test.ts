@@ -356,7 +356,9 @@ describe.each([
       expect(response.status).toBe(201);
       const { attachment: shown } = (await response.json()) as Sent;
       expect(shown).not.toHaveProperty("previewUrl");
-      expect((await fetchFile(shown.url)).status).toBe(200);
+      const full = await fetchFile(shown.url);
+      expect(full.status).toBe(200);
+      await full.body?.cancel();
     });
 
     test("an upload whose full picture cannot be stored leaves no copy", async () => {

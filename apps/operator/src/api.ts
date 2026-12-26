@@ -1,6 +1,6 @@
 import type { BillingStateName } from "../../../ee/operator/billing.tsx";
 import type { Plan } from "../../../ee/operator/plans.tsx";
-import { shrinkImage } from "../../../packages/widget/src/compose.ts";
+import { uploadBody } from "../../../packages/widget/src/compose.ts";
 import type { Quote } from "../../../packages/widget/src/quote.ts";
 import type {
   BusinessHours,
@@ -1629,7 +1629,9 @@ export function workspaceApi(workspaceId: string) {
     replyUpload: async (id: string, clientId: string, file: File, replyToMessageId?: string) => {
       const quote = replyToMessageId === undefined ? "" : `&replyToMessageId=${replyToMessageId}`;
       const name = `&filename=${encodeURIComponent(file.name)}`;
-      const body = await shrinkImage(file);
+      const body = await uploadBody(file);
+      // As the server would answer it, so the thread shows the same text.
+      if (body === null) throw new ApiError(413, "too_large");
       const response = await fetch(
         `${conversation(id)}/uploads?clientId=${clientId}${name}${quote}`,
         {

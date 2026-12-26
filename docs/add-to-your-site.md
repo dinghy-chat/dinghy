@@ -374,7 +374,7 @@ If your Dinghy serves images and files from a separate origin (`UPLOADS_ORIGIN`)
 
 ## What visitors can do
 
-- Send text and images. They can paste, drag or pick an image, check its preview, and remove it before sending. Send posts the attachments in order, followed by any text. An image must be PNG, JPEG or WebP, under 5 MB and under 16 megapixels.
+- Send text and images. They can paste, drag or pick an image, check its preview, and remove it before sending. Send posts the attachments in order, followed by any text. An image must be PNG, JPEG or WebP, under 5 MB and under 16 megapixels. A JPEG photo can be up to 20 MB, because the browser resizes it before it goes.
 - Send files, while **Visitors can send files** is on in **Settings > Appearance**. It is on for a new workspace, and off for one from before the release that added files. A file can be a PDF, TXT, CSV, LOG, JSON, ZIP, DOC, DOCX, XLS, XLSX, PPT, PPTX, ODT, ODS, MP4 or MOV, up to 10 MB. The chat shows its name and size, and it only downloads, never opens in the page. Dinghy does not scan files for viruses.
 - Read the chat again after a refresh and resume an unfinished message in the same tab. Signing out through `reset()` clears the draft.
 - Search and read published [help articles](operator-guide.md#help-articles) without starting a conversation. Reading an article doesn't create a visitor record.

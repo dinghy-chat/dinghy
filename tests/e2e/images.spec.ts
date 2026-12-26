@@ -271,6 +271,52 @@ test("the inbox resizes a large photo before it uploads, and sends a PNG as it i
   await context.close();
 });
 
+test("a JPEG over 5 MB shrinks and goes, and one that cannot shrink says why", async ({
+  browser,
+}) => {
+  const big = await noise(3000, 2000).jpeg({ quality: 100, chromaSubsampling: "4:4:4" }).toBuffer();
+  // Bytes after the picture's end, which a decoder skips.
+  const photo = {
+    name: "photo.jpg",
+    mimeType: "image/jpeg",
+    buffer: Buffer.concat([big, Buffer.alloc(Math.max(0, 6 * 1024 * 1024 - big.length))]),
+  };
+  const broken = { ...photo, name: "broken.jpg", buffer: Buffer.alloc(6 * 1024 * 1024) };
+  const uploads: string[] = [];
+  const countUploads = (page: Page) =>
+    page.on("request", (request) => {
+      if (request.url().includes("/uploads?")) uploads.push(request.url());
+    });
+
+  const visitorContext = await browser.newContext();
+  const visitor = await visitorContext.newPage();
+  countUploads(visitor);
+  await openWidget(visitor, server);
+  await visitor.getByLabel("Attach an image").first().setInputFiles(photo);
+  await visitor.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(visitor.locator(".shot.mine img")).toHaveAttribute("width", "2560");
+  await visitor.getByLabel("Attach an image").first().setInputFiles(broken);
+  await expect(visitor.getByRole("alert")).toHaveCount(0);
+  await visitor.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(visitor.getByRole("alert")).toHaveText("This image is over 5 MB.");
+  expect(uploads).toHaveLength(1);
+
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  countUploads(page);
+  await openInbox(page, server, "anna@example.com");
+  await page.locator(".row").first().click();
+  await page.getByLabel("Attach an image").first().setInputFiles(photo);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.locator(".shot:not(.visitor) img")).toHaveAttribute("width", "2560");
+  await page.getByLabel("Attach an image").first().setInputFiles(broken);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByText("This image is larger than 5 MB.")).toBeVisible();
+  expect(uploads).toHaveLength(2);
+  await visitorContext.close();
+  await context.close();
+});
+
 test("the widget refuses a file it cannot send, with a message", async ({ browser }) => {
   const context = await browser.newContext();
   const page = await context.newPage();
