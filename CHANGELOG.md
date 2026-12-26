@@ -20,6 +20,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 ### Changed
 
 - The Analytics page no longer draws itself again on each chat message, so an open one stays smooth on a slow computer while chats arrive.
+- The inbox shows its list sooner on a slow network when you reload with a conversation open, or open one from a notification's link.
 
 ### Fixed
 

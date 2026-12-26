@@ -88,3 +88,64 @@ test("a link to a workspace the operator cannot open gives way to the one shown"
   await page.locator(".row", { hasText: "Address message 0" }).click();
   await expect(page).toHaveURL(new RegExp(`workspace=${server.workspaceId()}&conversation=`));
 });
+
+test("a reload with a conversation open asks for the list at once, and once", async ({
+  browser,
+}) => {
+  const page = await signedIn(browser, server, "owner@example.com");
+  await page.goto(`${server.apiOrigin}/?workspace=${server.workspaceId()}`);
+  await page.locator(".row", { hasText: "Address message 0" }).click();
+  await expect(page).toHaveURL(/conversation=/);
+  const lists: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/conversations?status=")) lists.push(request.url());
+  });
+  // The list loads once more when the stream is ready, so the stream waits.
+  await page.route("**/stream*", () => {});
+  let answerMe = () => {};
+  const held = new Promise<void>((resolve) => {
+    answerMe = resolve;
+  });
+  await page.route("**/v1/operator/me", async (route) => {
+    await held;
+    await route.continue();
+  });
+  const early = page.waitForRequest((request) => request.url().includes("/conversations?status="));
+  await page.reload();
+  await early;
+  answerMe();
+  await expect(page.locator(".row[aria-current='true']")).toContainText("Address message 0");
+  await expect(page.getByRole("textbox", { name: "Your reply" })).toBeVisible();
+  expect(lists).toHaveLength(1);
+
+  // A filter in the address asks for another list, which waits for the account as before.
+  lists.length = 0;
+  await page.goto(`${page.url()}&view=closed`);
+  await expect(page.getByRole("button", { name: /^Workspace: E2E/ })).toBeVisible();
+  await expect.poll(() => lists.length).toBeGreaterThan(0);
+  expect(lists[0]).toContain("status=closed");
+  await page.context().close();
+});
+
+test("a link opened signed out asks to sign in, and shows nothing else first", async ({
+  browser,
+}) => {
+  const page = await (await browser.newContext()).newPage();
+  const link = `/?workspace=${server.workspaceId()}&conversation=00000000-0000-4000-8000-000000000000`;
+  const refused = page.waitForResponse((response) =>
+    response.url().includes("/conversations?status="),
+  );
+  // Every element of the app's frame that shows, also for one drawing.
+  await page.addInitScript(() => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    new MutationObserver(() => {
+      for (const one of document.querySelectorAll(".app, .row, .bad")) seen.push(one.className);
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await page.goto(server.apiOrigin + link);
+  expect((await refused).status()).toBe(401);
+  await expect(page.getByRole("heading", { name: "Sign in to Dinghy" })).toBeVisible();
+  expect(await page.evaluate(() => (window as { seen?: string[] }).seen)).toEqual([]);
+  await page.context().close();
+});
