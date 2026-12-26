@@ -1014,11 +1014,12 @@ const EARLY_MAX_AGE_MS = 10_000;
 const early = new Map<string, { at: number; signal: AbortSignal; response: Promise<Response> }>();
 
 /**
- * Asks for the remembered workspace's first inbox page beside `/me`, which names the workspace,
- * so the first row comes after one round trip instead of two. The inbox's first load takes it.
+ * Asks for the first inbox page of the workspace that most likely opens beside `/me`, which decides
+ * it, so the first row comes after one round trip instead of two. The inbox's first load takes it. An
+ * address can name any workspace, so the ID is escaped, and nothing takes a refusal.
  */
 export function loadInboxEarly(workspaceId: string) {
-  const path = `/v1/operator/workspaces/${workspaceId}/conversations?status=open&${listQuery(INBOX_PAGE_SIZE, { changesAfter: "0" })}`;
+  const path = `/v1/operator/workspaces/${encodeURIComponent(workspaceId)}/conversations?status=open&${listQuery(INBOX_PAGE_SIZE, { changesAfter: "0" })}`;
   const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
   const response = fetch(path, { cache: "no-store", signal });
   // The load that takes it sees the failure. With none, nothing must report it.

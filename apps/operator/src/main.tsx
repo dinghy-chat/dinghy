@@ -29,11 +29,13 @@ const WORKSPACE_KEY = "dinghy.workspace";
 const rememberedWorkspace = () => readStored(WORKSPACE_KEY);
 const rememberWorkspace = (id: string) => store(WORKSPACE_KEY, id);
 
-// The address with no choice in it opens the remembered workspace's inbox with no filter.
-const opening = rememberedWorkspace();
-if (opening !== null && location.pathname === "/" && location.search === "") {
-  loadInboxEarly(opening);
-}
+// The address with no choice in it opens the remembered workspace's inbox with no filter. A reload
+// with a conversation open, and a notification's link, name the workspace and the conversation, and
+// their list has no filter either.
+const asked = new URLSearchParams(location.search);
+const opening = asked.get("workspace") ?? rememberedWorkspace();
+const hasFilter = [...asked.keys()].some((name) => name !== "workspace" && name !== "conversation");
+if (opening !== null && location.pathname === "/" && !hasFilter) loadInboxEarly(opening);
 
 /** The pages with a card over the sky and the sea, which never show the app's frame. */
 const ACCOUNT_PATHS = new Set(["/invite", "/oauth/authorize", "/billing/return", "/signup"]);
