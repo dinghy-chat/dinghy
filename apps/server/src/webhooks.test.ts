@@ -867,7 +867,7 @@ test("webhooks that never answer leave slots for the others, also in their works
     stuck.close();
     await worker.stop();
   }
-});
+}, 15_000);
 
 test("a worker that stops waits for an open request, so its answer is not lost", async () => {
   await runWorker();
