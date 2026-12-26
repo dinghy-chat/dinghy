@@ -35,6 +35,13 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "faster-photo-replies",
+    date: "2026-12-26",
+    kind: "improvement",
+    title: "Send photos to visitors faster",
+    text: "In the inbox in your browser, a large JPEG photo is now resized before it goes, so it needs less than half the time on a slow connection. Visitors see the same picture as before, and a PNG screenshot goes as it is.",
+  },
+  {
     id: "faster-chat-pictures",
     date: "2026-12-26",
     kind: "improvement",

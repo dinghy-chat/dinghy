@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
-import { jpeg } from "../../apps/server/test/images.ts";
+import { jpeg, noise } from "../../apps/server/test/images.ts";
 import { openInbox, openWidget } from "./chat.ts";
 import { dropImage, pasteImage, pngFile } from "./images.ts";
 
@@ -29,6 +29,21 @@ async function expectLoaded(image: Locator) {
   await expect
     .poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth))
     .toBe(16);
+}
+
+/** Records the size of the page's last upload. WebKit gives Playwright no body for a Blob upload. */
+async function recordUploadSize(page: Page) {
+  await page.addInitScript(() => {
+    const send = window.fetch.bind(window);
+    const win = window as Window & { sentBytes?: number };
+    window.fetch = (input, init) => {
+      if (String(input).includes("/uploads") && init?.body instanceof Blob) {
+        win.sentBytes = init.body.size;
+      }
+      return send(input, init);
+    };
+  });
+  return () => page.evaluate(() => (window as Window & { sentBytes?: number }).sentBytes ?? 0);
 }
 
 test.describe("from the visitor", () => {
@@ -184,17 +199,7 @@ test("the widget resizes a large photo to the edge the server keeps before it up
 }) => {
   const context = await browser.newContext();
   const page = await context.newPage();
-  // WebKit gives Playwright no body for a Blob upload, so the page records the size it sends.
-  await page.addInitScript(() => {
-    const send = window.fetch.bind(window);
-    const win = window as Window & { sentBytes?: number };
-    window.fetch = (input, init) => {
-      if (String(input).includes("/uploads") && init?.body instanceof Blob) {
-        win.sentBytes = init.body.size;
-      }
-      return send(input, init);
-    };
-  });
+  const sentBytes = await recordUploadSize(page);
   await openWidget(page, server);
   const photo = await jpeg(4000, 1000);
   await page.getByLabel("Attach an image").first().setInputFiles({
@@ -205,11 +210,9 @@ test("the widget resizes a large photo to the edge the server keeps before it up
   await page.getByRole("button", { name: "Send", exact: true }).click();
   const image = page.locator(".shot.mine img").first();
   await expect(image).toBeVisible();
-  const sentBytes = await page.evaluate(
-    () => (window as Window & { sentBytes?: number }).sentBytes ?? 0,
-  );
-  expect(sentBytes).toBeGreaterThan(0);
-  expect(sentBytes).toBeLessThan(photo.length / 2);
+  const sent = await sentBytes();
+  expect(sent).toBeGreaterThan(0);
+  expect(sent).toBeLessThan(photo.length / 2);
   const widthOf = (shown: Locator) =>
     shown.evaluate((element: HTMLImageElement) => element.naturalWidth);
   // The chat draws the small copy at the full picture's shape, and the viewer the full picture.
@@ -227,6 +230,45 @@ test("the widget resizes a large photo to the edge the server keeps before it up
   await operator.getByRole("button", { name: "View the image at full size" }).first().click();
   await expect.poll(() => widthOf(operator.locator("dialog img"))).toBe(2560);
   await operatorContext.close();
+});
+
+test("the inbox resizes a large photo before it uploads, and sends a PNG as it is", async ({
+  browser,
+}) => {
+  const visitorContext = await browser.newContext();
+  const visitor = await visitorContext.newPage();
+  await openWidget(visitor, server);
+  await visitor.getByRole("textbox", { name: "Your message" }).fill("Can you show me?");
+  await visitor.getByRole("textbox", { name: "Your message" }).press("Enter");
+  await expect(visitor.locator(".state", { hasText: "Sending" })).toHaveCount(0);
+
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const sentBytes = await recordUploadSize(page);
+  await openInbox(page, server, "anna@example.com");
+  await page.locator(".row").first().click();
+  const photo = await jpeg(4000, 1000);
+  const screenshot = await noise(2000, 500).png({ compressionLevel: 0 }).toBuffer();
+  // Large enough for a resize, if it were a JPEG.
+  expect(screenshot.length).toBeGreaterThan(1024 * 1024);
+  for (const [index, [name, mimeType, buffer]] of (
+    [
+      ["photo.jpg", "image/jpeg", photo],
+      ["screenshot.png", "image/png", screenshot],
+    ] as const
+  ).entries()) {
+    await page.getByLabel("Attach an image").first().setInputFiles({ name, mimeType, buffer });
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    // It shows once the server took the picture.
+    const shown = page.locator(".shot:not(.visitor) img").nth(index);
+    await expect
+      .poll(() => shown.evaluate((element: HTMLImageElement) => element.naturalWidth))
+      .toBeGreaterThan(0);
+    if (mimeType === "image/png") expect(await sentBytes()).toBe(buffer.length);
+    else expect(await sentBytes()).toBeLessThan(buffer.length / 2);
+  }
+  await visitorContext.close();
+  await context.close();
 });
 
 test("the widget refuses a file it cannot send, with a message", async ({ browser }) => {
