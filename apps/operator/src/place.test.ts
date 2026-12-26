@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { countryName, flag, localTime, zoneCity, zoneClock } from "./place.ts";
 
 test("flag turns a country code into its emoji, and anything else into nothing", () => {
@@ -26,4 +26,24 @@ test("zoneClock splits the time from the offset, and zoneCity names the zone's p
   expect(zoneClock("Mars/Olympus", winter)).toBeNull();
   expect(zoneCity("America/Sao_Paulo")).toBe("Sao Paulo");
   expect(zoneCity("UTC")).toBe("UTC");
+});
+
+test("a zone's formatters are made once, and follow the time, a clock change and the zone", async () => {
+  vi.resetModules();
+  const made = vi.spyOn(Intl, "DateTimeFormat");
+  const { localHour, zoneClock: clock } = await import("./place.ts");
+  const winter = new Date("2026-01-15T18:52:00Z");
+  const summer = new Date("2026-07-15T18:52:00Z");
+  expect(clock("Europe/Paris", winter)?.utc).toBe("UTC+1");
+  expect(localHour("Europe/Paris", winter)).toBe(19);
+  const perZone = made.mock.calls.length;
+  for (let row = 0; row < 200; row++) {
+    expect(clock("Europe/Paris", summer)?.utc).toBe("UTC+2");
+    expect(localHour("Europe/Paris", summer)).toBe(20);
+  }
+  expect(made).toHaveBeenCalledTimes(perZone);
+  expect(localHour("Asia/Tokyo", winter)).toBe(3);
+  expect(clock("Asia/Tokyo", winter)?.utc).toBe("UTC+9");
+  expect(localHour("Mars/Olympus", winter)).toBeNull();
+  made.mockRestore();
 });
