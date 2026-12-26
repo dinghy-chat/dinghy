@@ -53,7 +53,10 @@ const workspaceId = () =>
   uuid("workspace_id")
     .notNull()
     .references(() => workspace.id);
-/** A workspace's row that goes with it, so the purge needs no line for its table. */
+/**
+ * A workspace's row that goes with it. The purge names only the tables that can hold many rows, or
+ * that queue files or name members.
+ */
 const ownedByWorkspace = () =>
   uuid("workspace_id")
     .notNull()
