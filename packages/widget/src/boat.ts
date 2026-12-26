@@ -4,9 +4,11 @@
 
 // Colors are classes, and not fill attributes. WebKit gave the sail's fill="var(...)" the hull's value.
 // The sails fill and the pennant flutters, as on the landing page, unless the visitor asks for less motion.
+// The logo's sails fill 3 times and rest, as the logo shows for as long as the app is open. An even
+// count ends an alternating animation where it began.
 export const BOAT_CSS =
   ".b-h{fill:var(--d-hull,#0b2239)}.b-s{fill:var(--d-accent,#e5352b)}.b-j{fill:#fff8df}.b-c{fill:#fff8df}.b-f{fill:#ffc917}.b-p{fill:#1f6bff}.b-k{fill:#ffd9b3}" +
-  ".b-s,.b-j,.b-g{transform-box:fill-box;animation:b-sail 3.4s ease-in-out infinite alternate}.b-s{transform-origin:0 100%}.b-j{transform-origin:100% 100%;animation-duration:3s}.b-g{transform-origin:0 50%;animation:b-flag .42s ease-in-out infinite alternate}" +
+  ".b-s,.b-j,.b-g{transform-box:fill-box;animation:b-sail 3.4s ease-in-out infinite alternate}.b-s{transform-origin:0 100%}.b-j{transform-origin:100% 100%;animation-duration:3s}.b-g{transform-origin:0 50%;animation:b-flag .42s ease-in-out infinite alternate}.b-logo path{animation-iteration-count:6}" +
   "@keyframes b-sail{to{transform:scaleX(1.05) skewY(-1deg)}}@keyframes b-flag{to{transform:skewY(13deg) scaleX(.9)}}@media (prefers-reduced-motion:reduce){.b-s,.b-j,.b-g{animation:none}}";
 
 /** `flag` flies a yellow pennant, for a new reply. */
@@ -40,5 +42,5 @@ export function boatSvg(kind: BoatKind, width: number): string {
 
 /** The logo mark, as in site/public/favicon.svg. */
 export function logoSvg(size: number): string {
-  return `<svg width="${size}" height="${size}" viewBox="0 0 52 52" aria-hidden="true"><rect class="b-h" x="25" y="2" width="1.9" height="38"/><path class="b-s" d="M28 6C37 14 43 25 45 36H28z"/><path class="b-j" d="M24 12C18 20 12 28 8 36H24z" stroke="#0b2239" stroke-width="1.6" stroke-linejoin="round"/><path class="b-h" d="M3 39H49C47.5 45 42 49 36 49H16C10 49 4.5 45 3 39z"/></svg>`;
+  return `<svg class="b-logo" width="${size}" height="${size}" viewBox="0 0 52 52" aria-hidden="true"><rect class="b-h" x="25" y="2" width="1.9" height="38"/><path class="b-s" d="M28 6C37 14 43 25 45 36H28z"/><path class="b-j" d="M24 12C18 20 12 28 8 36H24z" stroke="#0b2239" stroke-width="1.6" stroke-linejoin="round"/><path class="b-h" d="M3 39H49C47.5 45 42 49 36 49H16C10 49 4.5 45 3 39z"/></svg>`;
 }

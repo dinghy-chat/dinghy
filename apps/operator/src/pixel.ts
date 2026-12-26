@@ -158,57 +158,69 @@ const MAX_FRAME_S = 0.05;
  * half or a quarter of the drawing.
  */
 const FRAME_MS = 1000 / 30;
+/**
+ * A scene that nothing changes rests after this, as drawing costs CPU for as long as the tab shows.
+ * The gull left alone stretches at 30 seconds, so it rests after that.
+ */
+const REST_AFTER_MS = 35_000;
 /** Animation frames come a little early or late, so a frame nearly due draws, not the one after. */
 const FRAME_SLACK_MS = 2;
 
 /**
  * Calls `frame` at most every FRAME_MS, on an animation frame, with the seconds since the last. It
  * sleeps while the tab is in the background, the canvas is hidden or motion is reduced, so a still
- * pane costs nothing. `redraw` draws once more, and keeps drawing for `forMs` even with less
- * motion, as for a squawk.
+ * pane costs nothing. It also rests REST_AFTER_MS after the scene came into view or was last drawn
+ * again, but not while `isMidMove`. `redraw` wakes it. With less motion, `redraw` draws once more,
+ * and keeps drawing for `forMs`, as for a squawk.
  */
 export function animate(
   canvas: HTMLCanvasElement,
   frame: (deltaS: number, now: number) => void,
+  isMidMove?: (now: number) => boolean,
 ): { redraw(forMs?: number): void; stop(): void } {
   let stopped = false;
   let raf = 0;
-  let last = performance.now();
+  let last = 0;
+  let restAt = 0;
   let inView = true;
   let busyUntil = 0;
   const isShown = () => inView && document.visibilityState === "visible";
+  const isAwake = (now: number) =>
+    isShown() && (now < busyUntil || (!lessMotion.matches && (now < restAt || isMidMove?.(now))));
   const step = (now: number) => {
-    const isAwake = isShown() && (!lessMotion.matches || now < busyUntil);
-    if (!isAwake || now - last >= FRAME_MS - FRAME_SLACK_MS) {
+    if (!isAwake(now) || now - last >= FRAME_MS - FRAME_SLACK_MS) {
       frame(Math.min(MAX_FRAME_S, (now - last) / 1000), now);
       last = now;
     }
-    raf = isAwake ? requestAnimationFrame(step) : 0;
+    // Asked again, as the frame may have ended a move or begun one.
+    raf = isAwake(now) ? requestAnimationFrame(step) : 0;
   };
-  const start = () => {
+  const wake = () => {
+    const now = performance.now();
+    restAt = now + REST_AFTER_MS;
     if (stopped || raf !== 0 || !isShown()) return;
-    last = performance.now();
+    last = now;
     raf = requestAnimationFrame(step);
   };
   const watcher = new IntersectionObserver((entries) => {
     inView = entries.some((entry) => entry.isIntersecting);
-    start();
+    wake();
   });
   watcher.observe(canvas);
-  document.addEventListener("visibilitychange", start);
-  lessMotion.addEventListener("change", start);
-  raf = requestAnimationFrame(step);
+  document.addEventListener("visibilitychange", wake);
+  lessMotion.addEventListener("change", wake);
+  wake();
   return {
     redraw(forMs = 0) {
       busyUntil = Math.max(busyUntil, performance.now() + forMs);
-      start();
+      wake();
     },
     stop() {
       stopped = true;
       cancelAnimationFrame(raf);
       watcher.disconnect();
-      document.removeEventListener("visibilitychange", start);
-      lessMotion.removeEventListener("change", start);
+      document.removeEventListener("visibilitychange", wake);
+      lessMotion.removeEventListener("change", wake);
     },
   };
 }
