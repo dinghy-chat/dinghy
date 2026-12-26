@@ -7,11 +7,12 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 ### Changed
 
 - The export of a large workspace no longer slows everyone's chats while the server prepares it, and takes far less memory. For 1.2 million messages, the server's memory peaked at 510 MB instead of 2.7 GB. The export now needs free disk space in the server's temporary folder, about 1.3 GB for that workspace, until its download ends.
+- An open page that nobody touches uses less CPU, on your site and in the inbox. The boat chat button bobs 3 times and rests, and so do the sails of the logo in the operator app. The pixel scenes, such as the gull beside the inbox and in an empty chat, rest after 35 seconds and move again when something changes.
 
 ### Fixed
 
 - `chat import` takes an export of any size, also one you already have. It used to refuse a workspace whose conversations and other text took more than 500 MB, about 500,000 messages, and needed over 2 GB of memory for half of that.
-- An open page that nobody touches uses less CPU, on your site and in the inbox. The boat chat button bobs 3 times and rests, and so do the sails of the logo in the operator app. The pixel scenes, such as the gull beside the inbox and in an empty chat, rest after 35 seconds and move again when something changes.
+- The web inbox notices a connection that dies without closing, as when Wi-Fi drops or a proxy goes silent. It connects again after at most 1 minute without a sign from the server, and shows the messages it missed. It used to show nothing new and no warning.
 
 ## [0.91.0] - 2026-12-26
 
