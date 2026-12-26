@@ -1,9 +1,12 @@
 import { type ChildProcess, spawn } from "node:child_process";
+import { connect } from "node:net";
+import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
+import { untilWaiting } from "../test/locks.ts";
 import { newToken, STATIC_KEY_PREFIX } from "./oauth-grants.ts";
 import { createWorkspace } from "./workspaces.ts";
 
@@ -125,6 +128,58 @@ test("a stop notes when the visitors with an open stream left", async () => {
   expect(rows).toEqual([{ visitors: 12, noted: 12 }]);
   expect(output()).not.toContain("could not note");
 }, 30_000);
+
+test("a stop closes idle connections at once, and lets a request finish", async () => {
+  const space = await createWorkspace(database.connect("app").db, "Quick stop", [SITE]);
+  const { child, output } = start("web");
+  const port = await listeningPort(output);
+  const widget = `http://localhost:${port}/v1/widget/${space.publicKey}`;
+  const created = await fetch(`${widget}/visitors`, { method: "POST", headers: { origin: SITE } });
+  const { token } = (await created.json()) as { token: string };
+  const headers = { origin: SITE, authorization: `Bearer ${token}` };
+  // Its connection stays open for reuse after the stream ends, as a proxy's does.
+  expect((await fetch(`${widget}/stream`, { headers })).status).toBe(200);
+
+  // A request whose last line comes after the stop began, on a connection that a proxy could reuse.
+  const late = connect(port, "localhost");
+  late.write("GET /healthz HTTP/1.1\r\nHost: localhost\r\n");
+
+  // The lock holds a send in the middle until the stop has begun.
+  const migrator = database.connect("migrator");
+  const busy = await migrator.pool.connect();
+  await busy.query("begin");
+  await busy.query("select 1 from workspace where id = $1 for update", [space.id]);
+  const sent = fetch(`${widget}/messages`, {
+    method: "POST",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify({ clientId: "in-flight-send", body: "Hello" }),
+  }).then(
+    (response) => response.status,
+    () => "no answer",
+  );
+  await untilWaiting(migrator.db);
+  const exited = exitCode(child);
+  child.kill("SIGTERM");
+  await waitFor(output, "stopping");
+  late.write("\r\n");
+  const answer = await text(late);
+  expect(answer).toContain("HTTP/1.1 200");
+  expect(answer.toLowerCase()).toContain("connection: close");
+  await new Promise((resolve) => setTimeout(resolve, 500));
+  await busy.query("rollback");
+  busy.release();
+
+  expect(await sent, output()).toBe(201);
+  expect(await exited).toBe(0);
+  const loggedAt = (msg: string) =>
+    output()
+      .split("\n")
+      .filter((line) => line.startsWith("{"))
+      .map((line) => JSON.parse(line) as { msg: string; time: number })
+      .find((line) => line.msg === msg)?.time ?? Number.NaN;
+  // Below the 2 seconds after which a stop drops every connection.
+  expect(loggedAt("stopped") - loggedAt("stopping")).toBeLessThan(1900);
+}, 20_000);
 
 test("the web role reports not ready when Postgres is down", async () => {
   const { child, output } = start("web", { DATABASE_URL: "postgres://x@127.0.0.1:1/x" });

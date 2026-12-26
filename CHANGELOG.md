@@ -23,6 +23,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 ### Changed
 
 - With the bundled Caddy (the `tls` profile), visitors keep the chat button and their messages arrive while the app restarts or upgrades. Caddy holds each request for up to 25 seconds, where it used to answer 502 at once. This needs the new `compose.yaml`, which the `git switch` in [Upgrading](docs/self-hosting.md#upgrading) brings. If you change only the image, replace that file too. The upgrade to this release restarts Caddy as well, so it still interrupts chats once, for about 22 seconds in our test. If the app stays down, a request now ends after 25 seconds instead of at once.
+- An app that stops closes its idle connections at once, instead of after 2 seconds, and a busy site loses far fewer of the messages sent at that moment.
 
 ### Fixed
 
