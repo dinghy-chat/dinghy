@@ -76,6 +76,7 @@ import {
   recordPage,
   recordVisitorContext,
 } from "./journey.ts";
+import type { LastSeen } from "./last-seen.ts";
 import { type Limits, STREAM_LIMIT, STREAM_RETRY_SECONDS } from "./limits.ts";
 import { LinkSchema, linkView } from "./link-preview.ts";
 import { type Live, OPERATORS, wakeConversation } from "./live.ts";
@@ -1443,6 +1444,7 @@ interface WidgetOptions {
   stream: StreamOptions;
   /** Which visitors have a stream open, for the operator app. */
   visitorPresence: VisitorPresence;
+  lastSeen: LastSeen;
   /** This server's own origin, where a chat link's page runs. */
   ownOrigin: string | undefined;
   /** The tabs of the site open now, for the operators. */
@@ -1481,6 +1483,7 @@ export function registerWidgetRoutes(
     slots,
     stream,
     visitorPresence,
+    lastSeen,
     ownOrigin,
     liveVisitors,
     countryOf,
@@ -1668,17 +1671,7 @@ export function registerWidgetRoutes(
     if (inWorkspace === null) return refuse(STREAM_LIMIT);
     held.push(inWorkspace);
     held.push(visitorPresence.open(found.id, visitorId));
-    // When the stream ends, so "last seen" reads the end of the visit, not its first page.
-    held.push({
-      release() {
-        withWorkspace(db, found.id, (tx) =>
-          tx
-            .update(visitor)
-            .set({ lastSeenAt: sql`now()` })
-            .where(and(eq(visitor.workspaceId, found.id), eq(visitor.id, visitorId))),
-        ).catch((err: unknown) => logger.warn({ err }, "could not note when a visitor left"));
-      },
-    });
+    held.push({ release: () => lastSeen.left(found.id, visitorId) });
     return openLiveStream(c, {
       live,
       release,

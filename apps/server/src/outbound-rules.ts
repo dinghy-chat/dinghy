@@ -308,8 +308,8 @@ const NOBODY = { blocked: false, isTest: false };
 
 /**
  * Reads what decides a message now. `atSendTime` also checks its `unless` and its campaign, as it
- * is about to become sent, which `found` holds when the caller read it. The caller holds the
- * workspace lock.
+ * is about to become sent, which `found` holds when the caller read it. A caller that acts on the
+ * answer holds the workspace lock.
  */
 export async function situation(
   tx: Transaction,

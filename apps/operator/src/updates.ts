@@ -42,6 +42,21 @@ export const UPDATES: Update[] = [
     text: "Copy the version and build number for support from the bottom of Settings or the sign-in form. When you reopen the app, the icon shows how many chats still need a reply across your workspaces.",
   },
   {
+    id: "large-exports",
+    date: "2026-12-26",
+    kind: "improvement",
+    title: "Download an export of any size without slowing your chats",
+    text: "Your team and your visitors no longer wait while the server prepares a large export. The file holds the same data as before, and a server on this release or later imports it at any size.",
+    opens: { settings: "workspace" },
+  },
+  {
+    id: "silent-connection",
+    date: "2026-12-26",
+    kind: "fix",
+    title: "Get new messages again after a connection dies unnoticed",
+    text: "When Wi-Fi drops or a network goes silent, the inbox in your browser now notices within about a minute. It connects again and shows the messages it missed. It used to stay as it was, with no warning.",
+  },
+  {
     id: "faster-campaign-runs",
     date: "2026-12-26",
     kind: "improvement",

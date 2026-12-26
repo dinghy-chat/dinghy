@@ -1,4 +1,4 @@
-import { randomInt } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,6 +19,7 @@ import {
   conversation,
   conversationLabel,
   draftReply,
+  event,
   label,
   message,
   pageView,
@@ -37,6 +38,7 @@ import type { Database } from "./db/tenant.ts";
 import { localStore, type ObjectStore } from "./storage.ts";
 import { createUploads } from "./uploads.ts";
 import { startWorker } from "./worker.ts";
+import { purgeDeletedWorkspaces } from "./workspace-delete.ts";
 import { createWorkspace, widgetWorkspace } from "./workspaces.ts";
 
 // The owner's delete and the worker's purge on a self-hosted install, with no cloud settings.
@@ -97,14 +99,14 @@ async function leftovers(workspaceId: string): Promise<string[]> {
 }
 
 /** Runs the real worker, with no cloud settings, until the workspace row is gone. */
-async function purgeUntilGone(workspaceId: string) {
+async function purgeUntilGone(workspaceId: string, files: ObjectStore = store) {
   const worker = startWorker({
     db: workerDb,
     appDb: db,
     logger,
     publicUrl: PUBLIC_URL,
     secret: AUTH_SECRET,
-    store,
+    store: files,
     pollMs: 20,
     lifecycleMs: 20,
   });
@@ -281,6 +283,90 @@ describe("the owner's delete", () => {
     await purgeUntilGone(created.id);
     expect(await workspaceRow(created.id)).toBeUndefined();
     expect(await leftovers(created.id)).toEqual([]);
+  });
+});
+
+describe("the purge of a large workspace", () => {
+  /** More rows than one batch removes, and a stored file. */
+  const EVENTS = 2500;
+  async function largeWorkspace(name: string) {
+    const space = await ownedWorkspace(name);
+    await owner.insert(event).values(
+      Array.from({ length: EVENTS }, (_, index) => ({
+        workspaceId: space.id,
+        seq: BigInt(index + 1),
+        kind: "workspace.changed" as const,
+        payload: {},
+      })),
+    );
+    const [guest] = await owner
+      .insert(visitor)
+      .values({ workspaceId: space.id, tokenHash: `large-${space.id}` })
+      .returning({ id: visitor.id });
+    const [talk] = await owner
+      .insert(conversation)
+      .values({ workspaceId: space.id, visitorId: guest?.id ?? "" })
+      .returning({ id: conversation.id });
+    const [said] = await owner
+      .insert(message)
+      .values({
+        workspaceId: space.id,
+        conversationId: talk?.id ?? "",
+        seq: 1n,
+        kind: "image",
+        clientId: "large-1",
+        authorVisitorId: guest?.id ?? "",
+      })
+      .returning({ id: message.id });
+    const storageKey = `${space.id}/${randomUUID()}`;
+    await store.put(storageKey, new Uint8Array([1]), "image/webp");
+    await owner.insert(attachment).values({
+      workspaceId: space.id,
+      messageId: said?.id ?? "",
+      storageKey,
+      byteSize: 1,
+      contentType: "image/webp",
+      width: 1,
+      height: 1,
+    });
+    return { ...space, storageKey };
+  }
+  const eventsOf = (workspaceId: string) => owner.$count(event, eq(event.workspaceId, workspaceId));
+
+  test("goes on after a crash, and the workspace stays gone and its neighbour whole", async () => {
+    const neighbour = await largeWorkspace("Neighbour");
+    const large = await largeWorkspace("Large");
+    const before = await leftovers(neighbour.id);
+    expect((await deleteAs(large, "Large")).status).toBe(200);
+    // One batch commits, and then the worker crashes.
+    expect(await purgeDeletedWorkspaces(workerDb)).toBe(true);
+    const left = await eventsOf(large.id);
+    expect(left).toBeGreaterThan(0);
+    expect(left).toBeLessThan(EVENTS);
+    expect((await app.request(`/v1/widget/${large.publicKey}/appearance`)).status).toBe(404);
+    const settings = `/v1/operator/workspaces/${large.id}/settings`;
+    expect((await request("GET", settings, { cookie: large.cookie })).status).toBe(404);
+
+    await purgeUntilGone(large.id);
+    expect(await leftovers(large.id)).toEqual([]);
+    expect(await leftovers(neighbour.id)).toEqual(before);
+    expect(await eventsOf(neighbour.id)).toBe(EVENTS);
+    expect(await store.get(neighbour.storageKey)).not.toBeNull();
+  });
+
+  test("lets the worker's other jobs run between its batches", async () => {
+    const large = await largeWorkspace("Busy");
+    expect((await deleteAs(large, "Busy")).status).toBe(200);
+    // The first batch queues the file, whose delete is another job.
+    let eventsAtFile = 0;
+    await purgeUntilGone(large.id, {
+      ...store,
+      async delete(key, signal) {
+        if (key === large.storageKey) eventsAtFile = await eventsOf(large.id);
+        await store.delete(key, signal);
+      },
+    });
+    expect(eventsAtFile).toBeGreaterThan(0);
   });
 });
 

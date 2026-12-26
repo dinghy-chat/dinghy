@@ -564,6 +564,7 @@ export function startWorker({
     let pruneAt = 0;
     let lifecycleAt = 0;
     let rollUpAt = 0;
+    let purging = false;
     while (!stopping.signal.aborted) {
       let busy = await stage("file deletions", deleteFiles);
       if (!stopping.signal.aborted) {
@@ -596,11 +597,14 @@ export function startWorker({
         await stage("wait alerts", async () => {
           if ((await alertLongWaits(db, channels)) > 0) sendsIdle.wake();
         });
-        // Its uploads go through the deletions above, and the workspace row after them.
-        await stage("purge", async () => {
-          await purgeDeletedWorkspaces(db);
-        });
+        purging = true;
         startSweep();
+      }
+      // One batch a pass, so a large workspace's purge never holds up the other stages. Its uploads
+      // go through the deletions above, and the workspace row after them.
+      if (purging && !stopping.signal.aborted) {
+        purging = await stage("purge", () => purgeDeletedWorkspaces(db));
+        busy = purging || busy;
       }
       await stage("heartbeat", heartbeat);
       if (busy) fanOutIdle.wake();

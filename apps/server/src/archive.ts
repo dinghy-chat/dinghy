@@ -7,8 +7,8 @@ import { finished } from "node:stream/promises";
 // A small USTAR writer and reader, so an export is one file that standard tools can open too.
 
 const BLOCK = 512;
-/** The largest entry, about the longest text Node can parse, so a bad file cannot fill the memory. */
-const MAX_ENTRY_BYTES = 500 * 1024 * 1024;
+/** The most of an archive to hold at once, about the longest text Node can parse. */
+export const MAX_ENTRY_BYTES = 500 * 1024 * 1024;
 /** The largest archive, above the files one server's workspace is likely to hold. */
 const MAX_ARCHIVE_BYTES = 200 * 1024 * 1024 * 1024;
 
@@ -55,63 +55,98 @@ function header(name: string, size: number): Uint8Array {
 }
 
 /** One file in the archive, as the pieces to write in order. */
-export function tarEntry(name: string, bytes: Uint8Array): Uint8Array[] {
-  return tarEntryParts(name, [bytes]);
-}
-
-/** One file from several pieces, so a large file never has to sit in one buffer or one string. */
-export function tarEntryParts(name: string, parts: Uint8Array[]): Uint8Array[] {
-  const length = parts.reduce((total, part) => total + part.length, 0);
-  const padding = (BLOCK - (length % BLOCK)) % BLOCK;
-  return [header(name, length), ...parts, new Uint8Array(padding)];
-}
+export const tarEntry = (name: string, bytes: Uint8Array): Uint8Array[] => [
+  header(name, bytes.length),
+  bytes,
+  tarPadding(bytes.length),
+];
 
 /** The end of an archive. A reader uses this to tell a whole file from a cut-off one. */
 export const tarEnd = (): Uint8Array => new Uint8Array(BLOCK * 2);
 
 export class BadArchiveError extends Error {}
 
+/** A header's name and size, or null for the end of the archive. */
+function readHeader(block: Uint8Array): { name: string; size: number } | null {
+  if (block.every((byte) => byte === 0)) return null;
+  const bytes = Buffer.from(block);
+  const stored = Number.parseInt(bytes.subarray(148, 156).toString("ascii").trim(), 8);
+  let sum = 0;
+  for (let index = 0; index < BLOCK; index++) {
+    sum += index >= 148 && index < 156 ? 32 : (bytes[index] ?? 0);
+  }
+  if (sum !== stored) throw new BadArchiveError("An archive header is damaged.");
+  const size = Number.parseInt(bytes.subarray(124, 136).toString("ascii").trim(), 8);
+  if (!Number.isSafeInteger(size) || size < 0) {
+    throw new BadArchiveError("An archive entry has an impossible size.");
+  }
+  return { name: entryName(bytes), size };
+}
+
+export interface TarEntry {
+  name: string;
+  size: number;
+  /** Its bytes as they arrive. Read them all before the next entry. */
+  contents: AsyncIterable<Uint8Array>;
+}
+
 /** Reads entries one at a time. It throws if the file is cut off or a header is damaged. */
+export async function* tarEntries(chunks: AsyncIterable<Uint8Array>): AsyncGenerator<TarEntry> {
+  const source = chunks[Symbol.asyncIterator]();
+  let rest: Uint8Array = new Uint8Array(0);
+  let readBytes = 0;
+  /** The next `count` bytes, in pieces as they arrive. */
+  async function* take(count: number): AsyncGenerator<Uint8Array> {
+    for (let left = count; left > 0; ) {
+      if (rest.length === 0) {
+        const next = await source.next();
+        if (next.done) throw new BadArchiveError("The archive is cut off.");
+        readBytes += next.value.length;
+        if (readBytes > MAX_ARCHIVE_BYTES) throw new BadArchiveError("The archive is too large.");
+        rest = next.value;
+      }
+      const piece = rest.subarray(0, left);
+      rest = rest.subarray(piece.length);
+      left -= piece.length;
+      if (piece.length > 0) yield piece;
+    }
+  }
+  try {
+    for (;;) {
+      const next = readHeader(await joined(take(BLOCK), BLOCK));
+      if (next === null) return;
+      yield { ...next, contents: take(next.size) };
+      await joined(take(tarPadding(next.size).length), BLOCK);
+    }
+  } finally {
+    // A reader that stops early closes the file.
+    await source.return?.();
+  }
+}
+
+/** The pieces in one buffer of `size` bytes, or less when they are fewer. */
+async function joined(pieces: AsyncIterable<Uint8Array>, size: number): Promise<Uint8Array> {
+  const bytes = new Uint8Array(size);
+  let filled = 0;
+  for await (const piece of pieces) {
+    bytes.set(piece, filled);
+    filled += piece.length;
+  }
+  return bytes.subarray(0, filled);
+}
+
+/** All of an entry's bytes. It refuses a large entry, so a bad file cannot fill the memory. */
+export async function entryBytes({ size, contents }: TarEntry): Promise<Uint8Array> {
+  if (size > MAX_ENTRY_BYTES) throw new BadArchiveError("An archive entry has an impossible size.");
+  return joined(contents, size);
+}
+
+/** Reads whole entries one at a time. */
 export async function* readTar(
   chunks: AsyncIterable<Uint8Array>,
 ): AsyncGenerator<{ name: string; bytes: Uint8Array }> {
-  const source = chunks[Symbol.asyncIterator]();
-  let rest = Buffer.alloc(0);
-  let readBytes = 0;
-  /** The next `count` bytes, or null at the end. The pieces are joined once, however many come. */
-  const take = async (count: number): Promise<Buffer | null> => {
-    const pieces: Uint8Array[] = [rest];
-    let length = rest.length;
-    while (length < count) {
-      const next = await source.next();
-      if (next.done) return null;
-      readBytes += next.value.length;
-      if (readBytes > MAX_ARCHIVE_BYTES) throw new BadArchiveError("The archive is too large.");
-      pieces.push(next.value);
-      length += next.value.length;
-    }
-    const joined = pieces.length === 1 ? rest : Buffer.concat(pieces, length);
-    rest = joined.subarray(count);
-    return joined.subarray(0, count);
-  };
-  for (;;) {
-    const block = await take(BLOCK);
-    if (block === null) throw new BadArchiveError("The archive is cut off.");
-    if (block.every((byte) => byte === 0)) return;
-    const stored = Number.parseInt(block.subarray(148, 156).toString("ascii").trim(), 8);
-    let sum = 0;
-    for (let index = 0; index < BLOCK; index++) {
-      sum += index >= 148 && index < 156 ? 32 : (block[index] ?? 0);
-    }
-    if (sum !== stored) throw new BadArchiveError("An archive header is damaged.");
-    const size = Number.parseInt(block.subarray(124, 136).toString("ascii").trim(), 8);
-    if (!Number.isSafeInteger(size) || size < 0 || size > MAX_ENTRY_BYTES) {
-      throw new BadArchiveError("An archive entry has an impossible size.");
-    }
-    const name = entryName(block);
-    const contents = await take(size + tarPadding(size).length);
-    if (contents === null) throw new BadArchiveError("The archive is cut off.");
-    yield { name, bytes: Uint8Array.from(contents.subarray(0, size)) };
+  for await (const entry of tarEntries(chunks)) {
+    yield { name: entry.name, bytes: await entryBytes(entry) };
   }
 }
 
@@ -163,22 +198,12 @@ export async function extractTar(
         if (skip > 0) break;
       }
       if (pending.length < BLOCK) break;
-      const block = pending.subarray(0, BLOCK);
-      if (block.every((byte) => byte === 0)) {
+      const next = readHeader(pending.subarray(0, BLOCK));
+      if (next === null) {
         ended = true;
         break;
       }
-      const stored = Number.parseInt(block.subarray(148, 156).toString("ascii").trim(), 8);
-      let sum = 0;
-      for (let index = 0; index < BLOCK; index++) {
-        sum += index >= 148 && index < 156 ? 32 : (block[index] ?? 0);
-      }
-      if (sum !== stored) throw new BadArchiveError("An archive header is damaged.");
-      const size = Number.parseInt(block.subarray(124, 136).toString("ascii").trim(), 8);
-      if (!Number.isSafeInteger(size) || size < 0) {
-        throw new BadArchiveError("An archive entry has an impossible size.");
-      }
-      const name = entryName(block);
+      const { name, size } = next;
       if (
         name === "" ||
         name.startsWith("/") ||
@@ -196,7 +221,7 @@ export async function extractTar(
       // and the caller could not remove what it unpacked.
       output.on("error", () => undefined);
       remaining = size;
-      skip = (BLOCK - (size % BLOCK)) % BLOCK;
+      skip = tarPadding(size).length;
       if (size === 0) await finishFile();
     }
   }

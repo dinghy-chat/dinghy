@@ -4,7 +4,14 @@ import { alias } from "drizzle-orm/pg-core";
 import { chosenButton } from "../../../packages/widget/src/shared.ts";
 import type { Actor } from "./api-keys.ts";
 import { upsertContactAndRecheck } from "./contact-checks.ts";
-import { apiKey, operator, outboundDedupe, outboundMessage, visitor } from "./db/schema.ts";
+import {
+  apiKey,
+  operator,
+  outboundDedupe,
+  outboundMessage,
+  visitor,
+  workspace,
+} from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import type { VisitorSelector } from "./inputs.ts";
 import { lockVisitors } from "./journey.ts";
@@ -55,6 +62,12 @@ const BODY_KEPT_MS = 30 * DAY_MS;
 type Row = typeof outboundMessage.$inferSelect;
 type OutboundView = z.infer<typeof OutboundMessageSchema>;
 type SendInput = z.infer<typeof SendSchema>;
+
+/** What the widget may do with a message now, or null when its time ran out. */
+const showsNow = async (tx: Transaction, workspaceId: string, row: Row, botsPaused: boolean) =>
+  hasExpired(row)
+    ? null
+    : decide(row, await situation(tx, workspaceId, row, { botsPaused, atSendTime: false }));
 
 /** Wakes the operators, and the visitor's widget so it fetches its waiting messages. */
 export function tellOutbound(live: Signals, workspaceId: string, visitorId: string) {
@@ -416,9 +429,7 @@ export function createOutbound({ db, live, rateLimit }: OutboundOptions) {
         const shown: WidgetOutbound[] = [];
         let joined = false;
         for (const row of rows) {
-          const verdict = hasExpired(row)
-            ? null
-            : decide(row, await situation(tx, workspaceId, row, { botsPaused, atSendTime: false }));
+          const verdict = await showsNow(tx, workspaceId, row, botsPaused);
           if (verdict === null) {
             await end(tx, workspaceId, row, { status: "expired" });
           } else if (verdict.kind === "cancel") {
@@ -440,13 +451,28 @@ export function createOutbound({ db, live, rateLimit }: OutboundOptions) {
       return result.shown;
     },
 
-    /** How many messages wait to show, for the loader's beat. It reads only. */
+    /**
+     * How many messages `waiting` would show or change, for the loader's beat, which fetches them
+     * when there are any. One that `waiting` held back counts again once nothing holds it, or
+     * something else does. It reads only.
+     */
     async shownCount(workspaceId: string, visitorId: string): Promise<number> {
-      return withWorkspace(
-        db,
-        workspaceId,
-        async (tx) => (await shownRows(tx, workspaceId, visitorId)).length,
-      );
+      return withWorkspace(db, workspaceId, async (tx) => {
+        const rows = await shownRows(tx, workspaceId, visitorId);
+        if (rows.every((row) => row.statusReason === null)) return rows.length;
+        const [found] = await tx
+          .select({ botsPausedAt: workspace.botsPausedAt })
+          .from(workspace)
+          .where(eq(workspace.id, workspaceId));
+        const botsPaused = found?.botsPausedAt != null;
+        let count = 0;
+        for (const row of rows) {
+          const verdict =
+            row.statusReason === null ? null : await showsNow(tx, workspaceId, row, botsPaused);
+          if (verdict?.kind !== "wait" || verdict.reason !== row.statusReason) count += 1;
+        }
+        return count;
+      });
     },
 
     /** The visitor read a message in the widget. False when it is not theirs or ended. */

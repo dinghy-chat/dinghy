@@ -18,7 +18,7 @@ Email and S3 storage are optional. Dinghy has no license check and sends no tele
 On a new Linux server, run:
 
 ```sh
-git clone -b v0.91.0 https://github.com/dinghy-chat/dinghy.git
+git clone -b v0.92.0 https://github.com/dinghy-chat/dinghy.git
 cd dinghy
 sudo ./install.sh
 ```
@@ -42,7 +42,7 @@ If you ran it with `sudo`, and your user is not in the `docker` group, use `sudo
 This one line does the same on a new server:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/dinghy-chat/dinghy/v0.91.0/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/dinghy-chat/dinghy/v0.92.0/install.sh | sudo bash
 ```
 
 ## Install it by hand
@@ -326,6 +326,8 @@ A suspended workspace cannot send messages or images, its widget answers as if i
 
 An export holds a workspace's conversations, visitors, outbound messages, team, settings and images. It moves a workspace from one Dinghy server to another, such as from the cloud to your own server.
 
+While the server prepares an export, it keeps the workspace's text in a file in its temporary folder, `/tmp` in the container, and frees the space when the download ends. That file takes about 1 GB for 1 million messages.
+
 1. On the old server, an owner selects **Download an export** in **Settings > Workspace**. Or run the export command from the table above.
 2. Install the new server. If you sign up there with the same email as on the old one, your account can join the imported workspace.
 3. Import the file with the import command above. It refuses a workspace that is already on this server. If members of the workspace have an account on this server, the command names them with their roles and stops. Check the list, then run it again with `--link-members` at the end. Email alerts come in off, and each member can turn them on in **Settings > Notifications**.
@@ -399,7 +401,7 @@ Read [the changelog](../CHANGELOG.md) first. Then get the new release, and start
 
 ```sh
 git fetch --tags
-git switch --detach v0.91.0   # the release you want
+git switch --detach v0.92.0   # the release you want
 docker compose up -d --wait
 ```
 
@@ -434,7 +436,7 @@ Messages, conversations and settings changed since that backup are lost, so do i
 Most releases do not change the Postgres major version. If one does, the release notes say so, and Postgres refuses to start on the old data until you run this, so the app cannot come up on an empty database.
 
 ```sh
-git switch --detach v0.91.0   # the release that moved Postgres
+git switch --detach v0.92.0   # the release that moved Postgres
 scripts/upgrade-postgres.sh
 ```
 

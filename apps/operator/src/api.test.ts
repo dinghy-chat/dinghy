@@ -1,5 +1,6 @@
-import { afterEach, expect, test, vi } from "vitest";
-import { ApiError, loadInboxEarly, workspaceApi } from "./api.ts";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { DEFAULT_STREAM } from "../../server/src/stream.ts";
+import { ApiError, loadInboxEarly, STREAM_SILENCE_MS, workspaceApi } from "./api.ts";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -113,4 +114,57 @@ test("the today queue stops before tomorrow and ignores indefinite snoozes", asy
   );
   expect(asked[0]?.url).toContain("queue=snoozed");
   expect(result).toEqual({ conversations: [today], hasMore: false });
+});
+
+describe("a stream whose connection dies without closing", () => {
+  const { heartbeatMs } = DEFAULT_STREAM;
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  /** Opens the stream on a network that only `send` puts bytes on, and an abort ends. */
+  function open(isAnswered = true) {
+    let send = (_text: string) => {};
+    vi.stubGlobal("fetch", (_url: string, { signal }: RequestInit) => {
+      const aborted = new Promise<never>((_resolve, reject) => {
+        signal?.addEventListener("abort", () => reject(signal.reason));
+      });
+      if (!isAnswered) return aborted;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          send = (text) => controller.enqueue(new TextEncoder().encode(text));
+          aborted.catch((reason) => controller.error(reason));
+        },
+      });
+      return Promise.resolve(new Response(body));
+    });
+    const handlers = { change: vi.fn(), ready: vi.fn(), resync: vi.fn(), notice: vi.fn() };
+    const lost = vi.fn();
+    const { signal } = new AbortController();
+    workspaceApi(WORKSPACE).stream("1.7", signal, handlers).catch(lost);
+    return { handlers, lost, send: (text: string) => send(text) };
+  }
+
+  test("is lost a little after 2 missed heartbeats, and not while they come", async () => {
+    const { handlers, lost, send } = open();
+    await vi.advanceTimersByTimeAsync(0);
+    send('event: ready\ndata: {"cursor":"1.7"}\n\n');
+    for (let beat = 0; beat < 10; beat += 1) {
+      await vi.advanceTimersByTimeAsync(heartbeatMs);
+      send(": ping\n\n");
+    }
+    await vi.advanceTimersByTimeAsync(2 * heartbeatMs);
+    expect(handlers.ready).toHaveBeenCalledOnce();
+    expect(lost).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(heartbeatMs / 2);
+    expect(lost).toHaveBeenCalledOnce();
+  });
+
+  test("is lost when the server never answers", async () => {
+    const { lost } = open(false);
+    await vi.advanceTimersByTimeAsync(STREAM_SILENCE_MS - 1);
+    expect(lost).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(lost).toHaveBeenCalledOnce();
+  });
 });

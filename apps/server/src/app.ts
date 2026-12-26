@@ -46,6 +46,7 @@ import { createEmailIntake, type InboundEmail, registerInboundEmail } from "./in
 import { createInbox, registerInboxRoutes } from "./inbox.ts";
 import { registerKeyEvents } from "./key-events.ts";
 import { registerLabelRoutes } from "./labels.ts";
+import { createLastSeen, type LastSeen } from "./last-seen.ts";
 import { NO_LIMITS } from "./limits.ts";
 import { type PreviewNetwork, registerLinkPreviewRoute } from "./link-preview.ts";
 import { type Live, noLive } from "./live.ts";
@@ -132,6 +133,8 @@ export interface AppOptions {
   checks: Checks;
   db: Database;
   live?: Live;
+  /** Notes when visitors leave. The server passes its own, to wait for the last writes at a stop. */
+  lastSeen?: LastSeen;
   logger: Logger;
   metricsToken?: string | undefined;
   uploads?: Uploads | undefined;
@@ -259,6 +262,7 @@ export function createApp({
   inboundEmail,
   live = noLive,
   logger,
+  lastSeen = createLastSeen(db, logger),
   metricsToken,
   valkey = null,
   presenceTtlMs,
@@ -417,6 +421,7 @@ export function createApp({
     slots: createSlots(valkey, logger, limitScale),
     stream,
     visitorPresence,
+    lastSeen,
     liveVisitors,
     countryOf,
     ownOrigin,
