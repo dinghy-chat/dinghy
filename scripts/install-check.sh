@@ -157,6 +157,14 @@ visitor="$(curl -skf -H "Origin: $site" -X POST "$tls_url/v1/widget/$key/visitor
 token="$(sed 's/.*"token":"\([^"]*\)".*/\1/' <<<"$visitor")"
 stream="$(timeout 5 curl -skN -H "Origin: $site" -H "Authorization: Bearer $token" "$tls_url/v1/widget/$key/stream" || true)"
 grep -q 'event: ready' <<<"$stream" && pass "a stream reaches the browser through Caddy" || fail "a stream does not pass through Caddy"
+# Caddy holds a request while the app restarts, so a visitor's message still arrives, once.
+"${compose[@]}" stop app >/dev/null 2>&1
+{ sleep 3; "${compose[@]}" start app >/dev/null 2>&1; } &
+held="$(curl -sk -o /dev/null -w '%{http_code}' -H "Origin: $site" -H "Authorization: Bearer $token" -H 'content-type: application/json' \
+  -d '{"clientId":"install-check-held","body":"Sent during a restart"}' "$tls_url/v1/widget/$key/messages" || true)"
+wait
+count="$(curl -skf -H "Origin: $site" -H "Authorization: Bearer $token" "$tls_url/v1/widget/$key/messages" | grep -o '"body":"Sent during a restart"' | wc -l || true)"
+[ "$held" = 201 ] && [ "$count" = 1 ] && pass "a message sent while the app restarts arrives once" || fail "a message sent while the app restarts got $held and arrived $count times"
 # A forged header must not escape a rate limit. Visitors are limited to 20 an hour per address.
 last=0
 for index in $(seq 1 25); do
