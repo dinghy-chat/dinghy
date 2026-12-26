@@ -174,6 +174,28 @@ test("the web role survives a connection that Postgres closes during a request",
   expect(await exited).toBe(0);
 }, 20_000);
 
+test("the web role keeps connections open while nobody asks for one", async () => {
+  const { child, output } = start("web");
+  const port = await listeningPort(output);
+  const ready = () => fetch(`http://127.0.0.1:${port}/readyz`);
+  await Promise.all([ready(), ready(), ready(), ready()]);
+  // Longer than the 10 seconds after which the pool closes an idle connection.
+  await new Promise((resolve) => setTimeout(resolve, 11_000));
+  const admin = new pg.Client({ connectionString: database.adminUrl() });
+  await admin.connect();
+  // As when Postgres restarts: the pool drops what it kept, and the next request opens a new one.
+  const kept = await admin.query(`
+    SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+    WHERE datname = current_database() AND pid <> pg_backend_pid()`);
+  await admin.end();
+  expect(kept.rowCount).toBeGreaterThan(0);
+  expect(kept.rowCount).toBeLessThanOrEqual(2);
+  await expect.poll(async () => (await ready()).status, { timeout: 5000 }).toBe(200);
+  const exited = exitCode(child);
+  child.kill("SIGTERM");
+  expect(await exited).toBe(0);
+}, 30_000);
+
 test("an unknown role exits with a usage error", async () => {
   const { child } = start("nonsense");
   expect(await exitCode(child)).toBe(2);
