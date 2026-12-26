@@ -289,10 +289,10 @@ describe("the owner's delete", () => {
 describe("the purge of a large workspace", () => {
   /** More rows than one batch removes, and a stored file. */
   const EVENTS = 2500;
-  async function largeWorkspace(name: string) {
+  async function largeWorkspace(name: string, events = EVENTS) {
     const space = await ownedWorkspace(name);
     await owner.insert(event).values(
-      Array.from({ length: EVENTS }, (_, index) => ({
+      Array.from({ length: events }, (_, index) => ({
         workspaceId: space.id,
         seq: BigInt(index + 1),
         kind: "workspace.changed" as const,
@@ -355,7 +355,8 @@ describe("the purge of a large workspace", () => {
   });
 
   test("lets the worker's other jobs run between its batches", async () => {
-    const large = await largeWorkspace("Busy");
+    // The file's delete runs beside the batches, so there are enough of them to outlast it.
+    const large = await largeWorkspace("Busy", 4 * EVENTS);
     expect((await deleteAs(large, "Busy")).status).toBe(200);
     // The first batch queues the file, whose delete is another job.
     let eventsAtFile = 0;
