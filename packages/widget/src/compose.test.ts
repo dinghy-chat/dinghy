@@ -8,6 +8,7 @@ import {
   newClientId,
   refusalProblem,
   saveWithRefresh,
+  uploadBody,
   uploadProblem,
   urlWaiter,
 } from "./compose.ts";
@@ -43,7 +44,20 @@ test("only PNG, JPEG and WebP images up to 5 MB are sent where files are off", (
   expect(uploadProblem(file("image/webp", 5 * 1024 * 1024), false)).toBeNull();
   expect(uploadProblem(file("image/gif", 10), false)).toBe("imageWrongType");
   expect(uploadProblem(file("application/pdf", 10), false)).toBe("imageWrongType");
-  expect(uploadProblem(file("image/jpeg", 5 * 1024 * 1024 + 1), false)).toBe("imageTooLarge");
+  expect(uploadProblem(file("image/png", 5 * 1024 * 1024 + 1), false)).toBe("imageTooLarge");
+});
+
+test("a JPEG may be picked up to 20 MB, as it shrinks before it goes", async () => {
+  const file = (size: number) => new File([new Uint8Array(size)], "a.jpg", { type: "image/jpeg" });
+  expect(uploadProblem(file(20 * 1024 * 1024), false)).toBeNull();
+  expect(uploadProblem(file(20 * 1024 * 1024 + 1), false)).toBe("imageTooLarge");
+  // Nothing here can decode an image, as on a phone without the memory for it, so none shrinks.
+  const small = file(5 * 1024 * 1024);
+  expect(await uploadBody(small)).toBe(small);
+  expect(await uploadBody(file(5 * 1024 * 1024 + 1))).toBeNull();
+  // The 5 MB limit is for images only.
+  const pdf = new File([new Uint8Array(6 * 1024 * 1024)], "a.pdf", { type: "application/pdf" });
+  expect(await uploadBody(pdf)).toBe(pdf);
 });
 
 test("other files go by their extension, up to 10 MB", () => {

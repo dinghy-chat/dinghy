@@ -13,15 +13,13 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 - Pictures in a chat load faster, in the widget, the web inbox and the mobile apps. The chat loads a small copy, about 100 KB for a phone photo in place of 730 KB, and the full picture when you open it. The server keeps the copy beside each new picture, which usually takes 5 to 20% more storage and never more than half. Pictures sent before the upgrade load as they did.
 - In the web inbox, a JPEG photo of 1 MB or more is resized before it goes, as in the widget. A phone photo of 3 MB sends less than 1 MB. A PNG goes as it is.
-
-### Changed
-
 - The mobile apps do less work in an open conversation. While the visitor types, they draw only the typing line again. They used to draw the whole conversation and every tab you had opened, and to do so every 10 seconds when nothing changed.
 - A visitor's message arrives sooner. The browser used to ask the server for permission before each request of the chat, which doubled the wait on a slow or distant connection. In Chrome, Edge and Firefox it now asks once and remembers the answer, as Safari already did.
 - The first request after a quiet moment is faster, because the server keeps 2 connections to Postgres open. They take about 9 MB of memory.
 
 ### Fixed
 
+- The widget and the web inbox take a JPEG photo of up to 20 MB, and resize it before it goes. They used to refuse one over 5 MB when it was picked, although it goes as less than 1 MB. The server's limits stay as they were.
 - The mobile app refreshes the icon count when you return to any tab or conversation. A delayed alert could put an old count back on the iPhone icon while the app was open.
 - The mobile apps notice a connection that dies without closing, as when the phone changes networks. They connect again after at most about 1 minute without a sign from the server, and show the messages they missed. A new message could take up to 2 minutes to show in the inbox before.
 

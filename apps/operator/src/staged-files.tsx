@@ -12,8 +12,10 @@ export interface StagedFile {
 
 function Thumbnail({ file }: { file: File }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => (canvas.current ? drawThumbnail(canvas.current, file) : undefined), [file]);
-  return <canvas ref={canvas} width={72} height={72} />;
+  useEffect(() => {
+    if (canvas.current) drawThumbnail(canvas.current, file);
+  }, [file]);
+  return <canvas ref={canvas} />;
 }
 
 /** Above the message box: the files the next reply sends, each with a button that removes it. */

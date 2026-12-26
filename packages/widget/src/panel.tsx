@@ -117,7 +117,7 @@ dialog img{display:block;max-width:95vw;max-height:95svh}
 .opened{display:none!important}
 .badge{position:absolute;top:-3px;right:-3px;min-width:22px;height:22px;padding:0 4px;box-sizing:border-box;border-radius:11px;background:#e5352b;color:#fff;box-shadow:0 0 0 2px #fff;font:700 12px/22px system-ui,sans-serif;text-align:center}
 .panel.drop{outline:3px dashed var(--d-accent,${ACCENT});outline-offset:-6px}
-.compose{position:relative}.tray{max-height:min(140px,25vh);overflow:auto}.staged{display:flex;align-items:center;gap:8px;padding:4px 6px;background:var(--fog);border-radius:8px;margin-bottom:4px}.staged>div{flex:1;min-width:0;overflow-wrap:anywhere}.staged small{display:block}.staged canvas{width:36px;height:36px}.tool:disabled{opacity:.55;cursor:default}
+.compose{position:relative}.tray{max-height:min(140px,25vh);overflow:auto}.staged{display:flex;align-items:center;gap:8px;padding:4px 6px;background:var(--fog);border-radius:8px;margin-bottom:4px}.staged>div{flex:1;min-width:0;overflow-wrap:anywhere}.staged small{display:block}.staged canvas{width:36px;height:36px;object-fit:contain}.tool:disabled{opacity:.55;cursor:default}
 .emojis{position:absolute;left:8px;right:8px;bottom:100%;margin:0;min-width:0;display:grid;grid-template-columns:repeat(8,1fr);gap:2px;padding:6px;background:var(--paper);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 24px rgb(13 34 64/.18)}
 .emojis button{height:36px;padding:0;border:0;border-radius:8px;background:none;font-size:20px;cursor:pointer}
 .emojis button:hover{background:var(--fog)}
@@ -745,8 +745,10 @@ export interface StagedFile {
 
 function Thumbnail({ file }: { file: File }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => (canvas.current ? drawThumbnail(canvas.current, file) : undefined), [file]);
-  return <canvas ref={canvas} width={64} height={64} />;
+  useEffect(() => {
+    if (canvas.current) drawThumbnail(canvas.current, file);
+  }, [file]);
+  return <canvas ref={canvas} />;
 }
 
 /** The message box, with its file picker and its send button. */

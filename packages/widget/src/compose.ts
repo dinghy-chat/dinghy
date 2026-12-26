@@ -25,6 +25,11 @@ export const REFUSED = [400, 413, 507];
 /** A broken image asks for new URLs at most this often, so one deleted file cannot cause a loop. */
 export const REFRESH_LIMIT_MS = 60_000;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+/**
+ * The largest JPEG a person may pick. It shrinks before it goes, so it may be over the server's
+ * limit. The bound keeps a phone from decoding a huge one: a 48-megapixel photo is 10 to 15 MB.
+ */
+const MAX_PICKED_JPEG_BYTES = 20 * 1024 * 1024;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const IMAGE_TYPES = ["image/png", "image/jpeg", "image/webp"];
 /** The other files people may send, by extension. The server checks their first bytes too. */
@@ -65,29 +70,32 @@ export const acceptedFiles = (filesAllowed: boolean) =>
 export const isImage = (file: File) => IMAGE_TYPES.includes(file.type);
 
 /**
- * Draws an image file inside a canvas, centered, for a picked file's thumbnail. A canvas, as the
- * operator app's content policy loads no blob: images. It returns a cleanup that skips a late draw.
+ * Draws an image file on a canvas, which it sizes to the image with `edge` pixels at most on the
+ * longest side. It throws when the browser cannot decode the file.
  */
-export function drawThumbnail(target: HTMLCanvasElement, file: File): () => void {
-  let active = true;
-  if (typeof createImageBitmap === "function") {
-    void createImageBitmap(file)
-      .then((bitmap) => {
-        if (active) {
-          const scale = Math.min(target.width / bitmap.width, target.height / bitmap.height);
-          const w = bitmap.width * scale;
-          const h = bitmap.height * scale;
-          target
-            .getContext("2d")
-            ?.drawImage(bitmap, (target.width - w) / 2, (target.height - h) / 2, w, h);
-        }
-        bitmap.close();
-      })
-      .catch(() => {});
-  }
-  return () => {
-    active = false;
-  };
+async function drawScaled(target: HTMLCanvasElement, file: File, edge: number) {
+  // The photo's EXIF orientation, which a canvas would lose.
+  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  const scale = Math.min(1, edge / Math.max(bitmap.width, bitmap.height));
+  target.width = Math.round(bitmap.width * scale);
+  target.height = Math.round(bitmap.height * scale);
+  // Without a context this throws too, so a blank canvas never goes in the photo's place.
+  const context = target.getContext("2d") as CanvasRenderingContext2D;
+  context.drawImage(bitmap, 0, 0, target.width, target.height);
+  bitmap.close();
+}
+
+/** A thumbnail shows in a square of 36 CSS pixels. */
+const THUMBNAIL_EDGE_PX = 72;
+/** One at a time: a decoded 48-megapixel photo takes 190 MB, and a person may pick several. */
+let drawing = Promise.resolve();
+
+/**
+ * Draws a picked file's thumbnail. A canvas, as the operator app's content policy loads no blob:
+ * images. The styles fit it into its square.
+ */
+export function drawThumbnail(target: HTMLCanvasElement, file: File) {
+  drawing = drawing.then(() => drawScaled(target, file, THUMBNAIL_EDGE_PX)).catch(() => {});
 }
 
 /** The longest edge the server keeps. A larger image it resizes anyway, after the whole upload. */
@@ -101,23 +109,11 @@ const JPEG_QUALITY = 0.85;
  * about 4 MB becomes a few hundred KB, which matters on a phone's data. A PNG keeps its
  * transparency, so only a JPEG changes. Any failure sends the original, which the server resizes.
  */
-export async function shrinkImage(file: File): Promise<Blob> {
+async function shrinkImage(file: File): Promise<Blob> {
   if (file.type !== "image/jpeg" || file.size < SHRINK_FROM_BYTES) return file;
   try {
-    // The photo's EXIF orientation, which a canvas would lose.
-    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
-    const scale = Math.min(1, MAX_IMAGE_EDGE_PX / Math.max(bitmap.width, bitmap.height));
     const canvas = document.createElement("canvas");
-    canvas.width = Math.round(bitmap.width * scale);
-    canvas.height = Math.round(bitmap.height * scale);
-    const context = canvas.getContext("2d");
-    // With no context the canvas stays blank, which must never go in the photo's place.
-    if (context === null) {
-      bitmap.close();
-      return file;
-    }
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
+    await drawScaled(canvas, file, MAX_IMAGE_EDGE_PX);
     const smaller = await new Promise<Blob | null>((resolve) =>
       canvas.toBlob(resolve, "image/jpeg", JPEG_QUALITY),
     );
@@ -127,12 +123,21 @@ export async function shrinkImage(file: File): Promise<Blob> {
   }
 }
 
-/** Why the server would refuse this file, as a text key both apps define, or null. */
+/** What to upload for a picked file, or null for an image that is over the server's limit even so. */
+export async function uploadBody(file: File): Promise<Blob | null> {
+  const body = await shrinkImage(file);
+  return isImage(file) && body.size > MAX_IMAGE_BYTES ? null : body;
+}
+
+/** Why this file cannot go, as a text key both apps define, or null. `uploadBody` may still refuse a JPEG. */
 export function uploadProblem(
   file: File,
   filesAllowed: boolean,
 ): "imageWrongType" | "imageTooLarge" | "fileWrongType" | "fileTooLarge" | null {
-  if (isImage(file)) return file.size > MAX_IMAGE_BYTES ? "imageTooLarge" : null;
+  if (isImage(file)) {
+    const limit = file.type === "image/jpeg" ? MAX_PICKED_JPEG_BYTES : MAX_IMAGE_BYTES;
+    return file.size > limit ? "imageTooLarge" : null;
+  }
   if (!filesAllowed) return "imageWrongType";
   if (fileExtension(file.name) === null) return "fileWrongType";
   return file.size > MAX_FILE_BYTES ? "fileTooLarge" : null;

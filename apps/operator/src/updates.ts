@@ -35,6 +35,13 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "photos-over-5-mb",
+    date: "2026-12-26",
+    kind: "fix",
+    title: "Send and get photos over 5 MB",
+    text: "The inbox in your browser and the chat on your site now take a JPEG photo of up to 20 MB, and resize it before it goes. They used to refuse one over 5 MB.",
+  },
+  {
     id: "faster-photo-replies",
     date: "2026-12-26",
     kind: "improvement",

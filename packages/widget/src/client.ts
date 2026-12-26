@@ -1,4 +1,4 @@
-import { shrinkImage } from "./compose.ts";
+import { uploadBody } from "./compose.ts";
 import type { Quote } from "./quote.ts";
 import type { Locale, OutboundButton, OutboundShow, PageContext, Rating } from "./shared.ts";
 import { readStream, retryAfterMs } from "./stream.ts";
@@ -221,7 +221,9 @@ export function createClient(
     sendUpload: async (token: string, clientId: string, file: File, replyTo?: string) => {
       // The page the photo was sent from, before a resize that a navigation could outlast.
       const at = page();
-      const body = await shrinkImage(file);
+      const body = await uploadBody(file);
+      // As the server would answer it, so the chat shows the same text.
+      if (body === null) throw new ApiError(413, "too_large");
       const response = await fetch(
         url(
           `uploads?clientId=${clientId}&filename=${encodeURIComponent(file.name)}${replyTo ? `&replyToMessageId=${encodeURIComponent(replyTo)}` : ""}${at === undefined ? "" : `&page=${encodeURIComponent(at)}`}`,
