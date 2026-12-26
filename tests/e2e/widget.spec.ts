@@ -1196,7 +1196,12 @@ test("a long chat opens with its newest messages, and a scroll up loads the rest
     }).observe(element, { attributes: true, attributeFilter: ["aria-live"] });
   });
   const first = page.getByText("Note 71", { exact: true });
-  const top = () => first.evaluate((element) => element.getBoundingClientRect().top);
+  // From the log's own top, because the whole panel can still be moving as it opens.
+  const top = () =>
+    first.evaluate((element) => {
+      const logTop = element.closest(".log")?.getBoundingClientRect().top ?? Number.NaN;
+      return element.getBoundingClientRect().top - logTop;
+    });
   await scrollToTop(page);
   const before = await top();
   await expect(messages).toHaveCount(100);
