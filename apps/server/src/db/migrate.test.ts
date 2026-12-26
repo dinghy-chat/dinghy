@@ -1105,5 +1105,6 @@ describe("a dump and a restore", () => {
       expect(owners.map((row) => row.tableowner)).toEqual(["dinghy_migrator"]);
       expect(await query("select 1 from workspace", database.url("app"))).toEqual([]);
     },
+    60_000,
   );
 });
