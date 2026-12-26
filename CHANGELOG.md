@@ -11,6 +11,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 ### Fixed
 
 - `chat import` takes an export of any size, also one you already have. It used to refuse a workspace whose conversations and other text took more than 500 MB, about 500,000 messages, and needed over 2 GB of memory for half of that.
+- An open page that nobody touches uses less CPU, on your site and in the inbox. The boat chat button bobs 3 times and rests, and so do the sails of the logo in the operator app. The pixel scenes, such as the gull beside the inbox and in an empty chat, rest after 35 seconds and move again when something changes.
 
 ## [0.91.0] - 2026-12-26
 

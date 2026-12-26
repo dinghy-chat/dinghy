@@ -118,6 +118,7 @@ export function createPerch(
     extra: null as PondExtra,
     flip: false,
     time: 0,
+    /** When the next blink starts, or this one did: move() sets the next once a blink is over. */
     blinkAt: 2,
     squawkUntil: 0,
     stretchUntil: 0,
@@ -178,7 +179,7 @@ export function createPerch(
     const overlay = (part: Sprite, dx: number, dy: number) =>
       blit(ctx, part, s.flip ? x + art.w - dx - part.w : x + dx, top + dy, { flip: s.flip });
     if (s.mode === "sleep") return drawSleep(y);
-    if (s.time > s.blinkAt && s.time < s.blinkAt + BLINK_S) overlay(BLINK, 12, 2);
+    if (s.time > s.blinkAt) overlay(BLINK, 12, 2);
     if (s.hat) overlay(HAT, 6, -3);
     if (now < s.gulpUntil) overlay(FISH_DOWN, 15, 3);
     else if (isSquawking) {
@@ -281,12 +282,17 @@ export function createPerch(
     } else if (s.extra === "skiff") s.flip = skiff.x + 5 < CX;
   }
 
-  const loop = animate(canvas, (deltaS, now) => {
-    if (!isLessMotion()) move(deltaS);
-    due(now);
-    look(now);
-    draw(now);
-  });
+  const loop = animate(
+    canvas,
+    (deltaS, now) => {
+      if (!isLessMotion()) move(deltaS);
+      due(now);
+      look(now);
+      draw(now);
+    },
+    // So the gull never rests with its eyes shut or its wings out.
+    (now) => s.time > s.blinkAt || now < s.stretchUntil,
+  );
 
   const onActive = () => {
     s.activeAt = performance.now();

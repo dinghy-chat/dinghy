@@ -158,6 +158,37 @@ test("the desktop panel can reopen during its exit without losing the draft", as
   await page.context().close();
 });
 
+test.describe("animations that rest", () => {
+  /** Whether each animation of `selector` ends, after a whole number of swings there and back. */
+  const rests = (page: Page, selector: string) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((svg) =>
+        svg.getAnimations({ subtree: true }).map((animation) => {
+          const { iterations = Infinity, direction } = animation.effect?.getTiming() ?? {};
+          return iterations % (direction === "alternate" ? 2 : 1) === 0;
+        }),
+      );
+
+  test("the boat launcher bobs a few times on a customer's page", async ({ browser }) => {
+    const page = await browser.newPage();
+    await page.goto(`${server.hostOrigin}/plain`);
+    await expect(page.locator(".launcher.boat")).toBeVisible();
+    expect(await rests(page, ".launcher.boat svg")).toEqual([true]);
+    await page.close();
+  });
+
+  test("the sails of the sidebar's logo fill a few times", async ({ browser }) => {
+    // A narrower window folds the sidebar, which hides the logo.
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await openLink(page, await server.signInLink("anna@example.com"));
+    await expect(page.locator(".gull-pane canvas")).toBeVisible();
+    expect(await rests(page, ".side .logo svg")).toEqual([true, true]);
+    await page.close();
+  });
+});
+
 test.describe("reduced motion", () => {
   const widgetFrame = (page: Page) =>
     page
