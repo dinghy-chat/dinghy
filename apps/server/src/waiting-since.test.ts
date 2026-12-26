@@ -292,12 +292,12 @@ describe("conversation.waiting_since", () => {
 
   test("an import fills it from the messages", async () => {
     const store = localStore(directory);
-    const chunks = exportArchive(db, store, workspaceId);
+    const open = () => exportArchive(db, store, workspaceId);
     const target = await createTestDatabase();
     databases.push(target);
     await target.migrate();
     const targetDb = target.connect("app").db;
-    await importArchive(targetDb, store, chunks);
+    await importArchive(targetDb, store, open);
     await expectRight(targetDb);
     const waits = (at: Database) =>
       withWorkspace(at, workspaceId, (tx) =>

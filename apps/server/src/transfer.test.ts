@@ -13,7 +13,7 @@ import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { setReplyMode } from "../test/keys.ts";
 import { addOperator, openSignInLink, signIn as signInTo } from "../test/operators.ts";
 import { type App, createApp } from "./app.ts";
-import { readTar, tarEnd, tarEntry } from "./archive.ts";
+import { readTar, tarEnd, tarEntry, tarHeader, tarPadding } from "./archive.ts";
 import { createAuth } from "./auth.ts";
 import { newGeneration } from "./db/migrate.ts";
 import {
@@ -454,17 +454,52 @@ describe("an export", () => {
     );
     expect(json?.messages.at(-1)?.body).toBe("Message 10001");
     const target = await freshInstall();
-    const imported = await importArchive(target.db, target.store, once(bytes));
+    const imported = await importArchive(target.db, target.store, () => once(bytes));
     expect(imported.messages).toBe(10001);
   }, 30_000);
 });
+
+test("an export that nobody reads to the end leaves no file behind", async () => {
+  const temporary = async () =>
+    (await readdir(tmpdir())).filter((name) => name.startsWith("dinghy-export-"));
+  const chunks = exportArchive(source.install.db, source.install.store, source.space.id);
+  expect((await chunks.next()).done).toBe(false);
+  // It has no name while the download goes on, so a crash cannot leave it either.
+  expect(await temporary()).toEqual([]);
+  await chunks.return(undefined);
+});
+
+test("a file with more JSON than fits in one text imports", async () => {
+  const entries: Uint8Array[][] = [];
+  let json: Uint8Array = Buffer.alloc(0);
+  for await (const { name, bytes } of readTar(once(archive))) {
+    if (name === "export.json") json = bytes;
+    else entries.push(tarEntry(name, bytes));
+  }
+  const blank = Buffer.alloc(1024 * 1024, " ");
+  const blanks = 550;
+  const size = json.length + blanks * blank.length;
+  // Between the last key and the end, so the reader goes past more than Node can hold as one text.
+  async function* open() {
+    yield tarHeader("export.json", size);
+    yield json.subarray(0, -1);
+    for (let index = 0; index < blanks; index++) yield blank;
+    yield json.subarray(-1);
+    yield tarPadding(size);
+    for (const entry of entries) yield* entry;
+    yield tarEnd();
+  }
+  const target = await freshInstall();
+  const imported = await importArchive(target.db, target.store, open);
+  expect(imported).toMatchObject({ conversations: 1, messages: 7, uploads: 2 });
+}, 60_000);
 
 describe("a round trip onto a fresh install", () => {
   let target: Install;
 
   beforeAll(async () => {
     target = await freshInstall();
-    const result = await importArchive(target.db, target.store, once(archive));
+    const result = await importArchive(target.db, target.store, () => once(archive));
     expect(result.conversations).toBe(1);
     expect(result.messages).toBe(7);
     expect(result.uploads).toBe(2);
@@ -629,7 +664,7 @@ describe("a round trip onto a fresh install", () => {
     expect(after?.signingSecret.length).toBeGreaterThanOrEqual(32);
     // A value of its own, and not a fixed one that every import would share.
     const another = await freshInstall();
-    await importArchive(another.db, another.store, once(archive));
+    await importArchive(another.db, another.store, () => once(archive));
     const [second] = await another.owner
       .select()
       .from(workspace)
@@ -811,7 +846,7 @@ describe("a round trip onto a fresh install", () => {
     }
     parts.push(tarEnd());
     const fresh = await freshInstall();
-    await importArchive(fresh.db, fresh.store, once(Buffer.concat(parts)));
+    await importArchive(fresh.db, fresh.store, () => once(Buffer.concat(parts)));
     expect((await fresh.owner.select().from(workspace))[0]?.replyEmailDelayMinutes).toBe(5);
     expect(await fresh.owner.select().from(workspaceLogo)).toEqual([]);
     expect(await fresh.owner.select().from(businessHours)).toEqual([]);
@@ -904,7 +939,7 @@ describe("a round trip onto a fresh install", () => {
   test("a repeated import is refused and changes nothing", async () => {
     const before = await files(target.directory);
     const messages = await target.owner.select().from(message);
-    await expect(importArchive(target.db, target.store, once(archive))).rejects.toThrow(
+    await expect(importArchive(target.db, target.store, () => once(archive))).rejects.toThrow(
       "already on this server",
     );
     expect(await files(target.directory)).toEqual(before);
@@ -945,7 +980,7 @@ describe("files in the chat", () => {
     );
 
     const target = await freshInstall();
-    expect((await importArchive(target.db, target.store, once(bytes))).uploads).toBe(2);
+    expect((await importArchive(target.db, target.store, () => once(bytes))).uploads).toBe(2);
     const read = await target.app.request(`/v1/widget/${space.publicKey}/messages`, {
       headers: { origin: SITE, authorization: `Bearer ${token}` },
     });
@@ -965,7 +1000,7 @@ describe("files in the chat", () => {
       for (const row of data.attachments as Record<string, unknown>[]) delete row.kind;
     });
     const target = await freshInstall();
-    expect((await importArchive(target.db, target.store, once(old))).uploads).toBe(2);
+    expect((await importArchive(target.db, target.store, () => once(old))).uploads).toBe(2);
     const rows = await target.owner.select().from(attachment);
     expect(rows.every((row) => row.filename === null && row.width === 4)).toBe(true);
   }, 30_000);
@@ -1012,7 +1047,7 @@ describe("link cards", () => {
       }
     });
     const target = await freshInstall();
-    await importArchive(target.db, target.store, once(imported));
+    await importArchive(target.db, target.store, () => once(imported));
     const rows = await target.owner.select().from(message);
     const linkOf = (clientId: string) =>
       (rows.find((row) => row.clientId === clientId)?.metadata as { link?: unknown } | undefined)
@@ -1038,11 +1073,11 @@ describe("an operator on the new install", () => {
     const here = await createWorkspace(target.db, "Already here", [SITE]);
     const existing = await addPerson(target, here.id, "owner", source.agentEmail);
     // The file gives them a role, so the person who imports it has to say yes first.
-    await expect(importArchive(target.db, target.store, once(archive))).rejects.toThrow(
+    await expect(importArchive(target.db, target.store, () => once(archive))).rejects.toThrow(
       `${source.agentEmail} (member)`,
     );
     expect(await target.owner.select().from(workspace)).toHaveLength(1);
-    const result = await importArchive(target.db, target.store, once(archive), {
+    const result = await importArchive(target.db, target.store, () => once(archive), {
       linkMembers: true,
     });
     const members = await target.owner
@@ -1071,7 +1106,7 @@ describe("an operator on the new install", () => {
 
   test("a new one signs in with a link from chat sign-in-link", async () => {
     const target = await freshInstall();
-    await importArchive(target.db, target.store, once(archive));
+    await importArchive(target.db, target.store, () => once(archive));
     const made = spawnSync(process.execPath, [CLI, "sign-in-link", source.ownerEmail], {
       encoding: "utf8",
       env: {
@@ -1094,7 +1129,7 @@ describe("a bad file changes nothing", () => {
   async function refuses(bytes: Uint8Array, text?: string) {
     const target = await freshInstall();
     const before = (await target.owner.select().from(operator)).length;
-    const attempt = importArchive(target.db, target.store, once(bytes));
+    const attempt = importArchive(target.db, target.store, () => once(bytes));
     await expect(attempt).rejects.toThrow(text);
     expect(await target.owner.select().from(workspace)).toEqual([]);
     expect(await target.owner.select().from(message)).toEqual([]);
@@ -1154,7 +1189,9 @@ describe("a bad file changes nothing", () => {
       });
     });
     const target = await freshInstall();
-    await expect(importArchive(target.db, target.store, once(bad))).rejects.toThrow(ImportError);
+    await expect(importArchive(target.db, target.store, () => once(bad))).rejects.toThrow(
+      ImportError,
+    );
     expect(await target.owner.select().from(workspace)).toEqual([]);
   }, 30_000);
 
@@ -1297,7 +1334,7 @@ describe("a bad file changes nothing", () => {
         await inner.put(key, bytes, type);
       },
     };
-    await expect(importArchive(target.db, failing, once(archive))).rejects.toThrow("down");
+    await expect(importArchive(target.db, failing, () => once(archive))).rejects.toThrow("down");
     expect(await target.owner.select().from(workspace)).toEqual([]);
     expect(await files(target.directory)).toEqual([]);
   });
@@ -1305,9 +1342,9 @@ describe("a bad file changes nothing", () => {
   test("a failed import can be run again and succeed", async () => {
     const target = await freshInstall();
     await expect(
-      importArchive(target.db, target.store, once(archive.subarray(0, 700))),
+      importArchive(target.db, target.store, () => once(archive.subarray(0, 700))),
     ).rejects.toBeInstanceOf(ImportError);
-    const result = await importArchive(target.db, target.store, once(archive));
+    const result = await importArchive(target.db, target.store, () => once(archive));
     expect(result.messages).toBe(7);
   });
 });
@@ -1332,7 +1369,7 @@ test("an export skips an image deleted since it started, and still imports", asy
   };
   const partial = await collect(exportArchive(install.db, removing, space.id));
   const target = await freshInstall();
-  const result = await importArchive(target.db, target.store, once(partial));
+  const result = await importArchive(target.db, target.store, () => once(partial));
   expect(result.uploads).toBe(1);
   expect(result.missingUploads).toBe(1);
   expect(result.messages).toBe(7);
@@ -1362,7 +1399,7 @@ test("a commit whose reply is lost keeps the uploads, which the committed rows n
       };
     },
   });
-  await expect(importArchive(losesReply, target.store, once(archive))).rejects.toThrow(
+  await expect(importArchive(losesReply, target.store, () => once(archive))).rejects.toThrow(
     "Connection terminated",
   );
   const rows = await target.owner.select().from(attachment);
@@ -1535,7 +1572,7 @@ describe("history imported from another tool", () => {
     expect(bytes.includes(Buffer.from("a sealed key"))).toBe(false);
 
     const target = await freshInstall();
-    expect((await importArchive(target.db, target.store, once(bytes))).uploads).toBe(1);
+    expect((await importArchive(target.db, target.store, () => once(bytes))).uploads).toBe(1);
     const [agent] = await target.owner
       .select()
       .from(operator)
@@ -1569,7 +1606,7 @@ describe("history imported from another tool", () => {
       }
     });
     const target = await freshInstall();
-    expect((await importArchive(target.db, target.store, once(old))).conversations).toBe(1);
+    expect((await importArchive(target.db, target.store, () => once(old))).conversations).toBe(1);
     expect(await target.owner.select().from(importedContact)).toEqual([]);
   }, 30_000);
 });

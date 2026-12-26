@@ -659,7 +659,9 @@ async function transfer(
     return 2;
   }
   try {
-    const result = await importArchive(db, store, createReadStream(file), { linkMembers });
+    const result = await importArchive(db, store, () => createReadStream(file), {
+      linkMembers,
+    });
     console.log(
       `Imported ${result.name} (${result.workspaceId}): ${result.conversations} conversations, ${result.messages} messages, ${result.uploads} images and files.`,
     );

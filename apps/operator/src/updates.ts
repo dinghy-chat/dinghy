@@ -35,6 +35,14 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "large-exports",
+    date: "2026-12-26",
+    kind: "improvement",
+    title: "Download an export of any size without slowing your chats",
+    text: "Your team and your visitors no longer wait while the server prepares a large export. The file holds the same data as before, and a server on this release or later imports it at any size.",
+    opens: { settings: "workspace" },
+  },
+  {
     id: "faster-campaign-runs",
     date: "2026-12-26",
     kind: "improvement",
