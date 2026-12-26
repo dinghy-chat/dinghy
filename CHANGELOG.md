@@ -19,12 +19,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - The Analytics page no longer draws itself again on each chat message, so an open one stays smooth on a slow computer while chats arrive.
 - The inbox shows its list sooner on a slow network when you reload with a conversation open, or open one from a notification's link.
 - The Visitors page takes about half the time to draw its list again, which it does on each refresh and chat message. You notice it with hundreds of people on your site.
-
-### Changed
-
 - With the bundled Caddy (the `tls` profile), visitors keep the chat button and their messages arrive while the app restarts or upgrades. Caddy holds each request for up to 25 seconds, where it used to answer 502 at once. This needs the new `compose.yaml`, which the `git switch` in [Upgrading](docs/self-hosting.md#upgrading) brings. If you change only the image, replace that file too. The upgrade to this release restarts Caddy as well, so it still interrupts chats once, for about 22 seconds in our test. If the app stays down, a request now ends after 25 seconds instead of at once.
 - An app that stops closes its idle connections at once, instead of after 2 seconds, and a busy site loses far fewer of the messages sent at that moment.
 - `chat init`, `chat migrate`, `chat backup` and `chat restore` start up to 1 second faster, which shortens each upgrade. Together with the 2 changes above, open chats came back after 5 seconds instead of 11 in our test upgrade.
+- Backups take about a fifth of the CPU time and are about 15% smaller, images aside. Older backups still restore, and earlier releases can restore the new ones.
 
 ### Fixed
 

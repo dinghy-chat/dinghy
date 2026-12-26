@@ -798,6 +798,8 @@ describe("a dump and a restore", () => {
     const args = await readFile(`${seen}.args`, "utf8");
     expect(args).not.toContain("s3cret-value");
     expect(args).toContain("--no-password");
+    // The fastest level: gzip, the default, took 5 times the CPU for a larger file.
+    expect(args).toContain("--compress=zstd:1");
     expect((await readFile(`${seen}.env`, "utf8")).trim()).toBe("s3cret-value");
   });
 

@@ -151,7 +151,13 @@ export async function runDump({ url, file, command = "pg_dump" }: DumpOptions): 
     const child = spawn(
       command,
       // No prompt, because a run waiting for a password would hold the migration lock.
-      ["--format=custom", "--no-password", `--file=${file}`, `--dbname=${parsed.toString()}`],
+      [
+        "--format=custom",
+        "--compress=zstd:1",
+        "--no-password",
+        `--file=${file}`,
+        `--dbname=${parsed.toString()}`,
+      ],
       {
         env: { ...process.env, ...(password === "" ? {} : { PGPASSWORD: password }) },
         stdio: ["ignore", "ignore", "pipe"],
