@@ -50,6 +50,17 @@ test("a message in the conversation on screen shows no alert, and any other one 
   expect(other).toMatchObject({ shouldPlaySound: true, shouldShowBanner: true });
 });
 
+test("a late alert cannot put an old count back on the icon while the app is open", async () => {
+  setShownConversation(OPEN);
+  for (const id of [OPEN, OTHER]) {
+    const alert = alertOf(id);
+    const behavior = await phone.handler?.handleNotification({
+      request: { ...alert.request, content: { ...alert.request.content, badge: 1 } },
+    });
+    expect(behavior?.shouldSetBadge).toBe(false);
+  }
+});
+
 test("reading a conversation takes its alerts away and leaves the others", async () => {
   vi.mocked(Notifications.getPresentedNotificationsAsync).mockResolvedValue([
     alertOf(OPEN, "first"),

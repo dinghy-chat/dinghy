@@ -235,25 +235,27 @@ const INBOX_REFRESH_MS = 30_000;
 const LIVE_INBOX_REFRESH_MS = 2 * 60_000;
 
 export function useInboxRefresh(
-  visible: boolean,
+  active: boolean,
+  onInbox: boolean,
   refreshInbox: (showLoading: boolean) => Promise<void>,
   hasInbox: boolean,
   isLive: boolean,
   /** The next timed snooze ends then, with no event. */
   snoozeEndsInMs: number | null,
 ) {
-  // The initial load and filter changes have their own request. On return, even a filter
-  // selected while offline needs an immediate refresh.
-  const wasVisible = useRef(visible);
+  // Returning on any tab refreshes the icon. Only the visible list needs a timer.
+  const visible = active && onInbox;
+  const previous = useRef({ active, visible });
   useEffect(() => {
-    const returning = visible && !wasVisible.current;
-    wasVisible.current = visible;
-    if (!visible) return;
+    const returning =
+      (active && !previous.current.active) || (visible && !previous.current.visible);
+    previous.current = { active, visible };
     if (returning) void refreshInbox(!hasInbox);
+    if (!visible) return;
     const every = isLive ? LIVE_INBOX_REFRESH_MS : INBOX_REFRESH_MS;
     const timer = setInterval(() => void refreshInbox(false), every);
     return () => clearInterval(timer);
-  }, [visible, refreshInbox, hasInbox, isLive]);
+  }, [active, visible, refreshInbox, hasInbox, isLive]);
   useEffect(() => {
     if (!visible || snoozeEndsInMs === null || snoozeEndsInMs > LIVE_INBOX_REFRESH_MS) return;
     const timer = setTimeout(() => void refreshInbox(false), snoozeEndsInMs);

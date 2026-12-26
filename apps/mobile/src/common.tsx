@@ -24,6 +24,7 @@ import {
   nativeSearchFieldAvailable,
   nativeTabBarAvailable,
 } from "./native-tab-bar";
+import { dockBottomPadding } from "./tab-bar-inset";
 import { night, type Palette, styles } from "./theme";
 import type { Conversation } from "./types";
 
@@ -253,8 +254,7 @@ export function BottomNav({
   }, [index, onPage, position, settle, tabWidth]);
   if (page === "contacts" && keyboardVisible) return null;
   const glass = isLiquidGlassAvailable();
-  // UIKit's bar keeps its own space under the capsule, so its host sits on the screen's edge.
-  const bottomSpace = keyboardVisible ? 6 : nativeTabBarAvailable ? 0 : bottom + 6;
+  const bottomSpace = dockBottomPadding(bottom, nativeTabBarAvailable, keyboardVisible);
 
   const surface = {
     width: barWidth,

@@ -32,7 +32,8 @@ export function useNotificationRoutes({
   link: string | null;
   onLinkOpened(): void;
   openById(id: string): void;
-  onReceived(conversationId: string): void;
+  /** A conversation in another workspace needs only a fresh icon count. */
+  onReceived(conversationId: string | null): void;
   /** Queues what the operator typed in an alert, whichever workspace it is for. */
   onReply(reply: AlertReply): void;
   /** The alert was for another operator, who was signed in here before. */
@@ -104,8 +105,7 @@ export function useNotificationRoutes({
   useEffect(() => {
     return listenForReceivedNotifications((route) => {
       if (scopeRef.current !== scopeKey) return;
-      const conversationId = conversationFromRoute(route, session.workspace.id);
-      if (conversationId) onReceived(conversationId);
+      onReceived(conversationFromRoute(route, session.workspace.id));
     });
   }, [onReceived, scopeKey, scopeRef, session.workspace.id]);
 

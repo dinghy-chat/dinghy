@@ -35,6 +35,13 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "mobile-version-and-alerts",
+    date: "2026-12-26",
+    kind: "improvement",
+    title: "Find your Dinghy Chat version on your phone",
+    text: "Copy the version and build number for support from the bottom of Settings or the sign-in form. When you reopen the app, the icon shows how many chats still need a reply across your workspaces.",
+  },
+  {
     id: "large-exports",
     date: "2026-12-26",
     kind: "improvement",
