@@ -357,7 +357,11 @@ interface StatsRow extends Record<string, unknown> {
   referrers: { referrer: string; count: number }[];
 }
 
-/** The period's numbers from the stored hours, in one statement so they read the same rows. */
+/**
+ * The period's numbers from the stored hours, in one statement so they read the same rows. A page's
+ * title comes from the table and not from `period`, because the index gives the newest hour first
+ * and most pages have their title there. `period` would sort all its hours for each page.
+ */
 async function readHours(
   tx: Transaction,
   workspaceId: string,
@@ -386,8 +390,9 @@ async function readHours(
         AS series,
       (SELECT coalesce(json_agg(json_build_object(
                 'page', p.key, 'count', p.count,
-                'title', (SELECT t.titles ->> p.key FROM period AS t
-                          WHERE t.titles ? p.key ORDER BY t.hour DESC LIMIT 1))
+                'title', (SELECT t.titles ->> p.key FROM site_hour AS t
+                          WHERE t.workspace_id = ${workspaceId} AND t.hour >= ${at(period.since)}
+                            AND t.titles ? p.key ORDER BY t.hour DESC LIMIT 1))
               ORDER BY p.count DESC, p.key), '[]')
          FROM (${topKeys("pages")}) AS p) AS pages,
       (SELECT coalesce(json_agg(json_build_object('referrer', r.key, 'count', r.count)
