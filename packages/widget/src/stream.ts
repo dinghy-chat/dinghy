@@ -21,7 +21,7 @@ interface StreamHandlers<T> {
  * a fetch response.
  */
 export async function readStream<T>(
-  response: Response,
+  response: Pick<Response, "body">,
   name: string,
   handlers: StreamHandlers<T>,
 ): Promise<string | null> {

@@ -35,6 +35,13 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "mobile-silent-connection",
+    date: "2026-12-26",
+    kind: "fix",
+    title: "Get new messages on your phone after a connection dies unnoticed",
+    text: "When your phone changes networks and the old connection goes silent, the mobile apps now notice within about a minute. They connect again and show the messages they missed. New messages could take up to 2 minutes to show in the inbox.",
+  },
+  {
     id: "mobile-version-and-alerts",
     date: "2026-12-26",
     kind: "improvement",
