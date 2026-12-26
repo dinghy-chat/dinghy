@@ -268,7 +268,7 @@ function WorkspaceHeader({
   topInset,
   waiting,
   waitingBy,
-  longest,
+  longestSince,
 }: {
   isOffline: boolean;
   me: Me | null;
@@ -279,8 +279,15 @@ function WorkspaceHeader({
   topInset: number;
   waiting: number;
   waitingBy: Record<string, number>;
-  longest: string | null;
+  /** When the longest wait began, if the phone knows it. */
+  longestSince: string | null;
 }) {
+  // A wait grows with no event.
+  const [, setMinutes] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setMinutes((count) => count + 1), 60_000);
+    return () => clearInterval(timer);
+  }, []);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const currentId = session.workspace.id;
   const workspace = me?.workspaces.find((item) => item.workspaceId === currentId);
@@ -376,9 +383,9 @@ function WorkspaceHeader({
                 {me?.away ? t("statusAway") : t("statusAvailable")}
               </Text>
               {waiting > 0
-                ? longest === null
+                ? longestSince === null
                   ? t("mobileQueueCount", { count: waiting })
-                  : t("mobileHarborQueue", { count: waiting, longest })
+                  : t("mobileHarborQueue", { count: waiting, longest: elapsedLabel(longestSince) })
                 : t("mobileQueueClear")}
             </Text>
           </View>
@@ -620,12 +627,12 @@ export function InboxScreen({
   );
   // The server counts the whole workspace. Only claim a longest wait when all waits are here.
   const [first, second] = rows;
-  const longest =
+  const longestSince =
     first?.kind === "header" &&
     first.group === "needsReply" &&
     first.count === waiting &&
     second?.kind === "conversation"
-      ? elapsedLabel(lastActivity(second.conversation))
+      ? lastActivity(second.conversation)
       : null;
   const pendingByConversation = pending.filter(
     (reply, index) =>
@@ -818,7 +825,7 @@ export function InboxScreen({
       {!compact && (
         <WorkspaceHeader
           isOffline={isOffline}
-          longest={longest}
+          longestSince={longestSince}
           me={me}
           onAccount={onAccount}
           onWorkspace={onWorkspace}

@@ -5,7 +5,7 @@ import { Icon } from "./icon";
 import { LabelPill } from "./labels";
 import type { Palette } from "./theme";
 import type { Label } from "./types";
-import type { Typing } from "./use-changes";
+import { type LiveTyping, useTyping } from "./use-changes";
 
 /** A line under the conversation's header, with one thing to do about it. */
 export function ThreadNotice({
@@ -90,7 +90,17 @@ export function ThreadLabels({
 }
 
 /** Under the newest message: what the visitor types right now, or that a bot does. */
-export function TypingLine({ palette, typing }: { palette: Palette; typing: Typing }) {
+export function TypingLine({
+  conversationId,
+  live,
+  palette,
+}: {
+  conversationId: string;
+  live: LiveTyping;
+  palette: Palette;
+}) {
+  const typing = useTyping(live, conversationId);
+  if (typing === null) return null;
   const isVisitor = typing.kind === "visitor";
   return (
     <View

@@ -60,7 +60,7 @@ import type {
   Thread,
   Workspace,
 } from "./types";
-import type { Typing } from "./use-changes";
+import type { LiveTyping } from "./use-changes";
 import { useReduceMotion } from "./use-reduce-motion";
 import { useStableCallback } from "./use-stable-callback";
 import { useSuggestedReplies } from "./use-suggested-replies";
@@ -602,7 +602,7 @@ export function ThreadScreen({
   workspace: Workspace | null;
   /** The other operators who have this conversation open. */
   viewers: string[];
-  typing: Typing | null;
+  typing: LiveTyping;
   /** Goes up when a suggested reply here changed. */
   draftsVersion: number;
   /** The app is in use and online, with no live feed to raise `draftsVersion`. */
@@ -1218,7 +1218,9 @@ export function ThreadScreen({
           // And its header shows under the newest one.
           ListHeaderComponent={
             <>
-              {typing !== null && !isClosed && <TypingLine palette={palette} typing={typing} />}
+              {!isClosed && (
+                <TypingLine conversationId={conversation.id} live={typing} palette={palette} />
+              )}
               <DraftCards
                 canSend={!isClosed && canWrite && !isOffline && !isEditing}
                 onEdit={(draft) => {

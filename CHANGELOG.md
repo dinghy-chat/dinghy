@@ -8,6 +8,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 - On iPhone and Android, you can copy the app version and build number from the bottom of Settings or the sign-in form.
 
+### Changed
+
+- The mobile apps do less work in an open conversation. While the visitor types, they draw only the typing line again. They used to draw the whole conversation and every tab you had opened, and to do so every 10 seconds when nothing changed.
+
 ### Fixed
 
 - The mobile app refreshes the icon count when you return to any tab or conversation. A delayed alert could put an old count back on the iPhone icon while the app was open.
