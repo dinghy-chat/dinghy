@@ -230,7 +230,8 @@ export function SignedInApp({
   const { liveCount, setLiveCount } = useLiveCount(api, page !== "visitors" && !isTabCovered);
 
   useInboxRefresh(
-    page === "inbox" && !isTabCovered && !isOffline && isForeground,
+    isForeground && !isOffline,
+    page === "inbox" && !isTabCovered,
     refreshInbox,
     hasInbox,
     isLive,
@@ -279,8 +280,6 @@ export function SignedInApp({
         await api.me(RECONNECT_TIMEOUT_MS);
         if (scopeRef.current !== scopeKey) return;
         setOffline(false);
-        const target = threadTarget.current;
-        if (!target && page !== "inbox") void refreshInbox(false);
         void loadMembers();
       } catch (failure) {
         if (
@@ -296,17 +295,7 @@ export function SignedInApp({
         if (scopeRef.current === scopeKey) setChecking(false);
       }
     },
-    [
-      api,
-      handleFailure,
-      isForeground,
-      loadMembers,
-      page,
-      refreshInbox,
-      scopeKey,
-      threadTarget,
-      scopeRef,
-    ],
+    [api, handleFailure, isForeground, loadMembers, scopeKey, scopeRef],
   );
 
   useReconnect(isOffline && isForeground, checkConnection);
@@ -329,16 +318,17 @@ export function SignedInApp({
     [resetInbox, resetConversation, scopeRef, setLiveCount],
   );
   const onNotificationReceived = useCallback(
-    (conversationId: string) => {
-      // The live feed brought the same message.
-      if (!isForeground || isOffline || isLive) return;
+    (conversationId: string | null) => {
+      if (!isForeground || isOffline) return;
+      // The live feed covers only the current workspace.
+      if (isLive && conversationId !== null) return;
       const target = threadTarget.current;
       if (target?.scope === scopeKey && target.conversationId === conversationId) {
         void loadThread(conversationId, false);
       }
-      if (!target && page === "inbox") void refreshInbox(false);
+      void refreshInbox(false);
     },
-    [isForeground, isLive, isOffline, loadThread, page, refreshInbox, scopeKey, threadTarget],
+    [isForeground, isLive, isOffline, loadThread, refreshInbox, scopeKey, threadTarget],
   );
   const queueAlertReply = useCallback(
     ({ workspaceId, conversationId, body }: AlertReply) => {

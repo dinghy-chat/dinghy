@@ -12,6 +12,7 @@ import {
   View,
 } from "react-native";
 import { t } from "../../operator/src/text.ts";
+import { AppVersion } from "./app-version";
 import {
   CLOUD_ORIGIN,
   type EmailCodeRequest,
@@ -430,6 +431,7 @@ export function SignInScreen({
               </Text>
             </Pressable>
           )}
+          {step === "email" && <AppVersion palette={palette} />}
         </ScrollView>
       </Sheet>
     </View>

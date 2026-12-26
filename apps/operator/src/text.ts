@@ -10,6 +10,7 @@ const en = {
   brand: "dinghy",
   backToSite: "Back to dinghy.chat",
   appName: "Dinghy",
+  mobileAppVersion: "Dinghy Chat {version} (build {build})",
   mobileUseHttpsAddress: "Use an HTTPS server address.",
   mobileServerStatus: "The server returned {status}.",
   mobileDevOriginLoopback: "EXPO_PUBLIC_DINGHY_ORIGIN must use a loopback host in development.",

@@ -8,6 +8,7 @@ import { useNotificationRoutes } from "./use-notification-routes";
 const phone = vi.hoisted(() => ({
   refs: [] as { current: unknown }[],
   index: 0,
+  receive: undefined as ((route: unknown) => void) | undefined,
   reply: undefined as ((reply: unknown) => void) | undefined,
 }));
 vi.mock("react", () => ({
@@ -21,7 +22,9 @@ vi.mock("./notifications", () => ({
   listenForAlerts: ({ onReply }: { onReply(reply: unknown): void }) => {
     phone.reply = onReply;
   },
-  listenForReceivedNotifications: () => undefined,
+  listenForReceivedNotifications: (receive: typeof phone.receive) => {
+    phone.receive = receive;
+  },
   openColdStartAlert: async () => undefined,
   routeFromLink: () => ({}),
 }));
@@ -41,6 +44,7 @@ const reply: AlertReply = {
 const accountIn = (...ids: string[]) =>
   ({ workspaces: ids.map((id) => ({ workspaceId: id, name: id })) }) as Me;
 
+const onReceived = vi.fn();
 const onReply = vi.fn();
 const onForeignReply = vi.fn();
 const showWorkspace = vi.fn();
@@ -57,7 +61,7 @@ function render(me: () => Promise<Me>) {
     link: null,
     onLinkOpened: vi.fn(),
     openById: vi.fn(),
-    onReceived: vi.fn(),
+    onReceived,
     onReply,
     onForeignReply,
     showWorkspace,
@@ -77,4 +81,11 @@ test("a reply to another operator's alert is never sent as the one signed in now
   expect(onForeignReply).toHaveBeenCalledOnce();
   phone.reply?.(reply);
   expect(onReply).toHaveBeenCalledExactlyOnceWith(reply);
+});
+
+test("an alert from another workspace asks for counts without opening a conversation", () => {
+  render(async () => accountIn("support", "sales"));
+  phone.receive?.({ workspaceId: "sales", conversationId: "chat" });
+  expect(onReceived).toHaveBeenCalledExactlyOnceWith(null);
+  expect(showWorkspace).not.toHaveBeenCalled();
 });

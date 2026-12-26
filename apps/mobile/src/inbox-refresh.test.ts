@@ -31,11 +31,12 @@ function show(
   loaded: boolean,
   isLive = false,
   snoozeEndsInMs: number | null = null,
+  active = visible,
 ) {
   hooks.index = 0;
   hooks.effects = 0;
   // biome-ignore lint/correctness/useHookAtTopLevel: the test runs the effect with the refs above.
-  useInboxRefresh(visible, refresh, loaded, isLive, snoozeEndsInMs);
+  useInboxRefresh(active, visible, refresh, loaded, isLive, snoozeEndsInMs);
 }
 
 test("reconnecting after a filter change immediately loads the missing inbox", () => {
@@ -74,5 +75,16 @@ test("with the live feed, the timer slows down, and a snooze that ends still ref
   vi.advanceTimersByTime(1_000);
   expect(refresh).toHaveBeenCalledExactlyOnceWith(false);
   vi.advanceTimersByTime(75_000);
+  expect(refresh).toHaveBeenCalledTimes(2);
+});
+
+test("returning on another tab refreshes the icon once without polling the hidden inbox", () => {
+  vi.useFakeTimers();
+  const refresh = vi.fn(async () => {});
+  show(false, refresh, true);
+  show(false, refresh, true, false, null, true);
+  vi.advanceTimersByTime(120_000);
+  expect(refresh).toHaveBeenCalledExactlyOnceWith(false);
+  show(true, refresh, true);
   expect(refresh).toHaveBeenCalledTimes(2);
 });

@@ -14,6 +14,7 @@ import {
 import { t } from "../../operator/src/text.ts";
 import { AdminTools } from "./AdminTools";
 import type { ApiError, DinghyApi } from "./api";
+import { AppVersion } from "./app-version";
 import { Avatar, readableError } from "./common";
 import { DeleteAccountSheet } from "./delete-account-sheet";
 import { Icon } from "./icon";
@@ -1079,6 +1080,7 @@ export function SettingsScreen({
             </Text>
           </Pressable>
         )}
+        <AppVersion palette={palette} />
       </ScrollView>
       {alerts?.scope !== undefined && (
         <AlertScopeSheet

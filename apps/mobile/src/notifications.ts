@@ -21,7 +21,8 @@ Notifications.setNotificationHandler({
     const isNew = conversationId === undefined || conversationId !== shownConversation;
     return {
       shouldPlaySound: isNew,
-      shouldSetBadge: true,
+      // While the app is open the inbox owns the count. A delayed push can predate a reply.
+      shouldSetBadge: false,
       shouldShowBanner: isNew,
       shouldShowList: isNew,
     };

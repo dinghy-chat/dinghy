@@ -4,6 +4,14 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- On iPhone and Android, you can copy the app version and build number from the bottom of Settings or the sign-in form.
+
+### Fixed
+
+- The mobile app refreshes the icon count when you return to any tab or conversation. A delayed alert could put an old count back on the iPhone icon while the app was open.
+
 ## [0.91.0] - 2026-12-26
 
 ### Changed
