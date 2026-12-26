@@ -7,6 +7,11 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 ### Added
 
 - On iPhone and Android, you can copy the app version and build number from the bottom of Settings or the sign-in form.
+- An image message in the API can have `attachment.previewUrl`, a copy at most 900 pixels wide. `attachment.url` is still the full image.
+
+### Changed
+
+- Pictures in a chat load faster, in the widget, the web inbox and the mobile apps. The chat loads a small copy, about 100 KB for a phone photo in place of 730 KB, and the full picture when you open it. The server keeps the copy beside each new picture, which usually takes 5 to 20% more storage and never more than half. Pictures sent before the upgrade load as they did.
 
 ### Changed
 

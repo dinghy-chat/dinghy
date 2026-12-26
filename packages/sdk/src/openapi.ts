@@ -8084,6 +8084,7 @@ export interface components {
       /** @enum {string} */
       type: "image";
       url: string;
+      previewUrl?: string;
       width: number;
       height: number;
     };
@@ -8108,6 +8109,7 @@ export interface components {
       hasImage: boolean;
       image: {
         url: string;
+        previewUrl?: string;
         width: number;
         height: number;
       } | null;

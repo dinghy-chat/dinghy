@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { EnrichedTextInputInstance, OnChangeStateEvent } from "react-native-enriched-html";
 import { markdownText } from "../../../packages/widget/src/markdown.ts";
 import { t } from "../../operator/src/text.ts";
-import { messageImage } from "./attachments";
+import { messagePreview } from "./attachments";
 import { fonts } from "./fonts";
 import { Icon } from "./icon";
 import type { InlineFormat } from "./rich-draft";
@@ -87,7 +87,7 @@ export function ReplyChip({
       {replyingTo.attachment?.type === "image" && !replyingTo.attachment.removed && (
         <Image
           accessibilityIgnoresInvertColors
-          source={messageImage(replyingTo.id, replyingTo.attachment.url)}
+          source={messagePreview(replyingTo.id, replyingTo.attachment)}
           style={styles.replyImage}
         />
       )}

@@ -102,6 +102,8 @@ The loader asks for them on each page view at `GET /v1/widget/{key}/appearance`,
 
 A logo and an operator's picture are small WebP files in Postgres, in `workspace_logo` and `operator_picture`, and do not count as file storage. Their addresses carry the upload's time, so they cache for good.
 
+A picture sent in a chat has up to 2 objects in the store: the full one under its key, at most 2560 pixels on its longest side, and a WebP at most 900 pixels wide under `<key>-small`. The chats draw the small one, through the same signed link with `size=small`, and the viewer opens the full one. Only a picture whose copy is at most half its size gets one, and `hasSmall` in the message says so. The server writes the copy first and the full picture second, and a store's `delete(key)` removes both, so no other code has to know about the copy. When the copy cannot be read, the link serves the full picture. Exports leave the copies out, and an import makes new ones. The storage limit counts the full picture only. Pictures from another chat tool's history, and those from before 0.93, have no copy.
+
 ## Live signals
 
 Valkey carries only signals: "workspace W has new events". An instance that holds a stream for W reads the new events from Postgres and sends them. Losing a signal never loses data: the next signal, a reconnect or the stream's end makes the client catch up from its cursor. Presence (which operators are online) and rate-limit counts live only in Valkey, and losing them loses nothing that matters.

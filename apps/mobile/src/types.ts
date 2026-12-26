@@ -21,6 +21,9 @@ export type Workspace = {
   heir: string | null;
 };
 
+/** A message's image. `previewUrl` is a small copy to draw. An image or a server before 0.93 has none. */
+export type ShownImage = { url: string; previewUrl?: string; width: number; height: number };
+
 export type Quote = {
   id: string | null;
   authorName: string | null;
@@ -28,7 +31,7 @@ export type Quote = {
   text: string;
   hasImage: boolean;
   /** Missing from a server older than 0.86. */
-  image?: { url: string; width: number; height: number } | null;
+  image?: ShownImage | null;
 };
 
 export type ReplyReceipts = {
@@ -152,7 +155,7 @@ export type Message = {
 };
 
 export type MessageAttachment =
-  | { type: "image"; url: string; width: number; height: number; removed?: never }
+  | ({ type: "image"; removed?: never } & ShownImage)
   | { type: "file"; url: string; name: string; size: number; removed?: never }
   | { type: "image" | "file"; removed: true }
   | null;

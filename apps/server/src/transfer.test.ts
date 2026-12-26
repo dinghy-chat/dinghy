@@ -10,6 +10,7 @@ import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
+import { noise } from "../test/images.ts";
 import { setReplyMode } from "../test/keys.ts";
 import { addOperator, openSignInLink, signIn as signInTo } from "../test/operators.ts";
 import { type App, createApp } from "./app.ts";
@@ -50,7 +51,7 @@ import { type Database, withWorkspace } from "./db/tenant.ts";
 import { writePage } from "./imports/writer.ts";
 import { NO_LIMITS } from "./limits.ts";
 import { CURSOR_PATTERN } from "./messages.ts";
-import { localStore, type ObjectStore } from "./storage.ts";
+import { localStore, type ObjectStore, smallKey } from "./storage.ts";
 import { exportArchive, ImportError, importArchive } from "./transfer.ts";
 import { createUploads } from "./uploads.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
@@ -1374,6 +1375,53 @@ test("an export skips an image deleted since it started, and still imports", asy
   expect(result.missingUploads).toBe(1);
   expect(result.messages).toBe(7);
 });
+
+test("a large picture's small copy stays out of an export, and the import makes its own", async () => {
+  const { install, space, token } = await makeSource();
+  const photo = await noise(2000, 1500).jpeg().toBuffer();
+  const sent = await install.app.request(
+    `/v1/widget/${space.publicKey}/uploads?clientId=visitor-photo`,
+    {
+      method: "POST",
+      headers: { origin: SITE, authorization: `Bearer ${token}` },
+      body: photo as Uint8Array<ArrayBuffer>,
+    },
+  );
+  expect(sent.status).toBe(201);
+  expect(await files(install.directory)).toHaveLength(4);
+  const exported = await collect(exportArchive(install.db, install.store, space.id));
+  const entries: string[] = [];
+  for await (const entry of readTar(once(exported))) entries.push(entry.name);
+  expect(entries.filter((name) => name.startsWith("images/"))).toHaveLength(3);
+
+  const previewsAfter = async (store: (inner: ObjectStore) => ObjectStore) => {
+    const target = await freshInstall();
+    await importArchive(target.db, store(target.store), () => once(exported));
+    const read = await target.app.request(`/v1/widget/${space.publicKey}/messages`, {
+      headers: { origin: SITE, authorization: `Bearer ${token}` },
+    });
+    const { messages } = (await read.json()) as {
+      messages: { attachment: { previewUrl?: string } | null }[];
+    };
+    const urls = messages.flatMap((one) => one.attachment?.previewUrl ?? []);
+    const types = [];
+    for (const url of urls) {
+      const { pathname, search } = new URL(url);
+      types.push((await target.app.request(`${pathname}${search}`)).headers.get("content-type"));
+    }
+    return { types, stored: (await files(target.directory)).length };
+  };
+  expect(await previewsAfter((store) => store)).toEqual({ types: ["image/webp"], stored: 4 });
+  // The file says the picture has a copy, and this server could not store one.
+  const refusing = (store: ObjectStore): ObjectStore => ({
+    ...store,
+    put: (key, bytes, type) =>
+      key.endsWith(smallKey(""))
+        ? Promise.reject(new Error("The store is full"))
+        : store.put(key, bytes, type),
+  });
+  expect(await previewsAfter(refusing)).toEqual({ types: [], stored: 3 });
+}, 60_000);
 
 test("an export fails if a file is missing while its row is still there", async () => {
   const { install, space } = source;

@@ -97,12 +97,15 @@ export function ImageViewer({
   onClose,
   onError,
   onShare,
+  placeholder,
   source,
 }: {
   isSharing: boolean;
   onClose(): void;
   onError(): void;
   onShare(): void;
+  /** Shows until the full image is there. */
+  placeholder: ImageSource;
   source: ImageSource;
 }) {
   const screen = useWindowDimensions();
@@ -125,6 +128,8 @@ export function ImageViewer({
               accessibilityLabel={t("imageAlt")}
               contentFit="contain"
               onError={onError}
+              placeholder={placeholder}
+              placeholderContentFit="contain"
               source={source}
               style={s.stage}
             />

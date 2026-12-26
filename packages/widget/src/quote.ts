@@ -10,7 +10,7 @@ export interface Quote {
   text: string;
   hasImage: boolean;
   /** Null when it has none, or once it was removed. */
-  image: { url: string; width: number; height: number } | null;
+  image: { url: string; previewUrl?: string | undefined; width: number; height: number } | null;
 }
 
 /**

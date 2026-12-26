@@ -16,8 +16,14 @@ import {
   startsWith,
 } from "./files.ts";
 import { StorageFullError } from "./limits.ts";
-import type { NewAttachment, NewImage, StoredAttachment } from "./messages.ts";
-import type { ObjectStore } from "./storage.ts";
+import {
+  ImageSchema,
+  type NewAttachment,
+  type NewImage,
+  type StoredAttachment,
+  type StoredImage,
+} from "./messages.ts";
+import { type ObjectStore, smallKey } from "./storage.ts";
 import { MINUTE_MS } from "./time.ts";
 
 /** Whether a database call failed with its outcome unknown, because the connection went away. */
@@ -158,6 +164,64 @@ export async function processImage(bytes: Uint8Array): Promise<ProcessedImage | 
   };
 }
 
+/**
+ * As wide as the widget draws a picture on a phone: 300 CSS pixels, at 3 device pixels each. At 720
+ * the small text in a screenshot looked soft there.
+ */
+const SMALL_WIDTH_PX = 900;
+const SMALL_TYPE = OUTPUT.webp;
+/**
+ * The largest small copy worth keeping, as a share of the full picture's bytes. The storage limit
+ * counts only the full picture, so this also bounds what a workspace stores beyond its limit.
+ */
+const SMALL_MAX_SHARE = 0.5;
+/** A store that is slow for the copy must not hold up the picture, which works without one. */
+const SMALL_PUT_TIMEOUT_MS = 5_000;
+
+/** The small copy of a processed picture, or null when it would save too little or cannot be made. */
+export async function smallCopy(processed: Uint8Array): Promise<Uint8Array | null> {
+  try {
+    const small = await sharp(processed)
+      // The width only: a chat draws a tall picture as wide as any other.
+      .resize({ width: SMALL_WIDTH_PX, withoutEnlargement: true })
+      .webp({ quality: 75, effort: 2 })
+      .toBuffer();
+    return small.byteLength <= processed.byteLength * SMALL_MAX_SHARE ? small : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Stores an upload under a new key, with the small copy of a picture that has one, and answers
+ * whether the copy is there. The copy goes first, so nothing is written under a key once its full
+ * object is there. A failed copy fails nothing. A failed upload removes both.
+ */
+export async function putWithSmall(
+  store: ObjectStore,
+  key: string,
+  data: Uint8Array,
+  contentType: string,
+  small: Uint8Array | null,
+): Promise<boolean> {
+  const hasSmall =
+    small !== null &&
+    (await store
+      .put(smallKey(key), small, SMALL_TYPE, AbortSignal.timeout(SMALL_PUT_TIMEOUT_MS))
+      .then(
+        () => true,
+        () => false,
+      ));
+  try {
+    await store.put(key, data, contentType);
+  } catch (error) {
+    // Not awaited: a store that does not answer would hold the upload's bytes for longer.
+    void store.delete(key).catch(() => undefined);
+    throw error;
+  }
+  return hasSmall;
+}
+
 /** A logo or an operator's picture: public, small, and always WebP. */
 export const PUBLIC_IMAGE_MAX_BYTES = 2 * 1024 * 1024;
 export const PUBLIC_IMAGE_TYPE = OUTPUT.webp;
@@ -206,7 +270,7 @@ export const processThumbnail = async (bytes: Uint8Array, signal: AbortSignal) =
 
 /** The checked bytes of an upload, before they are stored. */
 type Checked = { data: Uint8Array; contentType: string } & (
-  | { type: "image"; width: number; height: number }
+  | { type: "image"; width: number; height: number; small: Uint8Array | null }
   | { type: "file"; name: string }
 );
 
@@ -306,30 +370,40 @@ export function createUploads({
     if (bytes.byteLength > MAX_BYTES) return "too_large";
     if (waitingToDecode >= MAX_WAITING_TO_DECODE) return "busy";
     waitingToDecode += 1;
-    const processed = await inTurn(() => processImage(bytes)).finally(() => {
+    return inTurn(async () => {
+      const processed = await processImage(bytes);
+      if (typeof processed === "string") return processed;
+      return { type: "image" as const, ...processed, small: await smallCopy(processed.data) };
+    }).finally(() => {
       waitingToDecode -= 1;
     });
-    return typeof processed === "string" ? processed : { type: "image", ...processed };
   };
 
   /** Stores checked bytes, then hands them to `commit`, as `receive` says. */
   const storeChecked = async <U extends { contentType: string }, T extends { created: boolean }>(
     data: Uint8Array,
+    small: Uint8Array | null,
     upload: U,
     workspaceId: string,
     commit: (
-      stored: U & { attachmentId: string; storageKey: string; byteSize: number },
+      stored: U & {
+        attachmentId: string;
+        storageKey: string;
+        byteSize: number;
+        hasSmall: boolean;
+      },
     ) => Promise<T>,
   ): Promise<{ result: T } | { refused: Refusal }> => {
     const attachmentId = randomUUID();
     const storageKey = `${workspaceId}/${attachmentId}`;
-    await store.put(storageKey, data, upload.contentType);
+    const hasSmall = await putWithSmall(store, storageKey, data, upload.contentType, small);
     const discard = () => store.delete(storageKey).catch(() => undefined);
     const result = await commit({
       ...upload,
       attachmentId,
       storageKey,
       byteSize: data.byteLength,
+      hasSmall,
     }).catch(async (error: unknown) => {
       // A failed commit frees the object, or one stored as its workspace was purged would stay
       // in the store for good. A lost connection is the exception: the commit may have
@@ -373,8 +447,12 @@ export function createUploads({
   ): Promise<{ result: T } | { refused: Refusal }> => {
     const checked = await check(bytes, filename);
     if (typeof checked === "string") return { refused: checked };
-    const { data, ...upload } = checked;
-    return storeChecked(data, upload, workspaceId, commit);
+    if (checked.type === "file") {
+      const { data, ...upload } = checked;
+      return storeChecked(data, null, upload, workspaceId, commit);
+    }
+    const { data, small, ...upload } = checked;
+    return storeChecked(data, small, upload, workspaceId, commit);
   };
 
   return {
@@ -383,6 +461,7 @@ export function createUploads({
     keepThumbnail: (webp, workspaceId, commit) =>
       storeChecked(
         webp,
+        null,
         {
           type: "image",
           contentType: PUBLIC_IMAGE_TYPE,
@@ -510,7 +589,7 @@ const FILES_HOST_PATH =
 const SERVED_TYPES = new Set<string>(Object.values(OUTPUT));
 
 const ImageAttachmentSchema = z
-  .object({ type: z.literal("image"), url: z.string(), width: z.number(), height: z.number() })
+  .object({ type: z.literal("image"), ...ImageSchema.shape })
   .openapi("ImageAttachment");
 
 const FileAttachmentSchema = z
@@ -535,6 +614,24 @@ export const AttachmentSchema = z
   .union([ImageAttachmentSchema, FileAttachmentSchema, RemovedAttachmentSchema])
   .openapi("Attachment");
 
+/** What a signed file URL adds to ask for the small copy. The signature covers both. */
+const SMALL_QUERY = { name: "size", value: "small" };
+
+/** An image as the API shows it, with signed URLs in place of its stored ID. */
+export function imageView(
+  uploads: Uploads,
+  workspaceId: string,
+  { attachmentId, width, height, hasSmall }: StoredImage,
+): z.infer<typeof ImageSchema> {
+  const url = uploads.url(workspaceId, attachmentId);
+  return {
+    url,
+    ...(hasSmall && { previewUrl: `${url}&${SMALL_QUERY.name}=${SMALL_QUERY.value}` }),
+    width,
+    height,
+  };
+}
+
 /** The attachment as the API shows it, with a signed URL in place of its stored ID. */
 export function attachmentView(
   uploads: Uploads | undefined,
@@ -543,6 +640,9 @@ export function attachmentView(
 ) {
   if (attachment === null || "removed" in attachment) return attachment;
   if (uploads === undefined) return null;
+  if (attachment.type === "image") {
+    return { type: attachment.type, ...imageView(uploads, workspaceId, attachment) };
+  }
   const { attachmentId, ...shown } = attachment;
   return { ...shown, url: uploads.url(workspaceId, attachmentId) };
 }
@@ -582,8 +682,11 @@ export function registerUploadFiles(app: App, db: Database, uploads: Uploads, lo
     });
   }
 
-  /** Sends a stored object: an image in place, any other file as a download. */
-  const serve = async (c: Context, row: StoredObject | undefined) => {
+  /**
+   * Sends a stored object: an image in place, any other file as a download. With `wantsSmall`, an
+   * image goes as its small copy, or in full when the store has none, as after a restore.
+   */
+  const serve = async (c: Context, row: StoredObject | undefined, wantsSmall = false) => {
     if (row === undefined) return c.json(NOT_FOUND, 404);
     const shown =
       row.filename !== null
@@ -594,15 +697,26 @@ export function registerUploadFiles(app: App, db: Database, uploads: Uploads, lo
     if (shown === null) return c.json(NOT_FOUND, 404);
     const headers = {
       ...shown,
-      "content-length": String(row.byteSize),
       "cache-control": "private, max-age=600",
       "x-content-type-options": "nosniff",
       "content-security-policy": "default-src 'none'; sandbox",
       "cross-origin-resource-policy": "cross-origin",
       "referrer-policy": "no-referrer",
     };
-    // Before opening the file, because Hono drops a HEAD response's body without closing it.
-    if (c.req.method === "HEAD") return c.body(null, 200, headers);
+    // Hono drops a HEAD response's body without closing it, so a HEAD gets none.
+    const isHead = c.req.method === "HEAD";
+    if (wantsSmall && row.filename === null) {
+      const small = await uploads.store.get(smallKey(row.storageKey)).catch(() => null);
+      if (small !== null) {
+        // No row keeps the copy's length, so it goes without one.
+        const smallHeaders = { ...headers, "content-type": SMALL_TYPE };
+        if (!isHead) return c.body(small, 200, smallHeaders);
+        await small.cancel();
+        return c.body(null, 200, smallHeaders);
+      }
+    }
+    const fullHeaders = { ...headers, "content-length": String(row.byteSize) };
+    if (isHead) return c.body(null, 200, fullHeaders);
     // A stream, so slow readers of a large file cannot hold it in memory many times over.
     const contents = await uploads.store.get(row.storageKey).catch((error: unknown) => {
       logger.error(safeErrorFields(error), "could not read an image or a file");
@@ -611,7 +725,7 @@ export function registerUploadFiles(app: App, db: Database, uploads: Uploads, lo
     // A failed read is not an expired URL, so an app does not ask for new ones and save it later.
     if (contents === undefined) return c.json(STORE_FAILED, 503);
     if (contents === null) return c.json(NOT_FOUND, 404);
-    return c.body(contents, 200, headers);
+    return c.body(contents, 200, fullHeaders);
   };
 
   /** The route's IDs and signature, or null when they do not check. */
@@ -643,7 +757,7 @@ export function registerUploadFiles(app: App, db: Database, uploads: Uploads, lo
         .from(attachment)
         .where(and(eq(attachment.workspaceId, workspaceId), eq(attachment.id, id))),
     );
-    return serve(c, row);
+    return serve(c, row, c.req.query(SMALL_QUERY.name) === SMALL_QUERY.value);
   });
 
   // An imported message's file. Only an operator who reads that message gets the URL.

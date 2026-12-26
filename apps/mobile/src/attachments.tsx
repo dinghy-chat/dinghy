@@ -16,7 +16,7 @@ import { MAX_IMAGE_EDGE_PX, needsShrinking } from "./image-size";
 import { ImageViewer } from "./image-viewer";
 import { Sheet } from "./sheet";
 import type { Palette } from "./theme";
-import type { FileUpload, Message, MessageAttachment } from "./types";
+import type { FileUpload, Message, MessageAttachment, ShownImage } from "./types";
 
 /** The most photos or files that one pick adds. */
 const PICK_MAX = 10;
@@ -294,10 +294,16 @@ export function useAttachmentComposer({
  * An image of a message by its signed address, which changes with every load. The key stays, so the
  * phone downloads the image once.
  */
-export const messageImage = (messageId: string, url: string): ImageSource => ({
+const messageImage = (messageId: string, url: string): ImageSource => ({
   uri: url,
   cacheKey: `message-${messageId}`,
 });
+
+/** As `messageImage`, for the thread, which draws the small copy when there is one. */
+export const messagePreview = (messageId: string, { url, previewUrl }: ShownImage): ImageSource =>
+  previewUrl === undefined
+    ? messageImage(messageId, url)
+    : { uri: previewUrl, cacheKey: `message-${messageId}-small` };
 
 type VisibleAttachment = Exclude<MessageAttachment, null>;
 
@@ -406,7 +412,7 @@ export function MessageAttachmentView({
     );
   }
 
-  const source = messageImage(messageId, attachment.url);
+  const preview = messagePreview(messageId, attachment);
   const share = async () => {
     setSharing(true);
     const shared = await shareImage(attachment.url);
@@ -429,7 +435,7 @@ export function MessageAttachmentView({
         <Image
           accessibilityLabel={t("imageAlt")}
           onError={() => setFailedUrl(attachment.url)}
-          source={source}
+          source={preview}
           style={[attachmentStyles.messageImage, { aspectRatio: imageRatio(attachment) }]}
         />
       </Pressable>
@@ -442,7 +448,8 @@ export function MessageAttachmentView({
             setFailedUrl(attachment.url);
           }}
           onShare={() => void share()}
-          source={source}
+          placeholder={preview}
+          source={messageImage(messageId, attachment.url)}
         />
       )}
     </>

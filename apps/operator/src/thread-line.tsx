@@ -89,7 +89,7 @@ function Bubble({
           onClick={onView}
         >
           <img
-            src={attachment.url}
+            src={attachment.previewUrl ?? attachment.url}
             width={attachment.width}
             height={attachment.height}
             alt={t("imageAlt")}

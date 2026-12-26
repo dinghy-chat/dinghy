@@ -86,6 +86,17 @@ export type Author =
   | { kind: "operator"; operatorId: string; conversationId: string }
   | { kind: "key"; apiKeyId: string; conversationId: string };
 
+/** An image as the API shows it, with signed URLs in place of its stored ID. */
+export const ImageSchema = z.object({
+  url: z.string(),
+  // A WebP copy at most 900 pixels wide, to draw in a chat. Missing when the image has none, such as
+  // one that is small already or older than these copies. Draw `url` then.
+  previewUrl: z.string().optional(),
+  // Of the full image, also for the copy.
+  width: z.number(),
+  height: z.number(),
+});
+
 /** The earlier message a reply quotes, as every list shows it. */
 export type Quote = z.infer<typeof QuoteSchema>;
 
@@ -101,7 +112,7 @@ export const QuoteSchema = z
     text: z.string(),
     hasImage: z.boolean(),
     // The quoted image, with a signed URL as on an attachment. Null once it was removed.
-    image: z.object({ url: z.string(), width: z.number(), height: z.number() }).nullable(),
+    image: ImageSchema.nullable(),
   })
   .openapi("Quote");
 
@@ -147,29 +158,25 @@ const quoteColumn = sql<QuoteRow | null>`(
   left join visitor as v on v.workspace_id = q.workspace_id and v.id = q.author_visitor_id
   where q.workspace_id = "message"."workspace_id" and q.id = "message"."reply_to_message_id")`;
 
-/** An image's signed URL, or undefined where none can be made, as in an email that outlives it. */
-type ImageUrl = (attachmentId: string) => string | undefined;
-const noImageUrl: ImageUrl = () => undefined;
+/** An image with its signed URLs, or undefined where none can be made, as in an email that outlives them. */
+type ShowImage = (image: StoredImage) => z.infer<typeof ImageSchema> | undefined;
+const noImage: ShowImage = () => undefined;
 
 /** The quote a client shows. `name` turns the author's name into the one this client uses. */
 export function quoteView(
   row: QuoteRow | null,
-  imageUrl: ImageUrl,
+  showImage: ShowImage,
   name: (row: QuoteRow) => string | null = (one) => one.authorName,
 ): Quote | null {
   if (row === null) return null;
   const shown = { authorName: name(row), fromVisitor: row.fromVisitor };
   if (row.deleted) return { id: null, ...shown, text: "", hasImage: false, image: null };
-  const url = row.image === null ? undefined : imageUrl(row.image.attachmentId);
   return {
     id: row.id,
     ...shown,
     text: plainText(row.body ?? ""),
     hasImage: row.hasImage,
-    image:
-      row.image === null || url === undefined
-        ? null
-        : { url, width: row.image.width, height: row.image.height },
+    image: (row.image && showImage(row.image)) ?? null,
   };
 }
 
@@ -177,8 +184,8 @@ export function quoteView(
  * The quote as the visitor reads it: an operator by first name, as on replies, and no name for the
  * visitor's own message, which a client calls "You".
  */
-export const visitorQuote = (row: QuoteRow | null, imageUrl = noImageUrl) =>
-  quoteView(row, imageUrl, (quoted) =>
+export const visitorQuote = (row: QuoteRow | null, showImage = noImage) =>
+  quoteView(row, showImage, (quoted) =>
     quoted.fromVisitor
       ? null
       : quoted.byOperator
@@ -217,7 +224,13 @@ interface OutboundMark {
 /** How a key's write came, when not through the REST API. */
 export type KeySource = Extract<MessageSource, { via: "mcp" }>;
 
-type StoredImage = { attachmentId: string; width: number; height: number };
+/** `hasSmall`: a small copy lies beside it in the store. An image from before these copies has none. */
+export type StoredImage = {
+  attachmentId: string;
+  width: number;
+  height: number;
+  hasSmall?: boolean;
+};
 /** A file that is not an image. `size` is in bytes. */
 type StoredFile = { attachmentId: string; name: string; size: number };
 
@@ -522,7 +535,10 @@ export type NewAttachment = {
   storageKey: string;
   byteSize: number;
   contentType: string;
-} & ({ type: "image"; width: number; height: number } | { type: "file"; name: string });
+} & (
+  | { type: "image"; width: number; height: number; hasSmall?: boolean }
+  | { type: "file"; name: string }
+);
 
 export type NewImage = Extract<NewAttachment, { type: "image" }>;
 
@@ -538,7 +554,14 @@ const linkMetadata = ({ url, title, image }: NewLink): StoredLink => ({
 /** What a message's metadata holds about its image or file. */
 const attachmentMetadata = ({ attachmentId, ...attachment }: NewAttachment): MessageMetadata =>
   attachment.type === "image"
-    ? { image: { attachmentId, width: attachment.width, height: attachment.height } }
+    ? {
+        image: {
+          attachmentId,
+          width: attachment.width,
+          height: attachment.height,
+          ...(attachment.hasSmall && { hasSmall: true }),
+        },
+      }
     : { file: { attachmentId, name: attachment.name, size: attachment.byteSize } };
 
 /**
