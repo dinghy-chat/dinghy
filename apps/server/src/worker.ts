@@ -3,6 +3,7 @@ import type { Redis } from "iovalkey";
 import type { Logger } from "pino";
 import { type CloudSettings, cloudWorkerStep } from "../../../ee/server/index.ts";
 import {
+  type AlertSender,
   type ClaimedDelivery,
   claimDeliveries,
   finishDelivery,
@@ -133,8 +134,15 @@ interface WorkerOptions {
 }
 
 const BATCH = 10;
-/** Sends in flight at once. Each finished one frees a slot, so a slow device holds only its own. */
-const IN_FLIGHT = 20;
+/**
+ * Alerts in flight at once, for each kind of sender. Each finished one frees a slot, so a slow
+ * device holds only its own. An email waits in its slot for a free connection, so a few more slots
+ * than connections keep the next emails ready, and no long queue waits on a claim that runs out.
+ */
+const ALERTS_IN_FLIGHT: Record<AlertSender, number> = {
+  devices: 20,
+  mail: 2 * MAIL_CONNECTIONS,
+};
 /** Webhook requests in flight at once: one share for slow webhooks, and one they cannot take. */
 const WEBHOOKS_IN_FLIGHT = 40;
 /** The most requests one webhook may hold, and the most that all slow webhooks hold together. */
@@ -190,7 +198,7 @@ function boundedMailer(mailer: Mailer, stopping: AbortSignal, timeoutMs: number)
     sending += 1;
   };
   // Every waiter checks again, because one that gave up waiting is still in the list, and waking
-  // only the first could wake nobody. There are at most IN_FLIGHT of them.
+  // only the first could wake nobody. There are only a few of them.
   const freeConnection = () => {
     sending -= 1;
     for (const resolve of waiters.splice(0)) resolve();
@@ -266,7 +274,8 @@ export function startWorker({
   };
   // Maintenance, event processing and delivery run independently.
   const fanOutIdle = idleWait(stopping.signal);
-  const sendsIdle = idleWait(stopping.signal);
+  const pushesIdle = idleWait(stopping.signal);
+  const mailIdle = idleWait(stopping.signal);
   const hooksIdle = idleWait(stopping.signal);
 
   const send = async (
@@ -358,25 +367,39 @@ export function startWorker({
     }
   };
 
-  // A delivery holds no connection while it sends, so slots only bound the open requests.
-  const inFlight = new Map<Promise<void>, string>();
-  const startDeliveries = async () => {
-    const free = IN_FLIGHT - inFlight.size;
-    if (free <= 0) return false;
-    const { limit, skip } = fairClaim(free, inFlight.values());
-    const rows = await claimDeliveries(db, limit, CLAIM_MS, skip);
-    for (const row of rows) {
-      const job: Promise<void> = deliver(row)
-        .catch((err) => logger.error({ err, deliveryId: row.id }, "alert could not finish"))
-        .finally(() => {
-          // A completion can unblock a claim only if the worker was at capacity, including
-          // when a single workspace held all but the reserved slot.
-          if (inFlight.size >= IN_FLIGHT - 1) sendsIdle.wake();
-          inFlight.delete(job);
-        });
-      inFlight.set(job, row.workspaceId);
-    }
-    return rows.length === limit;
+  /**
+   * The alerts one kind of sender sends, in slots of their own. A delivery holds no database
+   * connection while it sends, so the slots only bound the open requests.
+   */
+  const alertSlots = (sender: AlertSender, idle: ReturnType<typeof idleWait>) => {
+    const slots = ALERTS_IN_FLIGHT[sender];
+    const inFlight = new Map<Promise<void>, string>();
+    const start = async () => {
+      const free = slots - inFlight.size;
+      if (free <= 0) return false;
+      const { limit, skip } = fairClaim(free, inFlight.values());
+      const rows = await claimDeliveries(db, limit, CLAIM_MS, { sender, skipWorkspace: skip });
+      for (const row of rows) {
+        const job: Promise<void> = deliver(row)
+          .catch((err) => logger.error({ err, deliveryId: row.id }, "alert could not finish"))
+          .finally(() => {
+            // A completion can unblock a claim only if the worker was at capacity, including
+            // when a single workspace held all but the reserved slot.
+            if (inFlight.size >= slots - 1) idle.wake();
+            inFlight.delete(job);
+          });
+        inFlight.set(job, row.workspaceId);
+      }
+      return rows.length === limit;
+    };
+    return { inFlight, start };
+  };
+  const pushes = alertSlots("devices", pushesIdle);
+  const mails = alertSlots("mail", mailIdle);
+  /** New rows committed, of either kind. */
+  const wakeAlerts = () => {
+    pushesIdle.wake();
+    mailIdle.wake();
   };
 
   /**
@@ -399,7 +422,7 @@ export function startWorker({
       const count = await fanOutAlerts(db, channels, FAN_OUT_BATCH - done);
       if (count === 0) break;
       done += count;
-      sendsIdle.wake();
+      wakeAlerts();
     }
     return done > 0;
   };
@@ -595,7 +618,7 @@ export function startWorker({
           await openRuns(db, appDb);
         });
         await stage("wait alerts", async () => {
-          if ((await alertLongWaits(db, channels)) > 0) sendsIdle.wake();
+          if ((await alertLongWaits(db, channels)) > 0) wakeAlerts();
         });
         purging = true;
         startSweep();
@@ -613,9 +636,14 @@ export function startWorker({
   })();
 
   // Alert traffic must not poll the webhook queue for every send, or vice versa.
-  const sending = (async () => {
+  const sendingPushes = (async () => {
     while (!stopping.signal.aborted) {
-      if (!(await stage("deliveries", startDeliveries))) await sendsIdle.wait(pollMs);
+      if (!(await stage("deliveries", pushes.start))) await pushesIdle.wait(pollMs);
+    }
+  })();
+  const sendingMail = (async () => {
+    while (!stopping.signal.aborted) {
+      if (!(await stage("email deliveries", mails.start))) await mailIdle.wait(pollMs);
     }
   })();
   const sendingHooks = (async () => {
@@ -645,11 +673,23 @@ export function startWorker({
     async stop() {
       stopping.abort(new Error("The worker is stopping"));
       fanOutIdle.wake();
-      sendsIdle.wake();
+      wakeAlerts();
       hooksIdle.wake();
       await Promise.race([
-        Promise.allSettled([makingDeliveries, running, sending, sendingHooks]).then(() =>
-          Promise.allSettled([...inFlight.keys(), ...hooksInFlight.keys(), sweepRun, importing]),
+        Promise.allSettled([
+          makingDeliveries,
+          running,
+          sendingPushes,
+          sendingMail,
+          sendingHooks,
+        ]).then(() =>
+          Promise.allSettled([
+            ...pushes.inFlight.keys(),
+            ...mails.inFlight.keys(),
+            ...hooksInFlight.keys(),
+            sweepRun,
+            importing,
+          ]),
         ),
         delay(STOP_WAIT_MS, undefined, { ref: false }),
       ]);

@@ -1128,7 +1128,11 @@ export const alertDelivery = pgTable(
     unique("alert_delivery_recipient_key")
       .on(table.workspaceId, table.eventSeq, table.channel, table.operatorId, table.visitorId)
       .nullsNotDistinct(),
-    index("alert_delivery_due_idx").on(table.nextAttemptAt).where(sql`${table.finishedAt} is null`),
+    // Pushes and emails are claimed apart. With the channel in the index, a claim passes the other
+    // kind's waiting rows without reading them from the table.
+    index("alert_delivery_due_channel_idx")
+      .on(table.nextAttemptAt, table.channel)
+      .where(sql`${table.finishedAt} is null`),
     index("alert_delivery_finished_idx").on(table.finishedAt),
     index("alert_delivery_conversation_idx").on(
       table.workspaceId,
