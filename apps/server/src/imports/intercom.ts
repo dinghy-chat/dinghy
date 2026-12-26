@@ -17,6 +17,11 @@ const CONTACTS_PER_PAGE = 150;
 const CONVERSATIONS_PER_PAGE = 20;
 /** A thread's first page also holds its opening message, so a page stays within PAGE_MESSAGES_MAX. */
 const PARTS_PER_PAGE = PAGE_MESSAGES_MAX - 1;
+/**
+ * Threads read at once. At 400 ms a request this takes about a tenth of the 10,000 requests a minute
+ * that Intercom gives a workspace's own apps together, so it leaves room for the team's others.
+ */
+const THREADS_AT_ONCE = 10;
 const SAMPLE_IDS = 3;
 
 const IntercomCredential = z.object({
@@ -242,9 +247,37 @@ function stageAfter(stage: At["stage"] | null, bring: ReadonlySet<ImportKind>): 
   return null;
 }
 
+/** One page of a thread as items, and whether the thread has more. */
+async function threadPage(
+  http: ImportHttp,
+  id: string,
+  part: number,
+  bring: ReadonlySet<ImportKind>,
+) {
+  const thread = await read(
+    http,
+    `/conversations/${encodeURIComponent(id)}?page=${part}&per_page=${PARTS_PER_PAGE}`,
+    Thread,
+  );
+  const { conversation_parts: parts, pages } = thread.conversation_parts;
+  const items = [
+    ...(part === 1 ? conversationItems(thread, bring) : []),
+    ...parts.flatMap((one) => messageItem(id, one) ?? []),
+  ];
+  const messages = items.filter((item) => item.kind === "message");
+  return {
+    items,
+    messages: messages.length,
+    hasFiles: messages.some((message) => message.files.length > 0),
+    hasMore: Boolean(pages?.next),
+  };
+}
+
 /**
- * A page of conversation IDs, then each thread's pages. A thread's contacts and fields come from its
- * own first page, which is newer than the list.
+ * A page of conversation IDs, then the threads, THREADS_AT_ONCE side by side. A thread's contacts and
+ * fields come from its own first page, which is newer than the list. The page ends before the thread
+ * that would pass PAGE_MESSAGES_MAX, before a second one with files, because a page brings only so
+ * many, and before one that failed. The next page reads that one first.
  */
 async function conversationsPage(
   http: ImportHttp,
@@ -262,21 +295,28 @@ async function conversationsPage(
     if (ids.length === 0) return { items: [], next: null };
     return { items: [], next: { ...at, ids, after: nextAfter, more: nextAfter !== null } };
   }
-  const id = at.ids[at.index] ?? "";
-  const thread = await read(
-    http,
-    `/conversations/${encodeURIComponent(id)}?page=${at.part}&per_page=${PARTS_PER_PAGE}`,
-    Thread,
-  );
-  const { conversation_parts: parts, pages } = thread.conversation_parts;
-  const items = [
-    ...(at.part === 1 ? conversationItems(thread, bring) : []),
-    ...parts.flatMap((part) => messageItem(id, part) ?? []),
-  ];
-  if (pages?.next) return { items, next: { ...at, part: at.part + 1 } };
-  if (at.index + 1 < at.ids.length) {
-    return { items, next: { ...at, part: 1, index: at.index + 1 } };
+  // A later page of a long thread comes alone.
+  const ids = at.ids.slice(at.index, at.index + (at.part === 1 ? THREADS_AT_ONCE : 1));
+  const answers = await Promise.allSettled(ids.map((id) => threadPage(http, id, at.part, bring)));
+  const items: Imported[] = [];
+  let index = at.index;
+  let messages = 0;
+  let hasFiles = false;
+  for (const answer of answers) {
+    const isFirst = index === at.index;
+    if (answer.status === "rejected") {
+      if (isFirst) throw answer.reason;
+      break;
+    }
+    const thread = answer.value;
+    messages += thread.messages;
+    if (!isFirst && (messages > PAGE_MESSAGES_MAX || (hasFiles && thread.hasFiles))) break;
+    hasFiles ||= thread.hasFiles;
+    items.push(...thread.items);
+    if (thread.hasMore) return { items, next: { ...at, index, part: at.part + 1 } };
+    index += 1;
   }
+  if (index < at.ids.length) return { items, next: { ...at, part: 1, index } };
   return { items, next: at.more ? { ...at, part: 1, ids: [], index: 0 } : null };
 }
 

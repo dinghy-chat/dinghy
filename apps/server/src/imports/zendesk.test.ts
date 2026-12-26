@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { fakeTool, messagesOf, readAllPages, type ToolAnswer } from "../../test/import-tool.ts";
-import { sourceHttp } from "./http.ts";
+import { sourceHttp, type Transport } from "./http.ts";
 import { RetryLater, SourceError } from "./source.ts";
 import type { ImportKind } from "./types.ts";
 import { zendeskSource } from "./zendesk.ts";
@@ -365,6 +365,22 @@ describe("the Zendesk source", () => {
     const { items, seen } = await readAll(["conversations"], tool);
     expect(new Set(messagesOf(items).map((one) => one.sourceId)).size).toBe(150);
     expect(seen.at(-1)).toBe(next);
+  });
+
+  test("a ticket's audits and its Conversation Log come side by side", async () => {
+    const tool = fakeTool(routes());
+    let logAsked = () => {};
+    const log = new Promise<void>((resolve) => {
+      logAsked = resolve;
+    });
+    // The audits answer only once the log was asked for, so one after the other never ends.
+    const transport: Transport = async (...request) => {
+      if (request[0].pathname.endsWith("/conversation_log")) logAsked();
+      if (request[0].pathname.endsWith("/audits")) await log;
+      return tool.transport(...request);
+    };
+    const { items } = await readAll(["conversations"], { ...tool, transport });
+    expect(messagesOf(items)).toHaveLength(4);
   });
 
   test("a 429 asks the worker to wait as long as Zendesk says", async () => {
