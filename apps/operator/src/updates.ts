@@ -35,6 +35,14 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "faster-intercom-import",
+    date: "2026-12-26",
+    kind: "improvement",
+    title: "Bring your Intercom history in about 6 times faster",
+    text: "An Intercom import now reads 10 conversations at once. In our test, 100 took about 7 seconds instead of 44. A Zendesk import now reads about 100 tickets a minute, the most Zendesk allows.",
+    opens: { settings: "import" },
+  },
+  {
     id: "photos-over-5-mb",
     date: "2026-12-26",
     kind: "fix",

@@ -252,12 +252,16 @@ async function hiddenComments(http: ImportHttp, base: string, ticketId: string) 
 async function ticketsPage(http: ImportHttp, base: string, at: TicketsAt): Promise<SourcePage> {
   if (at.tickets.length === 0) return ticketList(http, base, at);
   const ticketId = at.tickets[at.index] ?? "";
-  const hidden = at.log === null ? await hiddenComments(http, base, ticketId) : at.hidden;
-  const log = await read(
-    http,
-    `${base}/api/v2/tickets/${ticketId}/conversation_log?page[size]=${PAGE_SIZE}${after(at.log)}`,
-    z.object({ events: z.array(Event), meta: CursorMeta }),
-  );
+  // Side by side, but one ticket at a time: Zendesk answers 100 Conversation Logs a minute for an
+  // account, and this comes close to that.
+  const [hidden, log] = await Promise.all([
+    at.log === null ? hiddenComments(http, base, ticketId) : at.hidden,
+    read(
+      http,
+      `${base}/api/v2/tickets/${ticketId}/conversation_log?page[size]=${PAGE_SIZE}${after(at.log)}`,
+      z.object({ events: z.array(Event), meta: CursorMeta }),
+    ),
+  ]);
   const hiddenSet = new Set(hidden);
   const items = log.events.flatMap((event) => messageItem(ticketId, event, hiddenSet) ?? []);
   if (log.meta.has_more && log.meta.after_cursor) {

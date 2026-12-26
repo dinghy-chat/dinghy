@@ -1,9 +1,9 @@
 import { describe, expect, test } from "vitest";
 import { fakeTool, messagesOf, readAllPages, type ToolAnswer } from "../../test/import-tool.ts";
-import { sourceHttp } from "./http.ts";
+import { sourceHttp, type Transport } from "./http.ts";
 import { intercomSource } from "./intercom.ts";
-import { RetryLater, SourceError } from "./source.ts";
-import type { ImportKind } from "./types.ts";
+import { type Imported, RetryLater, SourceError } from "./source.ts";
+import type { ImportKind, SourceCursor } from "./types.ts";
 
 const API = "https://api.intercom.io";
 const credential = { workspaceId: "abc123xy", token: "dG9rOjEyMw==" };
@@ -409,6 +409,92 @@ describe("the Intercom source", () => {
     const { items, pages } = await readAll(["conversations"], tool);
     expect(messagesOf(items)).toHaveLength(151);
     for (const page of pages) expect(messagesOf(page).length).toBeLessThanOrEqual(100);
+  });
+
+  /** A list of conversations, whose threads answer from `threads`, or with their number of parts. */
+  const several = (threads: [id: string, answer: ToolAnswer | number][]) =>
+    fakeTool(
+      new Map<string, ToolAnswer>([
+        [
+          `${API}/conversations?per_page=20`,
+          { json: { conversations: threads.map(([id]) => ({ id })), pages: { next: null } } },
+        ],
+        ...threads.map(([id, answer]): [string, ToolAnswer] => [
+          `${API}/conversations/${id}?page=1&per_page=99`,
+          typeof answer === "number" ? threadOf(id, answer) : answer,
+        ]),
+      ]),
+    );
+  const threadOf = (id: string, count: number, files: unknown[] = []): ToolAnswer => ({
+    json: {
+      ...thread(
+        Array.from({ length: count }, (_, index) =>
+          part(`p${index}`, { body: "<p>hi</p>", attachments: files }),
+        ),
+        null,
+      ).json,
+      id,
+    },
+  });
+  const threadsOf = (page: Imported[]) =>
+    page.flatMap((item) => (item.kind === "conversation" ? [item.sourceId] : []));
+  const file = { type: "upload", name: "a.pdf", url: "https://downloads.intercomcdn.com/a.pdf" };
+
+  test("10 threads come side by side in one page, in the list's order", async () => {
+    const ids = Array.from({ length: 12 }, (_, index) => `t${index}`);
+    const tool = several(ids.map((id) => [id, 2]));
+    let open = 0;
+    let mostOpen = 0;
+    const slow: Transport = async (...request) => {
+      open += 1;
+      mostOpen = Math.max(mostOpen, open);
+      await new Promise(setImmediate);
+      open -= 1;
+      return tool.transport(...request);
+    };
+    const { pages } = await readAll(["conversations"], { ...tool, transport: slow });
+    expect(mostOpen).toBe(10);
+    expect(pages.map(threadsOf)).toEqual([[], ids.slice(0, 10), ids.slice(10)]);
+  });
+
+  test("a page of several threads holds at most 100 messages", async () => {
+    // Each thread also has its opening message.
+    const tool = several([
+      ["a", 59],
+      ["b", 39],
+      ["c", 0],
+      ["d", 98],
+    ]);
+    const { pages } = await readAll(["conversations"], tool);
+    expect(pages.map(threadsOf)).toEqual([[], ["a", "b"], ["c", "d"]]);
+    expect(pages.map((page) => messagesOf(page).length)).toEqual([0, 100, 100]);
+  });
+
+  test("a page holds the files of one thread, so it leaves out no more than before", async () => {
+    const tool = several([
+      ["a", 1],
+      ["b", threadOf("b", 2, [file])],
+      ["c", 1],
+      ["d", threadOf("d", 1, [file])],
+      ["e", 1],
+    ]);
+    const { pages } = await readAll(["conversations"], tool);
+    expect(pages.map(threadsOf)).toEqual([[], ["a", "b", "c"], ["d", "e"]]);
+  });
+
+  test("a thread that fails keeps the ones before it, and its error comes on its own page", async () => {
+    const tool = several([
+      ["a", 1],
+      ["b", { status: 429, retryAfter: "10" }],
+      ["c", 1],
+    ]);
+    const http = await sourceHttp(intercomSource, credential, tool.transport);
+    const read = (cursor: SourceCursor | null) =>
+      intercomSource.page({ cursor, credential, bring: new Set(["conversations"]), http });
+    const list = await read(null);
+    const first = await read(list.next);
+    expect(threadsOf(first.items)).toEqual(["a"]);
+    await expect(read(first.next)).rejects.toBeInstanceOf(RetryLater);
   });
 
   test("a 429 asks the worker to wait", async () => {
