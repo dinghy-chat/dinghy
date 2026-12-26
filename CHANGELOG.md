@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.93.0] - 2026-12-26
+
 ### Added
 
 - On iPhone and Android, you can copy the app version and build number from the bottom of Settings or the sign-in form.
@@ -1450,7 +1452,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.92.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.93.0...HEAD
+[0.93.0]: https://github.com/dinghy-chat/dinghy/compare/v0.92.0...v0.93.0
 [0.92.0]: https://github.com/dinghy-chat/dinghy/compare/v0.91.0...v0.92.0
 [0.91.0]: https://github.com/dinghy-chat/dinghy/compare/v0.90.0...v0.91.0
 [0.90.0]: https://github.com/dinghy-chat/dinghy/compare/v0.89.0...v0.90.0
