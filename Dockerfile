@@ -56,13 +56,16 @@ RUN bun install --frozen-lockfile --production --ignore-scripts --linker=hoisted
 FROM node-base
 # Match the Postgres major version in compose.yaml. Debian's client-common supplies the
 # signing key for the PostgreSQL repository, which packages this version for both architectures.
+# The logs and caches go, because they differ in each build, and a server would download the layer
+# again with each release.
 RUN apt-get update \
   && apt-get upgrade -y --no-install-recommends \
   && apt-get install -y --no-install-recommends ca-certificates postgresql-client-common \
   && echo 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt trixie-pgdg main' > /etc/apt/sources.list.d/pgdg.list \
   && apt-get update \
   && apt-get install -y --no-install-recommends postgresql-client-18 \
-  && rm -rf /var/lib/apt/lists/*
+  && rm -rf /var/lib/apt/lists/* /var/log/* /var/cache/apt/*.bin /var/cache/ldconfig/aux-cache \
+    /var/cache/debconf/*-old /var/lib/dpkg/*-old
 
 # The server never uses npm or corepack, and the image scan finds their bundled packages.
 RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
