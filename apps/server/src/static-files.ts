@@ -87,7 +87,7 @@ export function staticFile(path: string, type: string): Promise<StaticFile | nul
 }
 
 /** Whether an Accept-Encoding header takes a coding, which `q=0` refuses. */
-function accepts(header: string | undefined, coding: string): boolean {
+export function accepts(header: string | undefined, coding: string): boolean {
   return (header ?? "").split(",").some((part) => {
     const [name = "", ...params] = part.split(";").map((piece) => piece.trim());
     if (name.toLowerCase() !== coding) return false;
