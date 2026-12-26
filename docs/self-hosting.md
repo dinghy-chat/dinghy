@@ -72,7 +72,7 @@ docker compose restart app
 
 The restart turns on web push, with the keys that `chat setup` made. Sign in at your domain's root, such as `https://chat.example.com`.
 
-The first certificate and each restart take a few seconds, and a request in that time can fail. To check the install, run `curl https://chat.example.com/readyz`.
+The first certificate takes a few seconds, and a request in that time can fail. While the app restarts, Caddy holds each request for up to 25 seconds and passes it on when the app answers. If the app stays down, the request then ends with a 502. To check the install, run `curl https://chat.example.com/readyz`.
 
 Keep `.env` next to `compose.yaml`, because every later command reads it. It holds your mail and bucket credentials, so only root and you should read it. To avoid typing the profile each time, set `COMPOSE_PROFILES=tls` in `.env`.
 
@@ -233,6 +233,8 @@ Your proxy must:
 - Accept request bodies of at least 11 MB, because a file in the chat can be 10 MB. With [replies by email](#replies-by-email) on, accept 26 MB on `/v1/inbound-email`, or everywhere, because an email can be 25 MB. A proxy's 413 makes the Worker reject the email for good. nginx allows 1 MB unless you set `client_max_body_size`.
 - Pass `Strict-Transport-Security` through, or set your own. The app sends `max-age=31536000` when `PUBLIC_URL` starts with `https://`, and so does the bundled Caddy. It tells browsers to use HTTPS for a year, so serve the domain over HTTPS first.
 - Not buffer the live streams. The app sends `X-Accel-Buffering: no` on them, which nginx follows. Another proxy may need streaming or flushing turned on for `text/event-stream`. A stream sends a heartbeat every 25 seconds, so an idle timeout of 60 seconds or more is enough.
+
+While the app restarts, a proxy that answers 502 at once costs visitors the chat button on the pages they open. In Caddy, add `lb_try_duration 25s` to the `reverse_proxy app:3000` block, as the bundled Caddy does, and it holds requests until the app is back. With `127.0.0.1:3000` it holds page loads, but a message sent in the last seconds of the start can still fail, because Docker accepts the connection before the app listens.
 
 For nginx, the core of a server block:
 

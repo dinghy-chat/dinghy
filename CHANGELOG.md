@@ -20,6 +20,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - The inbox shows its list sooner on a slow network when you reload with a conversation open, or open one from a notification's link.
 - The Visitors page takes about half the time to draw its list again, which it does on each refresh and chat message. You notice it with hundreds of people on your site.
 
+### Changed
+
+- With the bundled Caddy (the `tls` profile), visitors keep the chat button and their messages arrive while the app restarts or upgrades. Caddy holds each request for up to 25 seconds, where it used to answer 502 at once. This needs the new `compose.yaml`, which the `git switch` in [Upgrading](docs/self-hosting.md#upgrading) brings. If you change only the image, replace that file too. The upgrade to this release restarts Caddy as well, so it still interrupts chats once, for about 22 seconds in our test. If the app stays down, a request now ends after 25 seconds instead of at once.
+
 ### Fixed
 
 - The widget and the web inbox take a JPEG photo of up to 20 MB, and resize it before it goes. They used to refuse one over 5 MB when it was picked, although it goes as less than 1 MB. The server's limits stay as they were.
