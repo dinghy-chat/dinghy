@@ -1,3 +1,4 @@
+import { readdirSync } from "node:fs";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { workspaceApi } from "./api.ts";
 
@@ -30,6 +31,83 @@ test("the inbox opens with people waiting, and each thread has its messages", as
     const { messages } = await newest(id);
     expect(messages.findIndex((one) => one.body === lastMessage?.body)).toBeGreaterThanOrEqual(0);
   }
+});
+
+test("the team shares the chats, with pictures and files in them", async () => {
+  const { members } = await api.members();
+  expect(members.map((one) => one.pictureUrl)).not.toContain(null);
+
+  const handlers = new Set<string>();
+  const kinds = new Set<string>();
+  for (const { id, assigneeOperatorId } of (await list()).conversations) {
+    if (assigneeOperatorId !== null) handlers.add(assigneeOperatorId);
+    for (const { attachment } of (await newest(id)).messages)
+      if (attachment !== null) kinds.add(attachment.type);
+  }
+  expect(handlers.size).toBeGreaterThanOrEqual(3);
+  expect([...kinds].sort()).toEqual(["file", "image"]);
+});
+
+test("every picture and file that the demo names exists", async () => {
+  const files = readdirSync(new URL("../demo-files/", import.meta.url));
+  const { members } = await api.members();
+  const named = [members, await api.widget()].map((one) => JSON.stringify(one));
+  for (const { id } of (await list()).conversations) named.push(JSON.stringify(await newest(id)));
+  const urls = named.join().match(/\/assets\/demo\/[^"?]+/g) ?? [];
+  expect(urls.length).toBeGreaterThan(members.length);
+  for (const url of urls) expect(files).toContain(url.replace("/assets/demo/", ""));
+});
+
+test("campaigns have results that add up", async () => {
+  const { campaigns } = await api.campaigns();
+  expect(new Set(campaigns.map((one) => one.status)).size).toBeGreaterThanOrEqual(3);
+  for (const { id } of campaigns) {
+    const { variants } = await api.campaignResults(id);
+    for (const { sent, read, replied } of variants) {
+      expect(read).toBeLessThanOrEqual(sent);
+      expect(replied).toBeLessThanOrEqual(read);
+    }
+  }
+});
+
+test("each page of settings has something to show", async () => {
+  expect((await api.widget()).logoUrl).not.toBeNull();
+  expect(await api.businessHours()).not.toBeNull();
+  const lists = await Promise.all([
+    api.articles().then((one) => one.articles),
+    api.savedReplies().then((one) => one.savedReplies),
+    api.labels().then((one) => one.labels),
+    api.invites().then((one) => one.invites),
+    api.apiKeys().then((one) => one.apiKeys),
+    api.webhooks().then((one) => one.webhooks),
+    api.imports().then((one) => one.imports),
+    api.blockedVisitors(0).then((one) => one.visitors),
+    api.audit(null).then((one) => one.entries),
+  ]);
+  for (const one of lists) expect(one.length).toBeGreaterThan(0);
+});
+
+test("a contact has details and the pages they opened", async () => {
+  const { conversations } = await list();
+  const known = conversations.find((one) => one.visitor.name === "Elena Rossi");
+  const contact = await api.contact(known?.visitor.id ?? "");
+  expect(Object.keys(contact.attributes ?? {})).toEqual(
+    expect.arrayContaining(["plan", "orders", "spent", "since"]),
+  );
+  expect(contact.pages.length).toBeGreaterThan(2);
+});
+
+test("a draft from Claude goes out as a reply, once", async () => {
+  const { conversations } = await list();
+  for (const { id } of conversations) {
+    const [draft] = (await api.drafts(id)).drafts;
+    if (draft === undefined) continue;
+    await api.sendDraft(id, draft.id);
+    expect((await newest(id)).messages.at(-1)?.body).toBe(draft.body);
+    expect((await api.drafts(id)).drafts).toEqual([]);
+    return;
+  }
+  expect.unreachable("no chat has a draft");
 });
 
 test("a reply takes the chat, and the visitor answers it once, over the stream", async () => {

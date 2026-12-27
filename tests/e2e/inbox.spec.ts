@@ -63,6 +63,10 @@ test("a snoozed conversation leaves the count until the visitor writes again", a
   await expect(openCount(operator)).toHaveText("1");
   await snooze(operator, "Until tomorrow");
   await expect(row(operator, "Snooze me").locator(".chip")).toHaveText(/^Snoozed until \w+ 9:00/);
+  // Only the time shows, so the labels fit beside it.
+  await expect(row(operator, "Snooze me").locator(".chip [aria-hidden=true]").last()).toHaveText(
+    /^\w+ 9:00/,
+  );
 
   // A close ends the snooze, so a reopen offers to snooze it again.
   await operator.getByRole("button", { name: "Close", exact: true }).click();

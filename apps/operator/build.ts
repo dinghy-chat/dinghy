@@ -1,4 +1,4 @@
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
@@ -17,6 +17,17 @@ export async function buildDemo(outdir: string): Promise<void> {
   await bundle(outdir, { demo: here("./src/demo.ts"), gull: here("./src/widget-gull.ts") });
   const page = await readFile(here("./public/index.html"), "utf8");
   await writeFile(`${outdir}/index.html`, page.replace("/assets/app.js", "/assets/demo.js"));
+  await mkdir(`${outdir}/demo`, { recursive: true });
+  for (const name of await readdir(here("./demo-files"))) {
+    const bytes = await readFile(here(`./demo-files/${name}`));
+    await writeFile(`${outdir}/demo/${name}`, bytes);
+    // Saving a file reads it as a script, because the demo's page may connect to nothing.
+    const type = name.endsWith(".pdf") ? "application/pdf" : "image/webp";
+    await writeFile(
+      `${outdir}/demo/${name}.js`,
+      `export const type = "${type}", base64 = "${bytes.toString("base64")}";\n`,
+    );
+  }
 }
 
 async function bundle(outdir: string, entryPoints: Record<string, string>): Promise<void> {

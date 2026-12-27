@@ -3,13 +3,16 @@
 // API that the demo misses fails the type check.
 
 import { plainText } from "../../../packages/widget/src/markdown.ts";
-import { WIDGET_DEFAULTS } from "../../../packages/widget/src/shared.ts";
-import { DAY_MS } from "../../server/src/demo-data.ts";
+import { DAY_MS, MINUTE_MS } from "../../server/src/demo-data.ts";
 import * as harbor from "../../server/src/demo-harbor.ts";
 import operatorPackage from "../package.json" with { type: "json" };
 import type { Analytics, LiveVisitor, Me, Meta, WorkspaceApi } from "./api.ts";
+import { campaignResults, campaigns, outboundTo, sentLastWeek } from "./demo-campaigns.ts";
+import { FILES } from "./demo-chats.ts";
+import * as settings from "./demo-settings.ts";
 import {
   addMessage,
+  BOT,
   contactDetail,
   contactOf,
   firstReplySeconds,
@@ -180,6 +183,26 @@ function history({ id, query }: Asked): Answer<"messages"> {
   };
 }
 
+const draftsOf = (conversationId: string) =>
+  settings.drafts.filter((one) => one.conversationId === conversationId && one.status === "open");
+function draftOf({ other }: Asked) {
+  const found = settings.drafts.find((one) => one.id === other);
+  if (found === undefined) throw notFound();
+  return found;
+}
+function sendDraft(asked: Asked): Answer<"sendDraft"> {
+  const draft = draftOf(asked);
+  const thread = threadOf(asked.id);
+  const body = typeof asked.body.body === "string" ? asked.body.body : draft.body;
+  draft.status = "sent";
+  const message = addMessage(thread, me, { kind: "text", body }, Date.now(), { via: "draft" });
+  thread.row.unread = false;
+  thread.row.assigneeOperatorId ??= me.id;
+  answerSoon(thread);
+  changed("message.created", asked.id);
+  return message;
+}
+
 /** The visitor thanks for the first reply, once in each conversation. */
 const answered = new Set<string>();
 function answerSoon(thread: Thread) {
@@ -198,6 +221,8 @@ function answerSoon(thread: Thread) {
   setTimeout(() => {
     addMessage(thread, null, { kind: "text", body }, Date.now());
     row.unread = true;
+    // A draft that the visitor has written after no longer fits, as on the server.
+    for (const draft of draftsOf(row.id)) draft.status = "stale";
     changed("message.created", row.id, true);
   }, ANSWER_AFTER_MS);
 }
@@ -231,6 +256,8 @@ function reply({ id, body }: Asked): Answer<"reply"> {
   if (!isNote) {
     thread.row.assigneeOperatorId ??= me.id;
     thread.row.snooze = null;
+    // A person who answers takes the chat from the bot.
+    if (thread.row.handler?.kind === "bot") thread.row.handler = null;
     answerSoon(thread);
   }
   changed("message.created", id);
@@ -348,7 +375,8 @@ function liveVisitors(): Answer<"liveVisitors"> {
     const thread = threads[conversation];
     if (thread === undefined) return [];
     const { visitor } = thread.person;
-    return tab(index, {
+    const waitingSince = thread.row.waitingSince ?? null;
+    const row = tab(index, {
       page: visitor.lastPage ?? harbor.SITE,
       title,
       referrer: null,
@@ -361,10 +389,14 @@ function liveVisitors(): Answer<"liveVisitors"> {
         userId: visitor.userId,
         name: visitor.name,
         conversationId: thread.row.id,
-        waitingSince: thread.row.waitingSince ?? null,
+        waitingSince,
         assigneeOperatorId: thread.row.assigneeOperatorId,
       },
     });
+    if (waitingSince === null) return row;
+    // They opened the site before they wrote.
+    const wroteAt = Date.parse(waitingSince) - (index + 2) * MINUTE_MS;
+    return { ...row, startedAt: iso(Math.min(wroteAt, Date.parse(row.startedAt))) };
   });
   const contact = people.find((one) => one.visitor.userId === known.visitor.contact?.userId);
   const others = anonymous.map((one, index) =>
@@ -440,13 +472,16 @@ const repliesIn = (list: Thread[]) =>
     .filter((one) => one !== null)
     .sort((a, b) => a - b);
 
+/** The period before was a little quieter and slower. The story holds only its last 30 days. */
+const BEFORE_SHARE = 0.86;
+const SLOWER_BEFORE = 0.62;
+const before = (count: number) => Math.round(count * BEFORE_SHARE);
+
 function analytics({ query }: Asked): Analytics {
   const days = Number(query.get("days"));
   const now = Date.now();
   const started = startedIn(now - days * DAY_MS, now);
-  const before = startedIn(now - 2 * days * DAY_MS, now - days * DAY_MS);
   const replies = repliesIn(started);
-  const repliesBefore = repliesIn(before);
   const fast = (list: number[]) => list.filter((one) => one <= FAST_REPLY_SECONDS).length;
   const hours = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => 0));
   const perDay = Array.from({ length: days }, (_, index) => {
@@ -460,18 +495,20 @@ function analytics({ query }: Asked): Analytics {
     const day = perDay.find(({ date }) => date === at.toLocaleDateString("en-CA"));
     if (day) day.conversations += 1;
   }
-  const firstReplier = (one: Thread) =>
-    one.messages.find((message) => message.kind === "text" && !message.fromVisitor)
-      ?.authorOperatorId;
+  const firstReply = (one: Thread) =>
+    one.messages.find((message) => message.kind === "text" && !message.fromVisitor);
+  const rated = (rating: "good" | "bad") =>
+    started.filter((one) => one.messages.filter((line) => line.rating).at(-1)?.rating === rating)
+      .length;
   return {
     asOf: iso(now),
     days,
     timeZone: query.get("tz") ?? "UTC",
     withVisitor: started.length,
     noReplyClosed: 0,
-    automated: 0,
+    automated: started.filter((one) => firstReply(one)?.authorApiKeyId != null).length,
     started: started.length,
-    startedByTeam: 0,
+    startedByTeam: started.filter(({ row }) => row.startedBy === "team").length,
     closed: started.filter(({ row }) => row.status === "closed").length,
     answered: replies.length,
     firstReply: {
@@ -479,20 +516,30 @@ function analytics({ query }: Asked): Analytics {
       p90Seconds: quantile(replies, 0.9),
       fast: fast(replies),
     },
-    ratings: { good: 0, bad: 0 },
+    ratings: { good: rated("good"), bad: rated("bad") },
     previous: {
-      withVisitor: before.length,
-      started: before.length,
-      firstReply: { medianSeconds: quantile(repliesBefore, 0.5), fast: fast(repliesBefore) },
+      withVisitor: before(started.length),
+      started: before(started.length),
+      firstReply: {
+        medianSeconds: quantile(replies, SLOWER_BEFORE),
+        fast: before(fast(replies)),
+      },
     },
     perDay,
-    repliers: [...members.values()]
-      .map(({ id, name }) => ({
+    repliers: [
+      ...[...members.values()].map(({ id, name }) => ({
         kind: "operator" as const,
         operatorId: id,
         name,
-        conversations: started.filter((one) => firstReplier(one) === id).length,
-      }))
+        conversations: started.filter((one) => firstReply(one)?.authorOperatorId === id).length,
+      })),
+      {
+        kind: "api_key" as const,
+        apiKeyId: BOT.id,
+        name: BOT.name,
+        conversations: started.filter((one) => firstReply(one)?.authorApiKeyId === BOT.id).length,
+      },
+    ]
       .filter((one) => one.conversations > 0)
       .sort((a, b) => b.conversations - a.conversations),
     hours,
@@ -505,6 +552,83 @@ function analytics({ query }: Asked): Analytics {
       }))
       .filter((one) => one.conversations > 0),
   };
+}
+
+/** The conversations behind a number of Analytics, or behind a campaign's replies. */
+function report({ query }: Asked): Answer<"reportConversations"> {
+  const days = Number(query.get("days"));
+  const started = startedIn(opened - days * DAY_MS, Date.now());
+  const answeredIn = (one: Thread) => firstReplySeconds(one) ?? Number.POSITIVE_INFINITY;
+  const group = query.get("group");
+  const rows =
+    group === "campaign" || group === "outreach"
+      ? threads.filter(({ row }) => row.startedBy === "team")
+      : started.filter((one) => {
+          if (group === "answered") return answeredIn(one) < Number.POSITIVE_INFINITY;
+          if (group === "fast") return answeredIn(one) <= FAST_REPLY_SECONDS;
+          if (group === "closed") return one.row.status === "closed";
+          if (group === "noReply" || group === "noReplyOpen")
+            return firstReplySeconds(one) === null;
+          return group === "started";
+        });
+  return {
+    rows: [...rows]
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .map(({ row, createdAt }) => ({
+        id: row.id,
+        visitorId: row.visitor.id,
+        name: row.visitor.name,
+        status: row.status,
+        createdAt: iso(createdAt),
+      })),
+    more: false,
+  };
+}
+
+/** The people from the old chat tool, and what they wrote there. */
+const historyOf = (list: typeof settings.importedPeople): Answer<"contactHistory"> => ({
+  contacts: list.map((one) => one.contact),
+  conversations: list.flatMap((one) => one.conversations.map(({ conversation }) => conversation)),
+});
+function importedConversation({ id }: Asked): Answer<"importedConversation"> {
+  const chat = settings.importedPeople
+    .flatMap((one) => one.conversations)
+    .find((one) => one.conversation.id === id);
+  if (chat === undefined) throw notFound();
+  return { ...chat, next: null };
+}
+function importedContacts({ query }: Asked): Answer<"importedContacts"> {
+  const words = (query.get("q") ?? "").toLowerCase();
+  const list = settings.importedPeople
+    .map((one) => one.contact)
+    .filter((one) => !people.some(({ visitor }) => visitor.userId === one.appUserId))
+    .filter((one) => `${one.name} ${one.email}`.toLowerCase().includes(words));
+  return { contacts: list, next: null, total: list.length };
+}
+
+/** The attributes the contacts have, and the events that campaigns read. */
+function contactFields(): Answer<"contactFields"> {
+  const known = people.filter((one) => one.visitor.userId !== null);
+  const names = new Set(known.flatMap((one) => Object.keys(one.visitor.attributes ?? {})));
+  return {
+    attributes: [...names].sort().map((name) => ({
+      name,
+      contacts: known.filter((one) => one.visitor.attributes?.[name] !== undefined).length,
+      lastSeenAt: iso(opened),
+    })),
+    events: [
+      { name: "holiday_blend.added", contacts: 9 },
+      { name: "order.delivered", contacts: 21 },
+      { name: "order.placed", contacts: 23 },
+      { name: "subscription.paused", contacts: 4 },
+    ].map((one, index) => ({ ...one, lastAt: iso(opened - (index + 1) * 47 * MINUTE_MS) })),
+  };
+}
+
+function one<Row extends { id: string }>(rows: Row[], id: string): Row {
+  const row = rows.find((candidate) => candidate.id === id);
+  if (row === undefined) throw notFound();
+  return row;
 }
 
 const usage = (): Answer<"labelUsage"> => ({
@@ -522,14 +646,14 @@ const account = (): Me => ({
   id: me.id,
   name: me.name,
   email: me.email,
-  pictureUrl: null,
+  pictureUrl: me.pictureUrl,
   away: me.away,
   workspaces: [
     {
       workspaceId: WORKSPACE_ID,
       role: "owner",
       name: harbor.WORKSPACE_NAME,
-      logoUrl: null,
+      logoUrl: settings.LOGO_URL,
       botsPaused: false,
       botsPausedBy: null,
       botsPausedAt: null,
@@ -544,8 +668,8 @@ const account = (): Me => ({
   billing: false,
   deleteConfirmation: "typed",
   contact: null,
-  twoFactor: "off",
-  recoveryCodesLeft: null,
+  twoFactor: "on",
+  recoveryCodesLeft: 10,
   removalCompletesAt: null,
   asksTwoFactorAgain: false,
 });
@@ -578,7 +702,7 @@ const ROUTES: Route[] = [
     /^\/v1\/operator\/waiting$/,
     () => ({ workspaces: [{ workspaceId: WORKSPACE_ID, waiting: threads.filter(waits).length }] }),
   ],
-  ["GET", /^\/v1\/operator\/telegram$/, () => ({ chat: null })],
+  ["GET", /^\/v1\/operator\/telegram$/, () => ({ chat: { name: me.name } })],
   ["GET", at("/conversations"), ({ query }) => listed(query)],
   ["GET", at("/conversations/search"), found],
   ["POST", at("/conversations/bulk"), bulk],
@@ -588,7 +712,24 @@ const ROUTES: Route[] = [
   ["POST", at("/conversations/:id/messages"), reply],
   ["POST", at("/conversations/:id/link-preview"), () => ({ preview: null })],
   ["POST", at("/conversations/:id/read"), done(({ id }) => markRead(threadOf(id)))],
-  ["GET", at("/conversations/:id/drafts"), () => ({ drafts: [] })],
+  [
+    "GET",
+    at("/conversations/:id/drafts"),
+    ({ id }): Answer<"drafts"> => ({
+      drafts: settings.drafts.filter(
+        ({ conversationId, status }) =>
+          conversationId === id && (status === "open" || status === "stale"),
+      ),
+    }),
+  ],
+  ["POST", at("/conversations/:id/drafts/:id/send"), sendDraft],
+  [
+    "POST",
+    at("/conversations/:id/drafts/:id/discard"),
+    done((asked) => {
+      draftOf(asked).status = "discarded";
+    }),
+  ],
   [
     "PUT",
     at("/conversations/:id/assignee"),
@@ -607,7 +748,7 @@ const ROUTES: Route[] = [
   ["GET", at("/labels"), (): Answer<"labels"> => ({ labels })],
   ["GET", at("/labels/usage"), usage],
   ["GET", at("/members"), (): Answer<"members"> => ({ members: [...members.values()] })],
-  ["GET", at("/invites"), (): Answer<"invites"> => ({ invites: [] })],
+  ["GET", at("/invites"), (): Answer<"invites"> => ({ invites: settings.invites })],
   ["GET", at("/saved-replies"), (): Answer<"savedReplies"> => ({ savedReplies })],
   [
     "POST",
@@ -637,27 +778,32 @@ const ROUTES: Route[] = [
   [
     "GET",
     at("/contacts/:id/imported"),
-    (): Answer<"contactHistory"> => ({ contacts: [], conversations: [] }),
+    ({ id }) => {
+      const { userId } = personOf(id).visitor;
+      return historyOf(
+        settings.importedPeople.filter(
+          ({ contact }) => userId !== null && contact.appUserId === userId,
+        ),
+      );
+    },
   ],
+  ["GET", at("/imported-contacts"), importedContacts],
   [
     "GET",
-    at("/imported-contacts"),
-    (): Answer<"importedContacts"> => ({ contacts: [], next: null, total: 0 }),
+    at("/imported-contacts/:id"),
+    ({ id }) => historyOf(settings.importedPeople.filter(({ contact }) => contact.id === id)),
   ],
-  ["GET", at("/imports"), (): Answer<"imports"> => ({ imports: [] })],
+  ["GET", at("/imported-conversations/:id"), importedConversation],
+  ["GET", at("/imports"), (): Answer<"imports"> => ({ imports: settings.imports })],
+  ["GET", at("/imports/:id"), ({ id }): Answer<"importJob"> => one(settings.imports, id)],
+  ["GET", at("/contact-fields"), contactFields],
   [
     "GET",
-    at("/contact-fields"),
-    (): Answer<"contactFields"> => ({
-      attributes: ["company", "plan"].map((name) => ({
-        name,
-        contacts: people.filter((one) => one.visitor.attributes?.[name] !== undefined).length,
-        lastSeenAt: iso(opened),
-      })),
-      events: [],
+    at("/outbound-messages"),
+    ({ query }): Answer<"outboundMessages"> => ({
+      outboundMessages: outboundTo(query.get("visitorId") ?? ""),
     }),
   ],
-  ["GET", at("/outbound-messages"), (): Answer<"outboundMessages"> => ({ outboundMessages: [] })],
   ["GET", at("/visitors/live"), liveVisitors],
   [
     "GET",
@@ -666,7 +812,26 @@ const ROUTES: Route[] = [
   ],
   ["GET", at("/visitors/stats"), visitorStats],
   ["GET", at("/analytics"), analytics],
-  ["GET", at("/campaigns"), (): Answer<"campaigns"> => ({ campaigns: [], sentLastWeek: 0 })],
+  ["GET", at("/analytics/conversations"), report],
+  ["GET", at("/campaigns"), (): Answer<"campaigns"> => ({ campaigns, sentLastWeek })],
+  ["GET", at("/campaigns/:id"), ({ id }): Answer<"campaign"> => ({ campaign: one(campaigns, id) })],
+  [
+    "GET",
+    at("/campaigns/:id/results"),
+    ({ id }): Answer<"campaignResults"> => {
+      const results = campaignResults(id);
+      if (results === undefined) throw notFound();
+      return results;
+    },
+  ],
+  [
+    "POST",
+    at("/campaigns/estimate"),
+    (): Answer<"estimateCampaign"> => ({
+      matching: { count: 412, more: false },
+      lastWeek: { count: 38, more: false },
+    }),
+  ],
   [
     "GET",
     at("/campaign-settings"),
@@ -708,16 +873,8 @@ const ROUTES: Route[] = [
       },
     }),
   ],
-  [
-    "GET",
-    at("/widget"),
-    (): Answer<"widget"> => ({
-      ...WIDGET_DEFAULTS,
-      title: harbor.WORKSPACE_NAME,
-      headerMembers: [],
-    }),
-  ],
-  ["GET", at("/business-hours"), (): Answer<"businessHours"> => null],
+  ["GET", at("/widget"), (): Answer<"widget"> => settings.appearance],
+  ["GET", at("/business-hours"), (): Answer<"businessHours"> => settings.businessHours],
   [
     "GET",
     at("/install/check"),
@@ -733,28 +890,44 @@ const ROUTES: Route[] = [
       replyEmailDelayMinutes: 5,
       email: true,
       scope: "all",
-      pauseAway: false,
+      pauseAway: true,
       pushKey: null,
-      telegramAvailable: false,
+      telegramAvailable: true,
       emailAvailable: true,
     }),
   ],
-  ["GET", at("/articles"), (): Answer<"articles"> => ({ articles: [] })],
+  ["GET", at("/articles"), (): Answer<"articles"> => ({ articles: settings.articles })],
+  ["GET", at("/articles/:id"), ({ id }): Answer<"article"> => one(settings.articles, id)],
+  ["GET", at("/automations"), (): Answer<"automations"> => settings.automations],
   [
     "GET",
-    at("/automations"),
-    (): Answer<"automations"> => ({ assignInTurn: false, waitAlertMinutes: null, pageLabels: [] }),
+    at("/email-inbox"),
+    (): Answer<"emailInbox"> => ({ isAvailable: true, address: settings.inboxAddress }),
   ],
-  ["GET", at("/email-inbox"), (): Answer<"emailInbox"> => ({ isAvailable: true, address: null })],
-  ["GET", at("/api-keys"), (): Answer<"apiKeys"> => ({ apiKeys: [] })],
-  ["GET", at("/webhooks"), (): Answer<"webhooks"> => ({ webhooks: [] })],
-  ["GET", at("/audit"), (): Answer<"audit"> => ({ entries: [], next: null })],
+  ["GET", at("/api-keys"), (): Answer<"apiKeys"> => ({ apiKeys: settings.apiKeys })],
+  ["GET", at("/webhooks"), (): Answer<"webhooks"> => ({ webhooks: settings.webhooks })],
+  [
+    "GET",
+    at("/webhooks/:id/deliveries"),
+    (): Answer<"webhookDeliveries"> => ({ deliveries: settings.deliveries }),
+  ],
+  ["GET", at("/audit"), (): Answer<"audit"> => ({ entries: settings.history, next: null })],
   [
     "GET",
     at("/blocked-visitors"),
-    (): Answer<"blockedVisitors"> => ({ hasMore: false, visitors: [] }),
+    (): Answer<"blockedVisitors"> => ({ hasMore: false, visitors: settings.blockedVisitors }),
   ],
 ];
+
+/**
+ * A picture or file of the demo, to save it. The page may connect to nothing, so build.ts puts the
+ * bytes in a script too.
+ */
+async function savedFile(path: string): Promise<Response> {
+  const { type, base64 } = (await import(`${path}.js`)) as { type: string; base64: string };
+  const bytes = Uint8Array.from(atob(base64), (one) => one.charCodeAt(0));
+  return new Response(bytes, { headers: { "content-type": type } });
+}
 
 function answer(method: string, url: URL, body: unknown): Response {
   for (const [one, path, run] of ROUTES) {
@@ -776,6 +949,7 @@ function answer(method: string, url: URL, body: unknown): Response {
 const network = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input, location.origin);
+  if (url.pathname.startsWith(FILES)) return savedFile(url.pathname);
   if (!url.pathname.startsWith("/v1/")) return network(input, init);
   if (url.pathname === `${W}/stream`) return openStream(init?.signal);
   return answer(init?.method ?? "GET", url, init?.body);

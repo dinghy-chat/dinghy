@@ -669,7 +669,7 @@ const en = {
   queueName: "View name",
   queueSavedHelp: "Save these filters for this workspace in this browser.",
   queueRemove: "Remove saved view",
-  queueNew: "Waiting <1 min",
+  underMinute: "<1 min",
   queueSearch: "All open and closed conversations",
   collapseNav: "Collapse sidebar",
   expandNav: "Expand sidebar",

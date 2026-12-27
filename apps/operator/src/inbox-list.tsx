@@ -59,6 +59,31 @@ function Marked({ text, words }: { text: string; words: string }) {
 }
 
 /**
+ * A time with an icon for its meaning, so the labels fit beside it. The whole words are its tip, and
+ * what a screen reader says.
+ */
+function TimeChip({
+  icon,
+  meaning,
+  time,
+  isWarning = false,
+}: {
+  icon: "clock" | "moon";
+  meaning: "waitingFor" | "snoozedUntil";
+  time: string;
+  isWarning?: boolean;
+}) {
+  const words = t(meaning, { time });
+  return (
+    <span className={isWarning ? "chip warn" : "chip"} title={words}>
+      <span className="visually-hidden">{words}</span>
+      <Icon name={icon} size={13} />
+      <span aria-hidden="true">{time}</span>
+    </span>
+  );
+}
+
+/**
  * One row. Memoized, so a switch renders the two rows whose selection changed, not the whole list:
  * every prop is data, or a function the list keeps the same, which reads the list's latest render.
  */
@@ -202,22 +227,23 @@ const ConversationRow = memo(function ConversationRow({
             labelIds.length > 0) && (
             <span className="row-meta">
               {issue && <span className="chip warn">{t(issue)}</span>}
-              {waits && (
-                <span className="chip warn" title={t("waiting")}>
-                  {elapsed === null
-                    ? t("waiting")
-                    : elapsed < MINUTE_MS
-                      ? t("queueNew")
-                      : t("waitingFor", { time: duration(elapsed / 1000) })}
-                </span>
-              )}
-              {snooze !== null && (
-                <span className="chip">
-                  {snooze.until === null
-                    ? t("snoozed")
-                    : t("snoozedUntil", { time: dayTime(snooze.until) })}
-                </span>
-              )}
+              {waits &&
+                (elapsed === null ? (
+                  <span className="chip warn">{t("waiting")}</span>
+                ) : (
+                  <TimeChip
+                    isWarning
+                    icon="clock"
+                    meaning="waitingFor"
+                    time={elapsed < MINUTE_MS ? t("underMinute") : duration(elapsed / 1000)}
+                  />
+                ))}
+              {snooze !== null &&
+                (snooze.until === null ? (
+                  <span className="chip">{t("snoozed")}</span>
+                ) : (
+                  <TimeChip icon="moon" meaning="snoozedUntil" time={dayTime(snooze.until)} />
+                ))}
               {matchCount > 0 && (
                 <span className="chip">{plural(matchCount, "matchOne", "matchMany")}</span>
               )}
