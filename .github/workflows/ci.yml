@@ -55,8 +55,13 @@ jobs:
         suite: [vitest]
         shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]
         include:
+          - { suite: startup }
           - { suite: smoke, shard: 1/2 }
           - { suite: smoke, shard: 2/2 }
+    # This file starts a real server for each case. In the first split it started 54 seconds
+    # into the busiest shard and kept the whole suite waiting for another 49 seconds.
+    env:
+      STARTUP_TEST: apps/server/src/main.test.ts
     services:
       postgres:
         image: postgres:18-alpine@sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395
@@ -98,7 +103,9 @@ jobs:
           docker restart ${{ job.services.postgres.id }}
           until docker exec ${{ job.services.postgres.id }} pg_isready -U postgres; do sleep 1; done
       - if: matrix.suite == 'vitest'
-        run: bun run test --shard=${{ matrix.shard }}
+        run: bun run test --shard=${{ matrix.shard }} --exclude "$STARTUP_TEST"
+      - if: matrix.suite == 'startup'
+        run: bun run test "$STARTUP_TEST"
       # The hosted runner already has Chromium's system libraries.
       - if: matrix.suite == 'smoke'
         run: |
