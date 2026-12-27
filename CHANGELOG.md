@@ -4,6 +4,11 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- In the web inbox, the number of people waiting is beside the title, and the view you picked is under the search. The search no longer moves when either changes.
+- Links and text buttons in the web app are navy, as on the site. They were blue.
+
 ## [0.94.0] - 2026-12-26
 
 ### Changed

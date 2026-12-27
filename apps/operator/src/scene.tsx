@@ -270,9 +270,6 @@ export function ShellLoading() {
                   <header className="page-head">
                     <div className="page-title">
                       <h2>{t("inbox")}</h2>
-                      <p>
-                        <Bone width={170} height={14} />
-                      </p>
                     </div>
                   </header>
                   <div className="list-tools" aria-hidden="true">

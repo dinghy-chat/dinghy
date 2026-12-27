@@ -138,8 +138,12 @@ test("the Inbox item, the tab title and the favicon count the conversations that
   await expect(openCount(operator)).toHaveText("2");
   await expect(operator).toHaveTitle(/^\(2\) Inbox · .+ · Dinghy$/);
 
-  await openCount(operator).click();
+  // The view's name comes in under the search, which stays where it was.
+  const search = operator.locator(".list .search");
+  const place = await search.boundingBox();
+  await operator.getByRole("button", { name: "2 waiting", exact: true }).click();
   await expect(operator.locator(".active-filter")).toContainText("Needs my reply");
+  expect(await search.boundingBox()).toEqual(place);
   await expect(operator.locator(".list .row").first()).toContainText("First question");
   await operator.getByRole("button", { name: "Views", exact: true }).click();
   await operator.getByRole("menuitem", { name: /Save.*view/i }).click();
@@ -239,7 +243,7 @@ test("while the list loads, the Inbox shows skeleton rows and never says nothing
     operator.getByRole("status").filter({ hasText: "Loading..." }).first(),
   ).toBeAttached();
   await expect(operator.locator(".rows-skeleton .bone-row").first()).toBeVisible();
-  await expect(operator.getByText("Nothing is waiting for you.")).toHaveCount(0);
+  await expect(operator.locator(".waiting-chip")).toHaveCount(0);
 
   release();
   await expect(row(operator, "Is anyone there?")).toBeVisible();
