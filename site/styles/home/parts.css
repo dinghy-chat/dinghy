@@ -564,7 +564,7 @@
   padding: calc(12 * var(--u)) calc(16 * var(--u)) calc(13 * var(--u));
 }
 
-.order h6 {
+.order .art-title {
   margin: 0 0 calc(9 * var(--u));
   font: 700 calc(14 * var(--u)) var(--display);
   color: var(--w);

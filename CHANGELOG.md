@@ -4,6 +4,11 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Added
+
+- In the OpenAPI document at `/v1/openapi.json`, each operation has an `operationId`, such as `getWorkspaceConversations`, for code generators and AI function calling.
+- The OpenAPI document lists OAuth as a way to sign in, with the scope each route needs: `conversations` or `setup`.
+
 ## [0.95.0] - 2026-12-27
 
 ### Changed

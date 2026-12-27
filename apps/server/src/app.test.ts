@@ -12,6 +12,7 @@ import * as schema from "./db/schema.ts";
 import { workerHeartbeat } from "./db/schema.ts";
 import { inTurn, WORKSPACE_TURNS } from "./db/workspace-turns.ts";
 import { ERROR_CODES } from "./errors.ts";
+import { SCOPES } from "./oauth-authorize.ts";
 import { startWorker } from "./worker.ts";
 import { createWorkspace } from "./workspaces.ts";
 
@@ -274,6 +275,44 @@ describe("/v1", () => {
     expect(build).toHaveBeenCalledTimes(1);
   });
 
+  test("the OpenAPI spec names every operation once, in the form that function calling takes", async () => {
+    const { paths } = (await openApiDocument()) as {
+      paths: Record<string, Record<string, { operationId?: string }>>;
+    };
+    const names = Object.values(paths).flatMap((item) =>
+      Object.values(item).map(({ operationId }) => operationId),
+    );
+    expect(names.filter((name) => !/^[a-zA-Z0-9]{1,64}$/.test(name ?? ""))).toEqual([]);
+    expect(new Set(names).size).toBe(names.length);
+    const conversations = "/v1/operator/workspaces/{workspaceId}/conversations";
+    expect(paths[conversations]?.get?.operationId).toBe("getWorkspaceConversations");
+    expect(paths[`${conversations}/{conversationId}`]?.patch?.operationId).toBe(
+      "patchWorkspaceConversation",
+    );
+  });
+
+  test("the OpenAPI spec names the OAuth scope of each route that takes an API key", async () => {
+    type Scheme = Record<string, string[]>;
+    const { paths, components } = (await openApiDocument()) as {
+      paths: Record<string, Record<string, { security?: Scheme[] }>>;
+      components: {
+        securitySchemes: { oauth: { flows: { authorizationCode: { scopes: object } } } };
+      };
+    };
+    const { scopes } = components.securitySchemes.oauth.flows.authorizationCode;
+    expect(Object.keys(scopes)).toEqual([...SCOPES]);
+    const scopeOf = (security: Scheme[] = []) => security.find((scheme) => scheme.oauth)?.oauth;
+    const keyScope = (security: Scheme[] = []) => {
+      if (security.some((scheme) => scheme.apiKey)) return ["conversations"];
+      return security.some((scheme) => scheme.setupKey) ? ["setup"] : undefined;
+    };
+    for (const [path, item] of Object.entries(paths)) {
+      for (const [method, { security }] of Object.entries(item)) {
+        expect(scopeOf(security), `${method} ${path}`).toEqual(keyScope(security));
+      }
+    }
+  });
+
   test("the OpenAPI spec lists the answers that the middleware gives", async () => {
     const document = (await openApiDocument()) as {
       paths: Record<string, Record<string, { responses: object; security?: object[] }>>;
@@ -284,6 +323,7 @@ describe("/v1", () => {
     };
     expect(Object.keys(document.components.securitySchemes ?? {}).sort()).toEqual([
       "apiKey",
+      "oauth",
       "sessionCookie",
       "setupKey",
       "visitorToken",

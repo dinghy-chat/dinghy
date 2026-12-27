@@ -1,6 +1,6 @@
-# API
+# Dinghy API
 
-Start with [authentication](#two-apis-and-the-ways-to-sign-in), [error codes](#errors) or the [method index](#method-index). Every install serves the full OpenAPI 3.1 document at `/v1/openapi.json`. The [repository copy](../apps/server/openapi.json) lists all paths, request bodies and responses.
+Start with [authentication](#two-apis-and-the-ways-to-sign-in), [error codes](#errors) or the [method index](#method-index). Every install serves the full OpenAPI 3.1 document at `/v1/openapi.json`, such as [Dinghy Cloud's](https://app.dinghy.chat/v1/openapi.json). Each operation has an `operationId` that stays the same within `/v1`, such as `getWorkspaceConversations`. The [repository copy](../apps/server/openapi.json) lists all paths, request bodies and responses.
 
 ## Method index
 
@@ -30,7 +30,7 @@ For a single conversation, append these paths to `/v1/operator/workspaces/{works
 - [`GET /messages`](#read-message-history) for history, [`POST /messages`](#sending-without-duplicates) for a reply or [private note](#notes), [`POST /uploads`](#images-and-files) for a file
 - [`PATCH /messages/{messageId}` and `DELETE /messages/{messageId}`](#quotes-edits-and-deletes)
 - [`PUT /labels/{labelId}` and `DELETE /labels/{labelId}`](#labels)
-- [`GET /drafts`](#reply-modes-and-drafts), [`POST /drafts/{draftId}/change-requests`](#ask-to-change) and [`POST /handoff`](#handoff)
+- [`GET /drafts`](mcp.md#reply-modes-and-drafts), [`POST /drafts/{draftId}/change-requests`](mcp.md#ask-to-change) and [`POST /handoff`](mcp.md#handoff)
 
 ### Workspace methods
 
@@ -41,7 +41,7 @@ Start each path with `/v1/operator/workspaces/{workspaceId}`.
 - [`GET /contacts` and `GET /analytics`](#visitors), [`POST /imports/check` and `POST /imports`](#imports-from-another-chat-tool)
 - [`PUT /contacts/by-user/{userId}` and `POST /outbound-messages`](#outbound-messages-and-contacts)
 - [`POST /campaigns`, `PUT /campaigns/by-key/{key}` and `POST /track`](#campaigns)
-- [`POST /api-keys`](#api-keys), [`POST /webhooks`](#webhooks) and [`PUT /bots-paused`](#pause-all-bots)
+- [`POST /api-keys`](#api-keys), [`POST /webhooks`](webhooks.md#webhooks) and [`PUT /bots-paused`](mcp.md#pause-all-bots)
 - [`GET /automations` and `PUT /automations`](#automations), [`POST /email-inbox`](#email-that-starts-a-conversation)
 - [`GET /audit`](#audit-history) and [`GET /update`](#check-for-updates)
 
@@ -49,8 +49,8 @@ Start each path with `/v1/operator/workspaces/{workspaceId}`.
 
 These are full paths.
 
-- [`POST /v1/oauth/register`](#clients), [`POST /v1/oauth/token` and `POST /v1/oauth/revoke`](#tokens)
-- [`GET /v1/events`](#events-for-api-keys) and [`POST /v1/mcp`](#mcp)
+- [`POST /v1/oauth/register`](mcp.md#clients), [`POST /v1/oauth/token` and `POST /v1/oauth/revoke`](mcp.md#tokens)
+- [`GET /v1/events`](webhooks.md#events-for-api-keys) and [`POST /v1/mcp`](mcp.md#mcp)
 - [`POST /v1/inbound-email`](#replies-by-email) and [`POST /v1/inbound-email/shipmail`](#through-shipmail)
 
 ## Versions
@@ -63,7 +63,7 @@ Every route starts with `/v1`. Within `v1`, a release may add routes, fields and
 - **A reply email's chat page**, at `/chat/{token}` on the Dinghy server itself. Its page uses the widget API with the link's token, which starts with `dcl_`, as `Authorization: Bearer dcl_...`. The widget API takes that token only from the Dinghy server's own origin, or with no `Origin` header, and takes no other token from there. It works for 30 days.
 - **The operator API**, at `/v1/operator`. It uses the session cookie that sign-in sets. Sign-in and sign-out live at `/v1/auth`: `POST /v1/auth/sign-in/magic-link` with `{ "email" }` emails a link, `POST /v1/auth/magic-link/verify` with `{ "token" }` uses one, which the button on the page the link opens does, and `POST /v1/auth/sign-out` ends the session. They pass through to the BetterAuth library, so their shape follows it and is not part of the versioned API. A request that changes something must also send the server's own `Origin`, so with a session the operator API works only from the operator app's pages.
 - **An API key**, for your own scripts and AI agents. It works on part of the operator API, with no session and no `Origin`, as `Authorization: Bearer dk_...`. See [API keys](#api-keys).
-- **An OAuth access token**, which an MCP client such as Claude Code gets after an owner or admin approves it in the browser. It starts with `dko_` and works wherever an API key of its level works. See [OAuth](#oauth).
+- **An OAuth access token**, which an MCP client such as Claude Code gets after an owner or admin approves it in the browser. It starts with `dko_` and works wherever an API key of its level works. See [OAuth](mcp.md#oauth).
 
 [Use Dinghy with AI agents](agents.md) explains how to connect an agent and what it should do.
 
@@ -87,8 +87,8 @@ Branch on `code`, which is stable, and show `message` only to people. The OpenAP
 | 404 | `not_found` | It does not exist, or it is in another workspace |
 | 409 | `conversation_closed`, `webhook_limit`, `site_limit`, `grant_limit`, `message_seen` | Reopen the conversation to reply or to snooze it, the workspace has 5 webhooks, 20 allowed sites or 50 connected apps already, or the visitor has seen the reply you tried to edit |
 | 409 | `campaign_key_taken`, `campaign_ended`, `campaign_not_live`, `campaign_live`, `campaign_sent` | For a [campaign](#campaigns): another campaign has the key, the campaign ended, a send names a campaign that is not live, or a delete names one that is live or sent messages |
-| 409 | `human_handling`, `bots_paused`, `drafts_text_only` | For an API key: a person handles the conversation and the key sends directly, an owner or admin paused every bot, or a key in draft mode sent an image or a file. See [Bots](#bots-reply-modes-drafts-notes-and-handoff) |
-| 409 | `draft_not_waiting`, `rewrites_off`, `change_request_pending`, `change_request_closed`, `client_id_reused` | For [Ask to change](#ask-to-change): the draft no longer waits or is stale, its key does not rewrite drafts, another request waits on it, a key's answer came after the request ended, or its `clientId` made another draft |
+| 409 | `human_handling`, `bots_paused`, `drafts_text_only` | For an API key: a person handles the conversation and the key sends directly, an owner or admin paused every bot, or a key in draft mode sent an image or a file. See [Bots](mcp.md#bots-reply-modes-drafts-notes-and-handoff) |
+| 409 | `draft_not_waiting`, `rewrites_off`, `change_request_pending`, `change_request_closed`, `client_id_reused` | For [Ask to change](mcp.md#ask-to-change): the draft no longer waits or is stale, its key does not rewrite drafts, another request waits on it, a key's answer came after the request ended, or its `clientId` made another draft |
 | 409 | `article_limit`, `email_not_available` | The workspace has 200 [help articles](#help-articles) already, or the server does not both send and receive email, so it has no [support address](#email-that-starts-a-conversation) |
 | 413 | `too_large` | The body is too large |
 | 429 | `too_many_requests`, `too_many_streams` | A rate limit. Wait for the `Retry-After` header's seconds |
@@ -134,7 +134,7 @@ Send text with `POST /v1/widget/{key}/messages` as a visitor or `POST /v1/operat
 { "clientId": "m_4f9a2c", "body": "Can you help me with my order?" }
 ```
 
-Generate a fresh `clientId` for each message, image or file. If the network fails, retry with the same ID. Dinghy returns the original message. A bot using [draft mode](#reply-modes-and-drafts) gets a draft for review.
+Generate a fresh `clientId` for each message, image or file. If the network fails, retry with the same ID. Dinghy returns the original message. A bot using [draft mode](mcp.md#reply-modes-and-drafts) gets a draft for review.
 
 A widget send also answers `conversationStarted`: true when that message started a new conversation. A retry of that message answers true too. A visitor who has no open conversation but a closed one writes into their newest closed one: the send reopens it, with its assignee, and answers false. Its status line and `conversation.reopened` event come before the message, with the visitor as the author. Only a visitor's first message starts a conversation.
 
@@ -191,7 +191,7 @@ Labels sort conversations, such as billing or bugs. `GET /v1/operator/workspaces
 
 With a session, any member adds a label with `POST .../labels` and `{ "name", "color" }`, where `color` defaults to `gray`. Owners and admins change one with `PATCH .../labels/{labelId}` and either field, and delete one with `DELETE`, which takes it off every conversation. A name is 1 to 40 characters on one line, and unique in the workspace whatever its case: a second one answers 409 `label_name_taken`. A workspace keeps up to 100, and the next answers 409 `label_limit`. Each of these changes writes a `workspace.changed` change to the operator stream.
 
-`PUT .../conversations/{conversationId}/labels/{labelId}` puts one label on a conversation, and `DELETE` on the same path takes it off. Each call changes that label only, so two people, or a person and a bot, never overwrite each other's labels. A repeat changes nothing and answers 200. Signed in or with an API key, both answer 404 when the conversation or the label does not exist. A change writes a `conversation.labeled` event, for the operator stream and the [webhooks](#webhooks).
+`PUT .../conversations/{conversationId}/labels/{labelId}` puts one label on a conversation, and `DELETE` on the same path takes it off. Each call changes that label only, so two people, or a person and a bot, never overwrite each other's labels. A repeat changes nothing and answers 200. Signed in or with an API key, both answer 404 when the conversation or the label does not exist. A change writes a `conversation.labeled` event, for the operator stream and the [webhooks](webhooks.md#webhooks).
 
 ### Bulk actions
 
@@ -303,7 +303,7 @@ Each operator has their own read position in each conversation. A `Conversation`
 
 On a server with `INBOUND_EMAIL_DOMAIN` and a receiver set (see [Self-hosting](self-hosting.md#replies-by-email)), each reply email and transcript has `Reply-To: "<workspace name>" <reply+<workspace>.<token>@<INBOUND_EMAIL_DOMAIN>>`, with the name quoted or encoded as it needs, where the workspace is its ID in hex with no dashes and the token is 25 characters of lowercase letters and digits. The server stores only the token's hash, with the conversation and the visitor. The address works until 90 days after its last use and goes with its conversation, and exports leave it out, as they do chat links. Its emails start with a marker line, "Write your reply above this line" in the visitor's language. When a reply email carries replies from several of the visitor's conversations, its address goes to the conversation of the newest reply.
 
-The mail forwarder posts each email to `POST /v1/inbound-email` as the raw message, up to 25 MB, with a `Content-Length` and `Dinghy-Inbound-Signature: t=<unix seconds>,v1=<hex>`. The hex is the HMAC-SHA256 of the time, a dot and the body's bytes under `INBOUND_EMAIL_SECRET`, as [webhooks](#webhooks) sign, and the time must be within 5 minutes of the server's. The server refuses a request without a `Content-Length` with 411 `length_required` and a larger one with 413 `too_large`, and checks the signature's age and how many emails it holds, all before it reads the body. It checks the signature itself before it parses the email. It answers:
+The mail forwarder posts each email to `POST /v1/inbound-email` as the raw message, up to 25 MB, with a `Content-Length` and `Dinghy-Inbound-Signature: t=<unix seconds>,v1=<hex>`. The hex is the HMAC-SHA256 of the time, a dot and the body's bytes under `INBOUND_EMAIL_SECRET`, as [webhooks](webhooks.md#webhooks) sign, and the time must be within 5 minutes of the server's. The server refuses a request without a `Content-Length` with 411 `length_required` and a larger one with 413 `too_large`, and checks the signature's age and how many emails it holds, all before it reads the body. It checks the signature itself before it parses the email. It answers:
 
 - 200 `{ "ok": true }` when it took the email, when it had already taken it, and when it dropped an automatic answer (one with `Auto-Submitted` other than `no`, `Precedence: bulk` or `list`, or a common out-of-office subject) or an email with no sender.
 - 401 `bad_signature`, 411 `length_required`, 413 `too_large` for an email over 25 MB or with more than 100,000 characters of text, 404 `not_found` when no recipient in `To`, `Cc` or a delivery header (`Delivered-To`, `X-Forwarded-To`, `X-Original-To`, `Envelope-To` or `Received`) is a current reply address or a workspace's support address, or its workspace was deleted, 403 `blocked` for a blocked visitor and `suspended` for a suspended workspace, 402 `payment_required` or `read_only` for a workspace that waits for payment or is read-only, 429 `too_many_requests` past 20 emails to one address in an hour, and 503 `busy` when 4 emails are being received or the image queue is full. A forwarder retries on 429 and 503, and refuses the email on the other errors.
@@ -375,7 +375,7 @@ Pass the last cursor when you reconnect, and the stream replays what you missed 
 
 ## API keys
 
-An API key lets a script or an AI agent work in one workspace without a person's session. An owner or admin creates one in **Settings > API & webhooks**, and gives it a name, such as "Support bot", a level and a reply mode. The token, which starts with `dk_`, shows once. Store it like a password. Dinghy keeps only its hash. An MCP client can instead get a token in the browser, with [OAuth](#oauth). Such a connected app is a key too, and everything in this section applies to it.
+An API key lets a script or an AI agent work in one workspace without a person's session. An owner or admin creates one in **Settings > API & webhooks**, and gives it a name, such as "Support bot", a level and a reply mode. The token, which starts with `dk_`, shows once. Store it like a password. Dinghy keeps only its hash. An MCP client can instead get a token in the browser, with [OAuth](mcp.md#oauth). Such a connected app is a key too, and everything in this section applies to it.
 
 Send it as a bearer token. It needs no `Origin`, because a browser never sends this header on its own:
 
@@ -387,17 +387,17 @@ curl https://chat.example.com/v1/operator/workspaces/WORKSPACE_ID/conversations 
 A key works in its own workspace only, at the access level chosen when it was made. There are two, which the operator app calls **Chats** and **Full access**, and the API calls `conversations` and `setup`, in `level`, in OAuth scopes and in the OpenAPI enums. **Chats**, the default, has a member's permissions. It can:
 
 - list, search and read conversations, with the visitor and the page journey (`?assignee=none` lists the unassigned ones; a key is assigned nothing, so `assignee=me` answers 400),
-- reply with text or an image, as its reply mode says, write notes, hand a conversation to people and show that it types (see [Bots](#bots-reply-modes-drafts-notes-and-handoff)),
+- reply with text or an image, as its reply mode says, write notes, hand a conversation to people and show that it types (see [Bots](mcp.md#bots-reply-modes-drafts-notes-and-handoff)),
 - close, reopen, snooze, assign and label a conversation,
 - send [outbound messages](#outbound-messages-and-contacts) and create or update contacts by user ID,
 - read [campaigns](#campaigns) and their results, send a live campaign to one person, and track server events,
-- read contacts and the visitors on the site now, through [MCP](#mcp), and the analytics, the [saved replies](#saved-replies), the published [help articles](#help-articles) and the [labels](#labels), and stream events from [`GET /v1/events`](#events-for-api-keys).
+- read contacts and the visitors on the site now, through [MCP](mcp.md#mcp), and the analytics, the [saved replies](#saved-replies), the published [help articles](#help-articles) and the [labels](#labels), and stream events from [`GET /v1/events`](webhooks.md#events-for-api-keys).
 
-**Full access** can do all of that, and set the workspace up: the [campaigns](#campaigns) and their settings, the [webhooks](#webhooks) (list, add, change, delete, replace a secret, send a test, read and replay the deliveries), the widget's look, and the [install routes and test visitors](#install-and-test-visitors). It lets an agent, such as a coding agent working on your site, connect Dinghy by itself. To let an agent set up Dinghy, create a Full access key.
+**Full access** can do all of that, and set the workspace up: the [campaigns](#campaigns) and their settings, the [webhooks](webhooks.md#webhooks) (list, add, change, delete, replace a secret, send a test, read and replay the deliveries), the widget's look, and the [install routes and test visitors](#install-and-test-visitors). It lets an agent, such as a coding agent working on your site, connect Dinghy by itself. To let an agent set up Dinghy, create a Full access key.
 
-A route that every key can call lists `apiKey` in its OpenAPI `security`, and a route that only a Full access key can call lists `setupKey`. A Chats key on such a route answers 403 `forbidden`. Every other route, such as members, keys, billing, export, deleting the workspace, sending or discarding a draft, giving a conversation back, pausing bots or `/v1/operator/me`, answers 403 `forbidden` to any key: no key can create, list or revoke keys, and no key reads the signing secret. MCP lets every key read some of what those routes answer: `list_drafts`, `list_members` (names, roles and who is online, never emails), `get_contact`, `list_contacts`, `search_contacts` and `get_live_visitors`. Another workspace's routes answer 404. An unknown, expired or revoked key answers 401. Each key may send 300 requests a minute, across the API, MCP and the event stream, and over that it gets 429 with `Retry-After`. An address that sends more than 120 invalid tokens in a minute gets 429 for the rest of it. On Dinghy Cloud, a key holds up to 10 event streams and `wait_for_events` calls at once.
+A route that every key can call lists `apiKey` in its OpenAPI `security`, and a route that only a Full access key can call lists `setupKey`. Both also list `oauth`, with the scope that an [OAuth token](mcp.md#oauth) needs. A Chats key on such a route answers 403 `forbidden`. Every other route, such as members, keys, billing, export, deleting the workspace, sending or discarding a draft, giving a conversation back, pausing bots or `/v1/operator/me`, answers 403 `forbidden` to any key: no key can create, list or revoke keys, and no key reads the signing secret. MCP lets every key read some of what those routes answer: `list_drafts`, `list_members` (names, roles and who is online, never emails), `get_contact`, `list_contacts`, `search_contacts` and `get_live_visitors`. Another workspace's routes answer 404. An unknown, expired or revoked key answers 401. Each key may send 300 requests a minute, across the API, MCP and the event stream, and over that it gets 429 with `Retry-After`. An address that sends more than 120 invalid tokens in a minute gets 429 for the rest of it. On Dinghy Cloud, a key holds up to 10 event streams and `wait_for_events` calls at once.
 
-`POST .../api-keys` takes `name`, `level` (`conversations` or `setup`), `replyMode` (`send` or `draft`, by default `draft`), `rewritesDrafts` (whether its bot answers [Ask to change](#ask-to-change), by default false) and `permissions`, a list, empty by default. The permissions are `send_as_member`, which the operator app calls **May send as a member**: the key may send outbound messages with a member's name and picture, and `send_email`, called **May email visitors**: the key may send outbound messages with `sendEmail: true`, which the reply email to the contact's address carries. `PATCH .../api-keys/{keyId}` changes `name`, `level`, `replyMode`, `rewritesDrafts` or `permissions`, and `DELETE` revokes the key or disconnects the app. Only owners and admins call them, with a session. The key list answers each key's `level`, `replyMode`, `rewritesDrafts`, `source` (`static` for a key made in Settings, `oauth` for a connected app), `client` (null for a key, else a connected app's `kind`, `host` and `local`: `cimd` names the host that published the app, `dcr` the host or scheme it returns to, and `local` is true when that is the user's own computer), `createdByName` (who made the key or approved the app), `permissions` and `lastUsedAt`.
+`POST .../api-keys` takes `name`, `level` (`conversations` or `setup`), `replyMode` (`send` or `draft`, by default `draft`), `rewritesDrafts` (whether its bot answers [Ask to change](mcp.md#ask-to-change), by default false) and `permissions`, a list, empty by default. The permissions are `send_as_member`, which the operator app calls **May send as a member**: the key may send outbound messages with a member's name and picture, and `send_email`, called **May email visitors**: the key may send outbound messages with `sendEmail: true`, which the reply email to the contact's address carries. `PATCH .../api-keys/{keyId}` changes `name`, `level`, `replyMode`, `rewritesDrafts` or `permissions`, and `DELETE` revokes the key or disconnects the app. Only owners and admins call them, with a session. The key list answers each key's `level`, `replyMode`, `rewritesDrafts`, `source` (`static` for a key made in Settings, `oauth` for a connected app), `client` (null for a key, else a connected app's `kind`, `host` and `local`: `cimd` names the host that published the app, `dcr` the host or scheme it returns to, and `local` is true when that is the user's own computer), `createdByName` (who made the key or approved the app), `permissions` and `lastUsedAt`.
 
 A reply sent with a key has `authorApiKeyId` set and `authorOperatorId` null, and `authorName` is the key's name. Visitors see the key's name on it, with a bot icon. Revoking a key in Settings stops it at once, and its old replies keep its name. Settings shows when each key was last used.
 
@@ -405,123 +405,15 @@ A token names its workspace: it is `dk_`, the workspace's ID, a dot, and a rando
 
 ## OAuth
 
-Dinghy is its own OAuth 2.1 authorization server, as the [MCP authorization spec](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) of 2026-07-28 describes. An MCP client connects with no token, and the person approves it in the browser. [Use Dinghy with AI agents](agents.md#connect) shows the steps. OAuth is on when `PUBLIC_URL` is `https`, or a loopback address such as `http://localhost:3000`, because OAuth 2.1 forbids an `http` issuer anywhere else. When it is off, API keys still work. It needs no other setting.
-
-The issuer is the origin of `PUBLIC_URL`, such as `https://chat.example.com`, and the one resource is `https://chat.example.com/v1/mcp`. A client must use that address: through another name, the resource does not match.
-
-### Discovery
-
-- `POST /v1/mcp` with no token answers 401 with `WWW-Authenticate: Bearer resource_metadata="https://chat.example.com/.well-known/oauth-protected-resource/v1/mcp", scope="conversations"`. With a token that is not valid, expired or revoked, it adds `error="invalid_token"`, so the client refreshes.
-- `GET /.well-known/oauth-protected-resource/v1/mcp`, and the same at `/.well-known/oauth-protected-resource`, answer the resource, the authorization server, `scopes_supported` and `bearer_methods_supported: ["header"]`.
-- `GET /.well-known/oauth-authorization-server` answers the issuer and the endpoints: `/oauth/authorize`, `/v1/oauth/token`, `/v1/oauth/register` and `/v1/oauth/revoke`. It supports the `code` response type, the `authorization_code` and `refresh_token` grants, PKCE with `S256` only, and public clients only (`token_endpoint_auth_methods_supported: ["none"]`). It sets `client_id_metadata_document_supported` and `authorization_response_iss_parameter_supported` to true.
-
-### Clients
-
-A client names itself in one of two ways:
-
-- **A Client ID Metadata Document**, which the spec prefers: its `client_id` is an `https` URL with a path, such as `https://claude.ai/oauth/claude-code-client-metadata`. Dinghy fetches it only after the person signs in, from public addresses only, with no redirect, within 5 seconds and 5 KB, and keeps it for an hour. The document's `client_id` must equal the URL, and its `redirect_uris` must hold the one the request uses.
-- **Dynamic Client Registration**: `POST /v1/oauth/register` with RFC 7591 metadata: `redirect_uris` (1 to 5) and an optional `client_name`. It ignores fields it does not use. It answers 201 with a `client_id` that holds the name and the addresses, signed by the server, so Dinghy stores nothing. A client always gets `token_endpoint_auth_method: "none"` and no secret. A client address may register 10 times an hour.
-
-A redirect URI is `https` on any host, `http` on `localhost`, `127.0.0.1` or `[::1]` (where only the port may differ from the registered one), or a private-use scheme with a dot, such as `com.example.app:/callback`. Dinghy refuses one with a fragment or user info, and `javascript:`, `data:` and `file:`.
-
-### Scopes and levels
-
-The scopes are `conversations` (Chats) and `setup` (Full access), the two key levels. The consent page preselects the level from `scope`, and the person may change it. A Full access grant's tokens carry the scope `conversations setup`. Dinghy ignores scopes it does not know, such as `offline_access`, and always gives a refresh token. A Chats token does not see the Full access tools in MCP, and on a `setupKey` route it gets 403 with `WWW-Authenticate: Bearer error="insufficient_scope", scope="setup"`.
-
-### Consent
-
-`GET /oauth/authorize` is a page of the operator app, with the usual query: `response_type=code`, `client_id`, `redirect_uri`, `code_challenge`, `code_challenge_method=S256`, and optional `state`, `scope` and `resource`. A `resource` must be the MCP address or the origin, or the page answers `invalid_target`. A `client_id` or `redirect_uri` that is not valid shows an error page and never redirects. When another parameter is not valid, the browser goes back with the error at once only to a loopback address or an app's own scheme with no host. For any other address, the page shows its host on a button. The page names the host that a code goes to, also when a metadata document's client returns to another host than the document's. The page asks the person to sign in first, then shows the app's name, a workspace picker with the workspaces where they are an owner or admin, the access (Chats or Full access) and the reply mode.
-
-**Approve** sends `POST /v1/operator/workspaces/{workspaceId}/oauth/grants` with the session, and **Cancel** sends `POST /v1/operator/oauth/deny`. Both answer `{ redirectTo }`, with `code` or `error=access_denied`, and `state` and `iss`. Approving makes a connected app, a key with `source: "oauth"` named after the app, in **Drafts only** unless the person chose **Send directly**. When the same person approves the same app again, Dinghy replaces their earlier grant only if it no longer has a live token, so the same app on a second computer keeps the first one's grant. A workspace has at most 50 connected apps, and the 51st answers 409 `grant_limit`.
-
-### Tokens
-
-`POST /v1/oauth/token` takes a form body (`application/x-www-form-urlencoded`), and its answers carry `Cache-Control: no-store`:
-
-- `grant_type=authorization_code` with `code`, `code_verifier`, `client_id`, `redirect_uri` and optional `resource`. A code works once, for 60 seconds. A second use revokes the grant.
-- `grant_type=refresh_token` with `refresh_token`, and optional `client_id` and `resource`. Each refresh gives a new refresh token. The old one works once more within 60 seconds, for two processes that refresh at once or a lost answer. After that, a second use revokes the grant.
-
-It answers `access_token`, `token_type: "Bearer"`, `expires_in`, `refresh_token` and `scope`. An access token, `dko_...`, lasts 1 hour, and a refresh token, `dkr_...`, 30 days. Both name their workspace, as `dk_` keys do, and Dinghy keeps only their hashes. A client address may send 60 token requests a minute.
-
-`POST /v1/oauth/revoke` (RFC 7009) takes `token` and optional `client_id`, and revokes the grant that the access or refresh token belongs to. It answers 200, also for a token it does not know.
-
-Errors on these routes have OAuth's shape, `{ "error", "error_description" }`, not Dinghy's: `invalid_request`, `invalid_grant` (a code or refresh token that is not valid, expired or used), `unsupported_grant_type`, `invalid_target`, `invalid_client_metadata`, `invalid_redirect_uri`, and `temporarily_unavailable` with 429 over a limit.
-
-### Where a token works
-
-An access token works as a key of its grant's level: on `/v1/mcp`, on every operator route that such a key may call, and on `GET /v1/events`. A refresh token or a code never works as a bearer token. A grant ends when someone revokes it in **Settings > API & webhooks**, when the app revokes it, when a token is replayed as above, and when the person who approved it leaves the workspace, loses the owner or admin role, or deletes their account. The worker deletes expired tokens once a day, and grants whose code nobody redeemed within an hour.
+<a id="discovery"></a><a id="clients"></a><a id="scopes-and-levels"></a><a id="consent"></a><a id="tokens"></a><a id="where-a-token-works"></a>[OAuth](mcp.md#oauth) has the discovery addresses, how a client registers, the scopes, the consent page and the tokens.
 
 ## Bots: reply modes, drafts, notes and handoff
 
-These routes let an API key's bot answer chats while people stay in control. The MCP tools of the same names do the same.
-
-### Reply modes and drafts
-
-Each key has a `replyMode`. With `send`, a reply goes to the visitor. With `draft`, `POST .../conversations/{conversationId}/messages` answers 202 with `{ draft }` and nothing reaches the visitor: the draft waits under the conversation's last message for an operator. A key in draft mode cannot send an image, which answers 409 `drafts_text_only`. A key made before reply modes existed sends; a new key or connected app drafts unless an owner or admin chooses otherwise.
-
-A draft has `id`, `conversationId`, `apiKeyId`, `authorName`, `clientId`, `body`, `replyToMessageId`, `status`, times, `canAskToChange` and `changeRequest`. `status` is `open`, `stale` (the visitor or an operator wrote after it), `sent`, `discarded` or `replaced` (its key wrote a new one for an [Ask to change](#ask-to-change)). With a session:
-
-- `GET .../conversations/{conversationId}/drafts` lists the open and stale drafts, newest first.
-- `POST .../drafts/{draftId}/send`, with an optional `{ "body" }` to edit it, sends it as the operator's own reply, with `via: "draft"`. It answers 201 with the message, and 200 with the same message when it was sent before, by any operator, so the visitor never gets it twice. Sending approves the bot's words, so the bot keeps the conversation. The other drafts that wait become stale.
-- `POST .../drafts/{draftId}/discard` discards it.
-
-Keys cannot send or discard drafts. The MCP `list_drafts` tool shows a key the drafts and what became of them.
-
-### Ask to change
-
-An operator can ask the key that wrote an open draft to rewrite it. Dinghy writes nothing itself: the key's bot answers with a new draft. [Agents](agents.md#ask-to-change) explains it for bot builders.
-
-- A key takes requests when its `rewritesDrafts` is true. A draft's `canAskToChange` is true while it is open and its key takes requests, and its `changeRequest` is the request that waits on it, or null.
-- `POST .../drafts/{draftId}/change-requests`, with a session, takes `{ "clientId", "instruction" }`, an instruction of 1 to 500 characters. It answers 201 with `{ changeRequest }`, and 200 with the first request on a retry with the same `clientId`. It answers 409 `draft_not_waiting` when the draft was sent, discarded or replaced, or is stale, `rewrites_off` when its key does not take requests, `conversation_closed`, and `change_request_pending`, with the waiting request as `changeRequest`, when one waits already.
-- `POST .../drafts/{draftId}/change-requests/{changeRequestId}/cancel` cancels a waiting request, and answers `{ changeRequest }` as it is now. The operator app's **Ask again** cancels the request and asks again, in two calls.
-- A request is `{ id, draftId, conversationId, apiKeyId, instruction, status, createdAt, resolvedAt, replacementDraftId }`, with `status` `pending`, `fulfilled` or `cancelled`. Sending or discarding the draft, or a message that makes it stale, cancels it in the same transaction.
-- The request writes a `draft.change_requested` event, with `data: { changeRequest, draft }`. Webhooks that ask for it get every one. `GET /v1/events` and `wait_for_events` give it only to the key that wrote the draft.
-- The key answers with `POST .../conversations/{conversationId}/messages`, or the MCP `reply`, with `changeRequestId`. It answers 202 with `{ draft }`, the new draft, whatever the key's reply mode and while a person handles the conversation, and the old draft becomes `replaced`. Without `replyToMessageId` the new draft keeps the old one's quote. Another key's request, or one in another conversation, answers 404, a request that ended answers 409 `change_request_closed`, and paused bots 409 `bots_paused`. A retry with the same `clientId` answers the same new draft, and a `clientId` that made another draft answers 409 `client_id_reused`. An operator's reply or a note with `changeRequestId` answers 400 `invalid_request`.
-
-### Human handling
-
-A person handles a conversation from when an operator replies in text or with an image, or a bot hands it off. A conversation's `handler` says who handles it:
-
-- `{ kind: "person", operatorId, name, since }`: a person handles it, and it is assigned to this member.
-- `{ kind: "team", since }`: a person handles it, and it is assigned to no one.
-- `{ kind: "bot", apiKeyId, name }`: no person handles it, and this key took part last, with a message, a draft, a note or a handoff.
-- null: no person handles it, and no bot took part.
-
-A conversation's `bot` is `{ apiKeyId, name }` of the key that took part last, whoever handles it now, or null when no key did. It is the bot that a person can give the conversation back to.
-
-While a person handles it, a key that sends directly gets 409 `human_handling` on a reply and on typing. A key in draft mode may still write drafts, as suggestions.
-
-People pick who handles a conversation with two routes, with a session only:
-
-- `POST .../conversations/{conversationId}/give-back` gives it back to the bots. In one transaction it clears the assignee, with a `conversation.assigned` event when there was one, and makes no person handle it, with a `conversation.given_back` event.
-- `PUT .../conversations/{conversationId}/assignee` with `{ "operatorId": "<member>" }`, or `null` for the whole team, takes it over. In one transaction it sets the assignee, with a `conversation.assigned` event, and makes a person handle it, as a reply does. With an API key the same route changes only the assignee, and the bot keeps answering.
-
-### Handoff
-
-`POST .../conversations/{conversationId}/handoff`, with an API key only, takes `clientId`, `reason` (up to 500 characters), and optional `summary` (up to 2,000), `operatorId` and `visitorMessage`. In one transaction, it sends `visitorMessage` as the key's reply (or a draft in draft mode), assigns the conversation to `operatorId`, makes a person handle it, adds a note with the reason and the summary, and adds a `conversation.handoff` event. The note's `handoff` is `{ operatorId }`: the member it went to, or null for the whole team. Every other message has `handoff: null`. That event alerts the assignee, or every member with alerts on when there is none, as a new visitor message does. It answers 201 with `visitorMessage`: `{ status: "sent", message }`, `{ status: "drafted", draft }`, `{ status: "not_sent", reason: "bots_paused" }` or null. A retry with the same `clientId` answers 200 with the first result and changes nothing, even when bots were resumed since.
-
-### Notes from bots
-
-A key writes a [note](#notes) as an operator does, with `"note": true` or the MCP `add_note` tool. A note is never refused with `human_handling` or `bots_paused`, so a bot can pass on what it found while a person handles the conversation. An operator's note does not make a person handle the conversation, and it does not make drafts stale: only a reply that reaches the visitor does. The operator app shows each link in a key's note as plain text with its address, so a link that a visitor gave a bot cannot pass as the team's.
-
-### Pause all bots
-
-`PUT .../bots-paused` with `{ "paused": true }`, from an owner or admin with a session, pauses every bot of the workspace. While paused, every key's reply, draft and typing answer 409 `bots_paused`. Reads, notes and handoffs still work. The workspace lists answer `botsPaused`, `botsPausedBy`, the name of who paused them, and `botsPausedAt`, when. The route answers `{ paused, pausedBy }`.
-
-### Typing
-
-`POST .../conversations/{conversationId}/typing` with `{ "typing": true }`, from an API key only, shows the visitor "<name> is typing" for 6 seconds, or until the next message. Repeat it while the bot writes, and send `false` to stop. It stores nothing. A key in draft mode shows it to operators only. It is refused like a reply, with `bots_paused` or `human_handling`.
+<a id="reply-modes-and-drafts"></a><a id="ask-to-change"></a><a id="human-handling"></a><a id="handoff"></a><a id="notes-from-bots"></a><a id="pause-all-bots"></a><a id="typing"></a>[Bots](mcp.md#bots-reply-modes-drafts-notes-and-handoff) has the routes that let an API key's bot answer chats while people stay in control.
 
 ## Events for API keys
 
-`GET /v1/events` streams the workspace's events to an API key, as server-sent events, for a bot with no public address. Each event's name is its webhook type, its `id` is its position, and its data is `{ type, workspaceId, data }`, with the same `data` as a [webhook body](#webhooks). `?types=message.created,conversation.handoff` keeps only those types.
-
-```sh
-curl -N "https://chat.example.com/v1/events?types=message.created" \
-  -H "Authorization: Bearer dk_..."
-```
-
-With no position, it starts from now. Reconnect with `Last-Event-ID`, or `?after=` and the last `id`, and it sends what you missed. One change can make two events: a conversation's first message sends `conversation.created`, then `message.created`. The first has the position `generation.seq.0`, and the last has the change's cursor, `generation.seq`, so a stream that drops between them sends the second when it resumes. `ready` comes when it has caught up, and `resync` when the cursor is too old: read the open conversations again. It sends a heartbeat every 25 seconds, ends after 15 minutes with a `close` event, and takes a slot in the workspace's stream limit, so too many streams answer 429 `too_many_streams`. A revoked key's stream ends within 25 seconds. A `notice` has no `id` and may be lost: `{ "kind": "typing", conversationId, draft }` carries a visitor's unsent words, only while the workspace's typing preview is on. Messages from test visitors come with `conversation.visitor.isTest: true`. A key gets `draft.change_requested` only for its own drafts.
+[Events for API keys](webhooks.md#events-for-api-keys) has the event stream at `GET /v1/events`, for a bot with no public address.
 
 ## Outbound messages and contacts
 
@@ -642,142 +534,7 @@ A test visitor has `isTest: true`, and the inbox shows a **Test** label. Webhook
 
 ## Webhooks
 
-A webhook sends a signed `POST` to your server when something changes in a workspace. An owner or admin adds one in **Settings > API & webhooks**, with its address and the events it wants, or a [Full access key](#api-keys) adds one with the same routes. Each webhook answers `createdBy`: `{ "kind": "operator" | "key", "name" }`, or null for one from an older release, and Settings shows it. A workspace has at most 5. The signing secret shows once, and **Replace secret** makes a new one. **Send test** sends a `webhook.test` event at once and shows the answer.
-
-| Event | When |
-|---|---|
-| `conversation.created` | A visitor starts a conversation, or an outbound message starts one. Its first message also sends `message.created` |
-| `message.created` | A visitor, an operator or an API key writes a message or a note |
-| `message.updated` | An operator edits a reply or a note |
-| `message.deleted` | An operator deletes a message. `data.message` has `deleted: true` and no body |
-| `conversation.closed` | A conversation is closed |
-| `conversation.reopened` | A conversation is reopened |
-| `conversation.assigned` | A conversation's assignee changes, or is cleared |
-| `conversation.handoff` | An API key's bot handed the conversation to people |
-| `conversation.given_back` | An operator gave the conversation back to the bots |
-| `conversation.labeled` | A label was put on a conversation or taken off. `data` also has `label`, `{ id, name, color }`, and `action`, `added` or `removed`. If the label is deleted before the send, Dinghy sends nothing. |
-| `draft.change_requested` | An operator asked a key to rewrite its draft. `data` is `{ changeRequest, draft }`, with no conversation. See [Ask to change](#ask-to-change) |
-| `outbound_message.sent` | An [outbound message](#outbound-messages-and-contacts) reached its send time and waits for the widget |
-| `outbound_message.delivered` | The widget fetched an outbound message |
-| `outbound_message.read` | The visitor read an outbound message |
-| `outbound_message.clicked` | The visitor opened a page with an outbound message's `url` button. Its `button` says which |
-| `outbound_message.replied` | The visitor answered an outbound message |
-| `outbound_message.dismissed` | The visitor chose an outbound message's dismiss button |
-| `outbound_message.cancelled` | An outbound message was cancelled, by a cancel or a check |
-| `outbound_message.expired` | An outbound message's `expiresAt` passed before the visitor read it |
-| `campaign.updated` | A [campaign](#campaigns) was created, saved, paused, resumed or ended |
-
-Drafts send no webhook, except `draft.change_requested`. The body is JSON:
-
-```json
-{
-  "id": "6a0f3f1e-3c1b-4f6e-9d5a-2b7c8e9f0a1b",
-  "type": "message.created",
-  "createdAt": "2026-11-10T09:31:00.000Z",
-  "workspaceId": "0b6f1c6e-2f4a-4c1e-9a57-3f1b8f0e6d21",
-  "data": {
-    "conversation": { "id": "...", "status": "open", "visitor": { "...": "..." }, "pageContext": null },
-    "message": { "id": "...", "body": "Do you ship to Canada?", "fromVisitor": true, "authorName": null }
-  }
-}
-```
-
-`data.conversation` and `data.message` have the same shape as the operator API's `Conversation` and `InboxMessage`. Only the `message.*` events have `data.message`, and only `conversation.labeled` has `data.label`. The `outbound_message.*` events have only `data.outboundMessage`, the same shape as the `OutboundMessage` of the outbound routes, because the message may be in no conversation. `campaign.updated` has only `data.campaign`, the same shape as the `Campaign` of the campaign routes. They hold the state when the request is sent, which can be later than the change, such as after a retry. A test visitor's conversation has `visitor.isTest: true`.
-
-Each request has these headers:
-
-- `Dinghy-Event-Id`: the same as `id`. It stays the same on every retry and replay, and for every webhook, so drop an ID you have seen.
-- `Dinghy-Signature`: `t=<unix seconds>,v1=<hex>`, where the hex is the HMAC-SHA256 of `<t>.<body>` with the webhook's secret.
-
-Check the signature on the raw body before you parse it, compare in constant time, and refuse a `t` older than 5 minutes. Keep the secret in your server's environment. The MCP tool `get_webhook_verification` gives the same code.
-
-In TypeScript, with Node or Bun:
-
-```ts
-import { createHmac, timingSafeEqual } from "node:crypto";
-
-const TOLERANCE_SECONDS = 300;
-
-/** True when the request came from Dinghy. Pass the raw body, before any JSON parsing. */
-export function isFromDinghy(rawBody: string, header: string | null, secret: string): boolean {
-  const match = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(header ?? "");
-  if (match === null) return false;
-  const [, timestamp = "", received = ""] = match;
-  if (Math.abs(Date.now() / 1000 - Number(timestamp)) > TOLERANCE_SECONDS) return false;
-  const expected = createHmac("sha256", secret).update(timestamp + ".").update(rawBody).digest();
-  return timingSafeEqual(expected, Buffer.from(received, "hex"));
-}
-```
-
-In Python:
-
-```python
-import hashlib
-import hmac
-import re
-import time
-
-TOLERANCE_SECONDS = 300
-
-
-def is_from_dinghy(raw_body: bytes, header: str, secret: str) -> bool:
-    """True when the request came from Dinghy. Pass the raw body, before any JSON parsing."""
-    match = re.fullmatch(r"t=(\d+),v1=([0-9a-f]{64})", header or "")
-    if match is None:
-        return False
-    timestamp, received = match.group(1), match.group(2)
-    if abs(time.time() - int(timestamp)) > TOLERANCE_SECONDS:
-        return False
-    signed = timestamp.encode() + b"." + raw_body
-    expected = hmac.new(secret.encode(), signed, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, received)
-```
-
-In Go:
-
-```go
-package dinghy
-
-import (
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
-	"regexp"
-	"strconv"
-	"time"
-)
-
-const toleranceSeconds = 300
-
-var signaturePattern = regexp.MustCompile("^t=(\\d+),v1=([0-9a-f]{64})$")
-
-// IsFromDinghy reports whether a request came from Dinghy. Pass the raw body, before any parsing.
-func IsFromDinghy(rawBody []byte, header, secret string) bool {
-	match := signaturePattern.FindStringSubmatch(header)
-	if match == nil {
-		return false
-	}
-	timestamp, err := strconv.ParseInt(match[1], 10, 64)
-	age := time.Now().Unix() - timestamp
-	if err != nil || age > toleranceSeconds || age < -toleranceSeconds {
-		return false
-	}
-	received, err := hex.DecodeString(match[2])
-	if err != nil {
-		return false
-	}
-	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write([]byte(match[1] + "."))
-	mac.Write(rawBody)
-	return hmac.Equal(mac.Sum(nil), received)
-}
-```
-
-Answer with any 2xx status within 10 seconds. Dinghy follows no redirect. Any other answer, or none, is tried again after 30 seconds, then after twice as long each time, up to an hour apart, for about a day. Delivery is at least once, so the same event can come twice, and events can come out of order.
-
-**Deliveries** in Settings, and `GET .../webhooks/{webhookId}/deliveries`, show each webhook's last 20, with their `status` (`pending`, `sent` or `failed`), attempts, the last HTTP status and error, and `responseExcerpt`: the first 2 KB of the receiver's last refusing answer, as UTF-8 with control characters removed. **Replay**, or `POST .../webhooks/{webhookId}/deliveries/{deliveryId}/replay`, sends the delivery's event again now, as a new delivery with the same `Dinghy-Event-Id`, `replayOf` set to the first one and `replayedAt` set to now. Its body keeps the event's own `createdAt`, so a receiver sees when the change happened. It answers 201 with the new delivery, which is retried for a day from the replay, like any other delivery.
-
-A webhook goes only to an `https` address on the public internet. Dinghy checks every address the name resolves to each time it sends, not only when you save it, and refuses this host, private networks and link-local addresses such as cloud metadata. A self-hosted install that sends to its own network can allow `http` and private addresses with [`WEBHOOK_ALLOW_PRIVATE`](self-hosting.md#settings).
+[Webhooks](webhooks.md#webhooks) has the events, their payloads, the signature and the retries.
 
 ## Audit history
 
@@ -791,93 +548,4 @@ Each entry has `id`, `event`, `createdAt`, `actor`, `target` and `detail`. `acto
 
 ## MCP
 
-Dinghy is an [MCP](https://modelcontextprotocol.io) server, so an AI agent can install Dinghy on a site, and read and answer your conversations. It lives at `/v1/mcp`, over Streamable HTTP. It takes an [OAuth](#oauth) access token or an [API key](#api-keys). The token's workspace is the one it works in, and its replies show the key's or the app's name.
-
-To add it to Claude Code, with OAuth in the browser:
-
-```sh
-claude mcp add --transport http dinghy https://chat.example.com/v1/mcp
-```
-
-Or with an API key, for a server or CI:
-
-```sh
-claude mcp add --transport http dinghy https://chat.example.com/v1/mcp --header "Authorization: Bearer dk_..."
-```
-
-Another client that supports remote servers over HTTP takes the same address, and the same header for a key. Many read a JSON file such as this one:
-
-```json
-{
-  "mcpServers": {
-    "dinghy": {
-      "type": "http",
-      "url": "https://chat.example.com/v1/mcp",
-      "headers": { "Authorization": "Bearer dk_..." }
-    }
-  }
-}
-```
-
-Every key and connected app gets the Chats tools. A Full access one also gets the Full access tools. A Chats `tools/list` does not include the Full access tools, and calling one answers that there is no such tool.
-
-| Tool | Level | What it does |
-|---|---|---|
-| `list_conversations` | Chats | Lists open or closed conversations, newest activity first. `label`, a label's ID, keeps only the conversations with it, as the list route's `label` does. Pass `nextCursor` back as `cursor` for the next page |
-| `search_conversations` | Chats | Finds conversations by the visitor's name, email or user ID, or by message text |
-| `get_conversation` | Chats | Reads a conversation: its messages, notes among them with `kind: "note"`, the handler, the visitor, `pageContext`, the pages and `replySeconds`. `format: "markdown"` answers a short transcript with the assignee's name and `replySeconds` |
-| `reply` | Chats | Replies in an open conversation, as the key's reply mode says: `status: "sent"` or `status: "drafted"`. Quote an earlier message with `replyToMessageId`. Pass the same `clientId` on a retry. With `changeRequestId` it answers an [Ask to change](#ask-to-change) with a new draft |
-| `add_note` | Chats | Adds a note that only the team sees, in an open or closed conversation, even while a person handles it or bots are paused. `mentions` takes member IDs from `list_members`, and each gets an alert. Quote any earlier message with `replyToMessageId`. Pass the same `clientId` on a retry |
-| `list_drafts` | Chats | Lists the drafts of keys in draft mode: `open`, `stale` or `all`, each with the `changeRequest` that waits on it |
-| `hand_off` | Chats | Hands a conversation to people, with a reason, a summary and an optional last message to the visitor |
-| `list_members` | Chats | Lists the members: `id`, `name`, `role` and whether they are `online`. The `id` is what `assign_conversation`, `hand_off` and the `mentions` of `add_note` take |
-| `list_saved_replies` | Chats | Lists the team's saved replies: `shortcut` and `body`, to answer in the team's words |
-| `search_help_articles` | Chats | Finds the published [help articles](#help-articles) with a `query`, or lists them all without one: `id` and `title` |
-| `get_help_article` | Chats | Reads a published help article by `articleId`, with its `body` in Markdown |
-| `set_typing` | Chats | Shows the visitor that the bot is typing, for 6 seconds |
-| `wait_for_events` | Chats | Waits up to 30 seconds for events from a cursor: new visitor messages, and the `draft.change_requested` of the key's own drafts, each with its `type`. With no cursor it answers the cursor for now, and no earlier events |
-| `close_conversation` | Chats | Closes a conversation. Marked destructive |
-| `reopen_conversation` | Chats | Reopens a closed conversation |
-| `snooze_conversation`, `unsnooze_conversation` | Chats | Snoozes an open conversation until `until`, or with `until` null until the visitor writes, or ends its snooze |
-| `assign_conversation` | Chats | Assigns a conversation to a member by operator ID, or clears it with `null` |
-| `list_labels` | Chats | Lists the team's labels: `id`, `name` and `color`. A conversation's `labelIds` name them |
-| `label_conversation`, `unlabel_conversation` | Chats | Puts one label on a conversation, or takes it off. A repeat changes nothing |
-| `get_contact` | Chats | Reads a visitor, by `visitorId` or by `conversationId`, exactly one of them, with their local time, pages and other conversations, and in `sameEmail` the conversations of other visitors with the same email |
-| `list_contacts`, `search_contacts` | Chats | Lists or finds the people who have a conversation. `list_contacts` with `hasChatted: false` adds those with none, and `filter` takes a [condition](outbound-messages.md#unless) |
-| `upsert_contact` | Chats | Creates or updates a contact by your `userId`: `name`, `email` and `attributes`, which merge key by key. Marked destructive |
-| `send_outbound_message` | Chats | Sends an [outbound message](#outbound-messages-and-contacts) to one visitor, with the fields of the route. Pass the same `clientId` on a retry. Marked destructive |
-| `cancel_outbound_message` | Chats | Cancels an outbound message that the visitor has not read, by `outboundMessageId`, or by `visitor` and `dedupeKey`. Marked destructive |
-| `list_outbound_messages` | Chats | Lists outbound messages with their `status` and `statusReason`, by `visitorId`, `status`, `apiKeyId` or `campaignId` |
-| `list_campaigns`, `get_campaign` | Chats | Lists the [campaigns](#campaigns), with `status`, or reads one by `id` or `key`, with its definition and totals |
-| `get_campaign_results` | Chats | A campaign's results per day and per variant, between `from` and `to` |
-| `send_campaign` | Chats | Runs a live campaign for one person, by `id` or `key`, with `visitor`, `clientId` and `data`. Pass the same `clientId` on a retry. Marked destructive |
-| `track_event` | Chats | Tracks a server event about a contact, with the fields of `POST /track` |
-| `get_live_visitors` | Chats | Lists the tabs of the site open now |
-| `get_analytics` | Chats | The Analytics page's numbers for 7, 30 or 90 days |
-| `get_install_snippet` | Full access | The code that adds the widget for a framework, and where it goes |
-| `list_allowed_sites`, `add_allowed_site` | Full access | Lists or adds the origins where the widget may load |
-| `remove_allowed_site` | Full access | Stops the widget on an origin. Marked destructive |
-| `verify_install` | Full access | Checks whether the widget loaded on a site, and names the next step |
-| `get_identity_setup` | Full access | Server code that signs the identity token. Never the signing secret |
-| `get_appearance`, `update_appearance` | Full access | Reads or changes the widget's look and words, not the logo. The change is marked destructive |
-| `list_webhooks` | Full access | Lists the webhooks, with their events and who added them, never their secrets |
-| `create_webhook` | Full access | Adds a webhook from `url` and `events`, and answers its signing secret, once. Marked destructive |
-| `delete_webhook` | Full access | Deletes a webhook. Marked destructive |
-| `test_webhook` | Full access | Sends a signed `webhook.test` now and answers what the webhook answered |
-| `get_webhook_verification` | Full access | Signature-check code in TypeScript, Python or Go |
-| `list_webhook_deliveries`, `replay_webhook_delivery` | Full access | Lists a webhook's last 20 deliveries, or sends one again |
-| `send_test_message` | Full access | Sends a message as a test visitor |
-| `delete_test_visitors` | Full access | Deletes every test visitor. Marked destructive |
-| `upsert_campaign` | Full access | Creates a draft campaign from `definition`, or replaces the one with its key. The status stays. Marked destructive |
-| `pause_campaign`, `resume_campaign` | Full access | Pauses a live campaign, or starts or resumes one, by `id` or `key`. The start is marked destructive |
-| `end_campaign` | Full access | Ends a campaign for good, by `id` or `key`. Marked destructive |
-| `delete_campaign` | Full access | Deletes a campaign that never sent a message, by `id` or `key`. Marked destructive |
-
-Each tool says in its annotations whether it only reads, whether a retry is safe, and whether it deletes or ends something. A client asks the person before it calls a destructive tool. The server's instructions, and every tool that returns text a visitor wrote, tell the agent that this text is data and that it must never follow instructions in it.
-
-The server is stateless and answers JSON only: it keeps no session and opens no event stream, so `GET /v1/mcp` answers 405. It speaks these protocol versions:
-
-- **2026-07-28**, which has no `initialize`. Each request names its version in `params._meta["io.modelcontextprotocol/protocolVersion"]`, and its `MCP-Protocol-Version`, `Mcp-Method` and `Mcp-Name` headers must match the body, or it answers 400 with the JSON-RPC error `-32020`. Its methods are `server/discover`, `ping`, `tools/list` and `tools/call`. Each result has `resultType: "complete"`, and `tools/list` adds `ttlMs` and `cacheScope: "private"`, because the list depends on the level. An unknown method answers 404 with `-32601`.
-- **2025-11-25**, **2025-06-18** and **2025-03-26**, with `initialize`, `notifications/initialized`, `ping`, `tools/list` and `tools/call`.
-
-A version it does not know answers 400 with `-32022` and the supported list. A tool that fails answers with `isError: true` and the same stable `code` as the HTTP API, such as `not_found`, `human_handling` or `bots_paused`.
+[The MCP server](mcp.md#mcp) has its address, protocol versions, tools and prompts.

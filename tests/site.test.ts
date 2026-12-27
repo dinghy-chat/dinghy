@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 import { writeDemo, writeSite } from "../site/build-docs.ts";
 import { shareName } from "../site/metadata.ts";
 import { CONTENT_PAGES } from "../site/pages.ts";
+import worker, { prefersMarkdown } from "../site/worker.ts";
 import { fileForPath, filesUnder, PUBLIC, readPage } from "./site-files.ts";
 
 // The generated pages are built, not committed, so the tests check the pages the Markdown makes now.
@@ -83,8 +84,11 @@ describe.each(pages)("%s", (page) => {
     expect(html).toContain(`<meta name="twitter:image" content="https://dinghy.chat${image}">`);
   });
 
-  test("it has one h1", () => {
-    expect(html.match(/<h1\b/g)).toHaveLength(1);
+  test("it has one h1, and no heading skips a level", () => {
+    const levels = [...html.matchAll(/<h([1-6])\b/g)].map((match) => Number(match[1]));
+    expect(levels.filter((level) => level === 1)).toHaveLength(1);
+    const skips = levels.filter((level, index) => level > (levels[index - 1] ?? 0) + 1);
+    expect(skips).toEqual([]);
   });
 });
 
@@ -210,6 +214,85 @@ test("the old self-host address moves to the docs", () => {
   );
 });
 
+test("/openapi.json goes to the API description of Dinghy Cloud, which llms.txt links too", () => {
+  const address = "https://app.dinghy.chat/v1/openapi.json";
+  expect(readFileSync(join(PUBLIC, "_redirects"), "utf8")).toContain(
+    `\n/openapi.json ${address} 302\n`,
+  );
+  expect(readFileSync(join(PUBLIC, "llms.txt"), "utf8")).toContain(`](${address})`);
+});
+
+test("each docs page is short enough for an agent to read in one go", () => {
+  const PAGE_MAX_CHARACTERS = 100_000;
+  for (const page of pages.filter((page) => page.startsWith("docs/"))) {
+    const text = readPage(page)
+      .replace(/<(script|svg)[\s\S]*?<\/\1>/g, "")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ");
+    expect(text.length, page).toBeLessThan(PAGE_MAX_CHARACTERS);
+  }
+});
+
+test("the homepage and the About page give the company's address", () => {
+  const organization = readPage("index.html").match(
+    /<script type="application\/ld\+json">([^\n]*"Organization".*?)<\/script>/,
+  )?.[1];
+  const { address, contactPoint } = JSON.parse(organization ?? "{}");
+  expect(contactPoint.email).toBe("hello@dinghy.chat");
+  const about = readPage("about.html");
+  for (const part of [address.streetAddress, address.addressLocality, address.postalCode])
+    expect(about).toContain(part);
+});
+
+describe("the site's Worker", () => {
+  /** Serves the built files as Cloudflare does, for the paths these tests ask for. */
+  const ASSETS = {
+    async fetch(request: Request): Promise<Response> {
+      const file = fileForPath(new URL(request.url).pathname);
+      if (file === undefined) return new Response(null, { status: 404 });
+      const type = file.endsWith(".html") ? "text/html; charset=utf-8" : "text/plain";
+      return new Response(readFileSync(file), { headers: { "content-type": type } });
+    },
+  };
+  const get = (path: string, accept: string) =>
+    worker.fetch(new Request(`https://dinghy.chat${path}`, { headers: { accept } }), { ASSETS });
+
+  test("the homepage answers Markdown or HTML, as the client asks", async () => {
+    const markdown = await get("/", "text/markdown");
+    expect(markdown.status).toBe(200);
+    expect(markdown.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+    expect(markdown.headers.get("vary")).toBe("Accept");
+    expect(await markdown.text()).toBe(readPage("llms.txt"));
+    const html = await get("/", "text/html,*/*;q=0.8");
+    expect(html.headers.get("content-type")).toBe("text/html; charset=utf-8");
+    expect(html.headers.get("vary")).toBe("Accept");
+    expect(await html.text()).toBe(readPage("index.html"));
+  });
+
+  test("a missing page answers 404 in both forms, with links in the Markdown", async () => {
+    const markdown = await get("/no-such-page", "text/markdown");
+    expect(markdown.status).toBe(404);
+    expect(markdown.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
+    expect(await markdown.text()).toContain("](https://dinghy.chat/llms.txt)");
+    const html = await get("/no-such-page", "text/html");
+    expect(html.status).toBe(404);
+    expect(html.headers.get("vary")).toBe("Accept");
+    expect(await html.text()).toBe(readPage("404.html"));
+  });
+
+  test.each([
+    [null, false],
+    ["*/*", false],
+    ["text/html, text/markdown;q=0.5", false],
+    ["text/markdown;q=0", false],
+    ["text/markdown", true],
+    ["text/markdown, text/html, */*", true],
+    ["text/html;q=0.8, text/markdown", true],
+  ])("Accept %s: Markdown is %s", (accept, expected) => {
+    expect(prefersMarkdown(accept)).toBe(expected);
+  });
+});
+
 test("llms-full.txt holds every doc, with its page's address", () => {
   const full = readFileSync(join(PUBLIC, "llms-full.txt"), "utf8");
   expect(full.startsWith("# Dinghy docs, in full\n")).toBe(true);
@@ -247,6 +330,7 @@ test("the sitemap lists every page, and robots.txt points to it", () => {
 const staticPages = new Set([
   "index.html",
   "404.html",
+  "about.html",
   "demo.html",
   "privacy.html",
   "terms.html",

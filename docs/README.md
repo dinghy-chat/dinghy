@@ -33,3 +33,5 @@ If something goes wrong, [find the symptom](troubleshooting.md) or [contact Supp
 - [Campaigns](campaigns.md) sends outbound messages by a rule: who, when, what and how often, written in the operator app or kept in your code, with results and recipes.
 - [Architecture](architecture.md) explains how the processes, tenant isolation, messages, live signals and jobs fit together.
 - [API](api.md) describes the HTTP API, and links its OpenAPI document at `/v1/openapi.json`.
+- [MCP server](mcp.md) lists the tools for AI agents, the OAuth routes and the routes for bots.
+- [Webhooks](webhooks.md) has the events Dinghy sends to your server, how to check their signature, and the event stream.

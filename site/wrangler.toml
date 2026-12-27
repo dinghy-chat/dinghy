@@ -1,8 +1,12 @@
 name = "dinghy-site"
 compatibility_date = "2026-11-01"
+main = "worker.ts"
 routes = [{ pattern = "dinghy.chat", custom_domain = true }]
 
 [assets]
 directory = "./public"
+binding = "ASSETS"
+# The homepage and the 404 page have a Markdown version for agents. The Worker runs first for the
+# homepage, and on its own for a path with no file, where it serves 404.html.
+run_worker_first = ["/"]
 html_handling = "auto-trailing-slash"
-not_found_handling = "404-page"

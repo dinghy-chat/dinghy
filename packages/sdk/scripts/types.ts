@@ -56,8 +56,12 @@ function format(source: string): string {
 /** The text of src/openapi.ts for the current OpenAPI file. */
 async function generateTypes(): Promise<string> {
   const document = JSON.parse(readFileSync(SOURCE, "utf8")) as Document;
+  // The SDK finds a route by its path. With the operation names, each type would move to a second list.
+  const source = JSON.stringify(keyRoutes(document), (key, value: unknown) =>
+    key === "operationId" ? undefined : value,
+  );
   // A default fills a field the caller left out, so a request body may leave it out too.
-  const ast = await openapiTS(JSON.stringify(keyRoutes(document)), { defaultNonNullable: false });
+  const ast = await openapiTS(source, { defaultNonNullable: false });
   return format(HEADER + astToString(ast));
 }
 

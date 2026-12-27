@@ -440,7 +440,7 @@ function llmsFull(): string {
 /** Every page on the site, for search engines. The 404 page is left out. */
 function sitemap(): string {
   const entries = [
-    ...["/", "/demo", "/terms", "/privacy", "/support"].map((path) => ({ path, updated: undefined as string | undefined })),
+    ...["/", "/demo", "/about", "/terms", "/privacy", "/support"].map((path) => ({ path, updated: undefined as string | undefined })),
     ...ALL_PAGES.map((page) => ({ path: page.path, updated: page.updated })),
   ]
     .map(({ path, updated }) => {

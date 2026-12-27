@@ -142,6 +142,22 @@ const DOCS: DocEntry[] = [
       "Dinghy's HTTP API: versioning, sign-in, errors, live streams with cursors, and the OpenAPI document.",
   },
   {
+    source: "mcp.md",
+    slug: "mcp",
+    nav: "MCP server",
+    group: "Develop",
+    description:
+      "Dinghy's MCP server for AI agents: its address, tools and prompts, the OAuth routes, and the HTTP routes for bots.",
+  },
+  {
+    source: "webhooks.md",
+    slug: "webhooks",
+    nav: "Webhooks",
+    group: "Develop",
+    description:
+      "The chat and campaign events Dinghy sends to your server, how to check their signature, retries, and the event stream for bots.",
+  },
+  {
     source: "measurements.md",
     slug: "measurements",
     nav: "Measurements",
