@@ -1898,6 +1898,7 @@ export function registerWidgetRoutes(
     const identified = await identify(c);
     if (identified === null) return c.json(UNAUTHORIZED, 401);
     const waiting = await outbound.waiting(found.id, identified.visitorId);
+    if (waiting.length === 0) return c.json({ outboundMessages: [] }, 200);
     const senders = await withWorkspace(db, found.id, (tx) =>
       sendersOf(tx, urls, found.id, waiting),
     );
