@@ -4,6 +4,7 @@ import {
   type InputHTMLAttributes,
   type MouseEvent,
   type ReactNode,
+  useCallback,
   useEffect,
   useId,
   useRef,
@@ -12,6 +13,7 @@ import {
 import { EMOJIS, insertEmoji } from "../../../packages/widget/src/emoji.ts";
 import { ApiError, type Role } from "./api.ts";
 import { Icon, type IconName } from "./icons.tsx";
+import { fadeOut, useFadeOut } from "./motion.ts";
 import { navigate } from "./nav.ts";
 import { countryName, flag } from "./place.ts";
 import { PageSkeleton } from "./skeleton.tsx";
@@ -96,20 +98,39 @@ export function Modal({
   children(close: () => void): ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const attach = useCallback((element: HTMLDialogElement | null) => {
+    dialog.current = element;
+    return () => {
+      dialog.current = null;
+      // Its parent took it away open, as after a confirmed change.
+      if (element?.open) fadeOut(element);
+    };
+  }, []);
   useEffect(() => {
     dialog.current?.showModal();
     // A scrollable form can take focus before its first field.
     dialog.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus({ preventScroll: true });
   }, []);
-  const close = () => dialog.current?.close();
+  // Before the dialog closes, as a closed one has nothing left to fade.
+  const leave = () => {
+    if (dialog.current?.open) fadeOut(dialog.current);
+  };
+  const close = () => {
+    leave();
+    dialog.current?.close();
+  };
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: Escape closes a dialog.
     <dialog
-      ref={dialog}
+      ref={attach}
       className={className}
       role={role}
       aria-labelledby={labelledBy}
       onClose={onClose}
+      onCancel={(event) => {
+        // Escape. A file field inside sends its own.
+        if (event.target === event.currentTarget) leave();
+      }}
       onClick={(event) => {
         // A click on the backdrop lands on the dialog itself.
         if (isClosedByAnyClick || event.target === event.currentTarget) close();
@@ -623,6 +644,7 @@ export function TypeToConfirm({
 
 /** The emoji button and its grid. The caller puts the picked emoji where its caret is. */
 export function EmojiButton({ onPick }: { onPick(emoji: string): void }) {
+  const attach = useFadeOut(useRef<HTMLDivElement>(null));
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLFieldSetElement>(null);
   useEffect(() => {
@@ -656,7 +678,7 @@ export function EmojiButton({ onPick }: { onPick(emoji: string): void }) {
         <Icon name="smiley" />
       </button>
       {open && (
-        <div className="emoji-grid">
+        <div className="emoji-grid" ref={attach}>
           {EMOJIS.map((emoji) => (
             <button
               key={emoji}

@@ -17,6 +17,7 @@ import { ImageViewer } from "./image-viewer.tsx";
 import { mentionsIn } from "./mentions.ts";
 import { MessageMenu, QuoteBlock } from "./message.tsx";
 import { lineMenu, type MessageActions, type Rights } from "./message-actions.tsx";
+import { isLessMotion, rise } from "./motion.ts";
 import { composerPicks } from "./picker.tsx";
 import { type Receipt, seenReason, shownReceipts } from "./receipts.tsx";
 import { type TextId, t } from "./text.ts";
@@ -63,7 +64,7 @@ function useJump(log: RefObject<HTMLDivElement | null>) {
     const box = log.current;
     const found = box?.querySelector(`#message-${CSS.escape(id)}`);
     if (box == null || found == null) return false;
-    const behavior = smoothly && !stillMotion() ? "smooth" : "auto";
+    const behavior = smoothly && !isLessMotion() ? "smooth" : "auto";
     const go = () => {
       const match =
         words !== "" && found.clientHeight > box.clientHeight ? firstMatch(found, words) : null;
@@ -87,8 +88,6 @@ const AWAY_PX = 80;
 const PREFETCH_SCREENS = 2;
 /** Sub-pixel rounding in scrollTop on scaled displays, which is not a scroll up. */
 const SCROLL_TOLERANCE_PX = 1;
-
-const stillMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
  * Keeps the log at its newest line while the operator is near it, and jumps to the message a copied
@@ -231,11 +230,32 @@ function useLogScroll(
     onLeave();
     log.current?.scrollTo({
       top: log.current.scrollHeight,
-      behavior: stillMotion() ? "auto" : "smooth",
+      behavior: isLessMotion() ? "auto" : "smooth",
     });
   };
 
   return { onScroll, onLeave, missed, toNewest };
+}
+
+/**
+ * Lets each new line come up into its place, but not older ones, which load above. The operator's
+ * own reply does so as it goes out, and not again when the server's copy takes its place.
+ */
+function useRisingLines(log: RefObject<HTMLDivElement | null>, lines: Line[], meId: string) {
+  const known = useRef<Set<string> | null>(null);
+  useLayoutEffect(() => {
+    const before = known.current;
+    known.current = new Set(lines.map((line) => line.id));
+    if (before === null) return;
+    const first = lines.findIndex((line) => before.has(line.id));
+    // The history loaded again from its start.
+    if (first < 0 && before.size > 0) return;
+    for (const line of lines.slice(first + 1)) {
+      if (before.has(line.id) || (line.seq !== null && line.authorOperatorId === meId)) continue;
+      const row = log.current?.querySelector(`#message-${CSS.escape(line.id)}`);
+      if (row) rise(row);
+    }
+  }, [log, lines, meId]);
 }
 
 /** What a line does, the same object on each render of the log. */
@@ -380,6 +400,7 @@ export function ThreadLog({
     scrolled,
     jumping.resume,
   );
+  useRisingLines(log, lines, who.meId);
   const found = useFind(log, lines, actions.editing?.id, find, loaded, jump);
   const [viewing, setViewing] = useState<string | null>(null);
   const { editing, setEditing } = actions;

@@ -315,6 +315,26 @@ textarea {
 .btn:active:not(:disabled) {
   transform: translateY(1px);
 }
+/* The round and pill-shaped buttons give a little under a press. `scale` leaves `transform` to the
+   buttons that place themselves with it. */
+.pill,
+.round,
+.send,
+.icon-button,
+.select-button,
+.filter-button,
+.to-newest {
+  transition:
+    background-color 0.15s,
+    box-shadow 0.15s,
+    scale 0.12s;
+}
+:is(.pill, .round, .send, .icon-button, .select-button, .filter-button, .to-newest):active:not(
+  :disabled,
+  [aria-disabled="true"]
+) {
+  scale: 0.96;
+}
 .btn.large {
   min-height: 52px;
   border-radius: 14px;
@@ -418,6 +438,7 @@ textarea {
   border-radius: 14px;
   background: var(--raised);
   box-shadow: 0 12px 32px var(--raised-shadow);
+  animation: pop-up 0.14s ease-out;
 }
 .emoji-grid button {
   height: 36px;
@@ -1201,6 +1222,7 @@ textarea {
   height: 18px;
   border-radius: 9px;
   background: var(--switch-off);
+  transition: background-color 0.15s;
 }
 .mini-switch::after {
   content: "";
@@ -1211,6 +1233,7 @@ textarea {
   height: 14px;
   border-radius: 50%;
   background: #fff;
+  transition: left 0.15s;
 }
 .mini-switch.on {
   background: var(--fill);
@@ -1407,6 +1430,7 @@ button.workspace[aria-expanded="true"],
   height: 26px;
   border-radius: 7px;
   color: var(--mute);
+  transition: background-color 0.15s;
 }
 .theme-switch > span:hover {
   color: var(--text-strong);
@@ -1496,6 +1520,7 @@ button.workspace[aria-expanded="true"],
 .ring-fill {
   stroke: var(--blue);
   stroke-linecap: round;
+  transition: stroke-dasharray 0.5s;
 }
 .get-started-panel {
   position: absolute;
@@ -1512,6 +1537,7 @@ button.workspace[aria-expanded="true"],
     0 0 0 1px rgb(11 34 57 / 0.08),
     0 4px 8px rgb(11 34 57 / 0.05),
     0 12px 32px rgb(11 34 57 / 0.12);
+  animation: pop-up 0.14s ease-out;
 }
 .get-started-panel header {
   display: flex;
@@ -1559,6 +1585,15 @@ button.workspace[aria-expanded="true"],
   height: 22px;
   border-radius: 50%;
   box-shadow: inset 0 0 0 1.5px var(--field-line);
+  transition: background-color 0.2s;
+}
+/* The tick draws from left to right when its step is done. */
+.step-mark svg {
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path 0.3s 0.1s;
+}
+.get-started-panel li.done .step-mark svg {
+  clip-path: inset(0);
 }
 .get-started-panel li.done .step-mark {
   background: var(--green);
@@ -1699,9 +1734,6 @@ button.workspace[aria-expanded="true"],
   font: 600 14.5px / 1 var(--body);
   text-decoration: none;
   white-space: nowrap;
-  transition:
-    background-color 0.15s,
-    box-shadow 0.15s;
 }
 .pill:hover:not(:disabled) {
   background: var(--soft-hover);
@@ -1754,7 +1786,6 @@ button.workspace[aria-expanded="true"],
   border-radius: 50%;
   background: var(--soft);
   color: var(--navy);
-  transition: background-color 0.15s;
 }
 .round:hover,
 .round[aria-expanded="true"] {
@@ -2037,9 +2068,6 @@ img.ws-tile {
   font-size: 14.5px;
   font-weight: 600;
   white-space: nowrap;
-  transition:
-    background-color 0.15s,
-    box-shadow 0.15s;
 }
 .select-button:has(.avatar) {
   padding-left: 6px;
@@ -2086,6 +2114,18 @@ img.ws-tile {
 }
 .dialog::backdrop {
   background: var(--backdrop);
+}
+:is(.dialog, .viewer)::backdrop {
+  animation: fade-in 0.15s ease-out;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+/* The copy of what just closed or left, which motion.ts fades out. */
+.leaving::backdrop {
+  animation: fade-in 0.12s ease-in reverse forwards;
 }
 .dialog-body {
   display: grid;
@@ -2141,7 +2181,6 @@ img.ws-tile {
   border-radius: 50%;
   box-shadow: inset 0 0 0 1.5px var(--field-line);
   color: var(--navy);
-  transition: background-color 0.15s;
 }
 .filter-button:is(:hover, [aria-expanded="true"]) {
   background: var(--soft);
@@ -2216,6 +2255,14 @@ img.ws-tile {
 }
 .list > .text-button {
   margin: 8px auto 20px;
+}
+.rows,
+.items,
+.item-list,
+.campaign-rows,
+.live-list {
+  /* A row that left fades out in its old place. */
+  position: relative;
 }
 .rows {
   display: grid;
@@ -3124,6 +3171,19 @@ img.ws-tile {
   gap: 10px;
   padding: 0 16px 16px;
 }
+/* What a press on its title or its Edit opened. */
+.fold-body.unfolding,
+.step:has(> .step-head > .step-aside[aria-expanded="true"]) > .step-body,
+.sugg-stack[aria-expanded="true"] ~ *,
+details[open] > :not(summary) {
+  animation: unfold 0.16s ease-out;
+}
+@keyframes unfold {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
 .context {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
@@ -3995,7 +4055,6 @@ button.quote:hover {
   border-radius: 50%;
   background: var(--fill);
   color: var(--on-fill);
-  transition: background-color 0.15s;
 }
 .send:hover {
   background: var(--fill-hover);
@@ -4428,6 +4487,23 @@ button.quote:hover {
   stroke: var(--blue);
   stroke-linecap: round;
   transition: stroke-dasharray 0.5s;
+  animation: ring-in 0.5s ease-out;
+}
+/* The charts grow from nothing when their numbers come in. */
+@keyframes ring-in {
+  from {
+    stroke-dasharray: 0 114;
+  }
+}
+@keyframes bar-in {
+  from {
+    width: 0;
+  }
+}
+@keyframes column-in {
+  from {
+    height: 0;
+  }
 }
 .stat-meter,
 .share-track {
@@ -4447,6 +4523,7 @@ button.quote:hover {
   border-radius: 999px;
   background: var(--blue);
   transition: width 0.5s;
+  animation: bar-in 0.5s ease-out;
 }
 .charts {
   display: grid;
@@ -4522,6 +4599,7 @@ button.quote:hover {
   border-radius: 4px 4px 0 0;
   background: var(--blue);
   transition: height 0.4s;
+  animation: column-in 0.4s ease-out;
 }
 .day-bar:hover i {
   background: var(--blue-deep);
@@ -4688,6 +4766,7 @@ button.quote:hover {
   .stat-meter span,
   .share-track span,
   .day-bar i {
+    animation: none;
     transition: none;
   }
 }
@@ -4874,6 +4953,10 @@ button.quote:hover {
   color: var(--text-strong);
   font-weight: 600;
   cursor: pointer;
+  transition:
+    background-color 0.15s,
+    box-shadow 0.15s,
+    color 0.15s;
 }
 /* Keep native keyboard controls and confine each radio to its label. */
 .choices input,
@@ -6564,7 +6647,14 @@ input.option-radio {
   .ship,
   .signin .card,
   .popup,
-  .dialog {
+  .emoji-grid,
+  .get-started-panel,
+  .dialog,
+  :is(.dialog, .viewer)::backdrop,
+  .fold-body.unfolding,
+  .step:has(> .step-head > .step-aside[aria-expanded="true"]) > .step-body,
+  .sugg-stack[aria-expanded="true"] ~ *,
+  details[open] > :not(summary) {
     animation: none;
   }
   .scene,
@@ -6576,10 +6666,21 @@ input.option-radio {
   .nav button,
   .workspace,
   .me,
+  .send,
+  .icon-button,
   .select-button,
+  .filter-button,
+  .to-newest,
+  .choices label,
+  .theme-switch > span,
+  .mini-switch,
+  .mini-switch::after,
   .check input,
   .check input::after,
   .get-started-button,
+  .ring-fill,
+  .step-mark,
+  .step-mark svg,
   .fold-chevron {
     transition: none;
   }
@@ -6634,7 +6735,10 @@ input.option-radio {
   font-size: 14.5px;
   font-weight: 550;
   box-shadow: 0 10px 28px rgb(11 34 57 / 0.22);
-  animation: toast-in 0.18s ease-out;
+  /* It goes as it came, just before toast.tsx takes it away after 3.5 s. */
+  animation:
+    toast-in 0.18s ease-out,
+    fade-in 0.15s 3.35s ease-in reverse forwards;
 }
 .bad-toast {
   background: var(--bad);
@@ -7284,7 +7388,7 @@ input.option-radio {
 .dialog-fields .field .hint {
   margin-top: 6px;
 }
-.dialog-fields ~ .bad {
+.dialog-fields ~ :is(.bad, .note) {
   margin: 12px var(--inset) 0;
 }
 .dialog-fields ~ .dialog-actions {
@@ -9529,12 +9633,23 @@ input[list]::-webkit-calendar-picker-indicator {
   .nav-toggle.collapse {
     display: grid;
   }
+  /* The panel slides over the sidebar, or off it. The sidebar takes its new width at once, so its
+     words never wrap or shorten on the way. */
+  @media (prefers-reduced-motion: no-preference) {
+    .app {
+      transition: grid-template-columns 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+  }
+  .side {
+    width: var(--rail);
+  }
   .app[data-compact="true"] {
     --rail: 68px;
   }
+  /* The icons keep the place they have beside their labels. */
   .app[data-compact="true"] .side {
-    padding: 10px 0 4px 12px;
-    align-items: center;
+    padding: 10px 0 4px 16px;
+    align-items: flex-start;
   }
   .app[data-compact="true"] .brand {
     padding: 2px 0 12px;
@@ -9555,6 +9670,7 @@ input[list]::-webkit-calendar-picker-indicator {
   }
   .app[data-compact="true"] .nav-toggle.expand {
     display: grid;
+    margin-left: 4px;
   }
   .app[data-compact="true"] .nav button:first-child {
     --icon-only: 1;
