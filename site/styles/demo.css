@@ -1,5 +1,5 @@
-/* The demo page: a banner that floats under the header, then the inbox in a frame that takes the rest
-   of the window. */
+/* The demo page: a short note at the header's edge, then the inbox in a frame that takes the rest of
+   the window. */
 .demo-page {
   height: 100dvh;
 }
@@ -9,35 +9,31 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
-  /* The inbox's own background, so the banner floats on the same surface. */
+  /* The inbox's own background, so no line shows where the frame starts. */
   background: #f3f2ee;
 }
 
-.demo-banner {
-  /* Over the frame, which would cut its shadow. */
-  position: relative;
-  z-index: 1;
+.demo-note {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 14px;
-  width: fit-content;
-  max-width: calc(100% - 24px);
-  margin: 12px auto 4px;
-  padding: 9px 20px 10px;
-  border-radius: 14px;
-  background: #fff;
-  box-shadow: 0 1px 2px rgb(11 34 57 / .08), 0 8px 24px rgb(11 34 57 / .12);
-  font-size: 15px;
+  align-items: center;
+  gap: 12px;
+  align-self: center;
+  white-space: nowrap;
+  font-size: 14px;
+  line-height: 20px;
+  padding: 2px 20px 8px;
+  border-radius: 0 0 16px 16px;
+  background: var(--yellow);
+  color: var(--navy);
 }
 
-.demo-banner h1 {
-  font-size: 17px;
+.demo-note h1 {
+  font: 700 14px/20px var(--body);
+  letter-spacing: 0;
 }
 
-.demo-links {
-  display: flex;
-  gap: 14px;
+.demo-note a {
+  color: inherit;
 }
 
 .demo-app {
@@ -47,10 +43,8 @@
   border: 0;
 }
 
-@media (max-width: 640px) {
-  .demo-banner {
-    padding-inline: 16px;
-    font-size: 14px;
-    line-height: 1.4;
+@media (max-width: 450px) {
+  .demo-note a {
+    display: none;
   }
 }
