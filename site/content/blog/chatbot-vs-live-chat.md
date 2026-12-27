@@ -3,8 +3,8 @@ title: Chatbot vs live chat for a small team, and what AI costs
 nav: Chatbot vs live chat
 description: When a chatbot helps a small team, when it annoys visitors, what AI answers cost per resolution in 2026, and the middle path where a bot drafts and a person sends.
 date: 2026-11-27
-updated: 2026-12-12
-priceChecked: 2026-11-27
+updated: 2026-12-27
+priceChecked: 2026-12-27
 topic: Choose a setup
 order: 50
 card: When a bot helps, when it annoys, and what each answer costs
@@ -67,7 +67,7 @@ What you pay depends on what the vendor counts. Some charge per outcome or resol
 
 | Vendor | What you pay for AI | Unit |
 |---|---|---|
-| [Intercom Fin](https://www.intercom.com/pricing) | $0.99 per outcome, plus seats | At most one charge per conversation. A [configured handoff](https://www.intercom.com/help/en/articles/8205718-fin-ai-agent-outcomes) to a person also counts, and a booked sales call or trial costs $9.99 |
+| [Intercom Fin](https://www.intercom.com/pricing) | $0.99 per outcome, plus seats | At most one charge per conversation. A [configured handoff](https://www.intercom.com/help/en/articles/8205718-fin-ai-agent-outcomes) to a person also counts |
 | [Zendesk](https://www.zendesk.com/pricing/) | The pricing page lists $1.50 per committed automated resolution or $2.00 pay as you go, plus seats | 5 included a month per agent on Team. Accounts on Zendesk's newer billing get a [dollar allowance](https://support.zendesk.com/hc/en-us/articles/10479587390106-Managing-resolution-allowances) instead, $2 per agent seat a month on Team |
 | [Crisp](https://crisp.chat/en/pricing/) | $5 of AI credits included in Mini at $45 a month per workspace | Crisp says that's around 90 automated conversations |
 | [Chatwoot](https://www.chatwoot.com/pricing) | 300 Captain credits with Startups at $19 per agent a month, then $20 per 1,000 credits | Credits, not conversations |
@@ -76,7 +76,7 @@ Intercom also offers Fin on top of another helpdesk, with no seat cost but a min
 
 Take a team with 200 chats a month where the bot resolves half. On Intercom, those 100 resolutions cost $99 a month before seats, and [Intercom pricing](/compare/intercom-pricing) has the seat prices. If Fin also hands off the other 100 through a configured procedure, that's $198. At Zendesk's listed pay-as-you-go rate, it's up to $200, less what your plan includes. If your account has the dollar allowance, ask Zendesk for your rates. Either way the bill grows with your traffic, so a busy launch month raises it. Zendesk lets you pause the bot when the allowance runs out, which caps the bill but leaves visitors with no bot.
 
-Read what counts before you compare rates. [Intercom](https://www.intercom.com/help/en/articles/8205718-fin-ai-agent-outcomes) counts a resolution when the customer doesn't ask for more help after Fin's last answer, and also bills the handoffs and sales outcomes above. Zendesk's [newer tiers](https://support.zendesk.com/hc/en-us/articles/9570369117338-About-automated-resolution-tiers) count only resolutions that pass an extra check by its own AI. Per-resolution pricing gives the vendor a reason to call a conversation resolved, so the definition matters as much as the price.
+Read what counts before you compare rates. [Intercom](https://www.intercom.com/help/en/articles/8205718-fin-ai-agent-outcomes) counts a resolution when the customer doesn't ask for more help after Fin's last answer, and also bills the handoffs above. Zendesk's [newer tiers](https://support.zendesk.com/hc/en-us/articles/9570369117338-About-automated-resolution-tiers) count only resolutions that pass an extra check by its own AI. Per-resolution pricing gives the vendor a reason to call a conversation resolved, so the definition matters as much as the price.
 
 ## Let the bot draft and a person send
 

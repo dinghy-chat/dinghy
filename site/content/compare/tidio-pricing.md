@@ -3,8 +3,8 @@ title: Tidio pricing in 2026: every plan and the conversation limits
 nav: Tidio pricing
 description: Tidio is free for 50 conversations, then $29 a month for 100. Human only and Lyro AI plans, the conversation limits, add-ons, and what a small team pays.
 date: 2026-11-27
-updated: 2026-12-12
-priceChecked: 2026-11-27
+updated: 2026-12-27
+priceChecked: 2026-12-27
 order: 46
 card: Human only and Lyro AI plans, priced by conversations
 stat: Free, then $24 to $29
@@ -14,7 +14,7 @@ stat: Free, then $24 to $29
 
 Tidio prices by conversations a month, not by seat. The Free plan covers 50 human conversations a month. Human only Starter is $29 a month, or $290 a year, for 100 conversations and up to 10 seats. With Lyro AI, Starter is $39 a month for 50 conversations. Compare [Human only](#human-only-plans) with [Lyro AI](#with-lyro-ai-plans) or check [what happens at the limit](#the-conversation-limit).
 
-Prices are from [Tidio's pricing page](https://www.tidio.com/pricing/) and [Tidio's plan and price list](https://help.tidio.com/articles/pricing/), checked on November 27, 2026. Annual billing on Starter and Growth is 10 times the monthly price, so you get 2 months free. Flows, Inbox AI and Voice get the same deal. Help Center and badge removal cost the same either way. Subscriptions started before November 16, 2026 keep their old plan and price.
+Prices are from [Tidio's pricing page](https://www.tidio.com/pricing/) and [Tidio's plan and price list](https://help.tidio.com/articles/pricing/), checked on December 27, 2026. Annual billing on Starter and Growth is 10 times the monthly price, so you get 2 months free. Flows, Inbox AI and Voice get the same deal. Help Center and badge removal cost the same either way. Subscriptions started before November 16, 2026 keep their old plan and price.
 
 ## Human only plans
 

@@ -3,8 +3,8 @@ title: Intercom alternative for small teams: Dinghy vs Intercom | Dinghy
 nav: Dinghy vs Intercom
 description: Intercom charges per seat and per AI outcome. Dinghy Cloud is $9 a month flat for up to 5 people, and Dinghy is free on your own server.
 date: 2026-11-08
-updated: 2026-12-22
-priceChecked: 2026-11-27
+updated: 2026-12-27
+priceChecked: 2026-12-27
 order: 2
 card: Per seat plus AI outcomes, or flat monthly plans
 stat: $19 to $39/seat

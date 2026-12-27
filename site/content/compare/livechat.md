@@ -3,8 +3,8 @@ title: LiveChat alternative with flat pricing: Dinghy vs LiveChat
 nav: Dinghy vs LiveChat
 description: LiveChat costs $19 to $25 per seat a month and keeps 60 days of history on Essential. Dinghy Cloud is $9 a month for up to 5 people.
 date: 2026-11-09
-updated: 2026-12-22
-priceChecked: 2026-11-22
+updated: 2026-12-27
+priceChecked: 2026-12-27
 order: 7
 card: Per seat with 60 days of history, or flat
 stat: $19 to $25/seat
@@ -43,7 +43,7 @@ Dinghy Cloud keeps chat text while you subscribe. It keeps uploaded files and im
 | 3 people | $9 a month | $57 to $75 a month |
 | 5 people | $9 a month | $95 to $125 a month |
 | Chat history | Text kept while you subscribe, images and files for 12 months | 60 days on Essential. Growth costs $79 to $99 per seat. |
-| Canned responses, tags, business hours | Saved replies, labels, business hours | Yes |
+| Canned responses, tags, business hours | Saved replies, labels, business hours | Private canned responses and 5 tags. No business hours |
 | AI | None built in. Bring your own agent, no AI fee | AI features and chatbots |
 | Self-hosting | Free, open source | Not possible |
 | Free trial | None | 14 days, no card |

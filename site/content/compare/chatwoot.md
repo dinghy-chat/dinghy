@@ -3,8 +3,8 @@ title: A lightweight self-hosted Chatwoot alternative | Dinghy
 nav: Dinghy vs Chatwoot
 description: Compare Dinghy and Chatwoot for self-hosted website chat. See what each runs, which channels it supports, and how to try Dinghy.
 date: 2026-11-08
-updated: 2026-12-22
-priceChecked: 2026-11-22
+updated: 2026-12-27
+priceChecked: 2026-12-27
 order: 6
 card: Website chat, self-hosting and other support channels
 stat: $19/agent

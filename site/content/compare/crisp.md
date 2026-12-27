@@ -3,8 +3,8 @@ title: Crisp alternative with flat pricing: Dinghy vs Crisp
 nav: Dinghy vs Crisp
 description: Crisp has a free plan and a $45 Mini plan. Dinghy is open source and free to self-host, and Dinghy Cloud is $9 a month for up to 5 people.
 date: 2026-11-08
-updated: 2026-12-22
-priceChecked: 2026-11-24
+updated: 2026-12-27
+priceChecked: 2026-12-27
 order: 3
 card: Both priced per workspace. Crisp Mini is $45, Dinghy Cloud from $9
 stat: Free, then $45

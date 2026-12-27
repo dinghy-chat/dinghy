@@ -3,8 +3,8 @@ title: Tidio alternative with no conversation cap: Dinghy vs Tidio
 nav: Dinghy vs Tidio
 description: Tidio plans have a conversation quota. Compare its human-only and Lyro plans with Dinghy Cloud from $9 a month, or free self-hosting.
 date: 2026-11-08
-updated: 2026-12-22
-priceChecked: 2026-11-27
+updated: 2026-12-27
+priceChecked: 2026-12-27
 order: 4
 card: How Tidio counts chats and prices Lyro
 stat: $24 to $29

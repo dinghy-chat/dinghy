@@ -3,8 +3,8 @@ title: 7 free live chat plans for small businesses in 2026 | Dinghy
 nav: Best free live chat
 description: The free live chat plans worth using in 2026, from tawk.to and Freshchat to self-hosted Dinghy, with the limit each free plan hits first.
 date: 2026-12-11
-updated: 2026-12-12
-priceChecked: 2026-11-22
+updated: 2026-12-27
+priceChecked: 2026-12-27
 order: 1
 card: Seven free plans and the limit each one hits first
 stat: 7 free plans
@@ -42,7 +42,7 @@ I make Dinghy, so weigh my take on it. For the others, I used each vendor's pric
 | Dinghy | No seat limit | One Docker image, Postgres and Valkey. The widget shows “Live chat by Dinghy” | Your server. Optional Cloud hosting costs $9 a month for up to 5 people and keeps the badge |
 | Live Helper Chat | No seat limit | PHP with MySQL or MariaDB | Your server or optional paid hosting |
 
-See the [November 2026 price comparison](/compare/) and [tawk.to’s branding charges](/compare/tawk-to), checked December 12. Help Scout Free has no live chat.
+See the [December 2026 price comparison](/compare/) and [tawk.to’s branding charges](/compare/tawk-to), checked December 27. Help Scout Free has no live chat.
 
 ## tawk.to
 
@@ -50,7 +50,7 @@ tawk.to is free with no time limit and makes its money on add-ons: removing its 
 
 ## Freshchat
 
-Freshworks [describes a free plan for up to 10 agents](https://www.freshworks.com/products/what-is-freshchat/). On December 12, 2026, its [price list](https://www.freshworks.com/live-chat-software/pricing/) started at Growth. Its [November 16 instructions](https://crmsupport.freshworks.com/support/solutions/articles/50000004520-how-to-get-freshchat-for-free) explain how to downgrade after the 14-day trial. Check **Plans and Billing** for Free and review which features you’ll lose before switching.
+Freshworks [describes a free plan for up to 10 agents](https://www.freshworks.com/products/what-is-freshchat/). On December 27, 2026, its [price list](https://www.freshworks.com/live-chat-software/pricing/) started at Growth. You start on a 14-day trial, and its [trial article](https://crmsupport.freshworks.com/support/solutions/articles/50000004525-how-does-the-14-day-free-trial-work-) says you can then downgrade to Free. Check **Plans and Billing** for Free and review which features you’ll lose before switching.
 
 ## Chatwoot Hacker
 
