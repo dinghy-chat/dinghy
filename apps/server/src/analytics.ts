@@ -1,12 +1,13 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { type SQL, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import { SESSION, SESSION_OR_KEY } from "./api-security.ts";
 import type { App } from "./app.ts";
 import { LABEL_COLORS } from "./db/schema.ts";
 import type { Database, Transaction } from "./db/tenant.ts";
 import { INVALID, KEY_LIMITED, MEMBER_ERRORS } from "./errors.ts";
+import { firstReplies } from "./first-replies.ts";
 import { WORKSPACE_PREFIX as PREFIX, workspaceParams } from "./member.ts";
-import { countedConversation, isChat, messageAuthors } from "./messages.ts";
+import { countedConversation, messageAuthors } from "./messages.ts";
 import { periodBounds, periodQuery, readInZone, UNKNOWN_ZONE } from "./periods.ts";
 
 // Support numbers from the conversations and messages already stored. Nothing here tracks anyone.
@@ -205,34 +206,6 @@ interface Row extends Record<string, unknown> {
   hours: { dow: number; hour: number; conversations: number }[];
   labels: AnalyticsResult["labels"];
 }
-
-/**
- * Each conversation started since `since`, with its first reply: how long it waited, in seconds,
- * and who sent it. A conversation that the team started waits from the visitor's first message, and
- * has a null wait until a reply follows it, as does one with no reply yet. The welcome chat and a
- * bot's test visitor's chats are not ones.
- */
-const firstReplies = (workspaceId: string, since: SQL) => sql`
-  SELECT c.id, c.visitor_id, c.status, (c.started_by = 'visitor' OR asked.seq IS NOT NULL) AS has_visitor, c.created_at, c.started_by = 'team' AS by_team,
-         extract(epoch FROM reply.created_at - coalesce(asked.created_at, c.created_at)) AS wait,
-         reply.author_operator_id AS operator_id,
-         reply.author_api_key_id AS api_key_id
-  FROM conversation AS c
-  LEFT JOIN LATERAL (
-    SELECT m.seq, m.created_at FROM message AS m
-    WHERE m.workspace_id = c.workspace_id AND m.conversation_id = c.id
-      AND m.author_visitor_id IS NOT NULL AND ${isChat(sql`m.kind`)}
-    ORDER BY m.seq LIMIT 1
-  ) AS asked ON c.started_by = 'team'
-  LEFT JOIN LATERAL (
-    SELECT m.created_at, m.author_operator_id, m.author_api_key_id FROM message AS m
-    WHERE m.workspace_id = c.workspace_id AND m.conversation_id = c.id
-      AND (c.started_by = 'visitor' OR m.seq > asked.seq)
-      AND m.author_visitor_id IS NULL AND ${isChat(sql`m.kind`)}
-    ORDER BY m.seq LIMIT 1
-  ) AS reply ON true
-  WHERE c.workspace_id = ${workspaceId} AND c.created_at >= ${since}
-    AND ${countedConversation(sql`c`)}`;
 
 /** The median first reply time over the last `days`, as Analytics shows it. Null with no reply. */
 export async function medianFirstReplySeconds(
