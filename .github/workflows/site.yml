@@ -1,8 +1,7 @@
 name: Site
 
 # CI skips a pull request that changes only site/ or docs/, so the site's own tests run here. They need
-# no database, so this job is short. Pull request jobs must fit GitHub's free allowance of about
-# 2,000 minutes a month. Ask the maintainers before adding a job or a paid runner.
+# no database, so this job is short. Ask the maintainers before adding a paid runner.
 # A merge to main that changes site/ or a doc deploys dinghy.chat, after the same tests pass. The docs
 # pages are built from docs/*.md in each job, and never committed.
 on:
