@@ -725,7 +725,12 @@ export function InboxList({
         !rows.some((row) => row.id === selected) && (
           <p className="outside-view">{t("queueOutside")}</p>
         )}
-      <InboxRows rows={rows} selecting={selection.chosen.length > 0} searching={searching}>
+      <InboxRows
+        rows={rows}
+        isSearch={found !== null}
+        selecting={selection.chosen.length > 0}
+        searching={searching}
+      >
         {rows.map((conversation) => (
           <ConversationRow
             key={conversation.id}

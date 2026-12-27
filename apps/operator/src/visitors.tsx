@@ -6,6 +6,7 @@ import { Icon } from "./icons.tsx";
 import { useTabVisible } from "./live.ts";
 import { useLatestLoad, usePolling } from "./load.ts";
 import { Lookout } from "./lookout.tsx";
+import { MovingList } from "./moving-list.tsx";
 import { MessageButton } from "./outbound.tsx";
 import { countryName, flag, localHour, localTime } from "./place.ts";
 import { VisitorsSkeleton } from "./skeleton.tsx";
@@ -438,7 +439,11 @@ function LiveVisitors({
         ) : listed.length === 0 ? (
           <p className="hint">{t("visitorsNoneShown")}</p>
         ) : (
-          <ul className="live-list">
+          <MovingList
+            className="live-list"
+            ids={groups.map(([one]) => one.visitor?.id ?? one.tab)}
+            view={`${show} ${country} ${filter?.kind} ${filter?.row.key}`}
+          >
             {groups.map((tabs) => {
               const one = tabs[0];
               return (
@@ -455,7 +460,7 @@ function LiveVisitors({
                 />
               );
             })}
-          </ul>
+          </MovingList>
         )}
         <p className="live-credit">
           <a href={DB_IP_URL} target="_blank" rel="noopener noreferrer">

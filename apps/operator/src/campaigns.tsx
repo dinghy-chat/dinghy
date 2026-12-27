@@ -28,6 +28,7 @@ import { Tile } from "./campaign-tile.tsx";
 import { Icon } from "./icons.tsx";
 import { useTabVisible } from "./live.ts";
 import { useLoad } from "./load.ts";
+import { MovingList } from "./moving-list.tsx";
 import { Menu, type MenuItem } from "./popup.tsx";
 import { TableSkeleton } from "./skeleton.tsx";
 import { type TextId, t } from "./text.ts";
@@ -248,7 +249,7 @@ function CampaignRows({
       {shown.length === 0 ? (
         <p className="quiet">{t("campaignsNoneHere")}</p>
       ) : (
-        <ul className="campaign-rows">
+        <MovingList className="campaign-rows" ids={shown.map((one) => one.id)} view={filter}>
           {shown.map((campaign) => (
             <CampaignRow
               key={campaign.id}
@@ -257,7 +258,7 @@ function CampaignRows({
               onAction={onAction && ((action) => onAction(campaign, action))}
             />
           ))}
-        </ul>
+        </MovingList>
       )}
     </>
   );

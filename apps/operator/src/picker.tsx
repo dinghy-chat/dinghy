@@ -4,6 +4,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { markdownHtml, plainText } from "../../../packages/widget/src/markdown.ts";
 import { savedReplyText } from "../../../packages/widget/src/template.ts";
 import type { Member, SavedReply, Visitor } from "./api.ts";
+import { useFadeOut } from "./motion.ts";
 import { type TextId, t } from "./text.ts";
 
 /** What opens the picker at the start of a word: `/` for saved replies, `@` for teammates. */
@@ -119,6 +120,7 @@ export function usePicker(editor: Editor, sources: PickerSources) {
 
   const activeId = items[index] === undefined ? undefined : optionId(index);
   const popup = useRef<HTMLDivElement>(null);
+  const attach = useFadeOut(popup);
   useLayoutEffect(() => {
     if (activeId === undefined) {
       setChosen(null);
@@ -166,7 +168,7 @@ export function usePicker(editor: Editor, sources: PickerSources) {
   };
 
   const list = active !== null && (
-    <div ref={popup} className="popup up side-start picker">
+    <div ref={attach} className="popup up side-start picker">
       {searching && (
         <input
           ref={search}

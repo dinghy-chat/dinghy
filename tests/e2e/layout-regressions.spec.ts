@@ -160,3 +160,22 @@ test("compact navigation keeps the focused visitor count and a phone map opens t
   await expect(page.getByRole("heading", { name: "In France" })).toBeVisible();
   await expect(page.locator(".live-row")).toHaveCount(8);
 });
+
+test("the note under a dialog's fields lines up with them", async ({ page }) => {
+  await signInOn(page, server, email);
+  // The demo refuses a save this way.
+  await page.route("**/labels", (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({ status: 403, json: { error: { code: "off_in_demo" } } })
+      : route.fallback(),
+  );
+  await openSettings(page, "Labels");
+  await page.getByRole("button", { name: "New label" }).click();
+  const dialog = page.getByRole("dialog");
+  const name = dialog.getByRole("textbox", { name: "Name" });
+  await name.fill("Refund");
+  await name.press("Enter");
+  const note = dialog.getByText("This is turned off in the demo.");
+  await expect(note).toBeVisible();
+  expect((await note.boundingBox())?.x).toBe((await name.boundingBox())?.x);
+});

@@ -32,6 +32,14 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "motion",
+    date: "2026-12-27",
+    kind: "improvement",
+    title: "See where a chat went when the inbox changes",
+    text: "A chat with a new message now glides to the top of the list, and a closed one fades out. Lists on the other pages, menus, dialogs and the collapsed sidebar move the same way, for 0.3 seconds at most. If your device is set to reduce motion, nothing moves.",
+    opens: { view: "inbox" },
+  },
+  {
     id: "keep-latest-draft",
     date: "2026-12-27",
     kind: "fix",

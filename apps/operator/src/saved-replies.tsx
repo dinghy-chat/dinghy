@@ -12,6 +12,7 @@ import type { SavedReply, WorkspaceApi } from "./api.ts";
 import { useTextEditor } from "./composer.tsx";
 import { Icon } from "./icons.tsx";
 import { useAction, useLoad } from "./load.ts";
+import { MovingList } from "./moving-list.tsx";
 import { matchesReply } from "./picker.tsx";
 import { Confirm } from "./popup.tsx";
 import { t } from "./text.ts";
@@ -164,7 +165,7 @@ export function SavedRepliesPage({ api }: { api: WorkspaceApi }) {
       ) : shown.length === 0 ? (
         <p className="sec-empty">{t("savedReplyNoMatch")}</p>
       ) : (
-        <ul className="items">
+        <MovingList className="items" ids={shown.map((reply) => reply.id)} view={query}>
           {shown.map((reply) => (
             <li key={reply.id} className="item-row saved-reply-row">
               <span className="item-ic">
@@ -194,7 +195,7 @@ export function SavedRepliesPage({ api }: { api: WorkspaceApi }) {
               </div>
             </li>
           ))}
-        </ul>
+        </MovingList>
       )}
       {isFull && <StatusNote text="savedReplyLimit" />}
       {editing && (

@@ -2,6 +2,7 @@
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { type ChoiceField, type ChoiceOption, choiceLabel, options } from "./choice-values.ts";
 import { Icon } from "./icons.tsx";
+import { useFadeOut } from "./motion.ts";
 import { flag } from "./place.ts";
 import { useFloating, whenMoved } from "./popup.tsx";
 import { t } from "./text.ts";
@@ -32,6 +33,7 @@ export function ChoiceSearch({
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const attach = useFadeOut(list);
   const [query, setQuery] = useState<string | null>(null);
   const [active, setActive] = useState(0);
   const open = query !== null;
@@ -126,7 +128,7 @@ export function ChoiceSearch({
       <Icon name="chevron" size={13} />
       {open && (
         <div
-          ref={list}
+          ref={attach}
           id={id}
           role="listbox"
           aria-label={label}

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { GetStarted as Steps, WorkspaceApi } from "./api.ts";
 import { Icon } from "./icons.tsx";
 import type { Loaded } from "./load.ts";
+import { useFadeOut } from "./motion.ts";
 import type { SettingsPage } from "./settings.tsx";
 import { type TextId, t } from "./text.ts";
 
@@ -38,16 +39,15 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
   return (
     <svg className="progress-ring" width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
       <circle className="ring-track" cx="10" cy="10" r={RING_RADIUS} />
-      {/* At zero, a round cap would still draw a dot. */}
-      {done > 0 && (
-        <circle
-          className="ring-fill"
-          cx="10"
-          cy="10"
-          r={RING_RADIUS}
-          strokeDasharray={`${(RING_LENGTH * done) / total} ${RING_LENGTH}`}
-        />
-      )}
+      <circle
+        className="ring-fill"
+        cx="10"
+        cy="10"
+        r={RING_RADIUS}
+        strokeDasharray={`${(RING_LENGTH * done) / total} ${RING_LENGTH}`}
+        // At zero, a round cap would still draw a dot.
+        opacity={done > 0 ? 1 : 0}
+      />
     </svg>
   );
 }
@@ -68,6 +68,7 @@ export function GetStarted({
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  const attachPanel = useFadeOut(useRef<HTMLElement>(null));
   // Read again each time the steps open, as a step may have been done in Settings meanwhile.
   // biome-ignore lint/correctness/useExhaustiveDependencies: opening asks for a load.
   useEffect(() => {
@@ -115,7 +116,7 @@ export function GetStarted({
   return (
     <div className="get-started" ref={root}>
       {open && (
-        <section className="get-started-panel" aria-label={t("getStarted")}>
+        <section ref={attachPanel} className="get-started-panel" aria-label={t("getStarted")}>
           <header>
             <div>
               <h2>{t("getStarted")}</h2>
@@ -143,7 +144,7 @@ export function GetStarted({
                   }}
                 >
                   <span className="step-mark" aria-hidden="true">
-                    {state[step.name] && <Icon name="check" size={14} />}
+                    <Icon name="check" size={14} />
                   </span>
                   <span className="step-text">{t(step.text)}</span>
                   {step.optional && <span className="chip">{t("stepOptional")}</span>}

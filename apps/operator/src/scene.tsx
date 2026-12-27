@@ -13,6 +13,7 @@ import {
 } from "react";
 import { BOAT_CSS, boatSvg, logoSvg } from "../../../packages/widget/src/boat.ts";
 import { FAR, MIDDLE, NEAR, type SeaOptions, startSea } from "../../../packages/widget/src/sea.ts";
+import { isLessMotion } from "./motion.ts";
 import { Bone, PageSkeleton, RowsSkeleton, SideSkeleton } from "./skeleton.tsx";
 import { type TextId, t } from "./text.ts";
 
@@ -75,8 +76,6 @@ const SHORE: SeaOptions = {
   drift: 16,
 };
 
-const lessMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-
 /**
  * A boat riding layers of moving swell. The boat and the water are pictures: the place that shows
  * them also shows text that says the same. A new `boatAt` or `sunAt` glides there.
@@ -111,7 +110,7 @@ function Sea({
     live.current.boatAt = boatAt;
     live.current.sunAt = sunAt;
     // With reduced motion the sea is still, so it starts again in its new place.
-    if (lessMotion()) start();
+    if (isLessMotion()) start();
   }, [boatAt, sunAt, start]);
   return (
     <div className={`sea ${className}`} ref={host} aria-hidden="true">
