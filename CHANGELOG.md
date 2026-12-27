@@ -4,6 +4,15 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- The mobile apps open with a short animation: water rises under the boat, and it sails off when the app is ready. With Reduce Motion on, the scene only fades.
+
+### Fixed
+
+- The mobile apps open again. Version 1.2.0 could stay on its splash screen, because it asked for country names as it started and the phone's JavaScript engine has none. Version 1.2.1 has the fix.
+- On iPhone, the clock and battery at the top of the screen stay readable when the app's appearance is Light and the phone is in dark mode, or the other way round. Their colour followed the phone, not the app.
+
 ## [0.97.0] - 2026-12-27
 
 ### Changed

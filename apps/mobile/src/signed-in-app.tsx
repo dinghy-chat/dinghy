@@ -32,7 +32,7 @@ import {
 import { SettingsScreen } from "./settings-screen";
 import { TabBarInsetContext } from "./tab-bar-inset";
 import { TabPane } from "./tab-pane";
-import { type Palette, styles, type ThemePreference } from "./theme";
+import { night, type Palette, styles, type ThemePreference } from "./theme";
 import { conversationBackEdge } from "./thread-route";
 import { ThreadScreen } from "./thread-screen";
 import type { Me, Member, Session } from "./types";
@@ -70,6 +70,7 @@ export function SignedInApp({
   onTheme,
   hasAppLock,
   onAppLock,
+  isRevealed,
 }: {
   session: Session;
   /** A link that the app claims, such as a Telegram alert's button, to open once. */
@@ -82,6 +83,8 @@ export function SignedInApp({
   hasAppLock: boolean;
   /** Turns the app lock on or off. It rejects when the phone has no passcode to ask for. */
   onAppLock(isOn: boolean): Promise<void>;
+  /** False while the launch scene covers the app. */
+  isRevealed: boolean;
 }) {
   const insets = useSafeAreaInsets();
   const reduceMotion = useReduceMotion();
@@ -707,6 +710,8 @@ export function SignedInApp({
       </View>
     );
   }
+  // On iOS, a screen without its own style takes the phone's theme, as the launch scene does.
+  const statusBarStyle = !isRevealed ? undefined : palette === night ? "light" : "dark";
   return (
     <ScreenStack style={[styles.app, { backgroundColor: palette.paper }]}>
       <ScreenStackItem
@@ -717,6 +722,7 @@ export function SignedInApp({
         // native inbox search field, which Keyboard.dismiss does not reach.
         hideKeyboardOnSwipe
         screenId="tabs"
+        statusBarStyle={statusBarStyle}
         style={StyleSheet.absoluteFill}
       >
         {tabs}
@@ -737,6 +743,7 @@ export function SignedInApp({
           onDismissed={() => closeThread(opened.key)}
           replaceAnimation="push"
           screenId={opened.key}
+          statusBarStyle={statusBarStyle}
           style={StyleSheet.absoluteFill}
         >
           <View style={[styles.app, { paddingTop: insets.top, backgroundColor: palette.paper }]}>

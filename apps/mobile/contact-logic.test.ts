@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
   bare,
   detailRows,
@@ -8,6 +8,18 @@ import {
   pageRuns,
   webLink,
 } from "./src/contact-logic.ts";
+
+test("the app starts and names a country when the phone has no Intl.DisplayNames", async () => {
+  vi.stubGlobal("Intl", { ...Intl, DateTimeFormat: Intl.DateTimeFormat, DisplayNames: undefined });
+  vi.resetModules();
+  try {
+    // The whole app fails to start when a file it loads throws.
+    const { countryName } = await import("./src/contact-logic.ts");
+    expect(countryName("PT")).toBe("Portugal");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 describe("page names and paths", () => {
   test("drops the site's name from the end of a title", () => {
