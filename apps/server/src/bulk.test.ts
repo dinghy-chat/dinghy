@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
@@ -9,6 +10,7 @@ import { asOperator } from "../test/requests.ts";
 import { SITE, visitorSays, visitorStarts } from "../test/visitors.ts";
 import { type App, createApp } from "./app.ts";
 import { type Auth, createAuth } from "./auth.ts";
+import * as schema from "./db/schema.ts";
 import {
   conversation,
   type EventKind,
@@ -188,6 +190,39 @@ describe("bulk actions", () => {
       labelId: randomUUID(),
     });
     expect(missing.status).toBe(404);
+  });
+
+  test("a bulk label writes one batch and records changes in request order only once", async () => {
+    const { space, member, ids } = await team(3);
+    const made = await asOperator(app, member.cookie, "POST", inSpace(space.id, "/labels"), {
+      name: "Batch",
+    });
+    const { id: labelId } = (await made.json()) as { id: string };
+    const queries: string[] = [];
+    const db = drizzle(database.connect("app").pool, {
+      schema,
+      logger: { logQuery: (query) => queries.push(query) },
+    });
+    const ok = async () => {};
+    const traced = createApp({ db, auth, logger, checks: { postgres: ok, valkey: ok } });
+    const conversationIds = ids.toReversed();
+    const add = () =>
+      asOperator(traced, member.cookie, "POST", inSpace(space.id, "/conversations/bulk"), {
+        action: "label",
+        labelId,
+        conversationIds,
+      });
+    expect((await add()).status).toBe(200);
+    expect(queries.filter((q) => q.startsWith('insert into "conversation_label"'))).toHaveLength(1);
+    expect((await add()).status).toBe(200);
+    const rows = await owner
+      .select({ payload: event.payload })
+      .from(event)
+      .where(and(eq(event.workspaceId, space.id), eq(event.kind, "conversation.labeled")))
+      .orderBy(event.seq);
+    expect(rows.map((row) => row.payload)).toEqual(
+      conversationIds.map((conversationId) => ({ conversationId, labelId, added: true })),
+    );
   });
 
   test("mark_read reads each up to its newest message, for the caller only", async () => {

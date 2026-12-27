@@ -16,7 +16,7 @@ import {
   ROLE_WRITE_ERRORS,
 } from "./errors.ts";
 import { waitingSince } from "./inbox-queries.ts";
-import { setLabel } from "./labels.ts";
+import { addLabelToConversations } from "./labels.ts";
 import { type Live, OPERATORS } from "./live.ts";
 import { closedFailure, OPEN_WHILE_CLOSED, WORKSPACE_PREFIX, workspaceParams } from "./member.ts";
 import {
@@ -233,14 +233,13 @@ async function changeFor(
       const { labelId } = request;
       if (!(await labelExists(db, workspaceId, labelId)))
         return { refused: NOT_FOUND, status: 404 };
-      return eachOne(async (tx, row) => {
-        const outcome = await setLabel(tx, workspaceId, {
-          conversationId: row.id,
-          labelId,
-          added: true,
-        });
-        return outcome === "missing" ? "not_found" : okIf(outcome === "changed");
-      });
+      return async (tx, found) => {
+        const ids = found.map((row) => row.id);
+        const outcomes = await addLabelToConversations(tx, workspaceId, ids, labelId);
+        return outcomes.map((outcome) =>
+          outcome === "missing" ? "not_found" : okIf(outcome === "changed"),
+        );
+      };
     }
     case "mark_read":
       // A read position names its conversation, so it holds the conversation's row while a delete
