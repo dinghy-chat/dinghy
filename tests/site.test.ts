@@ -240,7 +240,9 @@ test("the homepage and the About page give the company's address", () => {
   const { address, contactPoint } = JSON.parse(organization ?? "{}");
   expect(contactPoint.email).toBe("hello@dinghy.chat");
   const about = readPage("about.html");
-  expect(about).toContain('<meta property="og:image" content="https://dinghy.chat/img/og/about.png">');
+  expect(about).toContain(
+    '<meta property="og:image" content="https://dinghy.chat/img/og/about.png">',
+  );
   for (const part of [address.streetAddress, address.addressLocality, address.postalCode])
     expect(about).toContain(part);
 });

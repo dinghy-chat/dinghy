@@ -457,22 +457,22 @@ The widget's [send](#sending-without-duplicates) takes `outboundIds`, `button` a
 
 ## Campaigns
 
-A campaign is a saved rule that sends outbound messages: who gets one, when, what it says and how often. Its definition is one JSON object. [Campaigns](campaigns.md) describes every field, the triggers, the rules and the results, with recipes. These routes are under `/v1/operator/workspaces/{workspaceId}`. A route on one campaign takes its ID, `/campaigns/{id}`, or its key, `/campaigns/by-key/{ref}`. Every member and every API key reads them. Owners, admins and Full access keys change them, and anyone else gets 403 `forbidden`.
+A campaign is a saved rule that sends outbound messages: who gets one, when, what it says and how often. Its definition is one JSON object. [Campaigns](campaigns.md) describes every field, the triggers, the rules and the results, with recipes. These routes are under `/v1/operator/workspaces/{workspaceId}`. A route on one campaign takes its ID, `/campaigns/{ref}`, or its key, `/campaigns/by-key/{ref}`. Every member and every API key reads them. Owners, admins and Full access keys change them, and anyone else gets 403 `forbidden`.
 
 | Route | What it does |
 |---|---|
 | `GET /campaigns` | Lists them, oldest first, as `{ campaigns }`. `status` keeps one status: `draft`, `live`, `paused` or `ended` |
 | `POST /campaigns` | Creates a draft from the whole definition, and answers 201 with `{ campaign }`. A key that another campaign has answers 409 `campaign_key_taken` |
 | `PUT /campaigns/by-key/{ref}` | Creates a draft with this key, 201, or replaces the definition of the campaign that has it, 200. It never changes the status. Omit the body key or make it match the key in the path |
-| `GET /campaigns/{id}` | Reads one, as `{ campaign }` |
-| `PATCH /campaigns/{id}` | Replaces the parts the body gives, such as `message` or `rules`, each one whole, and checks the whole definition again |
-| `POST /campaigns/{id}/resume` | Starts a draft, or resumes a paused campaign |
-| `POST /campaigns/{id}/pause` | Pauses a live campaign: it makes no new messages, and those not sent yet wait |
-| `POST /campaigns/{id}/end` | Ends it for good. Its messages that wait are cancelled with `campaign_ended` |
-| `DELETE /campaigns/{id}` | Deletes a campaign that never sent a message, with its test messages. A live one answers 409 `campaign_live`, and one that sent 409 `campaign_sent` |
-| `GET /campaigns/{id}/results` | Its results per day in UTC and per variant, as `{ days, variants }`, from `from` to `to`, such as `2026-12-01` |
-| `POST /campaigns/{id}/send` | `{ clientId, visitor, data? }` runs a live campaign for one person |
-| `POST /campaigns/{id}/test` | With a session only: shows the message to a test visitor named after the member, and answers `{ outboundMessage, blockedBy }` |
+| `GET /campaigns/{ref}` | Reads one, as `{ campaign }` |
+| `PATCH /campaigns/{ref}` | Replaces the parts the body gives, such as `message` or `rules`, each one whole, and checks the whole definition again |
+| `POST /campaigns/{ref}/resume` | Starts a draft, or resumes a paused campaign |
+| `POST /campaigns/{ref}/pause` | Pauses a live campaign: it makes no new messages, and those not sent yet wait |
+| `POST /campaigns/{ref}/end` | Ends it for good. Its messages that wait are cancelled with `campaign_ended` |
+| `DELETE /campaigns/{ref}` | Deletes a campaign that never sent a message, with its test messages. A live one answers 409 `campaign_live`, and one that sent 409 `campaign_sent` |
+| `GET /campaigns/{ref}/results` | Its results per day in UTC and per variant, as `{ days, variants }`, from `from` to `to`, such as `2026-12-01` |
+| `POST /campaigns/{ref}/send` | `{ clientId, visitor, data? }` runs a live campaign for one person |
+| `POST /campaigns/{ref}/test` | With a session only: shows the message to a test visitor named after the member, and answers `{ outboundMessage, blockedBy }` |
 | `POST /campaigns/estimate` | `{ audience?, trigger? }`: how many contacts the editor's choices reach |
 | `GET /campaign-settings` | `{ paused, gapHours, pausedBy, pausedAt }`, the rules for every campaign, and who paused them and when |
 | `PUT /campaign-settings` | Changes both. Owners, admins and Full access keys only |

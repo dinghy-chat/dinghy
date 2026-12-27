@@ -488,7 +488,7 @@ export function DeleteButton({
 
 export const DOCS_URL = "https://dinghy.chat/docs/";
 
-/** A section of the docs, such as `api#webhooks`, and the words of its link. */
+/** A section of the docs, such as `webhooks#webhooks`, and the words of its link. */
 export type Doc = { path: string; text: TextId };
 
 export function DocLink({ path, text }: Doc) {

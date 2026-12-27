@@ -47,7 +47,6 @@ import { DAY_MS, iso } from "./time.ts";
 type Patch = z.infer<typeof CampaignPatchSchema>;
 type SendInput = z.infer<typeof CampaignSendSchema>;
 
-/** A campaign by its ID, or by its key, as `/campaigns/{id}` and `/campaigns/by-key/{key}` name it. */
 export type CampaignRef = { id: string } | { key: string };
 
 /** The most contacts an audience count reads, and how long it may take. */

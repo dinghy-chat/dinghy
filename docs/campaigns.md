@@ -84,7 +84,7 @@ A save never changes the status, so a deploy that upserts its campaigns never re
 
 When `rules.endsAt` passes, the worker ends the campaign within about a minute.
 
-A campaign that never sent a message, such as a draft or a trial run, can be deleted with `DELETE .../campaigns/{id}`. Test messages do not count, and they go with it. A live one answers 409 `campaign_live`, so pause or end it first. One that sent answers 409 `campaign_sent`: it keeps its results, so end it instead.
+A campaign that never sent a message, such as a draft or a trial run, can be deleted with `DELETE .../campaigns/{ref}`. Test messages do not count, and they go with it. A live one answers 409 `campaign_live`, so pause or end it first. One that sent answers 409 `campaign_sent`: it keeps its results, so end it instead.
 
 ## Triggers
 
@@ -266,7 +266,7 @@ A campaign's message does not wait for paused bots: it has its own pause. It sti
 
 ## Results
 
-`GET .../campaigns/{id}/results` answers the campaign's results per day in UTC and per variant, and `from` and `to`, such as `2026-12-01`, choose the days. Each campaign also answers `totals`, its results since it started, all variants together.
+`GET .../campaigns/{ref}/results` answers the campaign's results per day in UTC and per variant, and `from` and `to`, such as `2026-12-01`, choose the days. Each campaign also answers `totals`, its results since it started, all variants together.
 
 ```json
 {
@@ -341,22 +341,22 @@ An attribute key or an event name suggests the ones your recent contacts have, f
 
 ## The API
 
-These routes are under `/v1/operator/workspaces/{workspaceId}`. A route on one campaign takes its ID, `/campaigns/{id}`, or its key, `/campaigns/by-key/{key}`, so a repository needs only keys. Every member and every API key reads campaigns. Owners, admins and Full access keys change them.
+These routes are under `/v1/operator/workspaces/{workspaceId}`. A route on one campaign takes its ID, `/campaigns/{ref}`, or its key, `/campaigns/by-key/{ref}`, so a repository needs only keys. Every member and every API key reads campaigns. Owners, admins and Full access keys change them.
 
 | Call | What it does | HTTP |
 |---|---|---|
 | `dinghy.campaigns.list({ status })` | Lists them, oldest first | `GET .../campaigns` |
-| `dinghy.campaigns.get(ref)` | Reads one | `GET .../campaigns/{id}` |
+| `dinghy.campaigns.get(ref)` | Reads one | `GET .../campaigns/{ref}` |
 | `dinghy.campaigns.create(definition)` | Creates a draft. A used key answers 409 `campaign_key_taken` | `POST .../campaigns` |
-| `dinghy.campaigns.upsert(definition)` | Creates a draft, or replaces the campaign with this key | `PUT .../campaigns/by-key/{key}` |
-| `dinghy.campaigns.update(ref, patch)` | Replaces the parts the patch gives | `PATCH .../campaigns/{id}` |
-| `dinghy.campaigns.pause(ref)`, `resume(ref)`, `end(ref)` | Changes its status | `POST .../campaigns/{id}/pause`, `/resume`, `/end` |
-| `dinghy.campaigns.delete(ref)` | Deletes one that never sent a message | `DELETE .../campaigns/{id}` |
-| `dinghy.campaigns.results(ref, { from, to })` | Its results per day and variant | `GET .../campaigns/{id}/results` |
-| `dinghy.campaigns.send(ref, { visitor, data?, clientId? })` | Runs it for one person | `POST .../campaigns/{id}/send` |
+| `dinghy.campaigns.upsert(definition)` | Creates a draft, or replaces the campaign with this key | `PUT .../campaigns/by-key/{ref}` |
+| `dinghy.campaigns.update(ref, patch)` | Replaces the parts the patch gives | `PATCH .../campaigns/{ref}` |
+| `dinghy.campaigns.pause(ref)`, `resume(ref)`, `end(ref)` | Changes its status | `POST .../campaigns/{ref}/pause`, `/resume`, `/end` |
+| `dinghy.campaigns.delete(ref)` | Deletes one that never sent a message | `DELETE .../campaigns/{ref}` |
+| `dinghy.campaigns.results(ref, { from, to })` | Its results per day and variant | `GET .../campaigns/{ref}/results` |
+| `dinghy.campaigns.send(ref, { visitor, data?, clientId? })` | Runs it for one person | `POST .../campaigns/{ref}/send` |
 | `dinghy.track({ visitor, name, properties?, occurredAt?, id? })` | Tracks a [server event](#server-events) | `POST .../track` |
 
-`ref` is a key, such as `"dns-help"`, or `{ id }`. Each route also works with `by-key/{key}` in place of `{id}`. [API](api.md#campaigns) has every route, with the campaign settings, the editor's estimate and the test.
+In the SDK, `ref` is a key, such as `"dns-help"`, or `{ id }`. In HTTP paths, replace `{ref}` with the campaign ID or use `by-key/{ref}` with the key. [API](api.md#campaigns) has every route, with the campaign settings, the editor's estimate and the test.
 
 A campaign answers `{ campaign }`, with `id`, `status`, `version` (one more on each save), `definition`, `totals`, `createdAt`, `updatedAt`, `liveAt` (when it last went live) and `endedAt`. Each change of a campaign sends a `campaign.updated` [webhook](webhooks.md#webhooks) and event, with `data.campaign`.
 
