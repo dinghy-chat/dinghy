@@ -64,28 +64,28 @@ async function markGoal(
   const { goal } = found.definition.rules;
   if (goal === undefined) return false;
   const counted = () =>
-    tx
-      .select()
-      .from(outboundMessage)
-      .where(
-        and(
-          eq(outboundMessage.workspaceId, workspaceId),
-          eq(outboundMessage.campaignId, found.id),
-          eq(outboundMessage.visitorId, visitorId),
-          isNull(outboundMessage.goalReachedAt),
-          reachedContact,
-          sql`${reachedAt} > ${new Date(Date.now() - toMs(goal.within))}`,
-          sql`${reachedAt} <= ${new Date()}`,
-        ),
-      );
-  if ((await counted()).length === 0) return false;
+    and(
+      eq(outboundMessage.workspaceId, workspaceId),
+      eq(outboundMessage.campaignId, found.id),
+      eq(outboundMessage.visitorId, visitorId),
+      isNull(outboundMessage.goalReachedAt),
+      reachedContact,
+      sql`${reachedAt} > ${new Date(Date.now() - toMs(goal.within))}`,
+      sql`${reachedAt} <= ${new Date()}`,
+    );
+  const [message] = await tx
+    .select({ id: outboundMessage.id })
+    .from(outboundMessage)
+    .where(counted())
+    .limit(1);
+  if (message === undefined) return false;
   const condition = goalCondition(goal);
   if (!(await matchesContact(tx, workspaceId, visitorId, condition, { campaignId: found.id }))) {
     return false;
   }
   await lock();
   // Read again under the lock, so a change that committed meanwhile is seen.
-  for (const row of await counted()) {
+  for (const row of await tx.select().from(outboundMessage).where(counted())) {
     await change(tx, workspaceId, row, { goalReachedAt: new Date() });
   }
   return true;
