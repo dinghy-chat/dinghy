@@ -4,6 +4,10 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- On narrow screens, the web inbox waits until you open visitor details to load the contact note and past conversations. This saves two requests per chat when the panel stays closed. The first time you open it, details may take a moment to appear. On all screens, the panel now shows when details are loading or fail to load.
+
 ## [0.95.0] - 2026-12-27
 
 ### Changed

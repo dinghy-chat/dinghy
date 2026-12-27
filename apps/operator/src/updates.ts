@@ -35,6 +35,14 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "narrow-inbox-visitor-details",
+    date: "2026-12-27",
+    kind: "improvement",
+    title: "Use less data in the inbox on a narrow screen",
+    text: "On narrow screens, the web inbox loads the contact note and past conversations when you first open visitor details. They may take a moment to appear. On all screens, the panel shows when details are loading or fail to load.",
+    opens: { view: "inbox" },
+  },
+  {
     id: "opens-at-newest-message",
     date: "2026-12-27",
     kind: "fix",
