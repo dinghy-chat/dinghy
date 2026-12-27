@@ -8,7 +8,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
-import { loadConfig, nativePushFromConfig } from "./config.ts";
+import { loadConfig, nativePushFromConfig, smtpFromConfig } from "./config.ts";
 import { operator, workspace, workspaceMember } from "./db/schema.ts";
 import type { Database } from "./db/tenant.ts";
 import { runInit, widgetSnippet } from "./install.ts";
@@ -176,6 +176,16 @@ describe("the settings", () => {
     expect(config.TRUSTED_PROXY_HOPS).toBe(0);
   });
 
+  test("a mail server needs its scheme and a sender, so email cannot stay off without a word", () => {
+    const url = "smtp://user:password@mail.example.com:587";
+    expect(smtpFromConfig(loadConfig(base))).toBeUndefined();
+    expect(() => loadConfig({ ...base, SMTP_URL: "mail.example.com:587" })).toThrow(/smtp:\/\//);
+    expect(() => smtpFromConfig(loadConfig({ ...base, SMTP_URL: url }))).toThrow(/MAIL_FROM/);
+    expect(
+      smtpFromConfig(loadConfig({ ...base, SMTP_URL: url, MAIL_FROM: "chat@example.com" })),
+    ).toEqual({ url, from: "chat@example.com" });
+  });
+
   test("the public address comes from the domain, and otherwise is this machine", () => {
     expect(loadConfig(base).PUBLIC_URL).toBe("http://localhost:3000");
     // The published port and the address the app gives out must agree.
@@ -298,12 +308,17 @@ describe("chat setup", () => {
   });
 
   test.each([
-    ["an email", "not-an-email", "https://www.example.com"],
-    ["a website address", "owner@example.com", "not a site"],
-  ])("a bad value for %s stops it, and nothing is created", async (_what, email, origin) => {
+    ["The email", "not-an-email", "https://www.example.com"],
+    ["The website's address", "owner@example.com", "not a site"],
+    ["The website's address", "owner@example.com", "ftp://example.com"],
+  ])("%s, when wrong, is named, and nothing is created", async (what, email, origin) => {
     const result = run(flags(email, origin));
     expect(result.status).toBe(2);
     expect(result.stderr).toContain("Nothing was created");
+    expect(result.stderr).toContain(
+      `${what} is not valid: ${what === "The email" ? email : origin}`,
+    );
+    expect(result.stderr.match(/is not valid/g)).toHaveLength(1);
     expect(await owner.select().from(operator)).toEqual([]);
     expect(await owner.select().from(workspace)).toEqual([]);
   });
@@ -311,12 +326,16 @@ describe("chat setup", () => {
   test("it creates an owner and a workspace, with the push keys, and runs once", async () => {
     const secrets = await newRoot();
     const email = `Owner-${randomUUID()}@Example.com`;
-    const result = run(flags(email), { DINGHY_SECRETS_DIR: secrets });
+    // As people type it: with no scheme, and with the page they copied it from.
+    const result = run(flags(email, "www.example.com/pricing"), { DINGHY_SECRETS_DIR: secrets });
     expect(result.status).toBe(0);
     expect(result.stdout).not.toMatch(/password/i);
     expect(result.stdout).toContain(`${new URL(PUBLIC_URL).origin}/link?for=sign-in&token=`);
     expect(result.stdout).toContain("It works once, for the next 15 minutes");
-    expect(result.stdout).toContain(`chat sign-in-link ${email.toLowerCase()}`);
+    expect(result.stdout).toContain(
+      `docker compose exec app chat sign-in-link ${email.toLowerCase()}`,
+    );
+    expect(result.stdout).toContain("The chat works on https://www.example.com.");
     expect(result.stdout).toContain(`${new URL(PUBLIC_URL).origin}/widget/loader.js`);
     expect(result.stdout).toContain("docker compose restart app");
     // No mail server here, so it says what that means.

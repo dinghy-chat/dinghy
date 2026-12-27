@@ -72,6 +72,7 @@ export const docNext: Record<string, [label: string, href: string]> = {
   "/docs/self-hosting": ["Add chat to your site", "/docs/add-to-your-site#add-the-tag"],
   "/docs/add-to-your-site": ["Answer your first chat", "/docs/operator-guide#answer-a-chat"],
   "/docs/operator-guide": ["Find a reply to save", "/templates/"],
+  "/docs/replies-by-email": ["Forward your support email", "/docs/operator-guide#support-email"],
   "/docs/agents": ["Look up the API methods", "/docs/api"],
   "/docs/campaigns": ["Send a message from your server", "/docs/outbound-messages#send-one"],
   "/docs/outbound-messages": ["Set up a campaign", "/docs/campaigns"],

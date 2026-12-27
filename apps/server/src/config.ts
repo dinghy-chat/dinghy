@@ -15,7 +15,10 @@ const schema = z.object({
   // The server's public URL, such as https://chat.example.com.
   PUBLIC_URL: z.url(),
   AUTH_SECRET: z.string().min(32),
-  SMTP_URL: z.url().optional(),
+  // The scheme is checked, because mail.example.com:587 is a valid URL too and sends nothing.
+  SMTP_URL: z
+    .url({ protocol: /^smtps?$/, error: "Use smtp://user:password@host:587 or smtps://" })
+    .optional(),
   MAIL_FROM: z.string().min(3).optional(),
   // Web push stays off until all three are set. `chat push-keys` makes the keys.
   VAPID_PUBLIC_KEY: z.string().min(1).optional(),
@@ -205,6 +208,14 @@ export function pushKeysFromConfig(config: Config): PushKeys | undefined {
     throw new Error("Set VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY and VAPID_SUBJECT together.");
   }
   return { publicKey, privateKey, subject };
+}
+
+/** The mail server and the sender, or undefined when this server sends no email. */
+export function smtpFromConfig(config: Config): { url: string; from: string } | undefined {
+  const { SMTP_URL: url, MAIL_FROM: from } = config;
+  if (url === undefined) return undefined;
+  if (from === undefined) throw new Error("Set MAIL_FROM, the sender's address, with SMTP_URL.");
+  return { url, from };
 }
 
 export function nativePushFromConfig(config: Config): NativePushConfig {

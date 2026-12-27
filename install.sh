@@ -77,9 +77,22 @@ ask() {
   local answer=""
   while [ -z "$answer" ]; do
     printf '%s ' "$2" >/dev/tty
-    IFS= read -r answer </dev/tty
+    read -r answer </dev/tty
   done
   printf -v "$1" '%s' "$answer"
+}
+ask_owner() {
+  ask email "The email for your owner login:"
+  # Here too, because the setup checks it only after the download.
+  while [[ ! "$email" =~ ^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$ ]]; do
+    has_terminal || stop "The email is not valid: $email"
+    printf 'That email is not valid: %s\n' "$email" >/dev/tty
+    email=""
+    ask email "The email for your owner login:"
+  done
+  ask name "Your name:"
+  ask workspace "Your company or project:"
+  ask origin "The website that gets the chat, such as https://example.com:"
 }
 
 if [ "$local_only" = 1 ] && [ -n "$domain" ]; then
@@ -128,6 +141,8 @@ else
     }
     say "Getting Dinghy $version"
     git clone -q --depth 1 -b "v$version" "$repository" "$directory"
+    # Git refuses to upgrade a folder that belongs to another user.
+    if [ -n "${SUDO_USER:-}" ]; then chown -R "$SUDO_USER" "$directory"; fi
   fi
 fi
 cd "$directory"
@@ -176,10 +191,7 @@ if [ "$fresh" = 1 ] && [ -n "$domain" ]; then
 fi
 
 if [ "$fresh" = 1 ]; then
-  ask email "The email for your owner login:"
-  ask name "Your name:"
-  ask workspace "Your company or project:"
-  ask origin "The website that gets the chat, such as https://example.com:"
+  ask_owner
   cp settings.example .env
   chmod 600 .env
   if [ -n "$domain" ]; then
@@ -201,10 +213,7 @@ fi
 created=0
 operators="$(docker compose exec -T postgres psql -U postgres -d dinghy -tAc 'select count(*) from operator')"
 if [ "$operators" = 0 ]; then
-  ask email "The email for your owner login:"
-  ask name "Your name:"
-  ask workspace "Your company or project:"
-  ask origin "The website that gets the chat, such as https://example.com:"
+  ask_owner
   say "Creating your account"
   # Printed at once and whatever happens next, because nothing can show the backup key again.
   if output="$(docker compose exec -T app chat setup --email "$email" --name "$name" --workspace "$workspace" --origin "$origin")"; then
@@ -277,10 +286,11 @@ if [ "$created" = 1 ]; then
   echo "Your backup key is above."
   # A new link, because the one from the setup may expire while this runs. Each works once.
   docker compose exec -T app chat sign-in-link "$email" ||
-    echo "To sign in, run: cd $directory && docker compose exec app chat sign-in-link $email"
+    echo "To sign in, run: docker compose exec app chat sign-in-link $email"
 fi
 echo
 echo "The files are in $directory. Your next steps are in docs/README.md."
+echo "Run each docker compose command in that folder${SUDO_USER:+, with sudo in front}."
 if [ -f /etc/cron.d/dinghy ] && { pgrep -x cron >/dev/null 2>&1 || pgrep -x crond >/dev/null 2>&1; }; then
   echo "A backup runs every night, on this disk. Read docs/self-hosting.md to keep a copy elsewhere."
 else

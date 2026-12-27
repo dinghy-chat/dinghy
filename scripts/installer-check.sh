@@ -47,16 +47,21 @@ if install_with --local >"$work/no-terminal.log" 2>&1; then
 else
   grep -q 'Pass --email' "$work/no-terminal.log" && pass "with no terminal, it names the missing flag" || fail "wrong error: $(tail -1 "$work/no-terminal.log")"
 fi
+if install_with --local --email not-an-email --name A --workspace B --origin https://www.example.com >"$work/email.log" 2>&1; then
+  fail "it accepted a bad email"
+else
+  grep -q 'The email is not valid: not-an-email' "$work/email.log" && pass "a bad email gets a clear error before the download" || fail "wrong error: $(tail -1 "$work/email.log")"
+fi
 [ ! -e "$work/.env" ] && pass "a refusal writes no settings" || fail "a refusal wrote settings"
 
 # An answer that the setup refuses, then the same run again with a good one.
-if install_with --local --no-backup-cron --email not-an-email --name Owner --workspace Acme --origin https://www.example.com >"$work/bad.log" 2>&1; then
-  fail "it accepted a bad email"
+if install_with --local --no-backup-cron --email owner@example..com --name Owner --workspace Acme --origin https://www.example.com >"$work/bad.log" 2>&1; then
+  fail "it accepted an email that the setup refuses"
 else
-  grep -q 'Nothing was created' "$work/bad.log" && pass "a bad email stops the setup" || fail "wrong error: $(tail -1 "$work/bad.log")"
+  grep -q 'Nothing was created' "$work/bad.log" && pass "an answer that the setup refuses stops it" || fail "wrong error: $(tail -1 "$work/bad.log")"
 fi
 
-output="$(install_with --local --no-backup-cron --email owner@example.com --name Owner --workspace Acme --origin https://www.example.com 2>&1)" || {
+output="$(install_with --local --no-backup-cron --email owner@example.com --name Owner --workspace Acme --origin www.example.com 2>&1)" || {
   printf '%s\n' "$output" | tail -30
   fail "the install failed"
   exit 1
@@ -65,6 +70,7 @@ link="$(link_in <<<"$output")"
 [ -n "$link" ] && pass "it prints a sign-in link" || fail "it printed no sign-in link"
 grep -qi 'password' <<<"$output" && fail "it still mentions a password" || pass "it mentions no password"
 grep -q 'data-key=' <<<"$output" && pass "it prints the tag for the site" || fail "it printed no tag"
+grep -q 'The chat works on https://www.example.com\.' <<<"$output" && pass "a website with no scheme gets https" || fail "it did not say which address the chat works on"
 grep -q 'Backup private key' <<<"$output" && pass "it prints the backup key" || fail "it printed no backup key"
 grep -q 'Restart to turn on' <<<"$output" && fail "it tells the owner to do a restart that it already did" || pass "it does the restart itself"
 grep -q "Dinghy is running at http://localhost:$port" <<<"$output" && pass "it says where Dinghy runs" || fail "it did not say where Dinghy runs"

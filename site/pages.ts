@@ -75,6 +75,13 @@ const DOCS: DocEntry[] = [
       "Sign in, answer chats, send images and files, use saved replies, notes and labels, and get alerts on your phone.",
   },
   {
+    slug: "replies-by-email",
+    nav: "Replies by email",
+    group: "Use it",
+    description:
+      "Let visitors answer Dinghy's emails from their mail app, and forward support email to your inbox, with Cloudflare or Shipmail.",
+  },
+  {
     slug: "agents",
     nav: "AI agents",
     group: "Use it",

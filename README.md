@@ -20,7 +20,7 @@ The installer asks a few questions, installs Docker if it is missing, gets an HT
 
 Your team can answer chats and forwarded support email in one inbox. Share images and files, write help articles, and use saved replies, labels, notes with mentions, bulk actions and keyboard shortcuts. Dinghy also supports web push and email alerts, replies by email, automations, ratings, business hours, verified users, two-step sign-in, export and import. The widget supports five languages.
 
-Answer chats on your phone with Dinghy Chat for [iPhone](https://apps.apple.com/app/id6836451908) or [Android](https://play.google.com/store/apps/details?id=chat.dinghy.operator). The [operator guide](docs/operator-guide.md#phone-notifications) explains how to sign in and set up alerts.
+Answer chats on your phone with Dinghy Chat for [iPhone](https://apps.apple.com/app/id6836451908) or [Android](https://play.google.com/store/apps/details?id=chat.dinghy.operator). The [operator guide](docs/operator-guide.md#phone-notifications) explains how to sign in and set up alerts. On your own server, the apps need a mail server to sign in and get no push alerts. Browser notifications, Telegram and email alerts work there.
 
 It can also write first. Campaigns send a message by themselves to the people you pick, on a match, a schedule, an event from your server or time on a page, with A/B tests and results. Your server can send one message to one person too, with the API or [`@dinghy-chat/sdk`](https://www.npmjs.com/package/@dinghy-chat/sdk). [Campaigns](docs/campaigns.md) and [Outbound messages](docs/outbound-messages.md) have the details.
 

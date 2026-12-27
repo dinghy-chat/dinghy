@@ -167,7 +167,7 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-}
       METRICS_TOKEN: ${METRICS_TOKEN:-}
       # Optional. Set the domain and a receiver to let visitors answer their emails by email: the
-      # forwarder's secret, the three Shipmail settings, or both. See docs/self-hosting.md.
+      # forwarder's secret, the three Shipmail settings, or both. See docs/replies-by-email.md.
       INBOUND_EMAIL_DOMAIN: ${INBOUND_EMAIL_DOMAIN:-}
       INBOUND_EMAIL_SECRET: ${INBOUND_EMAIL_SECRET:-}
       SHIPMAIL_API_KEY: ${SHIPMAIL_API_KEY:-}

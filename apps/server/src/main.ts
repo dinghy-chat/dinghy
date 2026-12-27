@@ -15,6 +15,7 @@ import {
   loadConfig,
   nativePushFromConfig,
   pushKeysFromConfig,
+  smtpFromConfig,
 } from "./config.ts";
 import { unsafeRole } from "./db/roles.ts";
 import * as schema from "./db/schema.ts";
@@ -100,10 +101,7 @@ const uploadsFor = () =>
     publicUrl: config.PUBLIC_URL,
     origin: config.UPLOADS_ORIGIN,
   });
-const smtp =
-  config.SMTP_URL !== undefined && config.MAIL_FROM !== undefined
-    ? { url: config.SMTP_URL, from: config.MAIL_FROM }
-    : undefined;
+const smtp = smtpFromConfig(config);
 
 if (role === "web" || role === "all") {
   const mailer = smtp === undefined ? undefined : createMailer(smtp.url, smtp.from);

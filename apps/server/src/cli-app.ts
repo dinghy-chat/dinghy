@@ -19,7 +19,7 @@ import { type Auth, createAuth, LINK_MINUTES, signInLink } from "./auth.ts";
 import { generateBackupKeys } from "./backup.ts";
 import { type AdminSettings, adminSettings, BACKUP_KEY_SETTING } from "./cli-database.ts";
 import { USAGE } from "./cli-usage.ts";
-import { type Config, loadConfig } from "./config.ts";
+import { type Config, loadConfig, smtpFromConfig } from "./config.ts";
 import { roleUrl } from "./db/migrate.ts";
 import * as schema from "./db/schema.ts";
 import { type Database, enterWorkspace, lockAccount, withWorkspace } from "./db/tenant.ts";
@@ -37,12 +37,14 @@ import { removeTwoFactor } from "./two-factor-removal.ts";
 import { createWorkspace, insertWorkspace, workspaceKeys, workspacesTable } from "./workspaces.ts";
 
 const LINK_MEMBERS = "--link-members";
+/** What an owner types on the server, where `chat` alone does not exist. */
+const SIGN_IN_LINK_COMMAND = "docker compose exec app chat sign-in-link";
 
 /** How a link is shown: it works once and soon, so the command to make another comes with it. */
 function printLink(url: string, email: string): void {
   console.log(`Sign in with this link. It works once, for the next ${LINK_MINUTES} minutes:`);
   console.log(url);
-  console.log(`For a new one, run: chat sign-in-link ${email}`);
+  console.log(`For a new one, run: ${SIGN_IN_LINK_COMMAND} ${email}`);
 }
 
 /** The commands that run with the admin's settings, in the migrate service. */
@@ -179,6 +181,16 @@ function readFlags<const Name extends string>(
   }
 }
 
+/** The origin of the website someone typed. `example.com` means https, and a path is dropped. */
+function websiteOrigin(typed: string): string | null {
+  const url = URL.parse(/^[a-z][a-z\d+.-]*:\/\//i.test(typed) ? typed : `https://${typed}`);
+  if (url === null) return null;
+  url.pathname = "";
+  url.search = "";
+  url.hash = "";
+  return normalizeOrigin(url.href);
+}
+
 /** The flags, and a question for each one left out when someone is at a terminal. */
 async function readSetupAnswers(args: string[]): Promise<SetupAnswers | null> {
   const flags = readFlags(args, ["email", "name", "workspace", "origin"]);
@@ -201,15 +213,18 @@ async function readSetupAnswers(args: string[]): Promise<SetupAnswers | null> {
   if (name === null) return null;
   const workspace = await ask("workspace", "Your company or product name:");
   if (workspace === null) return null;
-  const origin = await ask("origin", "Your website's address, such as https://www.example.com:");
-  if (origin === null) return null;
-  const check = z.object({
-    email: z.email(),
-    name: z.string().min(1).max(200),
-    workspace: z.string().min(1).max(200),
-  });
-  if (!check.safeParse({ email, name, workspace }).success || normalizeOrigin(origin) === null) {
-    console.error("Nothing was created. Check the email, the names and the website's address.");
+  const website = await ask("origin", "Your website's address, such as https://www.example.com:");
+  if (website === null) return null;
+  const Name = z.string().min(1).max(200);
+  const origin = websiteOrigin(website);
+  const wrong = [
+    !z.email().safeParse(email).success && `The email is not valid: ${email}`,
+    !Name.safeParse(name).success && "Your name needs 1 to 200 characters.",
+    !Name.safeParse(workspace).success && "Your company's name needs 1 to 200 characters.",
+    origin === null && `The website's address is not valid: ${website}`,
+  ].filter((problem) => problem !== false);
+  if (origin === null || wrong.length > 0) {
+    console.error(["Nothing was created.", ...wrong].join("\n"));
     return null;
   }
   return { email, name, workspace, origin };
@@ -264,7 +279,7 @@ async function transfer(
     console.log("Email alerts are off. Each member can turn them on in Settings.");
     if (result.newOperators.length > 0) {
       console.log(
-        `These operators are new here. They sign in with a link sent to their email, or, with no mail server, one from chat sign-in-link: ${result.newOperators.join(", ")}`,
+        `These operators are new here. They sign in with a link sent to their email, or, with no mail server, one from ${SIGN_IN_LINK_COMMAND} <email>: ${result.newOperators.join(", ")}`,
       );
     }
     return 0;
@@ -294,7 +309,9 @@ async function setupCommand(
 ): Promise<number> {
   const existing = await db.select({ id: schema.operator.id }).from(schema.operator).limit(1);
   if (existing.length > 0) {
-    console.error("This server is already set up. Sign in, or run chat sign-in-link <email>.");
+    console.error(
+      `This server is already set up. Sign in, or run ${SIGN_IN_LINK_COMMAND} <email>.`,
+    );
     return 1;
   }
   const answers = await readSetupAnswers(args);
@@ -319,6 +336,9 @@ async function setupCommand(
   console.log(`Workspace ID: ${created.id}`);
   console.log(`\nPut this on your site, before the closing body tag:`);
   console.log(widgetSnippet(config.PUBLIC_URL, created.publicKey));
+  console.log(
+    `The chat works on ${answers.origin}. Add any other address, with or without www, in Settings > Install.`,
+  );
   const backupKeys = generateBackupKeys();
   // The app's role can add the first key and never replace one. Only chat backup-key, with the
   // administrator's connection, does.
@@ -345,7 +365,7 @@ async function setupCommand(
     await writePushKeys(secrets, generateVAPIDKeys(), `mailto:${email}`);
     console.log("\nRestart to turn on web push: docker compose restart app");
   }
-  if (config.SMTP_URL === undefined) {
+  if (smtpFromConfig(config) === undefined) {
     console.log(
       "\nThis server has no mail server, so a visitor who left the page does not learn about a reply. Set SMTP_URL and MAIL_FROM to send email.",
     );
@@ -391,10 +411,11 @@ async function twoFactorResetCommand(db: Database, config: Config, email: string
   }
   audit(pino(), "two_factor.reset", { operatorId: found.id, by: "cli" });
   console.log(`Two-step sign-in is off for ${email}, and their sessions ended.`);
-  if (config.SMTP_URL !== undefined && config.MAIL_FROM !== undefined) {
+  const smtp = smtpFromConfig(config);
+  if (smtp !== undefined) {
     const mail = twoFactorOffMail("admin");
     try {
-      await createMailer(config.SMTP_URL, config.MAIL_FROM, { pool: false }).send(
+      await createMailer(smtp.url, smtp.from, { pool: false }).send(
         found.email,
         mail.subject,
         mail.body,
