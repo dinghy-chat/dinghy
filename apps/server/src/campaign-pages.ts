@@ -105,15 +105,18 @@ async function cardFor(
 /** The live page campaigns whose audience and frequency let the visitor in. */
 async function lettingIn(tx: Transaction, workspaceId: string, visitorId: string | null) {
   const live = (await livePageCampaigns(tx, workspaceId)).filter((one) => !one.allPaused);
+  if (live.length === 0) return [];
   if (visitorId === null) return live.filter(forAnyone);
+  if ((await visitorFlags(tx, workspaceId, visitorId)).blocked) return [];
   const matched = await audiencesMatched(
     tx,
     workspaceId,
     visitorId,
     live.map((one) => one.definition),
   );
-  const blocked = await frequencyBlocked(tx, workspaceId, live, visitorId);
-  return live.filter((one, index) => matched[index] === true && !blocked.has(one.id));
+  const inAudience = live.filter((_, index) => matched[index]);
+  const blocked = await frequencyBlocked(tx, workspaceId, inAudience, visitorId);
+  return inAudience.filter((one) => !blocked.has(one.id));
 }
 
 /**
@@ -126,9 +129,6 @@ export async function pageCampaigns(
   workspaceId: string,
   visitorId: string | null,
 ) {
-  if (visitorId !== null) {
-    if ((await visitorFlags(tx, workspaceId, visitorId)).blocked) return [];
-  }
   return (await lettingIn(tx, workspaceId, visitorId)).flatMap(({ id, definition }) =>
     definition.trigger.type === "page"
       ? [{ id, url: definition.trigger.url, seconds: definition.trigger.seconds }]
