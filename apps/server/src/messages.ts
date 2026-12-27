@@ -1560,12 +1560,7 @@ export async function findMessages(
   return new Map(rows.map((row) => [row.id, stored(row)]));
 }
 
-/**
- * Closes or reopens a conversation. Its event tells other operators, and a status line with the
- * event's sequence tells the visitor, in the same transaction, so both see it in order. The line has
- * no message.created event, so it raises no reply alert and no message webhook. A close asks the
- * worker whether to email the visitor a transcript. False when it already had this status.
- */
+/** False when the conversation already had this status or does not exist. */
 export async function setConversationStatus(
   tx: Transaction,
   workspaceId: string,
@@ -1573,47 +1568,69 @@ export async function setConversationStatus(
   status: "open" | "closed",
   actor: StatusActor,
 ): Promise<boolean> {
-  const seq = await nextSeq(tx, workspaceId);
-  const changed = await tx
+  const changed = await setConversationsStatus(tx, workspaceId, [conversationId], status, actor);
+  return changed.has(conversationId);
+}
+
+/**
+ * Closes or reopens distinct conversations and returns the IDs that changed. Each event tells
+ * operators, and a status line at the same position tells the visitor. The line has no
+ * message.created event, so it raises no reply alert and no message webhook.
+ */
+export async function setConversationsStatus(
+  tx: Transaction,
+  workspaceId: string,
+  ids: string[],
+  status: "open" | "closed",
+  actor: StatusActor,
+): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  // Take the workspace lock before the update takes its snapshot. Unchanged IDs leave gaps.
+  const first = await takeSeqs(tx, workspaceId, ids.length);
+  const rows = await tx
     .update(conversation)
     // A close ends a snooze, and a reopen starts with none.
     .set({ status, updatedAt: sql`now()`, snoozedAt: null, snoozedUntil: null })
     .where(
       and(
         eq(conversation.workspaceId, workspaceId),
-        eq(conversation.id, conversationId),
+        inArray(conversation.id, ids),
         ne(conversation.status, status),
       ),
     )
     .returning({ id: conversation.id });
-  if (changed.length === 0) return false;
-  const [line] = await tx
+  const changed = new Set(rows.map((row) => row.id));
+  if (changed.size === 0) return changed;
+  const author =
+    actor.kind === "visitor"
+      ? { authorVisitorId: actor.visitorId }
+      : actor.kind === "operator"
+        ? { authorOperatorId: actor.operatorId }
+        : { authorApiKeyId: actor.apiKeyId };
+  const kind: MessageKind = status === "closed" ? "closed" : "reopened";
+  const lines = await tx
     .insert(message)
-    .values({
+    .values(
+      ids.flatMap((conversationId, index) => {
+        if (!changed.has(conversationId)) return [];
+        const seq = first + BigInt(index);
+        return [{ workspaceId, conversationId, seq, kind, clientId: `status-${seq}`, ...author }];
+      }),
+    )
+    .returning({ id: message.id, conversationId: message.conversationId, seq: message.seq });
+  if (lines.length !== changed.size) throw new Error("Missing status line after insert");
+  await tx.insert(event).values(
+    lines.map(({ id, conversationId, seq }) => ({
       workspaceId,
-      conversationId,
       seq,
-      kind: status === "closed" ? "closed" : "reopened",
-      // One line per change, so the sequence makes it unique.
-      clientId: `status-${seq}`,
-      ...(actor.kind === "visitor"
-        ? { authorVisitorId: actor.visitorId }
-        : actor.kind === "operator"
-          ? { authorOperatorId: actor.operatorId }
-          : { authorApiKeyId: actor.apiKeyId }),
-    })
-    .returning({ id: message.id });
-  if (line === undefined) throw new Error("The status line insert returned no row");
-  await tx.insert(event).values({
-    workspaceId,
-    seq,
-    kind: status === "closed" ? "conversation.closed" : "conversation.reopened",
-    payload: { conversationId, messageId: line.id } satisfies StatusPayload,
-    // A close may email the visitor a transcript, which the worker decides.
-    needsAlert: status === "closed",
-    needsWebhook: wantsWebhook(workspaceId),
-  });
-  return true;
+      kind: `conversation.${kind}` as const,
+      payload: { conversationId, messageId: id } satisfies StatusPayload,
+      // A close may email the visitor a transcript, which the worker decides.
+      needsAlert: status === "closed",
+      needsWebhook: wantsWebhook(workspaceId),
+    })),
+  );
+  return changed;
 }
 
 /** How long a snooze lasts: until a time, or with null until the visitor writes. */

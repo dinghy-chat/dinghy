@@ -23,7 +23,7 @@ import {
   appendMessage,
   lockWorkspace,
   markConversationsRead,
-  setConversationStatus,
+  setConversationsStatus,
 } from "./messages.ts";
 import { deleteConversations } from "./moderation.ts";
 import { allowed, assignIn, isActiveMember, NOT_A_MEMBER } from "./team.ts";
@@ -166,14 +166,14 @@ async function changeFor(
 ): Promise<BatchChange | { refused: ReturnType<typeof failure>; status: 400 | 404 }> {
   switch (request.action) {
     case "close":
-      return eachOne(async (tx, row) =>
-        okIf(
-          await setConversationStatus(tx, workspaceId, row.id, "closed", {
-            kind: "operator",
-            operatorId,
-          }),
-        ),
-      );
+      return async (tx, found) => {
+        const ids = found.map((row) => row.id);
+        const changed = await setConversationsStatus(tx, workspaceId, ids, "closed", {
+          kind: "operator",
+          operatorId,
+        });
+        return found.map((row) => okIf(changed.has(row.id)));
+      };
     case "handoff": {
       const target = request.operatorId;
       if (

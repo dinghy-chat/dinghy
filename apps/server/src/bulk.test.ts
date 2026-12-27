@@ -17,6 +17,7 @@ import {
   event,
   message,
   subscription,
+  webhook,
   workspace,
 } from "./db/schema.ts";
 import type { Database } from "./db/tenant.ts";
@@ -29,6 +30,8 @@ let database: TestDatabase;
 let owner: Database;
 let auth: Auth;
 let app: App;
+const writes: string[] = [];
+const visitorWakes: string[] = [];
 /** The workspaces whose operator streams were woken, once per wake. */
 const operatorWakes: string[] = [];
 
@@ -73,7 +76,17 @@ const eventsOf = (workspaceId: string, kind: EventKind) =>
 beforeAll(async () => {
   database = await createTestDatabase();
   await database.migrate();
-  const db = database.connect("app", 20).db;
+  const db = drizzle(database.connect("app", 20).pool, {
+    schema,
+    logger: {
+      logQuery(query) {
+        const write = query.match(
+          /^(?:update|insert into) "(?:workspace|conversation|message|event)"/,
+        );
+        if (write) writes.push(write[0]);
+      },
+    },
+  });
   owner = database.connect("migrator").db;
   auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
   const ok = async () => {};
@@ -81,6 +94,7 @@ beforeAll(async () => {
     ...noLive,
     wake(workspaceId: string, subscriber: string) {
       if (subscriber === OPERATORS) operatorWakes.push(workspaceId);
+      else visitorWakes.push(subscriber);
     },
   };
   app = createApp({ db, logger, auth, live, checks: { postgres: ok, valkey: ok } });
@@ -91,20 +105,77 @@ afterAll(async () => {
 });
 
 describe("bulk actions", () => {
-  test("close answers per conversation, in order, with an event each", async () => {
-    const { space, member, ids, results } = await team(2);
-    const [first, second] = ids as [string, string];
-    const missing = randomUUID();
-    expect(await results(member.cookie, { action: "close", conversationIds: [first] })).toEqual([
+  test("close writes lines and events in request order, leaving gaps for unchanged chats", async () => {
+    const { space, member, visitors, ids, results } = await team(3);
+    const [first, second, third] = ids as [string, string, string];
+    const close = (conversationIds: string[]) =>
+      results(member.cookie, { action: "close", conversationIds });
+    expect(await close([second])).toEqual(["ok"]);
+    await owner.insert(webhook).values({
+      workspaceId: space.id,
+      url: "https://hooks.example.com/in",
+      secret: "whsec_test",
+      events: ["conversation.closed"],
+    });
+    const before = visitorWakes.length;
+    writes.length = 0;
+    expect(await close([third, randomUUID(), second, third, first])).toEqual([
+      "ok",
+      "not_found",
+      "unchanged",
       "ok",
     ]);
-    const mixed = await results(member.cookie, {
-      action: "close",
-      conversationIds: [first, missing, second, second],
-    });
-    // A repeated ID counts once.
-    expect(mixed).toEqual(["unchanged", "not_found", "ok"]);
-    expect(await eventsOf(space.id, "conversation.closed")).toHaveLength(2);
+    expect(writes).toEqual([
+      'update "workspace"',
+      'update "conversation"',
+      'insert into "message"',
+      'insert into "event"',
+    ]);
+    expect(visitorWakes.slice(before)).toEqual([visitors[2]?.visitorId, visitors[0]?.visitorId]);
+
+    const lines = await owner
+      .select()
+      .from(message)
+      .where(and(eq(message.workspaceId, space.id), eq(message.kind, "closed")))
+      .orderBy(message.seq);
+    expect(lines.map((line) => line.conversationId)).toEqual([second, third, first]);
+    const start = lines[0]?.seq ?? 0n;
+    expect(lines.map((line) => line.seq)).toEqual([start, start + 1n, start + 3n]);
+    const events = await owner
+      .select()
+      .from(event)
+      .where(and(eq(event.workspaceId, space.id), eq(event.kind, "conversation.closed")))
+      .orderBy(event.seq);
+    expect(events).toHaveLength(lines.length);
+    for (const [index, line] of lines.entries()) {
+      expect(line.authorOperatorId).toBe(member.id);
+      expect(line.clientId).toBe(`status-${line.seq}`);
+      expect(events[index]).toMatchObject({
+        seq: line.seq,
+        payload: { conversationId: line.conversationId, messageId: line.id },
+        needsAlert: true,
+        needsWebhook: index > 0,
+      });
+    }
+  });
+
+  test("concurrent closes in opposite orders change each chat once and retries wake nobody", async () => {
+    const { space, member, ids, results } = await team(5);
+    const close = (conversationIds: string[]) =>
+      results(member.cookie, { action: "close", conversationIds });
+    const before = visitorWakes.length;
+    const operators = operatorWakes.length;
+    const answers = await Promise.all([close(ids), close(ids.toReversed())]);
+    expect(answers).toContainEqual(ids.map(() => "ok"));
+    expect(answers).toContainEqual(ids.map(() => "unchanged"));
+    writes.length = 0;
+    expect(await close([randomUUID()])).toEqual(["not_found"]);
+    expect(writes).toEqual([]);
+    expect(await close(ids)).toEqual(ids.map(() => "unchanged"));
+    expect(writes).toEqual(['update "workspace"', 'update "conversation"']);
+    expect(visitorWakes.length - before).toBe(ids.length);
+    expect(operatorWakes.slice(operators)).toEqual([space.id]);
+    expect(await eventsOf(space.id, "conversation.closed")).toHaveLength(ids.length);
   });
 
   test("handoff rechecks ownership and waiting status and adds one private note on retry", async () => {
