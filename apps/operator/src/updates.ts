@@ -35,6 +35,14 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "opens-at-newest-message",
+    date: "2026-12-27",
+    kind: "fix",
+    title: "Open a chat with photos at its newest message",
+    text: "A conversation in the inbox in your browser could stop in the middle when a photo or a suggested reply loaded late. It now opens at the newest message.",
+    opens: { view: "inbox" },
+  },
+  {
     id: "waiting-count-beside-title",
     date: "2026-12-27",
     kind: "improvement",

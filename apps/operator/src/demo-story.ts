@@ -319,6 +319,19 @@ export function contactOf(person: Person): Contact {
   };
 }
 
+/** The chat that a wide screen opens with: a long story, 2 photos and a reply drafted by Claude. */
+const FIRST_OPEN = "Elena Rossi";
+
+/** The address the demo starts at: a chat open beside the list, or the list alone. */
+export function firstAddress(fitsBoth: boolean): string {
+  const first = threads.find(
+    ({ row, person }) => row.status === "open" && person.visitor.name === FIRST_OPEN,
+  );
+  return fitsBoth && first !== undefined
+    ? `/?workspace=${WORKSPACE_ID}&conversation=${first.row.id}`
+    : "/";
+}
+
 /** Seconds from the visitor's first message to the first reply, or null with none. */
 export function firstReplySeconds(thread: Thread): number | null {
   const first = thread.messages.findIndex((one) => one.fromVisitor);

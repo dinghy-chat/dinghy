@@ -119,6 +119,12 @@ export function conversationLogTests(getServer: () => Awaited<ReturnType<typeof 
         : line.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom;
     });
     expect(receiptBelowLog).toBeLessThanOrEqual(0);
+    // A photo above can load before the browser reports the log's own scroll to the bottom.
+    await log.evaluate((box) => {
+      box.querySelector<HTMLElement>(".msg")?.style.setProperty("margin-top", "400px");
+      box.dispatchEvent(new Event("scroll"));
+    });
+    await expect.poll(gap).toBeLessThanOrEqual(1);
     // Typing a multi-line reply shrinks the log without cropping the newest message.
     const reply = owner.getByRole("textbox", { name: "Your reply" });
     await reply.click();

@@ -213,6 +213,10 @@ function useLogScroll(
     if (box === null) return;
     remember();
     const far = box.scrollHeight - box.scrollTop - box.clientHeight > AWAY_PX;
+    const wentUp = (lastTop.current ?? 0) - box.scrollTop > SCROLL_TOLERANCE_PX;
+    // This event can be the log's own scroll to its newest line, late: a photo or a draft that came
+    // in since made the log longer, and the resize below follows it.
+    if (far && !wentUp && !awayNow.current) return;
     awayNow.current = far;
     lastTop.current = box.scrollTop;
     onAway(far);

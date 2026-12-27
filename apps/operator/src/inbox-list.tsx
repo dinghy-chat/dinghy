@@ -66,11 +66,14 @@ function TimeChip({
   icon,
   meaning,
   time,
+  shown = time,
   isWarning = false,
 }: {
   icon: "clock" | "moon";
   meaning: "waitingFor" | "snoozedUntil";
   time: string;
+  /** The time on the chip, when the full one is too long for a row with 2 labels. */
+  shown?: string;
   isWarning?: boolean;
 }) {
   const words = t(meaning, { time });
@@ -78,7 +81,7 @@ function TimeChip({
     <span className={isWarning ? "chip warn" : "chip"} title={words}>
       <span className="visually-hidden">{words}</span>
       <Icon name={icon} size={13} />
-      <span aria-hidden="true">{time}</span>
+      <span aria-hidden="true">{shown}</span>
     </span>
   );
 }
@@ -235,7 +238,12 @@ const ConversationRow = memo(function ConversationRow({
                     isWarning
                     icon="clock"
                     meaning="waitingFor"
-                    time={elapsed < MINUTE_MS ? t("underMinute") : duration(elapsed / 1000)}
+                    {...(elapsed < MINUTE_MS
+                      ? { time: t("underMinute") }
+                      : {
+                          time: duration(elapsed / 1000),
+                          shown: duration(elapsed / 1000, "narrow"),
+                        })}
                   />
                 ))}
               {snooze !== null &&

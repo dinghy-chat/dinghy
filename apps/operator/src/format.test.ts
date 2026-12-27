@@ -4,6 +4,7 @@ import {
   dayAndTime,
   dayName,
   dayTime,
+  duration,
   MINUTE_MS,
   mailtoHref,
   shortDate,
@@ -72,6 +73,15 @@ test("a time zone gets its own formatter, so one zone never shows another's time
   );
   expect(tokyo).not.toBe(newYork);
   expect(clockTime(AT, "Asia/Tokyo")).toBe(tokyo);
+});
+
+test("a narrow duration is shorter than the full one, for the chip in the list", () => {
+  expect([45, 19 * 60, 90 * 60].map((seconds) => duration(seconds, "narrow"))).toEqual([
+    "45s",
+    "19m",
+    "1.5h",
+  ]);
+  expect(duration(19 * 60)).toBe("19 min");
 });
 
 test("a bad date reads as the Date methods say, and does not throw", () => {
