@@ -331,9 +331,40 @@ describe("/v1", () => {
     }
   });
 
+  test("the published schemas accept real names and distinguish absent settings from null", async () => {
+    const {
+      components: { schemas },
+      paths,
+    } = (await openApiDocument()) as {
+      components: { schemas: Record<string, unknown> };
+      paths: object;
+    };
+    const selector = schemas.VisitorSelector as {
+      anyOf: { properties: { name: { pattern: string } } }[];
+    };
+    const pattern = new RegExp(selector.anyOf[0]?.properties.name.pattern ?? "", "u");
+    expect("João 李").toMatch(pattern);
+    expect("João\n李").not.toMatch(pattern);
+    expect(schemas.Conversation).toMatchObject({
+      properties: { pageContext: { anyOf: expect.arrayContaining([{ type: "null" }]) } },
+    });
+    expect(schemas.Automations).toMatchObject({
+      properties: { waitAlertMinutes: { anyOf: expect.arrayContaining([{ type: "null" }]) } },
+    });
+    expect(schemas.BusinessHours).toMatchObject({ type: "object" });
+    const byKey = Object.keys(paths).filter((path) => /\/campaigns\/by-key\/[^/]+$/.test(path));
+    expect(byKey).toEqual(["/v1/operator/workspaces/{workspaceId}/campaigns/by-key/{ref}"]);
+  });
+
   test("the OpenAPI spec lists the answers that the middleware gives", async () => {
     const document = (await openApiDocument()) as {
-      paths: Record<string, Record<string, { responses: object; security?: object[] }>>;
+      paths: Record<
+        string,
+        Record<
+          string,
+          { responses: object; security?: object[]; requestBody?: { content: object } }
+        >
+      >;
       components: {
         securitySchemes?: Record<string, unknown>;
         schemas: Record<string, { properties: { error: { properties: { code: object } } } }>;
@@ -363,8 +394,17 @@ describe("/v1", () => {
       "/conversations/{conversationId}/read",
     ];
     for (const [path, operations] of Object.entries(document.paths)) {
-      for (const [method, { responses, security }] of Object.entries(operations)) {
+      for (const [method, { responses, security, requestBody }] of Object.entries(operations)) {
         const operation = `${method.toUpperCase()} ${path}`;
+        if (requestBody) {
+          expectAnswers(operation, [413], responses);
+          if (
+            "application/json" in requestBody.content &&
+            path !== "/v1/inbound-email/shipmail" &&
+            path !== "/v1/mcp"
+          )
+            expectAnswers(operation, [415], responses);
+        }
         const read = method === "get";
         // The logo answers an <img>, which sends no Origin, and the appearance answers any site,
         // so both run before the widget's checks.

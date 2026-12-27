@@ -4,6 +4,11 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Upgrading
+
+- If you use the generated TypeScript `paths` or generate a client from OpenAPI, use `{ref}` instead of `{key}` for PUT on `/campaigns/by-key/{ref}`. The URL and the SDK method stay the same. If you also send a key in the body, it must match the path.
+- Send JSON with `Content-Type: application/json`. A request with the wrong media type now gets a structured 415 error. Empty Help article edits return 400.
+
 ### Added
 
 - In the OpenAPI document at `/v1/openapi.json`, each operation has an `operationId`, such as `getWorkspaceConversations`, for code generators and AI function calling.
@@ -12,9 +17,22 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 ### Changed
 
 - On narrow screens, the web inbox waits until you open visitor details to load the contact note and past conversations. This saves two requests per chat when the panel stays closed. The first time you open it, details may take a moment to appear. On all screens, the panel now shows when details are loading or fail to load.
+- Campaign edits can include `expectedVersion` and `expectedStatus`. A stale edit returns 409 with `campaign_changed`. Send null to clear the audience or variants.
+- OpenAPI and the SDK now describe optional page context, disabled wait alerts, uploads, login headers, body limits and error responses. The SDK resumes a stream after the initial ready event even if no message has arrived.
+- The installer checks the address the running app uses, including a proxy or custom port. It refuses to combine `--local` and `--domain`.
 
 ### Fixed
 
+- A slow save or refresh no longer replaces newer drafts, notes, contact edits or campaign changes. Search counts include imported chats. Keyboard selection keeps the chosen saved reply in view.
+- Campaigns respect edited end dates, short months and clock changes. Filters keep commas, booleans and fractional values. Retrying a send preserves later changes to the contact.
+- Expired messages stay expired when a visitor replies from an old tab. Reading a message stops its reminder. Read-only workspaces stop creating new long-wait alerts.
+- The widget keeps the right conversation when requests finish out of order. Notification clicks open the intended chat. The mobile app reports failed refreshes and uses the same reply rate as the web app on current servers.
+- Changing an email address invalidates chat links and reply addresses sent to the old one. Incoming email preserves line breaks and rejects oversized messages before creating a contact.
+- Imports keep confirmed contact IDs and messages from deleted teammates without restoring their sign-in. They handle more than one page of mailboxes, messages with identical timestamps and files deleted in Zendesk.
+- Backups handle short reads and writes and reject individual files of 8 GiB or more instead of writing a damaged archive. Failed restores put the original secrets and images back. If cleanup fails after a successful restore, Dinghy names the old database.
+- The CLI rejects blank setup names, waits for chats to close during suspension and restores backups with long database names. Development seeds preserve workspaces created by other checkouts.
+- Dinghy Cloud keeps a new payment if it arrives during a cancellation check. Billing shows the correct end date and lets the owner restart an ended subscription.
+- The site's calculators keep precise values in shared links and handle exact uptime limits and very short outages.
 - On narrow screens, you can see each teammate's role and buttons in Settings > Team without scrolling sideways.
 
 ## [0.95.0] - 2026-12-27

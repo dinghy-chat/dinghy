@@ -26,7 +26,7 @@ const USER_AGENT = "DinghyImport/1.0 (+https://dinghy.chat)";
 const WAIT_STATUSES = new Set([420, 429, 503]);
 
 /** One hop's answer, before its body is read. */
-export interface WireAnswer {
+interface WireAnswer {
   status: number;
   location: string | undefined;
   retryAfter: string | undefined;

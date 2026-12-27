@@ -129,10 +129,13 @@ export function usePicker(editor: Editor, sources: PickerSources) {
     if (!box || !row) return;
     // Scroll only the popup. Its sticky search field covers the top of the list.
     const bounds = box.getBoundingClientRect();
+    // During the opening animation the rectangles are scaled, but scrollTop is not.
+    const scale = bounds.height / box.offsetHeight;
     const top = search.current?.getBoundingClientRect().bottom ?? bounds.top;
     const rect = row.getBoundingClientRect();
-    if (rect.top < top) box.scrollTop += Math.floor(rect.top - top);
-    else if (rect.bottom > bounds.bottom) box.scrollTop += Math.ceil(rect.bottom - bounds.bottom);
+    if (rect.top < top) box.scrollTop += Math.floor((rect.top - top) / scale);
+    else if (rect.bottom > bounds.bottom)
+      box.scrollTop += Math.ceil((rect.bottom - bounds.bottom) / scale);
   }, [activeId]);
 
   const insert = (item: PickerItem) => {

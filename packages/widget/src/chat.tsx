@@ -240,7 +240,8 @@ function Chat({
   // The quote the next message carries. It shows at once, and the server's copy replaces it.
   const [quoting, setQuoting] = useState<Quote | null>(null);
   const [lost, setLost] = useState(false);
-  const deliveryOrder = useRef({ started: 0, answered: 0 });
+  const started = useRef(0);
+  const answered = useRef(0);
   const [problem, setProblem] = useState<string | null>(null);
   const [files, setFiles] = useState<StagedFile[]>([]);
   const [uploading, setUploading] = useState<string | null>(null);
@@ -722,27 +723,31 @@ function Chat({
     return creatingVisitor.current;
   };
 
-  const markLine = (lineId: string, status: Line["status"]) =>
-    setLines((current) => current.map((line) => (line.id === lineId ? { ...line, status } : line)));
+  const updateLine = (lineId: string, changes: Partial<Pick<Line, "status" | "rating">>) =>
+    setLines((current) =>
+      current.map((line) => (line.id === lineId ? { ...line, ...changes } : line)),
+    );
 
   // The line's first ID is its client ID, so a manual retry cannot create a duplicate. A text
   // answers the outbound messages the visitor read, which go in the conversation first.
   const deliver = async (
     { id: lineId, body, quote, button }: Pick<Line, "id" | "body" | "quote" | "button">,
     file?: File,
+    previous?: Promise<void>,
   ) => {
-    const order = ++deliveryOrder.current.started;
+    const order = ++started.current;
     // A slow answer from an earlier send cannot change the newer permission notice.
     const permissionResult = (problem: string | null) => {
-      if (order < deliveryOrder.current.answered) return;
-      deliveryOrder.current.answered = order;
+      if (order < answered.current) return;
+      answered.current = order;
       setProblem(problem);
     };
     retries.current.delete(lineId);
-    if (!file) markLine(lineId, "sending");
+    if (!file) updateLine(lineId, { status: "sending" });
     const answer = outbound.answer(button);
     try {
       const first = await ensureToken();
+      if (previous) await previous;
       if (!alive.current) return;
       const post = (token: string) =>
         file === undefined
@@ -782,12 +787,11 @@ function Chat({
   const temporary = (error: unknown) =>
     error instanceof TypeError || (error instanceof DOMException && error.name === "TimeoutError");
 
-  const sendText = (line: Line) => {
-    void deliver(line).catch((error: unknown) => {
-      markLine(line.id, "failed");
+  const sendText = (line: Line, previous?: Promise<void>) =>
+    deliver(line, undefined, previous).catch((error: unknown) => {
+      updateLine(line.id, { status: "failed" });
       if (temporary(error)) retries.current.set(line.id, () => sendText(line));
     });
-  };
 
   const outgoing = (
     body: string,
@@ -804,9 +808,11 @@ function Chat({
     ...extra,
   });
 
+  // New texts commit in typing order. A retry of an older line can proceed independently.
+  const lastText = useRef<Promise<void>>();
   const sendLine = (line: Line) => {
     setLines((current) => [...current, line]);
-    sendText(line);
+    lastText.current = sendText(line, lastText.current);
   };
   /** A value button answers with its label. Any other button is the hook's. */
   const choose = (one: Choosable, index: number) => {
@@ -889,6 +895,8 @@ function Chat({
     if (viewing !== null) viewer.current?.showModal();
   }, [viewing]);
 
+  const removeFile = (id: string) => setFiles((current) => current.filter((one) => one.id !== id));
+
   function cancelFileRetry() {
     if (retryFiles.current !== null) retries.current.delete(retryFiles.current);
     retryFiles.current = null;
@@ -919,7 +927,7 @@ function Chat({
           return;
         }
         if (!alive.current) return;
-        setFiles((current) => current.filter((one) => one.id !== item.id));
+        removeFile(item.id);
       }
       const id = body ? composerDraft.submit() : null;
       if (id !== null) {
@@ -982,7 +990,7 @@ function Chat({
     try {
       await client.rate(token, line.id, rating);
       setProblem(null);
-      setLines((current) => current.map((one) => (one.id === line.id ? { ...one, rating } : one)));
+      updateLine(line.id, { rating });
     } catch {
       setProblem(t("emailFailed"));
     }
@@ -1093,11 +1101,10 @@ function Chat({
   // Only the chat that ended last, until the visitor writes again, and only when someone answered
   // what they wrote since the close before.
   const last = lines.at(-1);
-  const closedAt = lines
-    .slice(0, -1)
-    .map((line) => line.note)
-    .lastIndexOf("closed");
-  const repliedAt = lines.map((line) => line.author !== null).lastIndexOf(true);
+  const closedAt = lines.findLastIndex(
+    (line, index) => index < lines.length - 1 && line.note === "closed",
+  );
+  const repliedAt = lines.findLastIndex((line) => line.author !== null);
   // A chat longer than the loaded lines counts as answered, as its start is not here to tell.
   const isAnswered =
     (hasOlder && closedAt === -1) ||
@@ -1268,7 +1275,7 @@ function Chat({
             uploading={uploading}
             onRemove={(id) => {
               cancelFileRetry();
-              setFiles((current) => current.filter((one) => one.id !== id));
+              removeFile(id);
             }}
             onDraft={(value) => {
               cancelFileRetry();

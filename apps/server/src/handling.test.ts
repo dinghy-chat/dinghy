@@ -39,6 +39,7 @@ const logger = pino({ level: "silent" });
 const ok = async () => {};
 
 let database: TestDatabase;
+let db: Database;
 let owner: Database;
 let workerDb: Database;
 let app: App;
@@ -125,7 +126,7 @@ function listen(response: Response) {
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  const db = database.connect("app", 10).db;
+  db = database.connect("app", 10).db;
   workerDb = database.connect("worker", 2).db;
   owner = database.connect("migrator").db;
   const publisher = new Redis(VALKEY_URL, { enableOfflineQueue: false, maxRetriesPerRequest: 1 });
