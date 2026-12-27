@@ -26,6 +26,7 @@ import {
 } from "./message-history.ts";
 import type { Outbox } from "./outbox.ts";
 import type { TextId } from "./text.ts";
+import { toast } from "./toast.tsx";
 import { failureText } from "./ui.tsx";
 
 /** The words of a send, which go after its files. */
@@ -363,6 +364,12 @@ export function useThreadLines({
       onChanged();
       return true;
     } catch (error) {
+      if (error instanceof ApiError && error.code === "off_in_demo") {
+        // The demo takes no files, and a retry would not help. The text beside the file still goes.
+        remove(id);
+        toast("offInDemo");
+        return true;
+      }
       let problem: TextId | undefined;
       if (file !== undefined && error instanceof ApiError && REFUSED.includes(error.status)) {
         problem = error.code === "storage_full" ? "storageFull" : refusalProblem(error.code, file);

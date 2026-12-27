@@ -6,10 +6,16 @@ import { type TextId, t } from "./text.ts";
 /** How long a toast stays. A screen reader reads it from its live region at once. */
 const TOAST_MS = 3500;
 
+const LOOKS = {
+  done: { className: "toast", icon: "check" },
+  info: { className: "toast", icon: "info" },
+  failed: { className: "toast bad-toast", icon: "warning" },
+} as const;
+
 interface Toast {
   id: number;
   text: string;
-  ok: boolean;
+  look: keyof typeof LOOKS;
 }
 
 let next = 0;
@@ -31,9 +37,12 @@ export function toast(
   values: Record<string, number> = {},
 ): void {
   const id = next++;
-  const sentences = (Array.isArray(text) ? text : [text]).map((one) => t(one, values));
+  const ids = Array.isArray(text) ? text : [text];
+  const sentences = ids.map((one) => t(one, values));
+  // The demo leaves some actions out, which is not a failure.
+  const look = ids.includes("offInDemo") ? "info" : ok ? "done" : "failed";
   // One at a time: a second save replaces the first message.
-  publish([{ id, text: sentences.join(" "), ok }]);
+  publish([{ id, text: sentences.join(" "), look }]);
   setTimeout(() => publish(toasts.filter((one) => one.id !== id)), TOAST_MS);
 }
 
@@ -51,8 +60,8 @@ export function Toaster() {
     // status, so an empty region is not one more on the page.
     <div className="toasts" aria-live="polite">
       {list.map((one) => (
-        <p key={one.id} className={one.ok ? "toast" : "toast bad-toast"} role="status">
-          <Icon name={one.ok ? "check" : "warning"} size={16} />
+        <p key={one.id} className={LOOKS[one.look].className} role="status">
+          <Icon name={LOOKS[one.look].icon} size={16} />
           {one.text}
         </p>
       ))}

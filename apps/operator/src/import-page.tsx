@@ -8,7 +8,7 @@ import { IMPORT_TOOLS, type ImportTool, importTool, offeredKinds } from "./impor
 import { useLoad, usePolling } from "./load.ts";
 import { InviteDialog } from "./team.tsx";
 import { oneOrMany, t } from "./text.ts";
-import { Choices, Loading, Page, PageRow } from "./ui.tsx";
+import { Choices, ErrorNote, Loading, Page, PageRow } from "./ui.tsx";
 
 type Credential = Record<string, string>;
 
@@ -16,6 +16,7 @@ type Step = { at: "pick" } | { at: "setup"; tool: ImportTool } | { at: "job"; jo
 
 function FailureNote({ text }: { text: string | null }) {
   if (text === null) return null;
+  if (text === t("offInDemo")) return <ErrorNote text="offInDemo" />;
   return (
     <p className="bad" role="alert">
       {text}

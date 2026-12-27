@@ -5,7 +5,7 @@ import { clockTime } from "./format.ts";
 import { Icon } from "./icons.tsx";
 import { type TextId, t } from "./text.ts";
 import { toast } from "./toast.tsx";
-import { Choices, type Option } from "./ui.tsx";
+import { Choices, type Option, reasonText } from "./ui.tsx";
 
 /** Drafts only comes first: it is the default, and a person reads each reply before it goes. */
 export const REPLY_MODES: Option<ReplyMode>[] = [
@@ -91,7 +91,7 @@ export function pauseBots(api: WorkspaceApi, paused: boolean, onChanged: () => v
       toast(paused ? "botsPausedToast" : "botsResumedToast");
       onChanged();
     },
-    () => toast("actionFailed", false),
+    (error: unknown) => toast(reasonText(error, "actionFailed"), false),
   );
 }
 

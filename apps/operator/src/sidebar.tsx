@@ -14,7 +14,7 @@ import { Keys } from "./shortcuts.tsx";
 import { type TextId, t } from "./text.ts";
 import { setTheme, type Theme, useTheme } from "./theme.ts";
 import { toast } from "./toast.tsx";
-import { Avatar, DOCS_URL, initials, ROLE_TEXT } from "./ui.tsx";
+import { Avatar, DOCS_URL, initials, ROLE_TEXT, reasonText } from "./ui.tsx";
 import { WhatsNew } from "./whats-new.tsx";
 
 /** What the panel shows: the Inbox, or a page. */
@@ -237,7 +237,10 @@ function UserMenu({
   const switchStatus =
     !me.away && onGoAway
       ? onGoAway
-      : () => void setAway(!me.away).then(onStatusChanged, () => toast("statusFailed", false));
+      : () =>
+          void setAway(!me.away).then(onStatusChanged, (error: unknown) =>
+            toast(reasonText(error, "statusFailed"), false),
+          );
   const endSession = async () => {
     const [resume] = await Promise.all([onLeavePresence(), leaveDevice()]);
     await signOut(onSignedOut, resume);

@@ -683,6 +683,7 @@ export function BlockedRow({ api, team }: { api: WorkspaceApi; team: Team }) {
           {t("loadMore")}
         </button>
       )}
+      <ErrorNote text={team.note} />
     </PageRow>
   );
 }

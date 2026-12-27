@@ -3,6 +3,10 @@
 // API that the demo misses fails the type check.
 
 import { plainText } from "../../../packages/widget/src/markdown.ts";
+import { de } from "../../../packages/widget/src/texts/de.ts";
+import { es } from "../../../packages/widget/src/texts/es.ts";
+import { fr } from "../../../packages/widget/src/texts/fr.ts";
+import { pt } from "../../../packages/widget/src/texts/pt.ts";
 import { DAY_MS, MINUTE_MS } from "../../server/src/demo-data.ts";
 import * as harbor from "../../server/src/demo-harbor.ts";
 import operatorPackage from "../package.json" with { type: "json" };
@@ -48,9 +52,10 @@ type Route = [method: string, path: RegExp, answer: (asked: Asked) => unknown];
 const FAST_REPLY_SECONDS = 5 * 60;
 /** Less than the silence after which the inbox gives up on a stream. */
 const PING_MS = 25_000;
-/** A visitor answers the first reply after this long, so the demo feels like a chat. */
+/** A visitor answers the first reply, letter by letter, so the demo feels like a chat. */
 const TYPING_AFTER_MS = 1500;
-const ANSWER_AFTER_MS = 5000;
+const LETTER_MS = 75;
+const SEND_AFTER_MS = 600;
 const ANSWERS = [
   "Perfect, thank you!",
   "Great, that helps a lot. Thanks for the quick answer!",
@@ -210,21 +215,23 @@ function answerSoon(thread: Thread) {
   if (answered.has(row.id)) return;
   const body = ANSWERS[answered.size % ANSWERS.length] ?? "";
   answered.add(row.id);
-  setTimeout(() => {
-    send("notice", {
-      kind: "typing",
-      conversationId: row.id,
-      visitorId: person.visitor.id,
-      draft: body.slice(0, 12),
-    });
-  }, TYPING_AFTER_MS);
+  const typedAt = (letters: number) => TYPING_AFTER_MS + letters * LETTER_MS;
+  for (let letters = 1; letters <= body.length; letters++)
+    setTimeout(() => {
+      send("notice", {
+        kind: "typing",
+        conversationId: row.id,
+        visitorId: person.visitor.id,
+        draft: body.slice(0, letters),
+      });
+    }, typedAt(letters));
   setTimeout(() => {
     addMessage(thread, null, { kind: "text", body }, Date.now());
     row.unread = true;
     // A draft that the visitor has written after no longer fits, as on the server.
     for (const draft of draftsOf(row.id)) draft.status = "stale";
     changed("message.created", row.id, true);
-  }, ANSWER_AFTER_MS);
+  }, typedAt(body.length) + SEND_AFTER_MS);
 }
 
 function reply({ id, body }: Asked): Answer<"reply"> {
@@ -946,10 +953,17 @@ function answer(method: string, url: URL, body: unknown): Response {
   return Response.json({ error: { code: "off_in_demo" } }, { status: 403 });
 }
 
+/** The files that the widget's preview reads its languages from. The page may not load them. */
+const LANGUAGE_FILES = new Map(
+  Object.entries({ de, es, fr, pt }).map(([locale, texts]) => [`/widget/${locale}.json`, texts]),
+);
+
 const network = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input, location.origin);
   if (url.pathname.startsWith(FILES)) return savedFile(url.pathname);
+  const texts = LANGUAGE_FILES.get(url.pathname);
+  if (texts !== undefined) return Response.json(texts);
   if (!url.pathname.startsWith("/v1/")) return network(input, init);
   if (url.pathname === `${W}/stream`) return openStream(init?.signal);
   return answer(init?.method ?? "GET", url, init?.body);

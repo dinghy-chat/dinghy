@@ -332,7 +332,7 @@ const en = {
   demoTitle: "Live demo.",
   demoPrivacy: "Nothing you type leaves your browser.",
   demoSelfHost: "Host it yourself",
-  offInDemo: "This is off in the demo, so nothing was saved.",
+  offInDemo: "This is turned off in the demo.",
   dashboardAddressMismatch:
     "This address does not match the server’s public URL. Open Dinghy at the address your administrator provided.",
   tooManyRequests: "Too many requests. Wait a moment and try again.",
