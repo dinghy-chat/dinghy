@@ -3,8 +3,8 @@ title: Drift alternative after the Drift sunset: Dinghy vs Drift
 nav: Dinghy vs Drift
 description: Salesloft shuts Drift down on January 31, 2027 and sends its customers to 1mind. If you only used Drift for website chat, Dinghy is $9 a month for up to 5 people.
 date: 2026-11-27
-updated: 2026-12-22
-priceChecked: 2026-11-27
+updated: 2026-12-27
+priceChecked: 2026-12-27
 order: 13
 card: Drift is being retired. What to do if you only used the chat
 stat: No public price

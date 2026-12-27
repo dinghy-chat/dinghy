@@ -3,8 +3,8 @@ title: Front alternative for website chat: Dinghy vs Front
 nav: Dinghy vs Front
 description: Front is a shared email inbox from $25 a seat. If you only use Front for website chat, Dinghy is $9 a month for up to 5 people.
 date: 2026-11-27
-updated: 2026-12-22
-priceChecked: 2026-11-27
+updated: 2026-12-27
+priceChecked: 2026-12-27
 order: 14
 card: A shared email inbox, or a small website chat
 stat: $25/seat

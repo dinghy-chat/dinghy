@@ -3,8 +3,8 @@ title: Zendesk vs Freshdesk for a small team in 2026
 nav: Zendesk vs Freshdesk
 description: Zendesk vs Freshdesk for 1, 3 or 5 agents. What chat, email and AI cost on each, how much setup to expect, and who each one suits.
 date: 2026-11-27
-updated: 2026-12-12
-priceChecked: 2026-11-27
+updated: 2026-12-27
+priceChecked: 2026-12-27
 order: 20
 card: Two per-agent help desks, priced for 1, 3 and 5 agents
 share: Zendesk vs Freshdesk
@@ -50,7 +50,7 @@ Both sell a bot that answers customers by itself, and both bill it by use.
 | | Zendesk | Freshdesk |
 |---|---|---|
 | Bot answers included | $2 of resolution credit per agent a month on Suite Team, per the [allowance article](https://support.zendesk.com/hc/en-us/articles/10479587390106-Managing-resolution-allowances). Older accounts get 5 resolutions per agent | 500 Freddy AI Agent sessions, once per account |
-| After that | A price per resolution that depends on its tier. On the older model, $1.50 committed or $2.00 pay as you go | $49 per 100 sessions |
+| After that | A price per [verified resolution](https://support.zendesk.com/hc/en-us/articles/9570369117338). On the older model, $1.50 committed or $2.00 pay as you go | $49 per 100 sessions |
 | Help for agents | Copilot, $50 an agent a month billed yearly | Freddy AI Copilot, $29 an agent a month billed annually, on Pro and Enterprise |
 
 Zendesk counts resolutions. Freshdesk counts sessions, and a chat session lasts 24 hours from when it starts. With three agents on Zendesk Suite Team, you get $6 of credit a month, or 15 resolutions on the older model, before you pay per answer. You're on the newer model if you [bought or renewed Suite after May 18, 2026](https://support.zendesk.com/hc/en-us/articles/11504709759898-How-can-I-tell-which-pricing-model-I-have) and use Zendesk AI. Freshdesk's 500 sessions are a one-time allowance, not a monthly one.

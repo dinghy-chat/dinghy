@@ -3,8 +3,8 @@ title: Zendesk pricing in 2026: every plan and what 5 agents pay
 nav: Zendesk pricing
 description: Zendesk costs $19 to $149 per agent a month, plus AI resolutions and add-ons. Every plan, the extra charges, and what 1, 3 and 5 agents pay.
 date: 2026-11-27
-updated: 2026-12-12
-priceChecked: 2026-11-27
+updated: 2026-12-27
+priceChecked: 2026-12-27
 order: 40
 card: Every plan, the AI charges, and what a small team pays
 stat: $19 to $149/agent
@@ -14,7 +14,7 @@ stat: $19 to $149/agent
 
 Zendesk charges per agent, per month. Support Team is $19 an agent on yearly billing and $25 on monthly billing. Live chat on your website starts with Suite Team, at $55 an agent billed yearly or $69 billed monthly. Five agents on Suite Team pay $275 to $345 a month before any AI or add-ons.
 
-All prices below are from [Zendesk's pricing page](https://www.zendesk.com/pricing/), checked on November 27, 2026.
+All prices below are from [Zendesk's pricing page](https://www.zendesk.com/pricing/), checked on December 27, 2026.
 
 ## Every plan
 
@@ -23,7 +23,7 @@ All prices below are from [Zendesk's pricing page](https://www.zendesk.com/prici
 | Support Team | $19 per agent a month | $25 per agent a month | Email and ticketing, routing, prebuilt dashboards, saved responses, automations and triggers |
 | **Suite Team** (first with website chat) | $55 per agent a month | $69 per agent a month | Messaging and live chat, AI agents, an AI knowledge base, omnichannel routing, phone |
 | Suite Professional | $115 per agent a month | $149 per agent a month | Admin Copilot, AI writing tools with 5 uses per agent a month shared across the team, skills-based routing, IVR phone menus, up to 5 help centers |
-| Suite Enterprise | Talk to sales | Talk to sales | Intelligent triage, approval workflows, a sandbox, custom agent roles |
+| Suite Enterprise + Copilot | Talk to sales | Talk to sales | Copilot, intelligent triage, approval workflows, a sandbox, custom agent roles |
 
 The pricing page lists messaging and live chat from Suite Team up. If chat on your site is the reason you're looking, Support Team is not the plan to price.
 
@@ -35,14 +35,14 @@ The free trial lasts 14 days and gives you Suite Professional, Copilot included.
 
 **AI resolutions.** Check [your billing model in Admin Center](https://support.zendesk.com/hc/en-us/articles/11504709759898-How-can-I-tell-which-pricing-model-I-have) first. Here is how five Suite Team agents would pay for 300 automated resolutions in one month.
 
-- **Suite bought or renewed after May 18, 2026, with Zendesk AI.** The [allowance](https://support.zendesk.com/hc/en-us/articles/10479587390106-Managing-resolution-allowances) is $2 per agent on Suite Team or $5 on Professional. That gives the five Team agents $10 of credit. Price the 300 resolutions by [tier](https://support.zendesk.com/hc/en-us/articles/9570369117338), then apply that credit. You can pause the AI agent when the credit runs out.
+- **Suite bought or renewed after May 18, 2026, with Zendesk AI.** The [allowance](https://support.zendesk.com/hc/en-us/articles/10479587390106-Managing-resolution-allowances) is $2 per agent on Suite Team or $5 on Professional. That gives the five Team agents $10 of credit. Only [verified resolutions](https://support.zendesk.com/hc/en-us/articles/9570369117338) count against it, the ones Zendesk's AI confirms solved the request. Price those at your account's rate, then apply that credit. You can pause the AI agent when the credit runs out.
 - **Older automated resolution model.** Team includes 5 resolutions per agent and Professional includes 10. Five Team agents get 25. The other 275 cost $412.50 at the $1.50 committed rate or $550 at the $2 pay-as-you-go rate.
 
 If Admin Center shows **Outcome budget**, you have separate outcome-based pricing. Neither example applies.
 
 **Copilot.** The AI assistant for agents is $50 per agent a month on yearly billing. That's almost the price of another Suite Team seat.
 
-**Other add-ons.** The Workforce Engagement bundle is $50 per agent a month billed yearly, and Contact Center is $83. Quality assurance, extra storage, phone numbers and call minutes are add-ons too. The pricing page marks them as add-ons and doesn't print a price.
+**Other add-ons.** The Workforce Engagement bundle is $50 per agent a month billed yearly. Contact Center, quality assurance, extra storage, phone numbers and call minutes are add-ons too. The pricing page marks them as add-ons and doesn't print a price.
 
 ## What 1, 3 and 5 agents pay
 
@@ -82,7 +82,7 @@ No. There is a 14-day free trial of Suite Professional.
 
 ### How much do Zendesk AI agents cost?
 
-If you bought or renewed Suite after May 18, 2026 and use Zendesk AI, Suite Team gives you $2 of resolution credit per agent a month and Suite Professional $5, and the price of each resolution depends on its tier. Older accounts get 5 or 10 resolutions per agent, then pay $1.50 each on a commitment or $2.00 pay as you go. Copilot for agents is $50 per agent a month billed yearly.
+If you bought or renewed Suite after May 18, 2026 and use Zendesk AI, Suite Team gives you $2 of resolution credit per agent a month and Suite Professional $5, and only verified resolutions use that credit. Older accounts get 5 or 10 resolutions per agent, then pay $1.50 each on a commitment or $2.00 pay as you go. Copilot for agents is $50 per agent a month billed yearly.
 
 ### Is Zendesk Suite Team enough for a small team?
 

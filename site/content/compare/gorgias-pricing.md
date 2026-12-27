@@ -3,8 +3,8 @@ title: Gorgias pricing in 2026: every plan and the ticket math
 nav: Gorgias pricing
 description: Gorgias bills by tickets, not agents. Plans from $10 to $900 a month, overage per ticket, AI Agent per interaction, and what a small store pays.
 date: 2026-11-27
-updated: 2026-12-12
-priceChecked: 2026-11-27
+updated: 2026-12-27
+priceChecked: 2026-12-27
 order: 45
 card: Billed by tickets, with AI interactions on top
 stat: $10 to $900/mo
@@ -14,7 +14,7 @@ stat: $10 to $900/mo
 
 Gorgias charges by the number of tickets you handle each month, not per agent. Starter is $10 a month for 50 tickets. Basic is $60 a month, or $50 a month on annual billing, for 300 tickets. Pro is $360 or $300 for 2,000 tickets. Each ticket past your allowance costs $0.36 to $0.40.
 
-Prices are from [Gorgias's pricing page](https://www.gorgias.com/pricing), checked on November 27, 2026.
+Prices are from [Gorgias's pricing page](https://www.gorgias.com/pricing), checked on December 27, 2026.
 
 ## <span id="what-1-3-and-5-people-pay">What your ticket volume costs</span>
 

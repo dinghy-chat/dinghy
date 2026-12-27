@@ -3,8 +3,8 @@ title: Papercups alternatives for self-hosted live chat | Dinghy
 nav: Papercups alternatives
 description: Papercups is in maintenance mode. Compare two maintained options for your site: Chatwoot and Dinghy.
 date: 2026-11-09
-updated: 2026-12-12
-priceChecked: 2026-11-22
+updated: 2026-12-27
+priceChecked: 2026-12-27
 order: 11
 card: Two maintained options for your site
 stat: Maintenance mode

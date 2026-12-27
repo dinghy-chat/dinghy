@@ -1,10 +1,10 @@
 ---
 title: Live chat pricing compared for 1, 3 and 5 people (2026) | Dinghy
 nav: Prices for 1, 3 and 5 people
-description: What Intercom, Zendesk, LiveChat, Help Scout, Olark, Crisp, Tidio, tawk.to, Chatwoot and Dinghy cost a month for 1, 3 or 5 people. Checked November 2026.
+description: What Intercom, Zendesk, LiveChat, Help Scout, Olark, Crisp, Tidio, tawk.to, Chatwoot and Dinghy cost a month for 1, 3 or 5 people. Checked December 2026.
 date: 2026-11-08
-updated: 2026-12-12
-priceChecked: 2026-11-22
+updated: 2026-12-27
+priceChecked: 2026-12-27
 order: 0
 ---
 
@@ -42,7 +42,7 @@ Prices are in US dollars for the whole team. Ranges run from the annual rate per
 | Olark Live Chat | $29 | $87 | $145 | Per agent. The AI plan starts at $400 a month |
 | Zendesk Suite Team | $55 to $69 | $165 to $207 | $275 to $345 | Per agent, yearly or monthly. Live chat starts on Suite plans |
 
-The table uses November 22, 2026 prices and the November 27 figures for [Intercom](/compare/intercom-pricing) and [Tidio](/compare/tidio-pricing). I checked [tawk.to branding](/compare/tawk-to) on December 12. Each product link above leads to its sources. Annual equivalents round to the nearest dollar. Prices exclude taxes and optional add-ons.
+I checked every price in the table on December 27, 2026. Each product link above leads to its sources. Annual equivalents round to the nearest dollar. Prices exclude taxes and optional add-ons.
 
 ## What the table doesn't show
 

@@ -3,8 +3,8 @@ title: Help Scout alternative for live chat: Dinghy vs Help Scout
 nav: Dinghy vs Help Scout
 description: Help Scout is a help desk with chat from $25 to $30 a user. Dinghy handles chat and forwarded email. It's free to self-host or $9 a month for up to 5 people on Dinghy Cloud.
 date: 2026-11-09
-updated: 2026-12-22
-priceChecked: 2026-11-27
+updated: 2026-12-27
+priceChecked: 2026-12-27
 order: 8
 card: Email support, help articles and website chat
 stat: $25/user

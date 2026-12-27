@@ -3,8 +3,8 @@ title: Front pricing in 2026: every plan and what 5 seats pay
 nav: Front pricing
 description: Front costs $25 to $105 per seat a month on annual billing, plus AI add-ons. Every plan, the limits, and what 1, 3 and 5 people pay.
 date: 2026-11-27
-updated: 2026-12-12
-priceChecked: 2026-11-27
+updated: 2026-12-27
+priceChecked: 2026-12-27
 order: 43
 card: Starter, Professional and Enterprise, and the AI add-ons
 stat: $25 to $105/seat
@@ -14,7 +14,7 @@ stat: $25 to $105/seat
 
 Front charges per seat, per month. Starter is $25 a seat for up to 10 seats, Professional is $65 for up to 50, and Enterprise is $105. Those are annual billing prices. Front says annual billing saves 24%, so paying monthly costs more. Five people on Starter pay $125 a month.
 
-Prices are from [Front's pricing page](https://front.com/pricing), checked on November 27, 2026.
+Prices are from [Front's pricing page](https://front.com/pricing), checked on December 27, 2026.
 
 ## Every plan
 
@@ -48,7 +48,7 @@ The free trial is 14 days of Professional, no card needed.
 | 3 | $75 | $135 | $195 | $315 if eligible |
 | 5 | $125 | $225 | $325 | $525 if eligible |
 
-Per month on annual billing. Front’s [licensing FAQ](https://help.front.com/en/articles/2178), updated December 11, 2026, confirms a one-seat minimum for Starter and Professional. Front does not publish an Enterprise minimum. Confirm eligibility before budgeting for three or five seats. Autopilot conversations and WhatsApp fees come on top.
+Per month on annual billing. Front’s [licensing FAQ](https://help.front.com/en/articles/2178), updated December 21, 2026, confirms a one-seat minimum for Starter and Professional. Front does not publish an Enterprise minimum. Confirm eligibility before budgeting for three or five seats. Autopilot conversations and WhatsApp fees come on top.
 
 ## Cheaper options for a shared inbox or chat
 

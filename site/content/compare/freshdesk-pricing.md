@@ -3,8 +3,8 @@ title: Freshdesk pricing in 2026: every plan and what 5 agents pay
 nav: Freshdesk pricing
 description: Freshdesk costs $19 to $89 per agent a month, and Freshdesk Omni $29 to $119. Every plan, Freddy AI charges, and what 1, 3 and 5 agents pay.
 date: 2026-11-27
-updated: 2026-12-12
-priceChecked: 2026-11-27
+updated: 2026-12-27
+priceChecked: 2026-12-27
 order: 42
 card: Freshdesk and Freshdesk Omni plans, Freddy AI and day passes
 stat: $19 to $119/agent
@@ -16,7 +16,7 @@ stat: $19 to $119/agent
 - [Tickets and chat together](#freshdesk-omni-plans). Omni Growth starts at $29 per agent per month billed annually. Five agents cost $145 before AI add-ons.
 - [Chat only](https://www.freshworks.com/live-chat-software/pricing/). Freshchat Growth costs $19 per agent per month billed annually, or $57 for three. Check the [Free downgrade conditions](/compare/best-free-live-chat#freshchat).
 
-Prices are from [Freshdesk's pricing page](https://www.freshworks.com/freshdesk/pricing/) and [Freshdesk Omni's pricing page](https://www.freshworks.com/freshdesk/omni/pricing/), checked on November 27, 2026. Both pages list annual prices and say annual billing saves 20%, so monthly billing costs more.
+Prices are from [Freshdesk's pricing page](https://www.freshworks.com/freshdesk/pricing/) and [Freshdesk Omni's pricing page](https://www.freshworks.com/freshdesk/omni/pricing/), checked on December 27, 2026. Both pages list annual prices and say annual billing saves 20%, so monthly billing costs more.
 
 ## Freshdesk plans
 

@@ -3,8 +3,8 @@ title: Intercom pricing in 2026: every plan, Fin, and what 5 seats pay
 nav: Intercom pricing
 description: Intercom costs $19 to $139 per seat a month, plus Fin charges from $0.99 per outcome. Every plan, the add-ons, and what 1, 3 and 5 people pay.
 date: 2026-11-27
-updated: 2026-12-12
-priceChecked: 2026-11-27
+updated: 2026-12-27
+priceChecked: 2026-12-27
 order: 41
 card: Seats, Fin outcomes and add-ons, added up
 stat: $19 to $139/seat
@@ -12,9 +12,9 @@ stat: $19 to $139/seat
 
 # Intercom pricing in 2026
 
-Intercom charges per seat, and then per Fin outcome if you use its AI agent. Essential lists at $29 a seat a month, and eligible new customers can get it for $19 during a [limited offer](https://www.intercom.com/legal/terms-and-policies/promotional-offer). Advanced is $85 and Expert is $132. On every plan, Fin charges $0.99 for a support answer over chat or email. Sales qualifications and voice cost more. Five people on Essential pay $95 to $145 a month on annual billing before Fin, or $195 month to month.
+Intercom charges per seat, and then per Fin outcome if you use its AI agent. Essential lists at $29 a seat a month, and eligible new customers can get it for $19 during a [limited offer](https://www.intercom.com/legal/terms-and-policies/promotional-offer). Advanced is $85 and Expert is $132. On every plan, Fin charges $0.99 for a support answer over chat or email. Voice costs more. Five people on Essential pay $95 to $145 a month on annual billing before Fin, or $195 month to month.
 
-The prices below are from [Intercom's pricing page](https://www.intercom.com/pricing), checked on November 27, 2026. The monthly rates come from [Intercom's plans article](https://www.intercom.com/help/en/articles/9061614-fin-and-intercom-plans-explained).
+The prices below are from [Intercom's pricing page](https://www.intercom.com/pricing), checked on December 27, 2026. The monthly rates come from [Intercom's plans article](https://www.intercom.com/help/en/articles/9061614-fin-and-intercom-plans-explained).
 
 ## Every plan
 
@@ -22,9 +22,9 @@ Each figure is the cost of one seat for one month. The offer applies to eligible
 
 | Plan | Annual offer | Annual list | Monthly | What it adds |
 |---|---|---|---|---|
-| Essential | $19 | $29 | $39 | Messenger live chat, a shared inbox and tickets, a public help center, prebuilt reports, basic automation |
+| Essential | $19 | $29 | $39 | Messenger live chat, a shared inbox and tickets, a public help center, prebuilt reports, basic automation, SSO |
 | Advanced | No offer listed | $85 | $99 | A workflow builder, several team inboxes, round robin assignment, a private and multilingual help center, 20 free Lite seats |
-| Expert | No offer listed | $132 | $139 | SSO, HIPAA support, SLAs, several brands on one Messenger and help center, 50 free Lite seats |
+| Expert | No offer listed | $132 | $139 | Workload management, HIPAA support, SLAs, several brands on one Messenger and help center, 50 free Lite seats |
 
 Lite seats are free on Advanced and Expert. They're for teammates who need to see and comment, not answer full time.
 
@@ -32,7 +32,7 @@ The free trial is 14 days, no card needed.
 
 ## The charges people miss
 
-**Fin, per outcome.** Fin charges $0.99 for most outcomes on chat and email. An outcome is a customer saying the issue is resolved, a customer not asking for more help after Fin answers, or Fin finishing a workflow, handoffs included. Intercom charges at most once per conversation, and nothing when a customer asks for a person. If you use Fin with another help desk, [Fin's pricing page](https://fin.ai/pricing) sets a $49 a month minimum that includes 50 outcomes. Fin Voice is $1.99 per voice outcome, and a sales qualification, such as Fin booking a call, is $9.99, per [Intercom's article on Fin outcomes](https://www.intercom.com/help/en/articles/8205718-fin-ai-agent-outcomes).
+**Fin, per outcome.** Fin charges $0.99 for most outcomes on chat and email. An outcome is a customer saying the issue is resolved, a customer not asking for more help after Fin answers, or Fin finishing a workflow, handoffs included. Intercom charges at most once per conversation, and nothing when a customer asks for a person. If you use Fin with another help desk, [Fin's pricing page](https://fin.ai/pricing) sets a $49 a month minimum that includes 50 outcomes. Fin Voice is $1.99 per voice outcome, per [Intercom's article on Fin outcomes](https://www.intercom.com/help/en/articles/8205718-fin-ai-agent-outcomes).
 
 Fin's bill follows your volume, not your team. If Fin settles 400 chats in a month, that's $396 on top of the seats.
 
@@ -86,7 +86,7 @@ Essential is $29 a seat a month on annual billing, or $19 during the new-custome
 
 ### How much does Intercom Fin cost?
 
-$0.99 per support outcome on chat and email, on every plan. Voice outcomes are $1.99 and sales qualifications $9.99. You pay at most once per conversation and nothing when the customer asks for a person. Used with another help desk, Fin has a $49 monthly minimum with 50 outcomes included.
+$0.99 per support outcome on chat and email, on every plan. Voice outcomes are $1.99. You pay at most once per conversation and nothing when the customer asks for a person. Used with another help desk, Fin has a $49 monthly minimum with 50 outcomes included.
 
 ### Does Intercom have a free plan?
 

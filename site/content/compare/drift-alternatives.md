@@ -3,8 +3,8 @@ title: Drift alternatives before the January 2027 shutdown | Dinghy
 nav: Drift alternatives
 description: Drift's widget stops working after January 31, 2027. Seven replacements, sorted by what you used Drift for, with their prices for a small team.
 date: 2026-12-11
-updated: 2026-12-12
-priceChecked: 2026-11-27
+updated: 2026-12-27
+priceChecked: 2026-12-27
 order: 12
 card: Seven replacements, by what you used Drift for
 stat: Jan 31, 2027
@@ -34,7 +34,7 @@ Salesloft is shutting Drift down. Its [Drift sunset FAQ](https://help.salesloft.
 | Chatwoot | One inbox for chat, email, WhatsApp and more | $57 hosted | Yes, free |
 | Dinghy | Website chat and a shared inbox, at a flat rate | $9 | Yes, free |
 
-Prices are from my [comparison of 1, 3 and 5 person prices](/compare/), checked November 22, 2026, with [Intercom](/compare/intercom-pricing) and [Tidio](/compare/tidio-pricing) figures from November 27. Ranges run from annual billing per month to month-to-month prices. Neither Salesloft nor 1mind publishes a price.
+Prices are from my [comparison of 1, 3 and 5 person prices](/compare/), checked December 27, 2026. Ranges run from annual billing per month to month-to-month prices. Neither Salesloft nor 1mind publishes a price.
 
 ## 1mind
 

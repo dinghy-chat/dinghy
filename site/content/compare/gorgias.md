@@ -3,8 +3,8 @@ title: Gorgias alternative for store chat: Dinghy vs Gorgias
 nav: Dinghy vs Gorgias
 description: Gorgias is an ecommerce help desk priced by ticket, from $10 a month. If you only need chat on your store, Dinghy starts at $9 a month with no ticket count.
 date: 2026-11-27
-updated: 2026-12-22
-priceChecked: 2026-11-27
+updated: 2026-12-27
+priceChecked: 2026-12-27
 order: 15
 card: An ecommerce help desk priced by ticket, or chat with no count
 stat: $10, then $60
