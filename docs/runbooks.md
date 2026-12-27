@@ -79,7 +79,11 @@ grep -q '^SMTP_URL=.' .env && echo "SMTP_URL is set" || echo "SMTP_URL is empty"
 docker compose logs --since 1h app | grep -i -E 'email|alert failed|smtp'
 ```
 
-The first command prints no value, because `SMTP_URL` holds a password.
+The first command prints no value, because `SMTP_URL` holds a password. If it is set, send yourself a test, which prints the mail server's reason when it fails:
+
+```sh
+docker compose run --rm --no-deps app chat test-email you@example.com
+```
 
 **Fix it.**
 

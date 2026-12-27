@@ -14,6 +14,9 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 - In the OpenAPI document at `/v1/openapi.json`, each operation has an `operationId`, such as `getWorkspaceConversations`, for code generators and AI function calling.
 - The OpenAPI document lists OAuth as a way to sign in, with the scope each route needs: `conversations` or `setup`.
+- `sudo ./upgrade.sh` moves your own server to the latest release. It shows what the releases in between need from you, asks before it goes on, and prints the commands to go back. For this upgrade, use the `git` commands in [Self-hosting](docs/self-hosting.md#upgrading), because your folder does not have the script yet.
+- `chat test-email <email>` sends a test email from your own server, and prints the mail server's reason when it fails.
+- The [Coolify and Dokploy](docs/deploy-coolify-dokploy.md) guide has steps tested on both platforms.
 
 ### Changed
 
@@ -22,6 +25,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - OpenAPI and the SDK now describe optional page context, disabled wait alerts, uploads, login headers, body limits and error responses. The SDK resumes a stream after the initial ready event even if no message has arrived.
 - The installer checks the address the running app uses, including a proxy or custom port. It refuses to combine `--local` and `--domain`.
 - The installer and `chat setup` take a website such as `example.com` and use `https://`. They print the address the chat works on. The installer checks the email before it downloads anything, and `chat setup` names each wrong answer.
+- The installer ends with only what you need next: the backup key, 1 sign-in link, the tag for your site and links to the docs.
+- When a setting in `.env` is wrong, the app's log says which one and why, in plain text instead of JSON.
 - The setup of replies by email is on its own page, [Replies by email](docs/replies-by-email.md).
 
 ### Fixed

@@ -109,6 +109,12 @@ All settings go in `.env`, next to `compose.yaml`. After a change, run `docker c
 | `SENTRY_DSN` | Sends errors to your own [Sentry](https://sentry.io) project: what the server logs as an error, and crashes. It sends no request data, no logs and no traces. Optional. Without it, nothing is sent anywhere |
 | `HTTP_PORT`, `HTTPS_PORT` | The ports Caddy listens on with the `tls` profile, 80 and 443 by default. Certificates need those two ports from the internet, so change these only when something in front forwards them here |
 
+To check your mail settings, send yourself a test email. This command reads `.env` as it is now, so you can run it before you restart. If the mail server refuses the email, it prints the reason:
+
+```sh
+docker compose run --rm --no-deps app chat test-email you@example.com
+```
+
 Without a mail server, Dinghy still works. Operators sign in with a link that you make for them, with `docker compose exec app chat sign-in-link <email>`, and the sign-in page tells them to ask you. Inviting someone shows you a link instead of emailing it. Someone new who opens it signs in at once, and nothing checks their email, so send each invite link only to the person it is for.
 
 ### Telegram alerts
@@ -218,6 +224,8 @@ To grow, run more `web` instances behind one load balancer, and one or more `wor
 |---|---|
 | List the workspaces and their IDs | `docker compose run --rm migrate chat workspaces` |
 | Back up the database | `docker compose run --rm migrate chat backup` |
+| Move to the latest release | `sudo ./upgrade.sh` |
+| Send a test email | `docker compose run --rm --no-deps app chat test-email <email>` |
 | Make a sign-in link for an operator | `docker compose exec app chat sign-in-link <email>` |
 | Turn off an operator's two-step sign-in | `docker compose exec app chat two-factor-reset <email>` |
 | Export a workspace | `docker compose exec app chat export <workspace-id> /tmp/export.tar`, then `docker compose cp -a app:/tmp/export.tar .` |
@@ -315,7 +323,15 @@ For an encrypted copy, pass the private key without putting it in your shell his
 
 Owners can select **Check for updates** in **Settings > Workspace**. Your server contacts `api.github.com` only on request and caches the result for an hour. If your server can't reach GitHub, check the [releases page](https://github.com/dinghy-chat/dinghy/releases).
 
-Read [the changelog](../CHANGELOG.md) first. Then get the new release, and start again:
+To move to the latest release, run this in the `dinghy` folder:
+
+```sh
+sudo ./upgrade.sh
+```
+
+It shows what each release in between needs from you and asks before it goes on. It downloads the new image before it stops anything, starts the new release, and prints the commands to go back. For a release that is not the latest, add its number, such as `sudo ./upgrade.sh v0.95.0`. It stops and changes nothing if you edited a file that belongs to the release, so put changes to `compose.yaml` in `compose.override.yaml`.
+
+An older release does not have this script. If your folder has no `upgrade.sh`, read [the changelog](../CHANGELOG.md) and upgrade by hand once:
 
 ```sh
 git fetch --tags
@@ -331,7 +347,7 @@ You can move from any release to any later one. If the data comes from a newer r
 
 ### Going back
 
-If a release does not work for you, go back to the one you had. How depends on whether the upgrade ran a migration.
+If a release does not work for you, go back to the one you had. `upgrade.sh` ends with the commands for your server. How depends on whether the upgrade ran a migration.
 
 **No migration ran** (`docker compose logs migrate` says `The database is up to date`). Switch back, and nothing is lost:
 

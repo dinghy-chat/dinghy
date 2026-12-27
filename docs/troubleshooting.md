@@ -73,7 +73,7 @@ For web push, start in the browser you use to answer chats. In **Settings > Noti
 
 **No Telegram alert.** In **Settings > Notifications**, check that Telegram shows your chat, and select **Send a test**. If the bot was blocked or the chat deleted, Dinghy drops the chat: connect it again. On a self-hosted server, Telegram must reach `PUBLIC_URL` over `https`, and the bot must serve only this Dinghy, because each Dinghy points the bot's webhook at itself.
 
-**No email.** Email notifications are set per workspace, in **Settings > Notifications**. Check that they are on in this workspace. Then set `SMTP_URL` and `MAIL_FROM` in `.env`, and run `docker compose up -d --wait`. Then read `docker compose logs app` for a mail error.
+**No email.** Email notifications are set per workspace, in **Settings > Notifications**. Check that they are on in this workspace. Then set `SMTP_URL` and `MAIL_FROM` in `.env`, and run `docker compose up -d --wait`. To see why an email fails, run `docker compose run --rm --no-deps app chat test-email you@example.com`.
 
 ## Sign-in
 

@@ -120,7 +120,7 @@ const DOCS: DocEntry[] = [
     slug: "deploy-coolify-dokploy",
     nav: "Deploy on Coolify or Dokploy",
     group: "Help",
-    description: "How Dinghy's Compose file fits Coolify and Dokploy, behind the platform's own proxy.",
+    description: "How to run Dinghy on Coolify or Dokploy, behind the platform's own proxy.",
   },
   {
     slug: "architecture",

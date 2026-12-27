@@ -2,6 +2,8 @@ export const USAGE = `Usage:
   chat sign-in-link <email>
       Prints a sign-in link for an operator. It works once, for 15 minutes. This works with no
       mail server.
+  chat test-email <email>
+      Sends one email with the settings in .env, and prints what the mail server answered.
   chat two-factor-reset <email>
       Turns off two-step sign-in for an operator who lost their authenticator app and their
       recovery codes, and ends their sessions. Check first that the request comes from them.

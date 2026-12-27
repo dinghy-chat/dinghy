@@ -1,64 +1,73 @@
 # Coolify and Dokploy
 
-**We have not tested Dinghy on Coolify or Dokploy yet.** This page says how the existing `compose.yaml` should fit them, from how Dinghy works and from their docs. If you try it, tell us what worked and what did not at `hello@dinghy.chat`, or open an issue.
+Both platforms run Dinghy's `compose.yaml` from a release tag as it is, and put their own proxy, Traefik, in front of it. We tested an install, chat, image uploads, a backup and an upgrade on Coolify 4.7 and Dokploy 0.32. We did not test their Let's Encrypt certificates, because our test servers had no public domain. If a step does not work for you, write to `hello@dinghy.chat` or open an issue.
 
-- [Deploy on Coolify](#coolify) using a Compose resource.
-- [Deploy on Dokploy](#dokploy) using plain Docker Compose.
+- [Deploy on Coolify](#coolify)
+- [Deploy on Dokploy](#dokploy)
 
-Both platforms run a Docker Compose file and put their own proxy, Traefik, in front of it. Dinghy then runs as it does [behind your own reverse proxy](self-hosting.md#behind-your-own-reverse-proxy): without its own Caddy, with the platform's proxy sending HTTPS traffic to the `app` service on port 3000.
-
-## What to keep
-
-- Use `compose.yaml` from a release tag as it is, such as `v0.95.0`. Do not split it into separate services.
-- Keep every service. `init` writes the secrets and exits, `migrate` creates the database roles and runs migrations and exits, and `app` starts only after both. The platform must not report these two exits as failures or restart them.
-- Keep the named volumes. Each service mounts only the secrets it needs, and the data lives in `postgres`, `images` and `backups`.
-- Do not turn on the `tls` profile. The platform's proxy owns ports 80 and 443, and Caddy would fail to start on them.
-
-## Settings
-
-Set these as the platform's environment variables for the Compose project. `settings.example` lists the others.
-
-| Setting | Value |
-|---|---|
-| `CHAT_DOMAIN` | The domain you give the `app` service, such as `chat.example.com`. It sets `PUBLIC_URL` to `https://` and this domain, and `TRUSTED_PROXY_HOPS` to 1 |
-| `COMPOSE_PROFILES` | Leave it empty |
-| `DINGHY_PORT` | A free port on the server, if 3000 is taken. The app binds it on `127.0.0.1` only |
-
-Put no password or secret in these variables. The `init` service creates them on the first start.
-
-If the platform's proxy sits behind Cloudflare's proxy too, set `TRUSTED_PROXY_HOPS` to 2.
+Before you start, point your domain, such as `chat.example.com`, at the server.
 
 ## Coolify
 
-1. Create a resource from a Git repository, or from a Docker Compose file, with Dinghy's `compose.yaml`.
-2. Give the `app` service your domain with port 3000, such as `https://chat.example.com:3000`. The `:3000` tells Coolify's proxy which container port to use. It does not appear in the address people open.
-3. Check [the services and volumes](#what-to-keep) and set the [shared variables](#settings). Deploy the project.
-4. Open a terminal on the `app` container, and run `chat setup` once. It prints a sign-in link, which works once for 15 minutes, and the tag for your site.
-5. Restart the `app` service, which turns on web push with the keys that `chat setup` made.
-6. [Check readiness, sign-in, chat and uploads](#things-to-check-after-the-first-start). Then [schedule backups](#backups).
+1. In your project, add a **Public Git Repository** with the address `https://github.com/dinghy-chat/dinghy`, and select **Check repository**.
+2. Set the build pack to **Docker Compose** and the Compose file to `/compose.yaml`. Select **Continue**.
+3. On the **Git Source** page, change the branch from `main` to a release tag, such as `v0.95.0`, and save. Coolify locks the branch until the resource exists.
+4. On the **Domains** page, give the `app` service the domain `https://chat.example.com:3000`. The `:3000` tells Coolify's proxy which container port to use. It does not appear in the address people open. If the page does not list `app`, load the Compose file first.
+5. Add the environment variable `CHAT_DOMAIN` with your domain, such as `chat.example.com`. If something else on the server uses port 3000, also set `DINGHY_PORT` to a free port, such as `3100`.
+6. Deploy. `init` and `migrate` do their work and exit, which is normal.
+7. [Create your account](#create-your-account).
 
 ## Dokploy
 
-1. Create a Compose service from Dinghy's repository or its `compose.yaml`, in the plain Docker Compose mode, not Stack mode.
-2. Under Domains, add your domain for the `app` service with container port 3000, and turn on HTTPS.
-3. Check [the services and volumes](#what-to-keep) and set the [shared variables](#settings). Deploy the project.
-4. Open a terminal on the `app` container, and run `chat setup` once.
-5. Restart the `app` service to turn on web push.
-6. [Check readiness, sign-in, chat and uploads](#things-to-check-after-the-first-start). Then [schedule backups](#backups).
+1. Create a **Compose** service, of the type Docker Compose and not Stack.
+2. Set its provider to **Git**, with the repository `https://github.com/dinghy-chat/dinghy.git`, a release tag as the branch, such as `v0.95.0`, and the Compose path `./compose.yaml`.
+3. Set these environment variables. Dokploy itself uses port 3000, so without `DINGHY_PORT` the deployment fails with `Bind for 0.0.0.0:3000 failed`.
 
-## Things to check after the first start
+   ```sh
+   CHAT_DOMAIN=chat.example.com
+   DINGHY_PORT=3100
+   ```
 
-- Open `/readyz` on your domain. Look for HTTP 200, `"postgres":"ok"` and `"valkey":"ok"`.
-- You can sign in, and the install code in **Settings > Install** uses your domain, not `localhost`.
-- A message from the widget on your site reaches the operator app at once. If it arrives late or only after a reload, the proxy buffers the live stream. See [the proxy rules](self-hosting.md#behind-your-own-reverse-proxy).
-- An image of a few MB sends.
+4. Under **Domains**, add your domain for the `app` service with container port 3000, and turn on HTTPS.
+5. Deploy. `init` and `migrate` do their work and exit, which is normal.
+6. [Create your account](#create-your-account).
+
+## Create your account
+
+1. Open a terminal on the `app` container and run `chat setup`. It prints a sign-in link, which works once for 15 minutes, the tag for your site, and a backup key to keep away from this server.
+2. Restart the `app` container, which turns on browser notifications.
+3. Open `/readyz` on your domain. Look for `"postgres":"ok"` and `"valkey":"ok"`.
+4. Sign in, put the tag on your site, and send a message from the widget. It appears in the inbox at once.
+
+## Settings
+
+Set `CHAT_DOMAIN` and the other [settings](self-hosting.md#settings) as environment variables on the platform, and deploy again after a change.
+
+- Do not set `COMPOSE_PROFILES`. The platform's proxy owns ports 80 and 443, and Dinghy's own Caddy would fail to start on them.
+- Do not add a password for Postgres. The `init` service makes the secrets on the first start.
+- If your domain goes through Cloudflare's proxy too, set `TRUSTED_PROXY_HOPS` to 2.
+- After you set `SMTP_URL` and `MAIL_FROM`, run `chat test-email you@example.com` in a terminal on the `app` container to check them.
 
 ## Backups
 
-The installer's nightly backup does not exist here. `chat backup` runs in the `migrate` service, which has exited, so a scheduled command inside a running container cannot run it.
+These platforms do not make Dinghy's nightly backup. Add it once, in a shell on the server.
 
-If you have a shell on the server, add a cron line that runs `docker compose -p <project> run --rm -T migrate chat backup`, with the project name the platform gave it. `docker compose ls` lists the names and the Compose files. [Backups](self-hosting.md#backups) has the full line, which logs failures. Set `BACKUP_S3_*` to keep a copy off the server.
+1. Find the folder that holds the Compose file and its `.env`. On Coolify, it is `/data/coolify/applications/<id>`. On Dokploy, it is `/etc/dokploy/compose/<name>/code`. The `<id>` or `<name>` is also the project name in `docker compose ls`.
+2. Make a backup now. It prints the path of the file.
+
+   ```sh
+   cd <folder>
+   docker compose -p <project> run --rm -T migrate chat backup
+   ```
+
+3. Put this line in `/etc/cron.d/dinghy` to make one every night:
+
+   ```text
+   17 3 * * * root cd <folder> && { docker compose -p <project> run --rm -T migrate chat backup || logger -p user.err -t dinghy-backup 'The nightly Dinghy backup FAILED.'; } 2>&1 | logger -t dinghy-backup
+   ```
+
+The backup stays on this server. To keep a copy elsewhere, set `BACKUP_S3_*`. [Backups](self-hosting.md#backups) has the details.
 
 ## Upgrades
 
-Change the image tag or the release tag of the Compose file, and deploy again. A migration runs at each start, under a lock, with a backup first if it would change existing data. Read [the changelog](../CHANGELOG.md) before each upgrade.
+Read [the changelog](../CHANGELOG.md), change the branch to the new release tag, and deploy again. Your data stays. If the release changes how data is stored, `migrate` makes a backup first, and its log has the path.

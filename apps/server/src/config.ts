@@ -185,7 +185,11 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
       : `https://${merged.CHAT_DOMAIN}`;
   // Older installations use this name.
   merged.UPLOADS_ORIGIN ??= merged.IMAGES_ORIGIN;
-  const config = schema.parse(merged);
+  const parsed = schema.safeParse(merged);
+  if (!parsed.success) {
+    throw new Error(`Check these settings:\n${z.prettifyError(parsed.error)}`);
+  }
+  const config = parsed.data;
   // The uploads origin answers nothing but files, so on the app's own origin it would hide the app.
   if (
     config.UPLOADS_ORIGIN !== undefined &&

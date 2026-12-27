@@ -49,7 +49,7 @@ The code is the same. [Dinghy Cloud](https://dinghy.chat/pricing) costs $9 a mon
 - [Use Dinghy with AI agents](docs/agents.md)
 - [API](docs/api.md), [MCP server](docs/mcp.md) and [Webhooks](docs/webhooks.md)
 - [Troubleshooting](docs/troubleshooting.md)
-- [Run on Coolify or Dokploy](docs/deploy-coolify-dokploy.md), not tested yet
+- [Run on Coolify or Dokploy](docs/deploy-coolify-dokploy.md)
 - [Changelog](CHANGELOG.md)
 - [How releases work](RELEASING.md)
 - [Security](SECURITY.md)

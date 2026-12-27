@@ -27,7 +27,7 @@ import { demoCommand } from "./demo-command.ts";
 import { safeErrorFields } from "./errors.ts";
 import { normalizeOrigin } from "./identity.ts";
 import { type SetupAnswers, widgetSnippet, writePushKeys } from "./install.ts";
-import { twoFactorOffMail } from "./letter.ts";
+import { testMail, twoFactorOffMail } from "./letter.ts";
 import { createSignals } from "./live.ts";
 import { createMailer } from "./mailer.ts";
 import { type ObjectStore, storeFromConfig } from "./storage.ts";
@@ -460,6 +460,32 @@ async function createOperatorCommand(
   }
   printLink(await signInLink(auth, email), email.toLowerCase());
   return 0;
+}
+
+/** Sends one email, so that wrong mail settings show at once and not when a visitor waits for a reply. */
+export async function testEmailCommand([to]: string[]): Promise<number> {
+  if (to === undefined) {
+    console.error(USAGE);
+    return 2;
+  }
+  try {
+    const smtp = smtpFromConfig(loadConfig(process.env));
+    if (smtp === undefined) {
+      console.error("This server has no mail server. Set SMTP_URL and MAIL_FROM in .env.");
+      return 2;
+    }
+    const { subject, body, html } = testMail();
+    await createMailer(smtp.url, smtp.from, { pool: false }).send(to, subject, body, { html });
+    console.log(`The mail server took the email to ${to}, from ${smtp.from}.`);
+    console.log("If it is not in the inbox, look in the spam folder.");
+    return 0;
+  } catch (error) {
+    console.error(`No email was sent. ${error instanceof Error ? error.message : String(error)}`);
+    console.error(
+      "Check SMTP_URL and MAIL_FROM in .env. Port 465 needs smtps://, and many hosts block port 25.",
+    );
+    return 1;
+  }
 }
 
 /** The commands that run with the app's own settings, in the app service. */

@@ -215,11 +215,11 @@ operators="$(docker compose exec -T postgres psql -U postgres -d dinghy -tAc 'se
 if [ "$operators" = 0 ]; then
   ask_owner
   say "Creating your account"
-  # Printed at once and whatever happens next, because nothing can show the backup key again.
   if output="$(docker compose exec -T app chat setup --email "$email" --name "$name" --workspace "$workspace" --origin "$origin")"; then
     created=1
-    grep -v 'Restart to turn on web push' <<<"$output"
-    printf '\n==> Save the backup key above now. Nothing shows it again.\n'
+    backup_key="$(sed -n 's/^Backup private key, shown only now: //p' <<<"$output")"
+    # Printed at once too, because nothing can show it again if a later step stops.
+    [ -z "$backup_key" ] || echo "Your backup key, which the end of this install repeats: $backup_key"
   else
     [ -z "$output" ] || printf '%s\n' "$output"
     stop "The setup failed, with the error above. Run this again to answer again."
@@ -283,19 +283,25 @@ else
   fi
 fi
 if [ "$created" = 1 ]; then
-  echo "Your backup key is above."
+  if [ -n "$backup_key" ]; then
+    printf '\nSave this backup key away from this server. Nothing shows it again.\n  %s\n' "$backup_key"
+  fi
   # A new link, because the one from the setup may expire while this runs. Each works once.
-  docker compose exec -T app chat sign-in-link "$email" ||
-    echo "To sign in, run: docker compose exec app chat sign-in-link $email"
+  link="$(docker compose exec -T app chat sign-in-link "$email" | grep '^http' || true)"
+  [ -z "$link" ] || printf '\nSign in with this link. It works once, for 15 minutes.\n  %s\n' "$link"
+  printf '\nFor a new link, run:\n  cd %s && %sdocker compose exec app chat sign-in-link %s\n' "$directory" "${SUDO_USER:+sudo }" "$email"
+  printf '\nPut this tag on your site, before the closing body tag.\n  %s\n  %s\n' \
+    "$(grep '^<script' <<<"$output")" "$(grep '^The chat works on' <<<"$output")"
 fi
 echo
-echo "The files are in $directory. Your next steps are in docs/README.md."
-echo "Run each docker compose command in that folder${SUDO_USER:+, with sudo in front}."
+echo "The files are in $directory. Run docker compose commands there${SUDO_USER:+, with sudo in front}."
 if [ -f /etc/cron.d/dinghy ] && { pgrep -x cron >/dev/null 2>&1 || pgrep -x crond >/dev/null 2>&1; }; then
-  echo "A backup runs every night, on this disk. Read docs/self-hosting.md to keep a copy elsewhere."
+  echo "A backup runs every night, on this disk. To keep a copy elsewhere: https://dinghy.chat/docs/self-hosting#backups"
 else
-  echo "Nothing takes backups on a schedule. Read docs/self-hosting.md to add one."
+  echo "Nothing takes backups on a schedule. To add one: https://dinghy.chat/docs/self-hosting#backups"
 fi
+[ "$created" = 0 ] || echo "Email is off. To turn it on: https://dinghy.chat/docs/self-hosting#settings"
+echo "Your next steps: https://dinghy.chat/docs/"
 [ "$ready" = 1 ]
 }
 

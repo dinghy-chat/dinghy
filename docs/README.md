@@ -22,7 +22,7 @@ If something goes wrong, [find the symptom](troubleshooting.md) or [contact Supp
 - [Self-hosting](self-hosting.md) has the install, the settings, running behind your own proxy, backups, restore, upgrades and going back.
 - [Replies by email](replies-by-email.md) lets visitors answer from their mail app, and brings your support email into the inbox.
 - [Runbooks](runbooks.md) say what to do when the disk is full, a service is down, mail fails or a release breaks.
-- [Coolify and Dokploy](deploy-coolify-dokploy.md) says how the Compose file should fit those platforms. It is not tested on them yet.
+- [Coolify and Dokploy](deploy-coolify-dokploy.md) has the steps for those platforms, tested on both.
 - [Measurements](measurements.md) has what one small server can do, and what we have not measured.
 - [Phone push check](phone-push-check.md) tests alerts on real phones.
 - [Changelog](../CHANGELOG.md) says what changed in each release, and what you must do.
