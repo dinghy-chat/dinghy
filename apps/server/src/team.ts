@@ -571,17 +571,19 @@ interface SettingsSources {
 
 /** What deleting the workspace removes, so the owner's confirm can say it with numbers. */
 async function deletionContents(tx: Transaction, workspaceId: string) {
-  const counted = (table: typeof conversation | typeof attachment) =>
-    tx.$count(table, eq(table.workspaceId, workspaceId));
-  const [conversations, uploads, members] = await Promise.all([
-    counted(conversation),
-    counted(attachment),
-    tx.$count(
-      workspaceMember,
-      and(eq(workspaceMember.workspaceId, workspaceId), isNull(workspaceMember.removedAt)),
-    ),
-  ]);
-  return { conversations, uploads, members };
+  const [counts] = await tx
+    .select({
+      conversations: tx.$count(conversation, eq(conversation.workspaceId, workspaceId)),
+      uploads: tx.$count(attachment, eq(attachment.workspaceId, workspaceId)),
+      members: tx.$count(
+        workspaceMember,
+        and(eq(workspaceMember.workspaceId, workspaceId), isNull(workspaceMember.removedAt)),
+      ),
+    })
+    .from(workspace)
+    .where(eq(workspace.id, workspaceId));
+  if (counts === undefined) throw new Error("The workspace row is missing");
+  return counts;
 }
 
 async function readSettings(

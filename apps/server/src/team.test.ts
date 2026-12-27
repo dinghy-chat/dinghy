@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { Redis } from "iovalkey";
 import { SignJWT } from "jose";
 import { pino } from "pino";
@@ -16,8 +17,10 @@ import {
   signedInOperator,
   signIn,
 } from "../test/operators.ts";
+import { asOperator } from "../test/requests.ts";
 import { type App, createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
+import * as schema from "./db/schema.ts";
 import {
   account,
   conversation,
@@ -1100,6 +1103,26 @@ describe("invites", () => {
 });
 
 describe("settings", () => {
+  test("the settings read all three deletion counts in one query", async () => {
+    const boss = await person("owner");
+    const queries: string[] = [];
+    const traced = createApp({
+      db: drizzle(db.$client, { schema, logger: { logQuery: (query) => queries.push(query) } }),
+      auth,
+      logger,
+      checks: { postgres: ok, valkey: ok },
+    });
+    const response = await asOperator(traced, boss.cookie, "GET", inSpace("/settings"));
+    expect(await response.json()).toMatchObject({
+      deletion: { conversations: 0, uploads: 0, members: 1 },
+    });
+    const counts = queries.filter((query) => query.includes("count(*)"));
+    expect(counts).toHaveLength(1);
+    expect(counts[0]).toContain('from "conversation"');
+    expect(counts[0]).toContain('from "attachment"');
+    expect(counts[0]).toContain('from "workspace_member"');
+  });
+
   const widgetToken = (secret: string, subject = "user-1") => {
     const now = Math.floor(Date.now() / 1000);
     return new SignJWT({})
