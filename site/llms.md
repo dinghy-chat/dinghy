@@ -48,8 +48,11 @@ Settings > Appearance in the operator app sets the colors, side, theme, launcher
 
 ## Server API
 
-- [API](https://dinghy.chat/docs/api): versioning, authentication, errors, live streams, API keys, OAuth, bots, events for keys, install routes, webhooks and MCP.
-- The OpenAPI document of any server is at `/v1/openapi.json`.
+- [API](https://dinghy.chat/docs/api): versioning, authentication, errors, live streams, API keys, contacts, campaigns, imports and install routes.
+- [MCP server](https://dinghy.chat/docs/mcp): the tools, OAuth, and the HTTP routes for bots.
+- [Webhooks](https://dinghy.chat/docs/webhooks): events, signatures, retries, and the event stream for API keys.
+- [OpenAPI document](https://app.dinghy.chat/v1/openapi.json) of Dinghy Cloud, OpenAPI 3.1 in JSON. Any other server has its own at `/v1/openapi.json`.
+- Dinghy Cloud's address is `https://app.dinghy.chat`. Use it in place of `https://chat.example.com` in the examples.
 
 The operator API lives under `/v1/operator/workspaces/{workspaceId}/`. A program authenticates with a workspace API key, which an owner or admin creates in Settings > API & webhooks, or with an OAuth access token (`dko_...`) that an MCP client gets in the browser: send the credential as `Authorization: Bearer <token>`. A key works only in its own workspace, at its level: Chats (`conversations` in the API) or Full access (`setup`). Chats: read and search conversations and contacts, reply, write notes, read saved replies, label, snooze, hand off to people, show typing, close, reopen, assign, read analytics and stream `GET /v1/events`. Full access adds webhooks, the widget's look, allowed sites, install checks and test visitors. A key's reply mode is `send` or `draft`: a draft waits for an operator to send it. Replies answer 409 `human_handling` while a person handles the conversation and `bots_paused` while an owner paused every bot. Messages it sends show the key's name as their author. Every error is `{ "error": { "code", "message" } }`. Send a `clientId` that you generate with each reply, so a retry cannot post it twice.
 

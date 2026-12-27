@@ -140,7 +140,7 @@
   padding: 0 calc(10 * var(--u));
 }
 
-.app-list h4 {
+.app-list .art-title {
   margin: 0;
   font: 700 calc(25 * var(--u))/1.1 var(--display);
   letter-spacing: -.02em;
@@ -424,7 +424,7 @@
   transition: background .2s;
 }
 
-.app-info h5 {
+.app-info .art-title {
   margin: 0;
   padding: calc(16 * var(--u)) calc(18 * var(--u)) calc(8 * var(--u));
   font: 700 calc(14.5 * var(--u)) var(--body);

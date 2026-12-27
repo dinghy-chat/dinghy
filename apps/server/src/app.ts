@@ -60,6 +60,7 @@ import type { AppReview } from "./native-auth.ts";
 import type { NativePush } from "./native-push.ts";
 import { oauthIssuer, registerOAuth, resourceMetadataUrl } from "./oauth.ts";
 import { type FetchClientDocument, fetchClientDocument } from "./oauth-client.ts";
+import { nameOperations } from "./operation-ids.ts";
 import { registerOperatorRoutes } from "./operator.ts";
 import { registerOperatorApp } from "./operator-app.ts";
 import { createOutbound } from "./outbound.ts";
@@ -689,9 +690,10 @@ export function createApp({
         title: "Dinghy API",
         version,
         description:
-          "The widget API (`/v1/widget/{key}`, with the visitor's bearer token) and the operator API (`/v1/operator`, with the session cookie, or a workspace API key on the routes whose security lists `apiKey`). MCP lives at `/v1/mcp`, with an API key. Every error answer is `{ error: { code, message } }`, and clients branch on `code`. Sign-in lives at `/v1/auth`; the native app routes appear below, while the browser's BetterAuth routes are not part of the versioned API.",
+          "The widget API (`/v1/widget/{key}`, with the visitor's bearer token) and the operator API (`/v1/operator`, with the session cookie, or a workspace API key or an OAuth token on the routes whose security lists `apiKey` or `setupKey`). MCP lives at `/v1/mcp`, with an API key or an OAuth token. Every error answer is `{ error: { code, message } }`, and clients branch on `code`. Sign-in lives at `/v1/auth`; the native app routes appear below, while the browser's BetterAuth routes are not part of the versioned API.",
       },
     });
+    nameOperations(document.paths ?? {});
     const raw = new TextEncoder().encode(JSON.stringify(document));
     return {
       raw,

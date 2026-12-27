@@ -358,7 +358,7 @@ These routes are under `/v1/operator/workspaces/{workspaceId}`. A route on one c
 
 `ref` is a key, such as `"dns-help"`, or `{ id }`. Each route also works with `by-key/{key}` in place of `{id}`. [API](api.md#campaigns) has every route, with the campaign settings, the editor's estimate and the test.
 
-A campaign answers `{ campaign }`, with `id`, `status`, `version` (one more on each save), `definition`, `totals`, `createdAt`, `updatedAt`, `liveAt` (when it last went live) and `endedAt`. Each change of a campaign sends a `campaign.updated` [webhook](api.md#webhooks) and event, with `data.campaign`.
+A campaign answers `{ campaign }`, with `id`, `status`, `version` (one more on each save), `definition`, `totals`, `createdAt`, `updatedAt`, `liveAt` (when it last went live) and `endedAt`. Each change of a campaign sends a `campaign.updated` [webhook](webhooks.md#webhooks) and event, with `data.campaign`.
 
 ### Keep campaigns in your repository
 

@@ -32,6 +32,7 @@ site/public/changelog/
 # Content pages at the site's root. The hand-written pages are the exceptions.
 site/public/*.html
 !site/public/404.html
+!site/public/about.html
 !site/public/privacy.html
 !site/public/terms.html
 !site/public/support.html

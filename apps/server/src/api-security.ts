@@ -8,14 +8,14 @@ export const SESSION = [{ sessionCookie: [] }];
  * An operator route that a workspace API key may also call. The member check reads this, so the
  * list of what a key can do is the API document's.
  */
-export const SESSION_OR_KEY = [{ sessionCookie: [] }, { apiKey: [] }];
+export const SESSION_OR_KEY = [{ sessionCookie: [] }, { apiKey: [] }, { oauth: ["conversations"] }];
 /**
  * An operator route that a Setup API key may also call, such as the webhooks. A Conversations key
  * gets 403 `forbidden`. The member check reads this too.
  */
-export const SESSION_OR_SETUP_KEY = [{ sessionCookie: [] }, { setupKey: [] }];
-/** A route that takes only a workspace API key, such as MCP. */
-export const API_KEY = [{ apiKey: [] }];
+export const SESSION_OR_SETUP_KEY = [{ sessionCookie: [] }, { setupKey: [] }, { oauth: ["setup"] }];
+/** A route that takes only a workspace API key or an OAuth token, such as MCP. */
+export const API_KEY = [{ apiKey: [] }, { oauth: ["conversations"] }];
 
 /** The ways to sign in that the OpenAPI document names. */
 export function registerSecuritySchemes(registry: OpenAPIHono["openAPIRegistry"]): void {
@@ -44,5 +44,24 @@ export function registerSecuritySchemes(registry: OpenAPIHono["openAPIRegistry"]
     scheme: "bearer",
     description:
       "A workspace API key, `dk_...`, made with Full access, the `setup` level. It reaches what a Chats (`conversations`) key does, and the webhooks: list, add, change, delete, rotate a secret, test and read deliveries. It never reaches keys, members, billing, export or the workspace's deletion.",
+  });
+  registry.registerComponent("securitySchemes", "oauth", {
+    type: "oauth2",
+    description:
+      "An OAuth 2.1 access token, `dko_...`, sent as a bearer token. It works wherever an API key of its level works. The client is public and uses PKCE with S256. A server whose address is neither https nor a loopback address has no OAuth. RFC 8414 metadata is at /.well-known/oauth-authorization-server.",
+    flows: {
+      authorizationCode: {
+        // Relative, so they are right on every server that serves this document.
+        authorizationUrl: "/oauth/authorize",
+        tokenUrl: "/v1/oauth/token",
+        refreshUrl: "/v1/oauth/token",
+        scopes: {
+          conversations:
+            "Chats: read, search and answer conversations, write notes, and send outbound messages.",
+          setup:
+            "Full access: what Chats does, and the widget's look, allowed sites, webhooks, campaigns and test visitors.",
+        },
+      },
+    },
   });
 }

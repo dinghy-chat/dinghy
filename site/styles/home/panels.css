@@ -118,7 +118,7 @@
   padding: calc(11 * var(--u)) calc(16 * var(--u)) calc(24 * var(--u));
 }
 
-.shop-form h6 {
+.shop-form .art-title {
   margin: 0 0 calc(7 * var(--u));
   font: 700 calc(14 * var(--u)) var(--display);
   color: #0b2239;
@@ -355,7 +355,7 @@
   flex: 1;
 }
 
-.mail h4 {
+.mail .art-title {
   margin: 0;
   padding: calc(16 * var(--u)) calc(20 * var(--u)) 0;
   font: 600 calc(18.5 * var(--u))/1.25 var(--body);
@@ -757,7 +757,7 @@
   padding: calc(4 * var(--u)) calc(14 * var(--u)) calc(8 * var(--u));
 }
 
-.pixel h5 {
+.pixel .art-title {
   flex: 1;
   margin: 0;
   font: 700 calc(24 * var(--u)) var(--display);
@@ -956,7 +956,7 @@
   color: #0b2239;
 }
 
-.shop-plans h6 {
+.shop-plans .art-title {
   margin: 0 0 calc(14 * var(--u));
   font: 700 calc(23 * var(--u)) var(--display);
   letter-spacing: -.015em;
@@ -1103,7 +1103,7 @@
   padding: calc(17 * var(--u)) calc(19 * var(--u)) calc(19 * var(--u));
 }
 
-.stats h5 {
+.stats .art-title {
   margin: 0 0 calc(10 * var(--u));
   font: 700 calc(15 * var(--u)) var(--body);
   color: var(--navy);
@@ -1170,7 +1170,7 @@
   background-size: 78% 100%;
 }
 
-.top-pages + h5 {
+.top-pages + .art-title {
   margin-top: calc(19 * var(--u));
 }
 
@@ -1631,14 +1631,14 @@
   font-size: calc(14.5 * var(--u));
 }
 
-.customer-main h5 {
+.customer-main .art-title {
   margin: 0;
   padding: calc(15 * var(--u)) calc(20 * var(--u)) calc(5 * var(--u));
   border-top: 1px solid var(--app-line);
   font: 700 calc(14.5 * var(--u)) var(--body);
 }
 
-.customer-side h5 {
+.customer-side .art-title {
   display: flex;
   align-items: center;
   gap: calc(8 * var(--u));
@@ -1648,7 +1648,7 @@
   color: var(--navy);
 }
 
-.customer-side h5 em {
+.customer-side .art-title em {
   padding: calc(1 * var(--u)) calc(7 * var(--u));
   border-radius: 99px;
   background: #efede8;
@@ -1994,7 +1994,7 @@
   }
 
   /* A phone shows the start of a long mockup and leaves out the rest. */
-  .customer-side :nth-last-child(-n + 2):is(h5, ul),
+  .customer-side :nth-last-child(-n + 2):is(.art-title, ul),
   .email-art .widget,
   .saved-list > :nth-child(n + 4),
   .visitor-row:nth-of-type(n + 4) {

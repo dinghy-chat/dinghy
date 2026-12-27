@@ -361,7 +361,7 @@ A send's `visitor` takes the same fields, so one call can create the contact and
 
 ## Webhooks and events
 
-Each change of an outbound message is an event, for [webhooks](api.md#webhooks) and [`GET /v1/events`](api.md#events-for-api-keys). Its `data` is `{ outboundMessage }`, with the shape above.
+Each change of an outbound message is an event, for [webhooks](webhooks.md#webhooks) and [`GET /v1/events`](webhooks.md#events-for-api-keys). Its `data` is `{ outboundMessage }`, with the shape above.
 
 | Event | When |
 |---|---|
@@ -387,7 +387,7 @@ curl -N "https://chat.example.com/v1/events?types=outbound_message.replied" \
   -H "Authorization: Bearer dk_..."
 ```
 
-To check a webhook in your server, `dinghy.webhooks.verify(request)` answers the typed event, or throws when the signature is wrong. [Webhooks](api.md#webhooks) has the same check in TypeScript, Python and Go.
+To check a webhook in your server, `dinghy.webhooks.verify(request)` answers the typed event, or throws when the signature is wrong. [Webhooks](webhooks.md#webhooks) has the same check in TypeScript, Python and Go.
 
 Delivery is at least once, so the same event can come twice. Drop an event ID you have seen.
 

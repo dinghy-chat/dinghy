@@ -3,3 +3,6 @@
 
 # The self-host page moved into the docs.
 /self-host /docs/self-hosting 301
+
+# Agents look for the API's description here. Dinghy Cloud's server makes it.
+/openapi.json https://app.dinghy.chat/v1/openapi.json 302

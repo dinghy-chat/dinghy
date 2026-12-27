@@ -3,7 +3,7 @@
   "info": {
     "title": "Dinghy API",
     "version": "0.95.0",
-    "description": "The widget API (`/v1/widget/{key}`, with the visitor's bearer token) and the operator API (`/v1/operator`, with the session cookie, or a workspace API key on the routes whose security lists `apiKey`). MCP lives at `/v1/mcp`, with an API key. Every error answer is `{ error: { code, message } }`, and clients branch on `code`. Sign-in lives at `/v1/auth`; the native app routes appear below, while the browser's BetterAuth routes are not part of the versioned API."
+    "description": "The widget API (`/v1/widget/{key}`, with the visitor's bearer token) and the operator API (`/v1/operator`, with the session cookie, or a workspace API key or an OAuth token on the routes whose security lists `apiKey` or `setupKey`). MCP lives at `/v1/mcp`, with an API key or an OAuth token. Every error answer is `{ error: { code, message } }`, and clients branch on `code`. Sign-in lives at `/v1/auth`; the native app routes appear below, while the browser's BetterAuth routes are not part of the versioned API."
   },
   "components": {
     "securitySchemes": {
@@ -27,6 +27,21 @@
         "type": "http",
         "scheme": "bearer",
         "description": "A workspace API key, `dk_...`, made with Full access, the `setup` level. It reaches what a Chats (`conversations`) key does, and the webhooks: list, add, change, delete, rotate a secret, test and read deliveries. It never reaches keys, members, billing, export or the workspace's deletion."
+      },
+      "oauth": {
+        "type": "oauth2",
+        "description": "An OAuth 2.1 access token, `dko_...`, sent as a bearer token. It works wherever an API key of its level works. The client is public and uses PKCE with S256. A server whose address is neither https nor a loopback address has no OAuth. RFC 8414 metadata is at /.well-known/oauth-authorization-server.",
+        "flows": {
+          "authorizationCode": {
+            "authorizationUrl": "/oauth/authorize",
+            "tokenUrl": "/v1/oauth/token",
+            "refreshUrl": "/v1/oauth/token",
+            "scopes": {
+              "conversations": "Chats: read, search and answer conversations, write notes, and send outbound messages.",
+              "setup": "Full access: what Chats does, and the widget's look, allowed sites, webhooks, campaigns and test visitors."
+            }
+          }
+        }
       }
     },
     "schemas": {
@@ -5579,7 +5594,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWidgetLogo"
       }
     },
     "/v1/pictures/{operatorId}": {
@@ -5636,7 +5652,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getPicture"
       }
     },
     "/v1/meta": {
@@ -5653,7 +5670,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getMeta"
       }
     },
     "/v1/widget/{key}/appearance": {
@@ -5704,7 +5722,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWidgetAppearance"
       }
     },
     "/v1/widget/{key}/visitors": {
@@ -5752,7 +5771,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWidgetVisitors"
       }
     },
     "/v1/widget/{key}/messages": {
@@ -5998,7 +6018,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWidgetMessages"
       },
       "get": {
         "security": [
@@ -6090,7 +6111,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWidgetMessages"
       }
     },
     "/v1/widget/{key}/stream": {
@@ -6183,7 +6205,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWidgetStream"
       }
     },
     "/v1/widget/{key}/messages/older": {
@@ -6266,7 +6289,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWidgetMessagesOlder"
       }
     },
     "/v1/widget/{key}/uploads": {
@@ -6491,7 +6515,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWidgetUploads"
       }
     },
     "/v1/widget/{key}/read": {
@@ -6598,7 +6623,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWidgetRead"
       }
     },
     "/v1/widget/{key}/ratings": {
@@ -6720,7 +6746,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWidgetRatings"
       }
     },
     "/v1/widget/{key}/articles": {
@@ -6797,7 +6824,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWidgetArticles"
       }
     },
     "/v1/widget/{key}/articles/{id}": {
@@ -6864,7 +6892,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWidgetArticle"
       }
     },
     "/v1/widget/{key}/outbound-messages": {
@@ -6937,7 +6966,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWidgetOutboundMessages"
       }
     },
     "/v1/widget/{key}/outbound-messages/{id}/read": {
@@ -7026,7 +7056,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWidgetOutboundMessageRead"
       }
     },
     "/v1/widget/{key}/outbound-messages/{id}/dismiss": {
@@ -7153,7 +7184,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWidgetOutboundMessageDismiss"
       }
     },
     "/v1/widget/{key}/outbound-messages/{id}/click": {
@@ -7280,7 +7312,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWidgetOutboundMessageClick"
       }
     },
     "/v1/widget/{key}/campaigns/{id}/show": {
@@ -7406,7 +7439,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWidgetCampaignShow"
       }
     },
     "/v1/widget/{key}/campaigns/{id}/read": {
@@ -7532,7 +7566,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWidgetCampaignRead"
       }
     },
     "/v1/widget/{key}/campaigns/{id}/press": {
@@ -7664,7 +7699,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWidgetCampaignPress"
       }
     },
     "/v1/widget/{key}/me": {
@@ -7765,7 +7801,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "patchWidgetMe"
       },
       "get": {
         "security": [
@@ -7826,7 +7863,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWidgetMe"
       }
     },
     "/v1/widget/{key}/page": {
@@ -7938,7 +7976,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWidgetPage"
       }
     },
     "/v1/widget/{key}/beat": {
@@ -8087,7 +8126,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWidgetBeat"
       }
     },
     "/v1/widget/{key}/leave": {
@@ -8182,7 +8222,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWidgetLeave"
       }
     },
     "/v1/widget/{key}/typing": {
@@ -8290,7 +8331,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWidgetTyping"
       }
     },
     "/v1/widget/{key}/context": {
@@ -8408,7 +8450,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWidgetContext"
       }
     },
     "/v1/widget/{key}/me/merge": {
@@ -8510,7 +8553,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWidgetMeMerge"
       }
     },
     "/v1/widget/{key}/presence": {
@@ -8578,7 +8622,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWidgetPresence"
       }
     },
     "/v1/inbound-email": {
@@ -8693,7 +8738,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postInboundEmail"
       }
     },
     "/v1/inbound-email/shipmail": {
@@ -8758,7 +8804,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postInboundEmailShipmail"
       }
     },
     "/v1/auth/native/email-code/request": {
@@ -8849,7 +8896,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postAuthNativeEmailCodeRequest"
       }
     },
     "/v1/auth/native/email-code/verify": {
@@ -9025,7 +9073,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postAuthNativeEmailCodeVerify"
       }
     },
     "/v1/auth/native/totp/verify": {
@@ -9188,7 +9237,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postAuthNativeTotpVerify"
       }
     },
     "/v1/operator/waiting": {
@@ -9238,7 +9288,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getOperatorWaiting"
       }
     },
     "/v1/operator/me": {
@@ -9270,7 +9321,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getOperatorMe"
       }
     },
     "/v1/operator/me/picture": {
@@ -9338,7 +9390,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "putOperatorMePicture"
       },
       "delete": {
         "security": [
@@ -9384,7 +9437,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "deleteOperatorMePicture"
       }
     },
     "/v1/operator/two-factor/setup": {
@@ -9465,7 +9519,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postOperatorTwoFactorSetup"
       }
     },
     "/v1/operator/two-factor/enable": {
@@ -9564,7 +9619,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postOperatorTwoFactorEnable"
       }
     },
     "/v1/operator/two-factor/check": {
@@ -9691,7 +9747,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postOperatorTwoFactorCheck"
       }
     },
     "/v1/operator/two-factor/recovery-codes": {
@@ -9820,7 +9877,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postOperatorTwoFactorRecoveryCodes"
       }
     },
     "/v1/operator/two-factor/disable": {
@@ -9947,7 +10005,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postOperatorTwoFactorDisable"
       }
     },
     "/v1/operator/account/delete": {
@@ -10061,7 +10120,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postOperatorAccountDelete"
       }
     },
     "/v1/account/delete": {
@@ -10152,7 +10212,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postAccountDelete"
       }
     },
     "/v1/operator/two-factor/removal": {
@@ -10211,7 +10272,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postOperatorTwoFactorRemoval"
       }
     },
     "/v1/operator/two-factor/removal/cancel": {
@@ -10270,7 +10332,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postOperatorTwoFactorRemovalCancel"
       }
     },
     "/v1/operator/two-factor/skip-prompt": {
@@ -10319,7 +10382,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postOperatorTwoFactorSkipPrompt"
       }
     },
     "/v1/account/two-factor-removal/cancel": {
@@ -10392,7 +10456,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postAccountTwoFactorRemovalCancel"
       }
     },
     "/v1/operator/workspaces/{workspaceId}": {
@@ -10403,6 +10468,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "Get a workspace this operator belongs to",
@@ -10468,7 +10536,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspace"
       },
       "patch": {
         "security": [
@@ -10593,7 +10662,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "patchWorkspace"
       },
       "delete": {
         "x-workspace-access": "always",
@@ -10739,7 +10809,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "deleteWorkspace"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/conversations": {
@@ -10750,6 +10821,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "List conversations by activity, wait time or snooze end",
@@ -11054,7 +11128,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceConversations"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/messages": {
@@ -11065,6 +11140,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "List one conversation's messages after or before a position, in commit order",
@@ -11258,7 +11336,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceConversationMessages"
       },
       "post": {
         "x-workspace-access": "welcome",
@@ -11268,6 +11347,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "Reply, or add a note. A retry with the same clientId returns the original",
@@ -11474,7 +11556,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceConversationMessages"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/conversations/search": {
@@ -11485,6 +11568,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "Search open and closed conversations, newest activity first",
@@ -11587,7 +11673,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceConversationsSearch"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/uploads": {
@@ -11598,6 +11685,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "Reply with an image or a file as the raw request body. A retry with the same clientId returns the original",
@@ -11785,7 +11875,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceConversationUploads"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/messages/{messageId}": {
@@ -11945,7 +12036,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "patchWorkspaceConversationMessage"
       },
       "delete": {
         "security": [
@@ -12072,7 +12164,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "deleteWorkspaceConversationMessage"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/messages/{messageId}/receipt": {
@@ -12083,6 +12176,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "When the visitor saw a reply: read in the chat, or sent by email",
@@ -12166,7 +12262,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceConversationMessageReceipt"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/conversations/{conversationId}": {
@@ -12177,6 +12274,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "Close, reopen, snooze or unsnooze a conversation",
@@ -12346,7 +12446,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "patchWorkspaceConversation"
       },
       "delete": {
         "security": [
@@ -12463,7 +12564,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "deleteWorkspaceConversation"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/read": {
@@ -12594,7 +12696,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceConversationRead"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/stream": {
@@ -12687,7 +12790,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceStream"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/link-preview": {
@@ -12861,7 +12965,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceConversationLinkPreview"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/api-keys": {
@@ -12943,7 +13048,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceApiKeys"
       },
       "post": {
         "security": [
@@ -13099,7 +13205,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceApiKeys"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/api-keys/{keyId}": {
@@ -13248,7 +13355,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "patchWorkspaceApiKey"
       },
       "delete": {
         "x-workspace-access": "closed",
@@ -13366,7 +13474,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "deleteWorkspaceApiKey"
       }
     },
     "/.well-known/oauth-protected-resource/v1/mcp": {
@@ -13383,7 +13492,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWellKnownOauthProtectedResourceMcp"
       }
     },
     "/.well-known/oauth-protected-resource": {
@@ -13400,7 +13510,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWellKnownOauthProtectedResource"
       }
     },
     "/.well-known/oauth-authorization-server": {
@@ -13417,7 +13528,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWellKnownOauthAuthorizationServer"
       }
     },
     "/v1/oauth/register": {
@@ -13522,7 +13634,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postOauthRegister"
       }
     },
     "/v1/oauth/token": {
@@ -13624,7 +13737,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postOauthToken"
       }
     },
     "/v1/oauth/revoke": {
@@ -13679,7 +13793,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postOauthRevoke"
       }
     },
     "/v1/operator/oauth/authorize-info": {
@@ -13879,7 +13994,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getOperatorOauthAuthorizeInfo"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/oauth/grants": {
@@ -14036,7 +14152,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceOauthGrants"
       }
     },
     "/v1/operator/oauth/deny": {
@@ -14133,7 +14250,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postOperatorOauthDeny"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/webhooks": {
@@ -14144,6 +14262,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "List the workspace's webhooks. Owners, admins and Full access (`setup`) API keys only",
@@ -14254,7 +14375,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceWebhooks"
       },
       "post": {
         "security": [
@@ -14263,6 +14385,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "Add a webhook. Its signing secret is shown only in this response",
@@ -14442,7 +14567,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceWebhooks"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/webhooks/{webhookId}": {
@@ -14453,6 +14579,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "Change a webhook's URL, events, or whether it is on",
@@ -14616,7 +14745,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "patchWorkspaceWebhook"
       },
       "delete": {
         "x-workspace-access": "closed",
@@ -14626,6 +14756,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "Delete a webhook and its deliveries",
@@ -14747,7 +14880,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "deleteWorkspaceWebhook"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/webhooks/{webhookId}/rotate-secret": {
@@ -14758,6 +14892,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "Replace a webhook's signing secret. The new one is shown only in this response",
@@ -14885,7 +15022,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceWebhookRotateSecret"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/webhooks/{webhookId}/test": {
@@ -14896,6 +15034,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "Send a signed `webhook.test` event to the webhook now, and wait for its answer",
@@ -15022,7 +15163,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceWebhookTest"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/webhooks/{webhookId}/deliveries": {
@@ -15033,6 +15175,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "A webhook's newest 20 deliveries",
@@ -15126,7 +15271,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceWebhookDeliveries"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/webhooks/{webhookId}/deliveries/{deliveryId}/replay": {
@@ -15137,6 +15283,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "Send a delivery's event again, now, as a new delivery with the same `Dinghy-Event-Id`. It is retried like any other",
@@ -15266,7 +15415,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceWebhookDeliveryReplay"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/drafts": {
@@ -15348,7 +15498,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceConversationDrafts"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/drafts/{draftId}/send": {
@@ -15508,7 +15659,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceConversationDraftSend"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/drafts/{draftId}/discard": {
@@ -15636,7 +15788,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceConversationDraftDiscard"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/drafts/{draftId}/change-requests": {
@@ -15831,7 +15984,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceConversationDraftChangeRequests"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/drafts/{draftId}/change-requests/{changeRequestId}/cancel": {
@@ -15968,7 +16122,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceConversationDraftChangeRequestCancel"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/handoff": {
@@ -15976,6 +16131,9 @@
         "security": [
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "Hand a conversation to people. API keys only",
@@ -16162,7 +16320,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceConversationHandoff"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/give-back": {
@@ -16282,7 +16441,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceConversationGiveBack"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/bots-paused": {
@@ -16411,7 +16571,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "putWorkspaceBotsPaused"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/typing": {
@@ -16419,6 +16580,9 @@
         "security": [
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "Show the visitor that the key's bot is typing. API keys only",
@@ -16567,7 +16731,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceConversationTyping"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/install/snippet": {
@@ -16578,6 +16743,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "The code that adds the widget to an app made with a framework, and where it goes",
@@ -16662,7 +16830,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceInstallSnippet"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/install/check": {
@@ -16673,6 +16842,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "Whether the widget is installed: the allowed sites, where it loaded, and what to do next",
@@ -16769,7 +16941,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceInstallCheck"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/install/identity": {
@@ -16780,6 +16953,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "Server code that signs the identity token for `Dinghy.identify()`, in a language. Never the signing secret",
@@ -16864,7 +17040,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceInstallIdentity"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/sites": {
@@ -16875,6 +17052,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "The allowed sites: the origins where the widget may load",
@@ -16950,7 +17130,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceSites"
       },
       "post": {
         "security": [
@@ -16959,6 +17140,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "Allow the widget on one more origin. A workspace has at most 20",
@@ -17092,7 +17276,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceSites"
       },
       "delete": {
         "x-workspace-access": "closed",
@@ -17102,6 +17287,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "Stop the widget on an origin. Its open chats end at their next check",
@@ -17218,7 +17406,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "deleteWorkspaceSites"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/test-visitors/messages": {
@@ -17229,6 +17418,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "Send a message as a test visitor, to test a bot from end to end. At most 10 a minute per workspace",
@@ -17378,7 +17570,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceTestVisitorsMessages"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/test-visitors": {
@@ -17390,6 +17583,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "Delete every test visitor, with their conversations, messages and images",
@@ -17501,7 +17697,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "deleteWorkspaceTestVisitors"
       }
     },
     "/v1/mcp": {
@@ -17509,6 +17706,9 @@
         "security": [
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "MCP (Model Context Protocol) over Streamable HTTP, stateless, with JSON answers",
@@ -17610,7 +17810,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postMcp"
       }
     },
     "/v1/events": {
@@ -17618,6 +17819,9 @@
         "security": [
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "Stream the workspace's events to an API key's bot, with no public server",
@@ -17704,7 +17908,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getEvents"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/analytics/conversations": {
@@ -17874,7 +18079,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceAnalyticsConversations"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/analytics": {
@@ -17885,6 +18091,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "Support numbers for the last 7, 30 or 90 days",
@@ -18039,7 +18248,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceAnalytics"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/presence": {
@@ -18169,7 +18379,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "putWorkspacePresence"
       }
     },
     "/v1/operator/me/status": {
@@ -18234,7 +18445,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "putOperatorMeStatus"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/presence/leave": {
@@ -18356,7 +18568,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspacePresenceLeave"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/block": {
@@ -18475,7 +18688,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceConversationBlock"
       },
       "delete": {
         "security": [
@@ -18592,7 +18806,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "deleteWorkspaceConversationBlock"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/blocked-visitors": {
@@ -18705,7 +18920,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceBlockedVisitors"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/blocked-visitors/{visitorId}": {
@@ -18824,7 +19040,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "deleteWorkspaceBlockedVisitor"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/contacts": {
@@ -18983,7 +19200,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceContacts"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/contacts/export": {
@@ -19101,7 +19319,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceContactsExport"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/contacts/{visitorId}": {
@@ -19174,7 +19393,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceContact"
       },
       "patch": {
         "security": [
@@ -19321,7 +19541,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "patchWorkspaceContact"
       },
       "delete": {
         "security": [
@@ -19438,7 +19659,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "deleteWorkspaceContact"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/contacts/by-user/{userId}": {
@@ -19449,6 +19671,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "Create or update a signed-in contact by your user ID, before or after any chat",
@@ -19603,7 +19828,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "putWorkspaceContactsByUser"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/contact-fields": {
@@ -19614,6 +19840,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "The attribute keys and event names of the contacts seen last",
@@ -19680,7 +19909,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceContactFields"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/imports": {
@@ -19762,7 +19992,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceImports"
       },
       "post": {
         "security": [
@@ -19956,7 +20187,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceImports"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/imports/check": {
@@ -20122,7 +20354,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceImportsCheck"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/imports/{importId}": {
@@ -20204,7 +20437,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceImport"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/imports/{importId}/cancel": {
@@ -20317,7 +20551,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceImportCancel"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/contacts/{visitorId}/imported": {
@@ -20405,7 +20640,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceContactImported"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/imported-contacts": {
@@ -20517,7 +20753,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceImportedContacts"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/imported-contacts/{importedContactId}": {
@@ -20604,7 +20841,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceImportedContact"
       },
       "delete": {
         "security": [
@@ -20721,7 +20959,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "deleteWorkspaceImportedContact"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/imported-conversations/{importedConversationId}": {
@@ -20830,7 +21069,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceImportedConversation"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/outbound-messages": {
@@ -20841,6 +21081,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "Send an outbound message to one visitor, who may have no conversation yet",
@@ -21070,7 +21313,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceOutboundMessages"
       },
       "get": {
         "security": [
@@ -21079,6 +21323,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "List outbound messages, newest first",
@@ -21256,7 +21503,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceOutboundMessages"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/outbound-messages/{id}": {
@@ -21267,6 +21515,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "Get one outbound message",
@@ -21347,7 +21598,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceOutboundMessage"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/outbound-messages/{id}/cancel": {
@@ -21358,6 +21610,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "Cancel an outbound message",
@@ -21479,7 +21734,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceOutboundMessageCancel"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/outbound-messages/cancel": {
@@ -21490,6 +21746,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "Cancel the outbound message that a visitor's `dedupeKey` names",
@@ -21631,7 +21890,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceOutboundMessagesCancel"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/campaigns": {
@@ -21642,6 +21902,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "List the campaigns, oldest first, with their results since they started",
@@ -21739,7 +22002,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceCampaigns"
       },
       "post": {
         "security": [
@@ -21748,6 +22012,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "Create a campaign, as a draft. Owners, admins and Full access keys only",
@@ -21880,7 +22147,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceCampaigns"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/campaigns/estimate": {
@@ -21891,6 +22159,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "Count the contacts an audience matches now, and those a trigger reached lately",
@@ -22042,7 +22313,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceCampaignsEstimate"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/campaign-settings": {
@@ -22053,6 +22325,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "Read the settings for every campaign",
@@ -22118,7 +22393,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceCampaignSettings"
       },
       "put": {
         "security": [
@@ -22127,6 +22403,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "Pause every campaign, or set the gap between two campaign messages to one visitor",
@@ -22243,7 +22522,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "putWorkspaceCampaignSettings"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/campaigns/by-key/{key}": {
@@ -22254,6 +22534,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "Create or replace the campaign with this key. Owners, admins and Full access keys only",
@@ -22414,7 +22697,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "putWorkspaceCampaignsByKey"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/campaigns/{ref}": {
@@ -22425,6 +22709,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "Get one campaign",
@@ -22507,7 +22794,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceCampaign"
       },
       "patch": {
         "security": [
@@ -22516,6 +22804,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "Change parts of a campaign. Owners, admins and Full access keys only",
@@ -22659,7 +22950,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "patchWorkspaceCampaign"
       },
       "delete": {
         "security": [
@@ -22668,6 +22960,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "Delete a campaign that never sent a message, such as a draft. Owners, admins and Full access keys only",
@@ -22802,7 +23097,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "deleteWorkspaceCampaign"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/campaigns/by-key/{ref}": {
@@ -22813,6 +23109,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "Get one campaign",
@@ -22896,7 +23195,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceCampaignsByKey"
       },
       "patch": {
         "security": [
@@ -22905,6 +23205,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "Change parts of a campaign. Owners, admins and Full access keys only",
@@ -23049,7 +23352,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "patchWorkspaceCampaignsByKey"
       },
       "delete": {
         "security": [
@@ -23058,6 +23362,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "Delete a campaign that never sent a message, such as a draft. Owners, admins and Full access keys only",
@@ -23193,7 +23500,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "deleteWorkspaceCampaignsByKey"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/campaigns/{ref}/pause": {
@@ -23204,6 +23512,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "Pause a live campaign: its waiting messages wait, and it makes no new ones. Owners, admins and Full access keys only",
@@ -23336,7 +23647,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceCampaignPause"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/campaigns/by-key/{ref}/pause": {
@@ -23347,6 +23659,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "Pause a live campaign: its waiting messages wait, and it makes no new ones. Owners, admins and Full access keys only",
@@ -23480,7 +23795,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceCampaignsByKeyPause"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/campaigns/{ref}/resume": {
@@ -23491,6 +23807,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "Start a draft, or resume a paused campaign. Owners, admins and Full access keys only",
@@ -23623,7 +23942,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceCampaignResume"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/campaigns/by-key/{ref}/resume": {
@@ -23634,6 +23954,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "Start a draft, or resume a paused campaign. Owners, admins and Full access keys only",
@@ -23767,7 +24090,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceCampaignsByKeyResume"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/campaigns/{ref}/end": {
@@ -23778,6 +24102,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "End a campaign for good: its messages that wait are cancelled with `campaign_ended`. Owners, admins and Full access keys only",
@@ -23910,7 +24237,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceCampaignEnd"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/campaigns/by-key/{ref}/end": {
@@ -23921,6 +24249,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "End a campaign for good: its messages that wait are cancelled with `campaign_ended`. Owners, admins and Full access keys only",
@@ -24054,7 +24385,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceCampaignsByKeyEnd"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/campaigns/{ref}/results": {
@@ -24065,6 +24397,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "A campaign's results per day in UTC and per A/B variant",
@@ -24174,7 +24509,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceCampaignResults"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/campaigns/by-key/{ref}/results": {
@@ -24185,6 +24521,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "A campaign's results per day in UTC and per A/B variant",
@@ -24295,7 +24634,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceCampaignsByKeyResults"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/campaigns/{ref}/send": {
@@ -24306,6 +24646,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "Run a live campaign for one person, from your code",
@@ -24494,7 +24837,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceCampaignSend"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/campaigns/by-key/{ref}/send": {
@@ -24505,6 +24849,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "Run a live campaign for one person, from your code",
@@ -24694,7 +25041,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceCampaignsByKeySend"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/campaigns/{ref}/test": {
@@ -24818,7 +25166,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceCampaignTest"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/campaigns/by-key/{ref}/test": {
@@ -24943,7 +25292,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceCampaignsByKeyTest"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/track": {
@@ -24951,6 +25301,9 @@
         "security": [
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "Track an event about a contact, from your server. API keys only",
@@ -25103,7 +25456,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceTrack"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/visitors/live/count": {
@@ -25172,7 +25526,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceVisitorsLiveCount"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/visitors/stats": {
@@ -25264,7 +25619,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceVisitorsStats"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/visitors/live": {
@@ -25343,7 +25699,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceVisitorsLive"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/get-started": {
@@ -25406,7 +25763,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceGetStarted"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/get-started/dismiss": {
@@ -25517,7 +25875,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceGetStartedDismiss"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/saved-replies": {
@@ -25528,6 +25887,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "List the team's saved replies, by shortcut",
@@ -25602,7 +25964,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceSavedReplies"
       },
       "post": {
         "security": [
@@ -25739,7 +26102,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceSavedReplies"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/saved-replies/{savedReplyId}": {
@@ -25886,7 +26250,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "patchWorkspaceSavedReply"
       },
       "delete": {
         "security": [
@@ -26003,7 +26368,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "deleteWorkspaceSavedReply"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/labels": {
@@ -26014,6 +26380,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "List the workspace's labels, by name",
@@ -26088,7 +26457,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceLabels"
       },
       "post": {
         "security": [
@@ -26225,7 +26595,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceLabels"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/labels/usage": {
@@ -26318,7 +26689,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceLabelsUsage"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/labels/{labelId}": {
@@ -26464,7 +26836,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "patchWorkspaceLabel"
       },
       "delete": {
         "security": [
@@ -26581,7 +26954,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "deleteWorkspaceLabel"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/labels/{labelId}": {
@@ -26592,6 +26966,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "Put a label on a conversation. It changes this label only, and a repeat changes nothing",
@@ -26722,7 +27099,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "putWorkspaceConversationLabel"
       },
       "delete": {
         "security": [
@@ -26731,6 +27109,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "Take a label off a conversation. It changes this label only, and a repeat changes nothing",
@@ -26861,7 +27242,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "deleteWorkspaceConversationLabel"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/conversations/bulk": {
@@ -26976,7 +27358,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceConversationsBulk"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/export": {
@@ -27059,7 +27442,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceExport"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/articles": {
@@ -27070,6 +27454,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "List help articles by title or search them by keyword, best matches first",
@@ -27155,7 +27542,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceArticles"
       },
       "post": {
         "security": [
@@ -27294,7 +27682,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceArticles"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/articles/{articleId}": {
@@ -27305,6 +27694,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "Get a help article. API keys can only read published articles",
@@ -27379,7 +27771,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceArticle"
       },
       "patch": {
         "security": [
@@ -27516,7 +27909,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "patchWorkspaceArticle"
       },
       "delete": {
         "security": [
@@ -27633,7 +28027,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "deleteWorkspaceArticle"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/automations": {
@@ -27706,7 +28101,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceAutomations"
       },
       "put": {
         "security": [
@@ -27817,7 +28213,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "putWorkspaceAutomations"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/email-inbox": {
@@ -27890,7 +28287,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceEmailInbox"
       },
       "post": {
         "security": [
@@ -28001,7 +28399,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceEmailInbox"
       },
       "delete": {
         "security": [
@@ -28102,7 +28501,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "deleteWorkspaceEmailInbox"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/audit": {
@@ -28196,7 +28596,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceAudit"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/update": {
@@ -28294,7 +28695,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceUpdate"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/members": {
@@ -28366,7 +28768,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceMembers"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/members/{operatorId}": {
@@ -28512,7 +28915,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "patchWorkspaceMember"
       },
       "delete": {
         "x-workspace-access": "closed",
@@ -28640,7 +29044,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "deleteWorkspaceMember"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/members/{operatorId}/two-factor-reset": {
@@ -28769,7 +29174,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceMemberTwoFactorReset"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/invites": {
@@ -28851,7 +29257,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceInvites"
       },
       "post": {
         "security": [
@@ -29027,7 +29434,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceInvites"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/invites/{inviteId}": {
@@ -29147,7 +29555,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "deleteWorkspaceInvite"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/settings": {
@@ -29220,7 +29629,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceSettings"
       },
       "patch": {
         "security": [
@@ -29342,7 +29752,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "patchWorkspaceSettings"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/settings/rotate-secret": {
@@ -29445,7 +29856,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceSettingsRotateSecret"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/assignee": {
@@ -29456,6 +29868,9 @@
           },
           {
             "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
           }
         ],
         "summary": "Assign a conversation to a member, or clear it with null",
@@ -29595,7 +30010,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "putWorkspaceConversationAssignee"
       }
     },
     "/v1/invites/preview": {
@@ -29710,7 +30126,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postInvitesPreview"
       }
     },
     "/v1/invites/join": {
@@ -29815,7 +30232,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postInvitesJoin"
       }
     },
     "/v1/invites/open": {
@@ -29916,7 +30334,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postInvitesOpen"
       }
     },
     "/v1/operator/invites/accept": {
@@ -30021,7 +30440,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postOperatorInvitesAccept"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/widget": {
@@ -30032,6 +30452,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "Get the widget's look, words and behavior",
@@ -30097,7 +30520,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceWidget"
       },
       "put": {
         "security": [
@@ -30106,6 +30530,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "Replace the widget's look, words and behavior. Sites show it within 5 minutes. Owners, admins and Full access (`setup`) API keys only",
@@ -30221,7 +30648,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "putWorkspaceWidget"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/widget/typing-preview": {
@@ -30340,7 +30768,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "putWorkspaceWidgetTypingPreview"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/widget/logo": {
@@ -30443,7 +30872,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "putWorkspaceWidgetLogo"
       },
       "delete": {
         "security": [
@@ -30544,7 +30974,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "deleteWorkspaceWidgetLogo"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/business-hours": {
@@ -30555,6 +30986,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "Get the business hours",
@@ -30620,7 +31054,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceBusinessHours"
       },
       "put": {
         "security": [
@@ -30629,6 +31064,9 @@
           },
           {
             "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
           }
         ],
         "summary": "Replace the business hours. Outside these hours the widget shows the away message and when the team is back. If email delivery is available, it asks for an address before the first message or after it for a returning visitor. Sites show it within 5 minutes. Owners, admins and Full access (`setup`) API keys only",
@@ -30744,7 +31182,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "putWorkspaceBusinessHours"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/alerts": {
@@ -30807,7 +31246,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getWorkspaceAlerts"
       },
       "patch": {
         "security": [
@@ -30963,7 +31403,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "patchWorkspaceAlerts"
       }
     },
     "/v1/operator/push-subscription": {
@@ -31065,7 +31506,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "putOperatorPushSubscription"
       },
       "delete": {
         "security": [
@@ -31148,7 +31590,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "deleteOperatorPushSubscription"
       }
     },
     "/v1/operator/push-device": {
@@ -31266,7 +31709,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "putOperatorPushDevice"
       },
       "delete": {
         "security": [
@@ -31372,7 +31816,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "deleteOperatorPushDevice"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/conversations/{conversationId}/transcript": {
@@ -31501,7 +31946,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postWorkspaceConversationTranscript"
       }
     },
     "/v1/operator/push-test": {
@@ -31572,7 +32018,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postOperatorPushTest"
       }
     },
     "/v1/operator/telegram": {
@@ -31604,7 +32051,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "getOperatorTelegram"
       },
       "post": {
         "security": [
@@ -31684,7 +32132,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postOperatorTelegram"
       },
       "delete": {
         "security": [
@@ -31731,7 +32180,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "deleteOperatorTelegram"
       }
     },
     "/v1/operator/telegram/pairing": {
@@ -31780,7 +32230,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "deleteOperatorTelegramPairing"
       }
     },
     "/v1/operator/telegram/test": {
@@ -31851,7 +32302,8 @@
               }
             }
           }
-        }
+        },
+        "operationId": "postOperatorTelegramTest"
       }
     }
   },

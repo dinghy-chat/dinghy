@@ -80,5 +80,7 @@ export const docNext: Record<string, [label: string, href: string]> = {
   "/docs/runbooks": ["Check the backup settings", "/docs/self-hosting#backups"],
   "/docs/architecture": ["See the load tests", "/docs/measurements"],
   "/docs/api": ["Connect an AI agent", "/docs/agents#connect"],
+  "/docs/mcp": ["Connect an AI agent", "/docs/agents#connect"],
+  "/docs/webhooks": ["Look up the API methods", "/docs/api"],
   "/docs/measurements": ["Check the server requirements", "/docs/self-hosting#what-you-need"],
 };

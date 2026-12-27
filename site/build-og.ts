@@ -28,7 +28,7 @@ body { width: 1200px; height: 630px; margin: 0; overflow: hidden; }
 .og-board img { width: 100%; height: 100%; object-fit: contain; }
 .og-brand { position: absolute; left: 52px; top: 34px; display: flex; align-items: center; gap: 12px; color: var(--navy); font: 800 44px/1 var(--display); letter-spacing: -.02em; }
 .og-brand img { width: 58px; height: 58px; }
-.og-text { position: absolute; left: 50px; top: 110px; }
+.og-text { position: absolute; left: 50px; }
 .og-text h1 { margin: 0; font-weight: 900; line-height: .95; letter-spacing: -.035em; text-wrap: balance; }
 .og-pill { display: inline-block; margin-top: 26px; padding: 9px 22px 11px; border-radius: 18px; background: var(--navy); color: #fff; font: 800 38px/1 var(--display); }
 .og-pill img { width: 46px; height: 46px; margin: -4px 12px -6px -10px; padding: 5px; border-radius: 11px; background: #fff; object-fit: contain; vertical-align: middle; }
@@ -134,15 +134,17 @@ interface Card {
   /** What goes over the drawing. */
   overlay?: string;
   isRed?: boolean;
+  /** Where the headline starts, in pixels from the top, for a short headline that would leave the sky empty. */
+  textTop?: number;
 }
 
-const documentOf = ({ scene, headline, detail = "", overlay = "", isRed = false }: Card) => `<!doctype html>
+const documentOf = ({ scene, headline, detail = "", overlay = "", isRed = false, textTop = 110 }: Card) => `<!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><link rel="stylesheet" href="/css/site.css"><style>${STYLE}</style></head>
 <body${isRed ? ' class="og-red"' : ""}>
   <img class="og-scene" src="/share-art/${scene}.webp" alt="">${overlay}
   <div class="og-brand"><img src="/favicon.svg" alt="">dinghy</div>
-  <div class="og-text"><h1>${escape(headline)}</h1>${detail}</div>
+  <div class="og-text" style="top: ${textTop}px"><h1>${escape(headline)}</h1>${detail}</div>
   <script type="module">${SCRIPT}</script>
 </body>
 </html>`;
@@ -164,16 +166,19 @@ const HOME: Card = {
   headline: "Live chat, 80% cheaper than Crisp",
   overlay: `<span class="og-sail">$9<small>a month</small></span><span class="og-rival"><img src="/logos/crisp-256.png" alt="">$45</span>`,
 };
-/** The docs and the small pages share this card. */
+/** The docs and the other small pages share this card. */
 const SITE_CARD: Card = {
   scene: "site",
   headline: "Open-source live chat for your website",
   detail: pill("$9 a month, or self-host"),
 };
 
+const ABOUT_CARD: Card = { scene: "about", headline: "About Dinghy", textTop: 186 };
+
 const cards = [
   { file: join(PUBLIC, "og.png"), card: HOME },
   { file: join(PUBLIC, "img/og/site.png"), card: SITE_CARD },
+  { file: join(PUBLIC, "img/og/about.png"), card: ABOUT_CARD },
   ...CONTENT_PAGES.map((page) => ({ file: join(PUBLIC, `img/og/${shareName(page)}.png`), card: pageCard(page) })),
 ];
 const css = stylesheet();
