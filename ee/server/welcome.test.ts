@@ -6,12 +6,14 @@ import type { LookupFunction } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { Redis } from "iovalkey";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { fanOutAlerts } from "../../apps/server/src/alerts.ts";
 import { type App, createApp } from "../../apps/server/src/app.ts";
 import { createAuth } from "../../apps/server/src/auth.ts";
+import * as schema from "../../apps/server/src/db/schema.ts";
 import {
   alertDelivery,
   attachment,
@@ -38,6 +40,7 @@ import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../../apps/server/test/env.
 import { noise } from "../../apps/server/test/images.ts";
 import { setReplyMode } from "../../apps/server/test/keys.ts";
 import { signedInOperator } from "../../apps/server/test/operators.ts";
+import { callTool } from "../../apps/server/test/requests.ts";
 import { cloudProblem } from "./index.ts";
 import {
   STRIPE_PRICE_ID,
@@ -360,6 +363,9 @@ describe("a new workspace's welcome chat", () => {
 });
 
 describe("the founder's picture", () => {
+  const expectNoWelcomeFields = (data: unknown) =>
+    expect(JSON.stringify(data)).not.toMatch(/"(welcome|hasWelcomeChat)":/);
+
   test("the new workspace's chat carries it, its list too, and the founder's side does not", async () => {
     await owner.update(operator).set({ pictureUpdatedAt: null }).where(eq(operator.id, julien.id));
     const acme = await signUp(early, `Acme ${randomUUID()}`);
@@ -407,13 +413,75 @@ describe("the founder's picture", () => {
       inWorkspace(acme.workspaceId, `/contacts/${founder?.id}`),
       { cookie: acme.cookie },
     );
-    expect(((await page.json()) as { pictureUrl: string | null }).pictureUrl).toBe(pictureUrl);
+    const detail = await page.json();
+    expect(detail).toMatchObject({ pictureUrl });
+    expectNoWelcomeFields(detail);
     // Dinghy's own contacts are new workspaces, with no picture.
     const founderContacts = await request(early, "GET", inWorkspace(dinghy.id, "/contacts"), {
       cookie: julien.cookie,
     });
-    const theirs = (await founderContacts.json()) as { contacts: { pictureUrl: string | null }[] };
+    const theirs = (await founderContacts.json()) as {
+      contacts: { id: string; pictureUrl: string | null }[];
+    };
     expect(theirs.contacts.every((one) => one.pictureUrl === null)).toBe(true);
+    const customer = await request(
+      early,
+      "GET",
+      inWorkspace(dinghy.id, `/contacts/${theirs.contacts[0]?.id}`),
+      { cookie: julien.cookie },
+    );
+    const customerDetail = await customer.json();
+    expect(customerDetail).toMatchObject({ pictureUrl: null });
+    expectNoWelcomeFields(customerDetail);
+  });
+
+  test("only checks the picture for a contact's own welcome chat", async () => {
+    const { workspaceId, cookie } = await signUp(early);
+    const { customerConversationId } = await linkOf(workspaceId);
+    const email = "shared@example.com";
+    await owner.update(visitor).set({ email }).where(eq(visitor.workspaceId, workspaceId));
+    const id = randomUUID();
+    await owner.insert(visitor).values({ workspaceId, id, userId: "other", email });
+    await owner.insert(conversation).values({ workspaceId, visitorId: id });
+
+    const queries: string[] = [];
+    const server = createApp({
+      ...shared,
+      db: drizzle(db.$client, { schema, logger: { logQuery: (query) => queries.push(query) } }),
+      cloud: { signup: "early", welcome: settings },
+    });
+    const expected = {
+      id,
+      conversations: [{ status: "open" }],
+      sameEmail: [{ id: customerConversationId }],
+    };
+    for (const [method, suffix, body] of [
+      ["GET", id],
+      ["PATCH", id, { note: "Hello" }],
+      ["PUT", "by-user/other", { name: "Sam" }],
+    ] as const) {
+      queries.length = 0;
+      const response = await request(
+        server,
+        method,
+        inWorkspace(workspaceId, `/contacts/${suffix}`),
+        { cookie, body },
+      );
+      expect(response.status).toBe(200);
+      const detail = await response.json();
+      expect(detail).toMatchObject({ ...expected, pictureUrl: null });
+      expectNoWelcomeFields(detail);
+      expect(queries.join("\n")).not.toMatch(/welcome_link|picture_updated_at/);
+    }
+
+    const made = await request(early, "POST", inWorkspace(workspaceId, "/api-keys"), {
+      cookie,
+      body: { name: "Reader" },
+    });
+    const { token } = (await made.json()) as { token: string };
+    const answer = await callTool(server, token, "get_contact", { visitorId: id });
+    expect(answer.structuredContent).toMatchObject({ contact: expected });
+    expectNoWelcomeFields(answer.structuredContent);
   });
 });
 

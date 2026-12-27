@@ -575,8 +575,11 @@ export function chatTools(options: ChatToolsOptions): Tool[] {
           return visitorId === undefined ? null : readContact(tx, workspaceId, visitorId);
         });
         if (found === null) return { error: NOT_FOUND };
-        const online = await options.visitorPresence.online(workspaceId, found.id);
-        return { data: { contact: { ...found, online, localTime: localTime(found.timeZone) } } };
+        const { contact } = found;
+        const online = await options.visitorPresence.online(workspaceId, contact.id);
+        return {
+          data: { contact: { ...contact, online, localTime: localTime(contact.timeZone) } },
+        };
       },
     }),
     tool({
