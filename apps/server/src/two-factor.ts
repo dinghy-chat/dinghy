@@ -412,12 +412,7 @@ const disableRoute = createRoute({
 
 /** How a code fared under the shared account limit. */
 export type TwoFactorCodeCheck =
-  | "passed"
-  | "wrong"
-  | "invalid"
-  | "locked"
-  | "unreadable"
-  | "unavailable";
+  "passed" | "wrong" | "invalid" | "locked" | "unreadable" | "unavailable";
 
 interface TwoFactorCodeInput {
   operatorId: string;

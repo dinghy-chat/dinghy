@@ -8,13 +8,7 @@ export const OPERATORS = "operators";
 export const VISITORS = "visitors";
 
 export type CloseReason =
-  | "lifetime"
-  | "expired"
-  | "revoked"
-  | "unauthorized"
-  | "stopping"
-  | "error"
-  | "aborted";
+  "lifetime" | "expired" | "revoked" | "unauthorized" | "stopping" | "error" | "aborted";
 
 export interface Session {
   /** Runs one ordered read from Postgres. A signal never carries the data itself. */

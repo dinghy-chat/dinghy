@@ -950,8 +950,7 @@ async function browserVisitor(
 
 /** A token whose signature and workspace check out, before any database work. */
 type CheckedToken =
-  | { kind: "browser" | "link"; value: string }
-  | { kind: "host"; identity: HostIdentity };
+  { kind: "browser" | "link"; value: string } | { kind: "host"; identity: HostIdentity };
 
 /**
  * Checks what a token proves without the database, so a forged, expired or foreign token costs no

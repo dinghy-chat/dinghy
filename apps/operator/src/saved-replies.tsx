@@ -19,9 +19,7 @@ import { toast } from "./toast.tsx";
 import { DeleteButton, ErrorNote, Field, FormDialog, Loading, Page, StatusNote } from "./ui.tsx";
 
 type ReplySource =
-  | { kind: "new" }
-  | { kind: "edit"; reply: SavedReply }
-  | { kind: "message"; body: string };
+  { kind: "new" } | { kind: "edit"; reply: SavedReply } | { kind: "message"; body: string };
 
 /** A message from the Inbox needs a review before the team can use it. */
 export function SaveReplyDialog({

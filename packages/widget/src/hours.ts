@@ -10,8 +10,7 @@ const SEARCH_DAYS = 14;
  * time, or one with no hours.
  */
 export type HoursState =
-  | { open: true; closesAt: Date | null }
-  | { open: false; reopensAt: Date | null };
+  { open: true; closesAt: Date | null } | { open: false; reopensAt: Date | null };
 
 /** "09:30" as milliseconds after midnight. */
 const sinceMidnight = (time: string) => (+time.slice(0, 2) * 60 + +time.slice(3)) * MINUTE_MS;

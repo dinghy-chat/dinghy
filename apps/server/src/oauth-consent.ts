@@ -193,9 +193,7 @@ interface ConsentOptions {
 }
 
 type Approval =
-  | { kind: "approved"; apiKeyId: string; code: string }
-  | { kind: "forbidden" }
-  | { kind: "limit" };
+  { kind: "approved"; apiKeyId: string; code: string } | { kind: "forbidden" } | { kind: "limit" };
 
 /** The app as the consent page shows it: its name, and who published it or where it returns. */
 function clientView(request: AuthorizeRequest): z.infer<typeof Client> {
