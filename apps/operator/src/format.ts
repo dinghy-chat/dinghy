@@ -100,13 +100,13 @@ export function timeOrDate(iso: string): string {
   return isToday(at) ? clockTime(at) : formatted({ ...SHORT_DATE, ...CLOCK }, at);
 }
 
-/** "45 sec", "4 min", "1.5 hr", in the browser's words. */
-export function duration(seconds: number): string {
+/** "45 sec", "4 min", "1.5 hr", in the browser's words. Narrow is "45s", "4m", "1.5h". */
+export function duration(seconds: number, unitDisplay: "short" | "narrow" = "short"): string {
   const unit = (value: number, name: "second" | "minute" | "hour") =>
     new Intl.NumberFormat([], {
       style: "unit",
       unit: name,
-      unitDisplay: "short",
+      unitDisplay,
       maximumFractionDigits: name === "hour" ? 1 : 0,
     }).format(value);
   if (seconds < 60) return unit(Math.round(seconds), "second");

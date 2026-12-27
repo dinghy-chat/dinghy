@@ -33,6 +33,21 @@ test("the inbox opens with people waiting, and each thread has its messages", as
   }
 });
 
+test("a wide screen starts with a chat that has a photo and a draft, and a phone with the list", async () => {
+  const { firstAddress, WORKSPACE_ID } = await import("./demo-story.ts");
+  const asked = new URL(firstAddress(true), location.origin).searchParams;
+  expect(asked.get("workspace")).toBe(WORKSPACE_ID);
+
+  const id = asked.get("conversation") ?? "";
+  expect((await list()).conversations.map((one) => one.id)).toContain(id);
+  const { messages } = await newest(id);
+  expect(messages.map((one) => one.attachment?.type)).toContain("image");
+  const { drafts } = await import("./demo-settings.ts");
+  expect(drafts.map((one) => one.conversationId)).toContain(id);
+
+  expect(firstAddress(false)).toBe("/");
+});
+
 test("the team shares the chats, with pictures and files in them", async () => {
   const { members } = await api.members();
   expect(members.map((one) => one.pictureUrl)).not.toContain(null);
