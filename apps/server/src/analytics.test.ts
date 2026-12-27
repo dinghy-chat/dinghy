@@ -44,15 +44,17 @@ async function person(workspaceId: string, name: string, role: "owner" | "member
   return { id: added.id, cookie: await signIn(app, auth, added.email) };
 }
 
-/** A conversation that started at `startedAt`, with the first operator reply after `wait` ms. */
+/** The reply delay starts when the visitor writes, even if the team wrote first. */
 async function seed(
   workspaceId: string,
   {
     startedAt,
+    outreach,
     reply,
     status = "open",
   }: {
     startedAt: Date;
+    outreach?: { by: string; visitorAfterMs?: number };
     reply?: { by: string; afterMs: number };
     status?: "open" | "closed";
   },
@@ -64,7 +66,14 @@ async function seed(
   const visitorId = made?.id ?? "";
   const [started] = await owner
     .insert(conversation)
-    .values({ workspaceId, visitorId, status, createdAt: startedAt, updatedAt: startedAt })
+    .values({
+      workspaceId,
+      visitorId,
+      status,
+      startedBy: outreach ? "team" : "visitor",
+      createdAt: startedAt,
+      updatedAt: startedAt,
+    })
     .returning({ id: conversation.id });
   const conversationId = started?.id ?? "";
   const line = (at: Date, author: { visitorId: string } | { operatorId: string }) => {
@@ -82,9 +91,15 @@ async function seed(
         : { authorOperatorId: author.operatorId }),
     };
   };
-  await owner.insert(message).values(line(startedAt, { visitorId }));
+  let askedAt = startedAt;
+  if (outreach) {
+    await owner.insert(message).values(line(startedAt, { operatorId: outreach.by }));
+    if (outreach.visitorAfterMs === undefined) return conversationId;
+    askedAt = new Date(startedAt.getTime() + outreach.visitorAfterMs);
+  }
+  await owner.insert(message).values(line(askedAt, { visitorId }));
   if (reply !== undefined) {
-    const at = new Date(startedAt.getTime() + reply.afterMs);
+    const at = new Date(askedAt.getTime() + reply.afterMs);
     await owner.insert(message).values(line(at, { operatorId: reply.by }));
     // A later reply by someone else changes nothing: only the first one counts.
     await owner
@@ -403,17 +418,27 @@ test("a time zone is an IANA name that this Node knows", () => {
 
 test("service rates and report links exclude outreach without a visitor message", async () => {
   const { id } = await createWorkspace(db, "Service", []);
-  const { cookie } = await person(id, "Jo");
+  const { cookie, id: jo } = await person(id, "Jo");
   const startedAt = new Date(Date.now() - DAY);
   const open = await seed(id, { startedAt });
   const closed = await seed(id, { startedAt, status: "closed" });
-  const outreach = await seed(id, { startedAt });
-  await owner.delete(message).where(eq(message.conversationId, outreach));
-  await owner.update(conversation).set({ startedBy: "team" }).where(eq(conversation.id, outreach));
+  const outreach = await seed(id, { startedAt, outreach: { by: jo } });
+  const answered = await seed(id, {
+    startedAt,
+    outreach: { by: jo, visitorAfterMs: 10 * MINUTE },
+    reply: { by: jo, afterMs: MINUTE },
+  });
   await seed(id, { startedAt: new Date(Date.now() - 10 * DAY) });
   const query = "days=7&tz=America/New_York";
   const { body } = await analytics(id, cookie, query);
-  expect(body).toMatchObject({ started: 3, withVisitor: 2, noReplyClosed: 1, answered: 0 });
+  expect(body).toMatchObject({
+    started: 4,
+    startedByTeam: 2,
+    withVisitor: 3,
+    noReplyClosed: 1,
+    answered: 1,
+    firstReply: { medianSeconds: 60, fast: 1 },
+  });
   const inspect = async (group: string) => {
     const response = await app.request(
       `/v1/operator/workspaces/${id}/analytics/conversations?${query}&asOf=${body.asOf}&group=${group}`,
@@ -426,6 +451,8 @@ test("service rates and report links exclude outreach without a visitor message"
   expect(await inspect("noReplyOpen")).toEqual([open]);
   expect(await inspect("noReplyClosed")).toEqual([closed]);
   expect(await inspect("outreach")).toEqual([outreach]);
+  expect(await inspect("answered")).toEqual([answered]);
+  expect(await inspect("fast")).toEqual([answered]);
 });
 
 test("the results list keeps the report's local midnight and end time", async () => {
