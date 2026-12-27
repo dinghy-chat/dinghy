@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.97.0] - 2026-12-27
+
 ### Changed
 
 - The operator app shows what changed with short motion, 0.3 seconds at most. A chat with a new message glides to the top of the inbox, a new message rises into the conversation, and menus and dialogs fade out when they close. Rows in Visitors, Labels, Help articles, Saved replies, Campaigns, Developers and Team move to their new places, the Analytics charts grow in, and the sidebar slides when you collapse it. A device set to reduce motion gets none of it.
@@ -1532,7 +1534,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.96.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.97.0...HEAD
+[0.97.0]: https://github.com/dinghy-chat/dinghy/compare/v0.96.0...v0.97.0
 [0.96.0]: https://github.com/dinghy-chat/dinghy/compare/v0.95.0...v0.96.0
 [0.95.0]: https://github.com/dinghy-chat/dinghy/compare/v0.94.0...v0.95.0
 [0.94.0]: https://github.com/dinghy-chat/dinghy/compare/v0.93.0...v0.94.0
