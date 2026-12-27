@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.96.0] - 2026-12-27
+
 ### Upgrading
 
 - If you use the generated TypeScript `paths` or generate a client from OpenAPI, use `{ref}` instead of `{key}` for PUT on `/campaigns/by-key/{ref}`. The URL and the SDK method stay the same. If you also send a key in the body, it must match the path.
@@ -1522,7 +1524,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.95.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.96.0...HEAD
+[0.96.0]: https://github.com/dinghy-chat/dinghy/compare/v0.95.0...v0.96.0
 [0.95.0]: https://github.com/dinghy-chat/dinghy/compare/v0.94.0...v0.95.0
 [0.94.0]: https://github.com/dinghy-chat/dinghy/compare/v0.93.0...v0.94.0
 [0.93.0]: https://github.com/dinghy-chat/dinghy/compare/v0.92.0...v0.93.0
