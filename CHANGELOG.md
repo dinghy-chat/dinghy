@@ -23,6 +23,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ### Fixed
 
+- S3 uploads, downloads and deletes now time out reliably if the store stops responding. A retry releases the previous response before sending the request again.
 - A slow save or refresh no longer replaces newer drafts, notes, contact edits or campaign changes. Search counts include imported chats. Keyboard selection keeps the chosen saved reply in view.
 - Campaigns respect edited end dates, short months and clock changes. Filters keep commas, booleans and fractional values. Retrying a send preserves later changes to the contact.
 - Expired messages stay expired when a visitor replies from an old tab. Reading a message stops its reminder. Read-only workspaces stop creating new long-wait alerts.

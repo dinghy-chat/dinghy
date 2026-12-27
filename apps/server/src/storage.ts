@@ -1,6 +1,7 @@
 import { mkdir, open, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
+import { setTimeout as delay } from "node:timers/promises";
 import { AwsClient } from "aws4fetch";
 import { and, eq, sql } from "drizzle-orm";
 import type { Config } from "./config.ts";
@@ -84,15 +85,24 @@ export function s3Store({
       () => timeout.abort(new Error("The object store did not answer in time")),
       timeoutMs,
     );
+    const stop = signal === undefined ? timeout.signal : AbortSignal.any([signal, timeout.signal]);
     try {
-      const response = await client.fetch(url(key), {
-        ...init,
-        signal: signal === undefined ? timeout.signal : AbortSignal.any([signal, timeout.signal]),
-      });
-      if (response.ok && init.method === "GET") return response.body;
-      await response.body?.cancel();
-      if (response.ok || (response.status === 404 && init.method !== "PUT")) return null;
-      throw new Error(`The object store answered ${response.status}`);
+      for (let attempt = 0; ; attempt++) {
+        // A signed Request's cloned signal can be collected while the store hangs.
+        // Pass the signal directly to fetch and keep aws4fetch's retry policy.
+        const signed = await client.sign(url(key), init);
+        const response = await fetch(signed, { signal: stop });
+        if (response.ok && init.method === "GET") return response.body;
+        await response.body?.cancel();
+        if (response.ok || (response.status === 404 && init.method !== "PUT")) return null;
+        if (attempt >= client.retries || (response.status < 500 && response.status !== 429))
+          throw new Error(`The object store answered ${response.status}`);
+        const wait = Math.random() * retryDelayMs(client.initRetryMs, attempt + 1);
+        await delay(wait, undefined, { signal: stop });
+      }
+    } catch (error) {
+      stop.throwIfAborted();
+      throw error;
     } finally {
       clearTimeout(timer);
     }

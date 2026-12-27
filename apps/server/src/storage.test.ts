@@ -1,40 +1,53 @@
 import { once } from "node:events";
-import { createServer } from "node:http";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { hungServer } from "../test/hung-server.ts";
+import { createServer, type RequestListener } from "node:http";
+import { text } from "node:stream/consumers";
+import { describe, expect, onTestFinished, test } from "vitest";
 import { s3Store } from "./storage.ts";
 
-describe("the S3 store", () => {
-  let server: Awaited<ReturnType<typeof hungServer>>;
-  beforeAll(async () => {
-    server = await hungServer();
+async function store(handle: RequestListener, timeoutMs = 5000) {
+  const origin = createServer(handle);
+  origin.listen(0, "127.0.0.1");
+  onTestFinished(() => {
+    origin.close();
+    origin.closeAllConnections();
   });
-  afterAll(() => server.close());
+  await once(origin, "listening");
+  const address = origin.address();
+  if (!address || typeof address === "string") throw new Error("Missing port");
+  return s3Store({
+    endpoint: `http://127.0.0.1:${address.port}`,
+    region: "auto",
+    bucket: "images",
+    accessKeyId: "test",
+    secretAccessKey: "test",
+    timeoutMs,
+  });
+}
 
-  const store = (endpoint = `http://${server.address}`, timeoutMs = 100) =>
-    s3Store({
-      endpoint,
-      region: "auto",
-      bucket: "images",
-      accessKeyId: "test",
-      secretAccessKey: "test",
-      timeoutMs,
-    });
-
+describe("the S3 store", () => {
   test("a store that never answers fails each call after its timeout", async () => {
+    // Node can open replacement connections after an abort without sending another request.
+    const requests: string[] = [];
+    const images = await store((request) => {
+      requests.push(`${request.method} ${request.url}`);
+    }, 100);
     const started = Date.now();
     const timeout = "The object store did not answer in time";
-    const before = server.counts.opened;
-    await expect(store().put("a", new Uint8Array([1]), "image/png")).rejects.toThrow(timeout);
-    await expect(store().get("a")).rejects.toThrow(timeout);
-    await expect(store().delete("a")).rejects.toThrow(timeout);
-    expect(server.counts.opened - before).toBe(4);
+    await expect(images.put("a", new Uint8Array([1]), "image/png")).rejects.toThrow(timeout);
+    await expect(images.get("a")).rejects.toThrow(timeout);
+    await expect(images.delete("a")).rejects.toThrow(timeout);
+    expect(requests.toSorted()).toEqual([
+      "DELETE /images/a",
+      "DELETE /images/a-small",
+      "GET /images/a",
+      "PUT /images/a",
+    ]);
     expect(Date.now() - started).toBeLessThan(5000);
   });
 
-  test("only a successful GET keeps the response stream open", async ({ onTestFinished }) => {
+  test("only a successful GET keeps the response stream open", async () => {
     let closed = 0;
-    const origin = createServer((request, response) => {
+    const images = await store((request, response) => {
       if (request.method === "GET" && request.url === "/images/photo") {
         response.end("photo bytes");
         return;
@@ -44,15 +57,6 @@ describe("the S3 store", () => {
       response.writeHead(request.url?.startsWith("/images/missing") ? 404 : 200);
       response.write("unused");
     });
-    origin.listen(0, "127.0.0.1");
-    onTestFinished(() => {
-      origin.closeAllConnections();
-      origin.close();
-    });
-    await once(origin, "listening");
-    const address = origin.address();
-    if (!address || typeof address === "string") throw new Error("Missing port");
-    const images = store(`http://127.0.0.1:${address.port}`, 5000);
     const bytes = new Uint8Array([1]);
     await images.put("photo", bytes, "image/png");
     expect(await new Response(await images.get("photo")).text()).toBe("photo bytes");
@@ -64,10 +68,27 @@ describe("the S3 store", () => {
     await expect.poll(() => closed).toBe(5);
   });
 
+  test("retries close the discarded responses and send the same upload", async () => {
+    const uploads: string[] = [];
+    let closed = 0;
+    const images = await store(async (request, response) => {
+      uploads.push(await text(request));
+      if (uploads.length > 2) {
+        response.end();
+        return;
+      }
+      response.on("close", () => closed++);
+      response.writeHead(uploads.length === 1 ? 429 : 503);
+      response.write("busy");
+    });
+    await images.put("photo", new TextEncoder().encode("bytes"), "image/png");
+    expect(uploads).toEqual(["bytes", "bytes", "bytes"]);
+    await expect.poll(() => closed).toBe(2);
+  });
+
   test("a caller's signal ends the call sooner", async () => {
     const caller = new AbortController();
-    const deleting = store().delete("a", caller.signal);
-    caller.abort(new Error("The worker is stopping"));
-    await expect(deleting).rejects.toThrow("The worker is stopping");
+    const images = await store(() => caller.abort(new Error("The worker is stopping")));
+    await expect(images.delete("a", caller.signal)).rejects.toThrow("The worker is stopping");
   });
 });
