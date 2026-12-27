@@ -319,6 +319,15 @@ export function createApp({
     duration.observe({ method: c.req.method, route }, seconds);
     // Docker's health check alone would write a line every 5 seconds. A failing probe still logs.
     if ((route === "/healthz" || route === "/readyz") && c.res.status < 400) return;
+    // Without /metrics, the log is the only record of successful widget heartbeats.
+    if (
+      metricsToken !== undefined &&
+      route === "/v1/widget/:key/beat" &&
+      c.req.method === "POST" &&
+      c.res.ok
+    ) {
+      return;
+    }
     // Logs never hold a query string or a body, because they can hold tokens and chat text.
     logger.info(
       {
