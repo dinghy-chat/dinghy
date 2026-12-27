@@ -20,98 +20,37 @@ import {
 import {
   alertDelivery,
   automation,
-  type CHAT_KINDS,
   conversation,
   conversationLabel,
-  conversationRead,
-  draftReply,
   message,
   visitor,
 } from "./db/schema.ts";
 import { type Database, operatorWorkspaces, type Transaction, withWorkspace } from "./db/tenant.ts";
 import {
-  containing,
-  conversationHasTestVisitor,
-  isChat,
-  joinVisitor,
-  previewBody,
-} from "./messages.ts";
+  type ConversationSummary,
+  conversationSubject,
+  hasReadyDraft,
+  newestMessage,
+  unreadBy,
+} from "./inbox-columns.ts";
+import { containing, isChat, joinVisitor, previewBody } from "./messages.ts";
 import { RETENTION_MS } from "./time.ts";
 
-type ChatKind = (typeof CHAT_KINDS)[number];
+export type { ConversationSummary, LastMessage } from "./inbox-columns.ts";
 
-/** A chat message's kind, for a subquery that `isChat` already filtered. */
-const chatKind = () => sql<ChatKind>`${message.kind}`.as("kind");
-
-/** The newest chat message of a conversation, as a list shows it. */
-export interface LastMessage {
-  body: string | null;
-  /** A file that was removed has no body, and only its kind tells it from an image. */
-  kind: ChatKind;
-  fromVisitor: boolean;
-  createdAt: Date;
-}
-
-const conversationSubject = sql<string | null>`(
-  select nullif(left(btrim(split_part(m.body, chr(10), 1)), 120), '')
-  from ${message} as m
-  where m.workspace_id = ${conversation}.workspace_id and m.conversation_id = ${conversation}.id
-    and m.kind = 'text' and m.deleted_at is null
-  order by m.seq limit 1
-)`;
-
-const hasReadyDraft = (operatorId: string | null) =>
-  operatorId === null
-    ? sql<boolean>`false`
-    : sql<boolean>`exists (
-  select 1 from ${draftReply} as d
-  where d.workspace_id = ${conversation}.workspace_id and d.conversation_id = ${conversation}.id
-    and d.resolved is null and d.stale_at is null
-)`;
-
-export interface ConversationSummary extends ConversationRow {
-  waitingSince?: string;
-  queueAt?: string;
-  hasReadyDraft: boolean;
-  subject: string | null;
-  lastMessage: LastMessage | null;
-  unread: boolean;
-}
-
-/**
- * Whether the conversation in the query has a visitor message, or a note that mentions this
- * operator, past their read position. An API key, null here, has no position, so nothing is unread
- * for it. A bot's test visitor is never unread, as it alerts nobody. Any other note is not a
- * message, so it is never unread. The probe walks message_conversation_idx from the position up.
- */
-function unreadBy(operatorId: string | null) {
-  if (operatorId === null) return sql<boolean>`false`;
-  // Aliased, because Drizzle leaves the table off a column when a query has no join.
-  return sql<boolean>`not ${conversationHasTestVisitor(sql`${conversation}`)} and exists (
-    select 1 from ${message} as m
-    where m.workspace_id = ${conversation}.workspace_id and m.conversation_id = ${conversation}.id
-      and (m.author_visitor_id is not null or m.kind = 'note' and m.metadata->'mentions' ? ${operatorId})
-      and m.deleted_at is null
-      and m.seq > coalesce((
-        select r.read_seq from ${conversationRead} as r
-        where r.workspace_id = ${conversation}.workspace_id and r.conversation_id = ${conversation}.id
-          and r.operator_id = ${operatorId}
-      ), 0)
-  )`;
-}
-
-/** Whether one conversation is unread for this operator. False for an API key, as null. */
-export async function isUnread(
+/** One conversation and its unread state for the operator opening it. */
+export async function findConversationDetail(
   tx: Transaction,
   workspaceId: string,
   conversationId: string,
   operatorId: string | null,
-): Promise<boolean> {
+): Promise<(ConversationRow & { unread: boolean }) | null> {
   const [row] = await tx
-    .select({ unread: unreadBy(operatorId) })
+    .select({ ...conversationColumns, unread: unreadBy(operatorId) })
     .from(conversation)
+    .innerJoin(visitor, joinVisitor())
     .where(and(eq(conversation.workspaceId, workspaceId), eq(conversation.id, conversationId)));
-  return row?.unread === true;
+  return row === undefined ? null : withSnooze(row);
 }
 
 /** Whose conversations a list holds: everyone's, one operator's, or no one's. */
@@ -200,27 +139,7 @@ export async function listConversations(
   before: { updatedAt: Date; id: string } | undefined,
   limit: number,
 ): Promise<{ conversations: ConversationSummary[]; hasMore: boolean }> {
-  // One index probe per listed conversation, through message_conversation_idx backwards.
-  const newest = tx
-    .select({
-      body: message.body,
-      kind: chatKind(),
-      metadata: message.metadata,
-      authorVisitorId: message.authorVisitorId,
-      createdAt: message.createdAt,
-    })
-    .from(message)
-    .where(
-      and(
-        eq(message.workspaceId, workspaceId),
-        eq(message.conversationId, conversation.id),
-        isChat(),
-        isNull(message.deletedAt),
-      ),
-    )
-    .orderBy(desc(message.seq))
-    .limit(1)
-    .as("newest");
+  const newest = newestMessage(tx, workspaceId);
   // The page first, through its status's index, so the joins below read its rows only. Joined
   // in one query, Postgres read the newest message of every conversation with the status, then
   // sorted them: 190 ms for 35,000 closed ones.
@@ -544,26 +463,7 @@ export async function searchConversations(
       ),
     )
     .as("hits");
-  const newest = tx
-    .select({
-      body: message.body,
-      kind: chatKind(),
-      metadata: message.metadata,
-      authorVisitorId: message.authorVisitorId,
-      createdAt: message.createdAt,
-    })
-    .from(message)
-    .where(
-      and(
-        eq(message.workspaceId, workspaceId),
-        eq(message.conversationId, conversation.id),
-        isChat(),
-        isNull(message.deletedAt),
-      ),
-    )
-    .orderBy(desc(message.seq))
-    .limit(1)
-    .as("newest");
+  const newest = newestMessage(tx, workspaceId);
   const rows = await tx
     .select({
       ...conversationColumns,

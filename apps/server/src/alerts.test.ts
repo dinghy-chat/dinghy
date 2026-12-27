@@ -43,7 +43,7 @@ import {
 } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import { emailAddressHash } from "./identity.ts";
-import { isUnread } from "./inbox-queries.ts";
+import { findConversationDetail } from "./inbox-queries.ts";
 import type { MailExtras, Mailer } from "./mailer.ts";
 import { deleteMessage, editMessage, emailedAt, replyReceipts } from "./message-changes.ts";
 import {
@@ -2846,9 +2846,9 @@ describe("notes", () => {
     const anna = await addOperator(`anna-${randomUUID()}@example.com`);
     const ben = await addOperator(`ben-${randomUUID()}@example.com`);
     const written = await quietConversation();
-    const unread = (operatorId: string) =>
+    const detail = (operatorId: string) =>
       withWorkspace(app, space.id, (tx) =>
-        isUnread(tx, space.id, written.conversationId, operatorId),
+        findConversationDetail(tx, space.id, written.conversationId, operatorId),
       );
     await withWorkspace(app, space.id, async (tx) => {
       for (const reader of [author, anna, ben]) {
@@ -2856,9 +2856,9 @@ describe("notes", () => {
       }
     });
     await noteWrites(author, written.conversationId, "@Anna see this", [anna]);
-    expect(await unread(anna)).toBe(true);
-    expect(await unread(ben)).toBe(false);
-    expect(await unread(author)).toBe(false);
+    expect((await detail(anna))?.unread).toBe(true);
+    expect((await detail(ben))?.unread).toBe(false);
+    expect((await detail(author))?.unread).toBe(false);
   });
 
   test("an edit that mentions a member leaves what they read as read", async () => {
@@ -2871,8 +2871,9 @@ describe("notes", () => {
     );
 
     await noteEdits(author, conversationId, note.message.id, [ben]);
-    expect(
-      await withWorkspace(app, space.id, (tx) => isUnread(tx, space.id, conversationId, ben)),
-    ).toBe(false);
+    const detail = await withWorkspace(app, space.id, (tx) =>
+      findConversationDetail(tx, space.id, conversationId, ben),
+    );
+    expect(detail?.unread).toBe(false);
   });
 });

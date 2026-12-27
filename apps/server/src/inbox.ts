@@ -47,7 +47,7 @@ import { inboxPage } from "./inbox-page.ts";
 import {
   type AssigneeFilter,
   type ConversationSummary,
-  isUnread,
+  findConversationDetail,
   type LastMessage,
   type ListFilter,
   searchConversations,
@@ -1361,9 +1361,8 @@ export function createInbox({
       limit: number,
     ) {
       const result = await withWorkspace(db, workspaceId, async (tx) => {
-        const found = await findConversation(tx, workspaceId, conversationId);
+        const found = await findConversationDetail(tx, workspaceId, conversationId, operatorId);
         if (found === null) return null;
-        const unread = await isUnread(tx, workspaceId, conversationId, operatorId);
         const page = await listConversationMessages(tx, workspaceId, conversationId, from, limit);
         const names = await authorNames(tx, workspaceId, page.messages);
         const pages = await visitorPages(tx, workspaceId, found.visitorId);
@@ -1371,7 +1370,7 @@ export function createInbox({
           ? await welcomeChat(tx, conversationId, founderPicture)
           : null;
         const receipts = await replyReceipts(tx, workspaceId, conversationId, found.visitorId);
-        return { found, unread, page, names, pages, welcome, receipts };
+        return { found, page, names, pages, welcome, receipts };
       });
       if (result === null) return null;
       const view = {
@@ -1381,7 +1380,7 @@ export function createInbox({
             null,
             result.welcome?.with === "founder" ? result.welcome.pictureUrl : null,
           ),
-          unread: result.unread,
+          unread: result.found.unread,
         },
         messages: result.page.messages.map((message) =>
           (operatorId === null ? messageView : appMessageView)(
