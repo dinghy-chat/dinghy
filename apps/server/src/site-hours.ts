@@ -214,7 +214,12 @@ async function saveHours(db: Database, workspaceId: string, rows: HourRow[]): Pr
           referrers: sql`excluded.referrers`,
           titles: sql`excluded.titles`,
         },
-        setWhere: sql`${fresher("visits")} AND ${fresher("page_views")} AND ${fresher("peak")}`,
+        setWhere: sql`${fresher("visits")} AND ${fresher("page_views")} AND ${fresher("peak")}
+          AND (site_hour.visits, site_hour.page_views, site_hour.peak, site_hour.peak_at,
+               site_hour.pages, site_hour.referrers, site_hour.titles)
+          IS DISTINCT FROM
+              (excluded.visits, excluded.page_views, excluded.peak, excluded.peak_at,
+               excluded.pages, excluded.referrers, excluded.titles)`,
       });
   });
 }
@@ -222,7 +227,7 @@ async function saveHours(db: Database, workspaceId: string, rows: HourRow[]): Pr
 /**
  * Copies every hour hash named in HOURS_KEY into `site_hour`, and forgets the ones whose hour ended
  * over an hour ago, as no beat adds to them any more, even one that read its clock just before the
- * hour turned. A rerun writes the same rows. A workspace whose rows fail keeps its hours for the next
+ * hour turned. A rerun skips unchanged rows. A workspace whose rows fail keeps its hours for the next
  * run, and the others are still saved; the first error is thrown after them.
  */
 export async function rollUpHours(db: Database, valkey: Redis, now = Date.now()): Promise<void> {
