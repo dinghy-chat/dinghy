@@ -760,6 +760,8 @@ export async function appendMessage(
   message: StoredMessage;
   created: boolean;
   conversationStarted: boolean;
+  /** For an operator's new reply, as read under the workspace lock. */
+  humanSince?: Date | null;
   visitorChecks?: { outbound: boolean; campaigns: boolean };
 }> {
   const seq = await nextSeq(tx, workspaceId);
@@ -826,15 +828,22 @@ export async function appendMessage(
   // retry of a reply that already committed still gets its original message. A note goes in a
   // closed conversation too, and never assigns it.
   const isNote = input.note === true;
+  const operatorReply = author.kind === "operator" && !isNote;
+  let humanSince: Date | null | undefined;
   let assignsReplier = false;
   if (author.kind !== "visitor" && !isNote) {
     const [target] = await tx
-      .select({ status: conversation.status, assignee: conversation.assigneeOperatorId })
+      .select({
+        status: conversation.status,
+        assignee: conversation.assigneeOperatorId,
+        humanSince: conversation.humanSince,
+      })
       .from(conversation)
       .where(
         and(eq(conversation.workspaceId, workspaceId), eq(conversation.id, author.conversationId)),
       );
     if (target?.status !== "open") throw new ConversationClosedError();
+    if (operatorReply) humanSince = target.humanSince;
     // An outbound message assigns its sender when the visitor answers, if anyone.
     assignsReplier =
       author.kind === "operator" &&
@@ -948,7 +957,7 @@ export async function appendMessage(
     .returning({
       ...messageColumns,
       drafts:
-        visitorReply && !created
+        !created && (visitorReply || operatorReply)
           ? sql<boolean>`exists (select 1 from ${draftReply} where workspace_id = ${workspaceId}
             and conversation_id = ${conversationId} and resolved is null and stale_at is null)`
           : sql<boolean>`false`,
@@ -983,7 +992,7 @@ export async function appendMessage(
   }
   // A new visitor message, or a person's answer, leaves the drafts that wait behind. A note reaches
   // no visitor, so it answers nothing. A reopened conversation keeps its drafts, so they go stale too.
-  if (drafts || (author.kind === "operator" && !isNote)) {
+  if (drafts) {
     const sentDraftId = input.source?.via === "draft" ? input.source.draftId : undefined;
     await markDraftsStale(tx, workspaceId, conversationId, sentDraftId);
   }
@@ -991,6 +1000,7 @@ export async function appendMessage(
     message: stored(written),
     created: true,
     conversationStarted: created,
+    ...(humanSince !== undefined && { humanSince }),
     ...(visitorReply && { visitorChecks: { outbound, campaigns } }),
   };
 }
