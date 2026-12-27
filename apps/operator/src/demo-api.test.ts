@@ -2,6 +2,8 @@ import { readdirSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { loadTexts } from "../../../packages/widget/src/locale.ts";
+import { LOCALES } from "../../../packages/widget/src/shared.ts";
 import { workspaceApi } from "./api.ts";
 
 const network = vi.fn<typeof fetch>();
@@ -105,6 +107,17 @@ test("each page of settings has something to show", async () => {
     api.audit(null).then((one) => one.entries),
   ]);
   for (const one of lists) expect(one.length).toBeGreaterThan(0);
+});
+
+test("the widget's preview has its texts in every language", async () => {
+  const titles = await Promise.all(
+    LOCALES.filter((one) => one !== "en").map(
+      async (one) => (await loadTexts("/widget/", one)).title,
+    ),
+  );
+  expect(titles).not.toContain(undefined);
+  expect(new Set(titles).size).toBe(titles.length);
+  expect(network).not.toHaveBeenCalled();
 });
 
 test("a contact has details and the pages they opened", async () => {

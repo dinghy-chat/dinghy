@@ -3,6 +3,10 @@
 // API that the demo misses fails the type check.
 
 import { plainText } from "../../../packages/widget/src/markdown.ts";
+import { de } from "../../../packages/widget/src/texts/de.ts";
+import { es } from "../../../packages/widget/src/texts/es.ts";
+import { fr } from "../../../packages/widget/src/texts/fr.ts";
+import { pt } from "../../../packages/widget/src/texts/pt.ts";
 import { DAY_MS, MINUTE_MS } from "../../server/src/demo-data.ts";
 import * as harbor from "../../server/src/demo-harbor.ts";
 import operatorPackage from "../package.json" with { type: "json" };
@@ -949,10 +953,17 @@ function answer(method: string, url: URL, body: unknown): Response {
   return Response.json({ error: { code: "off_in_demo" } }, { status: 403 });
 }
 
+/** The files that the widget's preview reads its languages from. The page may not load them. */
+const LANGUAGE_FILES = new Map(
+  Object.entries({ de, es, fr, pt }).map(([locale, texts]) => [`/widget/${locale}.json`, texts]),
+);
+
 const network = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input, location.origin);
   if (url.pathname.startsWith(FILES)) return savedFile(url.pathname);
+  const texts = LANGUAGE_FILES.get(url.pathname);
+  if (texts !== undefined) return Response.json(texts);
   if (!url.pathname.startsWith("/v1/")) return network(input, init);
   if (url.pathname === `${W}/stream`) return openStream(init?.signal);
   return answer(init?.method ?? "GET", url, init?.body);
