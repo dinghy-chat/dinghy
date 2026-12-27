@@ -9,6 +9,7 @@
 @import "./visitors.css";
 @import "./contacts.css";
 @import "./shift-handoff.css";
+@import "./team.css";
 
 /* Gabarito and Hanken Grotesk, from @fontsource-variable 5.3.0. See fonts/OFL.txt. */
 @font-face {
@@ -5571,22 +5572,6 @@ button.quote:hover {
   font-size: 13.5px;
   text-overflow: ellipsis;
 }
-.you {
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--tile-blue);
-  color: var(--navy);
-  font-size: 12px;
-  font-weight: 600;
-}
-.email-cell {
-  overflow-wrap: anywhere;
-  color: var(--mute);
-}
-.two-factor-cell {
-  color: var(--mute);
-  white-space: nowrap;
-}
 /* Light on dark too, because a scanner reads only dark squares on a light ground. */
 .qr {
   width: 176px;
@@ -5601,41 +5586,6 @@ button.quote:hover {
   padding: 0;
   list-style: none;
   font-size: 15px;
-}
-.end-cell {
-  width: 1%;
-  text-align: right;
-  white-space: nowrap;
-}
-/* The menu is a block, which would put the buttons after it on a second line. */
-.members .end-cell > div {
-  display: inline-block;
-}
-.phone-only {
-  display: none;
-}
-.members td > .chip:not(.warn) {
-  min-height: 36px;
-  padding: 0 14px;
-  color: var(--navy);
-  font-size: 14.5px;
-}
-.members .role .select-button {
-  width: max-content;
-}
-.members .role .select-value {
-  overflow: visible;
-}
-.lock-note {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 16px 12px 0;
-  color: var(--mute);
-  font-size: 13.5px;
-}
-.lock-note svg {
-  flex: none;
 }
 .page-body > .bad {
   margin-top: 12px;
@@ -6660,16 +6610,11 @@ button.quote:hover {
     ) {
     font-size: 16px;
   }
-  .members thead,
-  .members .email-cell,
-  .members .two-factor-cell {
+  .members thead {
     display: none;
   }
   .members td {
     padding: 12px 4px;
-  }
-  .members .who-cell .avatar {
-    display: none;
   }
   .who-lines > span {
     overflow-wrap: anywhere;
@@ -6677,25 +6622,12 @@ button.quote:hover {
   .members tr:first-child td {
     border-top: 0;
   }
-  .phone-only {
-    display: block;
-  }
-  .who-lines > .phone-only {
-    justify-self: start;
-  }
   .who-lines > .chip {
     margin-top: 4px;
     white-space: normal;
   }
   .who-lines strong {
     flex-wrap: wrap;
-  }
-  .lock-note {
-    align-items: flex-start;
-    margin-inline: 6px;
-  }
-  .lock-note svg {
-    margin-top: 3px;
   }
   .card {
     padding: 24px 20px;

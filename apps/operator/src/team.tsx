@@ -281,7 +281,7 @@ function InviteRow({ pending, onRevoke }: { pending: PendingInvite; onRevoke(): 
         <div className="who-cell">
           <Avatar name={pending.email} />
           <span className="who-lines">
-            {/* No name until they join. The email column shows the email, except on a phone. */}
+            {/* No name until they join. The email column shows the email, except in a narrow pane. */}
             <span className="chip warn">{pendingText}</span>
             <span className="phone-only">{pending.email}</span>
           </span>
@@ -562,7 +562,7 @@ export function TeamPage({
       {role !== "owner" && (
         <p className="hint">{t(role === "admin" ? "teamAdminLimits" : "teamMemberLimits")}</p>
       )}
-      <table className="members">
+      <table className="members team-table">
         <thead>
           <tr>
             <th scope="col">{t("teamName")}</th>
