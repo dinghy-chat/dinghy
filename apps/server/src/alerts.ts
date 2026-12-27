@@ -388,7 +388,7 @@ async function operatorAlertRows(
     workspaceId,
     only === null ? undefined : eq(workspaceMember.operatorId, only),
   );
-  const recentEmails = channels.email
+  const recentEmails = members.some((member) => member.email)
     ? await tx
         .select({
           operatorId: alertDelivery.operatorId,
