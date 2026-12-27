@@ -52,6 +52,11 @@ const BY_CODE: Record<string, TextId> = {
   off_in_demo: "offInDemo",
 };
 
+/** The text for the server's reason, or `fallback`, where an action has its own words for a failure. */
+export const reasonText = (failure: unknown, fallback: TextId): TextId =>
+  (failure instanceof ApiError && failure.code !== null ? BY_CODE[failure.code] : undefined) ??
+  fallback;
+
 /**
  * The text for a failed request: by its code, then by its status, then 429 as too many requests.
  * Any other answer reads as a general failure, and a request with no answer (offline, timed out)
@@ -166,6 +171,8 @@ export function FormDialog({
 
 export function ErrorNote({ text }: { text: TextId | null }) {
   if (text === null) return null;
+  // Nothing went wrong: the demo leaves the action out.
+  if (text === "offInDemo") return <StatusNote text={text} />;
   return (
     <p className="bad" role="alert">
       {t(text)}

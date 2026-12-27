@@ -23,7 +23,7 @@ import { Select } from "./popup.tsx";
 import { previewSound, setSoundOn, soundOn } from "./sound.ts";
 import { type TextId, t } from "./text.ts";
 import { toast } from "./toast.tsx";
-import { DocLink, ErrorNote, failureText, Loading, Modal, Page } from "./ui.tsx";
+import { DocLink, ErrorNote, failureText, Loading, Modal, Page, reasonText } from "./ui.tsx";
 
 const TELEGRAM_POLL_MS = 2000;
 
@@ -496,12 +496,15 @@ function TelegramRow({ status }: { status: Loaded<TelegramStatus> }) {
 
   const sendTest = () =>
     act(async () => {
-      const result = await testTelegram().catch(() => null);
-      if (result !== null && result.sent > 0) {
-        toast("telegramTestSent");
-        return;
+      try {
+        if ((await testTelegram()).sent > 0) {
+          toast("telegramTestSent");
+          return;
+        }
+        setNote("telegramTestFailed");
+      } catch (error) {
+        setNote(reasonText(error, "telegramTestFailed"));
       }
-      setNote("telegramTestFailed");
       await reloadStatus();
     });
 
@@ -522,8 +525,8 @@ function TelegramRow({ status }: { status: Loaded<TelegramStatus> }) {
       try {
         await disconnectTelegram();
         setData({ chat: null });
-      } catch {
-        setNote("actionFailed");
+      } catch (error) {
+        setNote(reasonText(error, "actionFailed"));
       }
     });
 

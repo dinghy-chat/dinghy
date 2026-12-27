@@ -48,9 +48,10 @@ type Route = [method: string, path: RegExp, answer: (asked: Asked) => unknown];
 const FAST_REPLY_SECONDS = 5 * 60;
 /** Less than the silence after which the inbox gives up on a stream. */
 const PING_MS = 25_000;
-/** A visitor answers the first reply after this long, so the demo feels like a chat. */
+/** A visitor answers the first reply, letter by letter, so the demo feels like a chat. */
 const TYPING_AFTER_MS = 1500;
-const ANSWER_AFTER_MS = 5000;
+const LETTER_MS = 75;
+const SEND_AFTER_MS = 600;
 const ANSWERS = [
   "Perfect, thank you!",
   "Great, that helps a lot. Thanks for the quick answer!",
@@ -210,21 +211,23 @@ function answerSoon(thread: Thread) {
   if (answered.has(row.id)) return;
   const body = ANSWERS[answered.size % ANSWERS.length] ?? "";
   answered.add(row.id);
-  setTimeout(() => {
-    send("notice", {
-      kind: "typing",
-      conversationId: row.id,
-      visitorId: person.visitor.id,
-      draft: body.slice(0, 12),
-    });
-  }, TYPING_AFTER_MS);
+  const typedAt = (letters: number) => TYPING_AFTER_MS + letters * LETTER_MS;
+  for (let letters = 1; letters <= body.length; letters++)
+    setTimeout(() => {
+      send("notice", {
+        kind: "typing",
+        conversationId: row.id,
+        visitorId: person.visitor.id,
+        draft: body.slice(0, letters),
+      });
+    }, typedAt(letters));
   setTimeout(() => {
     addMessage(thread, null, { kind: "text", body }, Date.now());
     row.unread = true;
     // A draft that the visitor has written after no longer fits, as on the server.
     for (const draft of draftsOf(row.id)) draft.status = "stale";
     changed("message.created", row.id, true);
-  }, ANSWER_AFTER_MS);
+  }, typedAt(body.length) + SEND_AFTER_MS);
 }
 
 function reply({ id, body }: Asked): Answer<"reply"> {

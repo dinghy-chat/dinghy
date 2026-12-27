@@ -1,6 +1,7 @@
 import { ApiError, getMe, signOut as requestSignOut } from "./api.ts";
 import { clearSavedSends } from "./saved-sends.ts";
 import { toast } from "./toast.tsx";
+import { reasonText } from "./ui.tsx";
 
 export async function currentOperator() {
   try {
@@ -15,9 +16,9 @@ export async function currentOperator() {
 export async function signOut(onSignedOut: () => void, resumePresence?: () => void) {
   try {
     await requestSignOut();
-  } catch {
+  } catch (error) {
     resumePresence?.();
-    toast("signOutFailed", false);
+    toast(reasonText(error, "signOutFailed"), false);
     return;
   }
   await clearSavedSends();

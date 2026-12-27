@@ -1,4 +1,6 @@
 import { readdirSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { workspaceApi } from "./api.ts";
 
@@ -8,6 +10,9 @@ let api: ReturnType<typeof workspaceApi>;
 beforeAll(async () => {
   vi.stubGlobal("location", { origin: "https://dinghy.chat" });
   vi.stubGlobal("fetch", network);
+  // The app follows the browser's history from its first import.
+  vi.stubGlobal("history", { state: null });
+  vi.stubGlobal("addEventListener", () => {});
   await import("./demo-api.ts");
   const { WORKSPACE_ID } = await import("./demo-story.ts");
   api = workspaceApi(WORKSPACE_ID);
@@ -132,13 +137,16 @@ test("a reply takes the chat, and the visitor answers it once, over the stream",
     const { conversations, waiting } = await list("&queue=waiting");
     const id = conversations[0]?.id ?? "";
     const heard: [string, string | null, boolean][] = [];
+    const typed: string[] = [];
     const stream = api
       .stream(null, stop.signal, {
         change: (_, kind, conversationId, fromVisitor) =>
           heard.push([kind, conversationId, fromVisitor]),
         ready: () => {},
         resync: () => {},
-        notice: () => {},
+        notice: (notice) => {
+          if (notice.kind === "typing" && notice.draft) typed.push(notice.draft);
+        },
       })
       .catch(() => null);
     const send = (body: string) =>
@@ -152,6 +160,9 @@ test("a reply takes the chat, and the visitor answers it once, over the stream",
     const answer = await api.messages(id, { changesAfter: sync?.cursor ?? "" });
     expect(answer.messages.map((one) => one.fromVisitor)).toEqual([true]);
     expect(heard).toContainEqual(["message.created", id, true]);
+    // The inbox shows the answer as the visitor types it, and then the whole of it.
+    const text = answer.messages[0]?.body ?? "";
+    expect(typed).toEqual(Array.from(text, (_, index) => text.slice(0, index + 1)));
 
     await send("You are welcome.");
     await vi.advanceTimersByTimeAsync(10_000);
@@ -179,4 +190,24 @@ test("what the demo leaves out is refused, with its own text, and never sent", a
     code: "off_in_demo",
   });
   expect(network).not.toHaveBeenCalled();
+});
+
+test("an action that the demo leaves out says so, and not as an error", async () => {
+  const { signOut } = await import("./session.ts");
+  const { pauseBots } = await import("./bots.tsx");
+  const { Toaster } = await import("./toast.tsx");
+  const { ErrorNote, failureText } = await import("./ui.tsx");
+  const notDone = () => expect.unreachable("the demo did it");
+
+  for (const act of [() => signOut(notDone), () => pauseBots(api, true, notDone)]) {
+    await act();
+    const shown = renderToStaticMarkup(createElement(Toaster));
+    expect(shown).toContain("This is turned off in the demo.");
+    expect(shown).not.toContain("bad-toast");
+  }
+
+  const refusal = await api.deleteWorkspace("Harbor Coffee").catch((error: unknown) => error);
+  const note = renderToStaticMarkup(createElement(ErrorNote, { text: failureText(refusal, {}) }));
+  expect(note).toContain("This is turned off in the demo.");
+  expect(note).not.toContain("bad");
 });

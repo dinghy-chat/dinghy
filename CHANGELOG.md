@@ -16,6 +16,9 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - In the web inbox's filters, the arrow of each menu is at its right end. It was next to the text.
 - On the Team page, the buttons of a teammate stay on 1 line.
 - In the web inbox, a conversation opens at its newest message also when a photo or a suggested reply loads late. It could stop in the middle.
+- In the live demo, an action that the demo leaves out, such as signing out, pausing the bots or deleting the account, says "This is turned off in the demo." Some showed a connection error.
+- In the live demo, the visitor's answer shows letter by letter while they type it. It showed its first 12 letters at once and then stopped.
+- On the Workspace page, a visitor who could not be unblocked now shows why. The button did nothing.
 
 ## [0.94.0] - 2026-12-26
 

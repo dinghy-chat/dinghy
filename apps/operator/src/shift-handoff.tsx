@@ -6,7 +6,7 @@ import { Icon } from "./icons.tsx";
 import { useLoad } from "./load.ts";
 import { type TextId, t } from "./text.ts";
 import { toast } from "./toast.tsx";
-import { ErrorNote, Modal } from "./ui.tsx";
+import { ErrorNote, Modal, reasonText } from "./ui.tsx";
 import { messagePreview, visitorName } from "./visitor.ts";
 
 export function ShiftHandoff({
@@ -55,8 +55,8 @@ export function ShiftHandoff({
       }
       await setAway(true);
       onChanged();
-    } catch {
-      setError(statusOnly ? "statusFailed" : "shiftFailed");
+    } catch (caught) {
+      setError(reasonText(caught, statusOnly ? "statusFailed" : "shiftFailed"));
       started.current = false;
       setBusy(false);
     }
