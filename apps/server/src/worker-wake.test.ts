@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Redis } from "iovalkey";
 import { pino } from "pino";
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import * as schema from "./db/schema.ts";
@@ -52,9 +52,9 @@ afterAll(async () => {
 });
 
 async function until(check: () => Promise<boolean>) {
-  const deadline = Date.now() + 5000;
+  const deadline = performance.now() + 5000;
   while (!(await check())) {
-    if (Date.now() > deadline) throw new Error("Timed out");
+    if (performance.now() > deadline) throw new Error("Timed out");
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
 }
@@ -72,15 +72,30 @@ async function visitorWrites() {
   });
 }
 
-test("a wake ends the idle worker's wait, so a new alert goes out at once", async () => {
-  let hookClaims = 0;
-  const traced = drizzle(database.connect("worker").pool, {
+const POLL_QUERY = "select true from event where needs_alert";
+
+function traceWorker(onQuery?: (query: string) => void) {
+  const fanOut: string[] = [];
+  const db = drizzle(database.connect("worker").pool, {
     schema,
     logger: {
       logQuery(query) {
-        if (query.includes("UPDATE webhook_delivery AS row")) hookClaims++;
+        if (query.includes(POLL_QUERY)) fanOut.push("poll");
+        if (query.includes("skip locked")) {
+          if (query.includes('"needs_alert"')) fanOut.push("alerts");
+          if (query.includes('"needs_webhook"')) fanOut.push("webhooks");
+        }
+        onQuery?.(query);
       },
     },
+  });
+  return { db, fanOut };
+}
+
+test("a wake ends the idle worker's wait, so a new alert goes out at once", async () => {
+  let hookClaims = 0;
+  const { db, fanOut } = traceWorker((query) => {
+    if (query.includes("UPDATE webhook_delivery AS row")) hookClaims++;
   });
   let pushes = 0;
   const push: Push = {
@@ -94,7 +109,7 @@ test("a wake ends the idle worker's wait, so a new alert goes out at once", asyn
   // would otherwise wait the whole poll.
   const worker = startWorker({
     push,
-    db: traced,
+    db,
     appDb: app,
     logger,
     publicUrl: PUBLIC_URL,
@@ -110,6 +125,63 @@ test("a wake ends the idle worker's wait, so a new alert goes out at once", asyn
     await until(async () => pushes === 1);
     // Only the startup check. The new push must not poll for webhooks.
     expect(hookClaims).toBe(1);
+    expect(fanOut).not.toContain("poll");
+  } finally {
+    await worker.stop();
+  }
+});
+
+const startPolling = (db: Database) =>
+  startWorker({ db, appDb: app, logger, publicUrl: PUBLIC_URL, secret: AUTH_SECRET, pollMs: 20 });
+
+test("empty polls skip both queues and still let the worker record its next heartbeat", async () => {
+  let beats = 0;
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const { db, fanOut } = traceWorker((query) => {
+    if (query.includes('insert into "worker_heartbeat"')) beats++;
+    // Let another heartbeat fall due without waiting 30 seconds.
+    if (query.includes(POLL_QUERY)) vi.advanceTimersByTime(31_000);
+  });
+  const worker = startPolling(db);
+  try {
+    await until(async () => beats >= 2);
+    expect(fanOut.slice(0, 2)).toEqual(["alerts", "webhooks"]);
+    expect(new Set(fanOut.slice(2))).toEqual(new Set(["poll"]));
+  } finally {
+    await worker.stop();
+    vi.useRealTimers();
+  }
+});
+
+test("a poll finds an alert without a wake and only the busy repeat checks webhooks", async () => {
+  const { db, fanOut } = traceWorker();
+  const worker = startPolling(db);
+  try {
+    await until(async () => fanOut.includes("poll"));
+    await visitorWrites();
+    await until(async () => fanOut.indexOf("webhooks", 2) !== -1);
+    // The alert stage claims the message, then checks for more. The repeat runs both stages.
+    const first = fanOut.indexOf("alerts", 2);
+    expect(fanOut.slice(first - 1, first + 4)).toEqual([
+      "poll",
+      "alerts",
+      "alerts",
+      "alerts",
+      "webhooks",
+    ]);
+  } finally {
+    await worker.stop();
+  }
+});
+
+test("when the poll fails the worker still checks both queues", async () => {
+  const { db, fanOut } = traceWorker((query) => {
+    if (query.includes(POLL_QUERY)) throw new Error("poll failed");
+  });
+  const worker = startPolling(db);
+  try {
+    await until(async () => fanOut.length >= 5);
+    expect(fanOut.slice(0, 5)).toEqual(["alerts", "webhooks", "poll", "alerts", "webhooks"]);
   } finally {
     await worker.stop();
   }

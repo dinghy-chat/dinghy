@@ -60,40 +60,13 @@ import {
   WEBHOOK_MAX_ATTEMPTS,
   type WebhookPolicy,
 } from "./webhooks.ts";
+import { idleWait, pendingFanOut } from "./worker-idle.ts";
 import { purgeDeletedWorkspaces } from "./workspace-delete.ts";
 
 export interface Worker {
   stop(): Promise<void>;
   /** Check for new alerts and webhooks now instead of waiting for the next poll. */
   wake(): void;
-}
-
-/**
- * An idle loop's wait, which a wake ends early. A wake while the loop works is kept, so the loop
- * looks once more instead of waiting through work that came in during its pass.
- */
-function idleWait(stopping: AbortSignal) {
-  let woken = false;
-  let end = () => {};
-  return {
-    wake() {
-      woken = true;
-      end();
-    },
-    async wait(ms: number) {
-      if (!woken && !stopping.aborted) {
-        await new Promise<void>((resolve) => {
-          const timer = setTimeout(resolve, ms);
-          end = () => {
-            clearTimeout(timer);
-            resolve();
-          };
-        });
-      }
-      woken = false;
-      end = () => {};
-    },
-  };
 }
 
 interface WorkerOptions {
@@ -607,11 +580,18 @@ export function startWorker({
   // A slow file store or billing provider must not delay the next visitor's alert.
   let fanOutPassed = false;
   const makingDeliveries = (async () => {
+    let timedOut = false;
     while (!stopping.signal.aborted) {
-      const alerts = await stage("fan-out", fanOut);
-      const hooks = await stage("webhook fan-out", fanOutWebhooks);
+      let pending = { alerts: true, webhooks: true };
+      if (timedOut) {
+        await stage("fan-out poll", async () => {
+          pending = (await pendingFanOut(db)) ?? pending;
+        });
+      }
+      const alerts = pending.alerts && (await stage("fan-out", fanOut));
+      const hooks = pending.webhooks && (await stage("webhook fan-out", fanOutWebhooks));
       fanOutPassed = true;
-      if (!alerts && !hooks) await fanOutIdle.wait(pollMs);
+      timedOut = !alerts && !hooks && !(await fanOutIdle.wait(pollMs));
     }
   })();
 
