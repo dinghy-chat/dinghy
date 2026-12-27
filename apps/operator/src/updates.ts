@@ -35,6 +35,14 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "team-on-narrow-screens",
+    date: "2026-12-27",
+    kind: "fix",
+    title: "Manage your team on a narrow screen",
+    text: "In Settings > Team, you can now see each teammate's role and buttons without scrolling sideways. On small phones, they appear below the teammate's name.",
+    opens: { settings: "team" },
+  },
+  {
     id: "narrow-inbox-visitor-details",
     date: "2026-12-27",
     kind: "improvement",
