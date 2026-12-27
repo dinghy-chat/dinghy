@@ -1,6 +1,5 @@
 name: Image
 
-# Emulated arm64 builds use the most minutes, so this runs on tags and by hand.
 on:
   push:
     tags: ["v*"]
@@ -16,7 +15,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   check:
-    runs-on: ${{ vars.RUNNER_NIGHTLY || 'ubuntu-24.04' }}
+    runs-on: ${{ vars.RUNNER_NIGHTLY || matrix.runner }}
     timeout-minutes: 55
     permissions:
       contents: read
@@ -25,7 +24,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        platform: [linux/amd64, linux/arm64]
+        include:
+          - { platform: linux/amd64, runner: ubuntu-24.04 }
+          - { platform: linux/arm64, runner: ubuntu-24.04-arm }
     env:
       RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') }}
     steps:
@@ -40,7 +41,9 @@ jobs:
           version="$(jq -r .version package.json)"
           [ "$GITHUB_REF_NAME" = "v$version" ] || { echo "$GITHUB_REF_NAME is not v$version"; exit 1; }
           git merge-base --is-ancestor HEAD origin/main || { echo "This commit is not on main"; exit 1; }
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      # A custom runner may still need emulation for one of the architectures.
+      - if: vars.RUNNER_NIGHTLY != ''
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # One fixed date for every file, whatever the release, so a layer whose files did not change stays
       # the same layer. A server then downloads 1 to 4 MB for a release, not 74, unless a dependency or
@@ -48,11 +51,16 @@ jobs:
       - run: |
           docker buildx build --platform "${{ matrix.platform }}" --tag dinghy:check \
             --build-arg SOURCE_DATE_EPOCH=1767225600 --output type=docker,rewrite-timestamp=true .
-      # Fails on a high or critical problem that has a fix, so a scan cannot block on what nobody can fix.
-      - run: docker run --rm -v /var/run/docker.sock:/var/run/docker.sock anchore/grype:v0.121.2@sha256:6a36234da13f9faa327306ac0b3dab3405cfa2b4eb20c8f904125a8707863913 dinghy:check --only-fixed --fail-on high
-      - run: scripts/image-check.sh dinghy:check "${{ matrix.platform }}"
-      - if: matrix.platform == 'linux/amd64'
-        run: scripts/install-check.sh dinghy:check
+      # The scan and the runtime checks only read the image. Both must pass before the push.
+      - name: Scan and test the image
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock anchore/grype:v0.121.2@sha256:6a36234da13f9faa327306ac0b3dab3405cfa2b4eb20c8f904125a8707863913 dinghy:check --only-fixed --fail-on high &
+          scan=$!
+          scripts/image-check.sh dinghy:check "${{ matrix.platform }}"
+          if [ "${{ matrix.platform }}" = linux/amd64 ]; then
+            scripts/install-check.sh dinghy:check
+          fi
+          wait "$scan"
       # Backup, restore, and the upgrade from the first and the latest release, which self-hosters run.
       - if: matrix.platform == 'linux/amd64'
         run: |
