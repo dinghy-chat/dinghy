@@ -4,7 +4,7 @@ import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
 import { createRoute, z } from "@hono/zod-openapi";
-import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, exists, inArray, isNull, sql } from "drizzle-orm";
 import type { Logger } from "pino";
 import { type Actor, actorFields } from "./api-keys.ts";
 import { SESSION_OR_SETUP_KEY } from "./api-security.ts";
@@ -12,14 +12,16 @@ import type { App } from "./app.ts";
 import { type AuditEvent, audit, recordAudit } from "./audit.ts";
 import type { HandledPayload } from "./bots.ts";
 import { campaignViews } from "./campaigns.ts";
-import { findConversation, findConversations } from "./conversation-rows.ts";
+import { findConversations } from "./conversation-rows.ts";
 import {
   apiKey,
+  conversation,
   draftChangeRequest,
   event,
   type LabeledPayload,
   label,
   type MessagePayload,
+  message,
   operator,
   outboundMessage,
   RESPONSE_EXCERPT_MAX,
@@ -48,7 +50,7 @@ import {
 } from "./errors.ts";
 import { conversationView, messageView } from "./inbox.ts";
 import { OPEN_WHILE_CLOSED, workspaceParams } from "./member.ts";
-import { authorNames, findMessage, findMessages } from "./messages.ts";
+import { authorNames, findMessages } from "./messages.ts";
 import { outboundViews } from "./outbound.ts";
 import { retryDelayMs } from "./retry.ts";
 import { requireSetUp, SETUP_DENIED } from "./team.ts";
@@ -1190,10 +1192,28 @@ async function stillThere(tx: Transaction, workspaceId: string, subject: Webhook
       );
     return found !== undefined;
   }
-  if ((await findConversation(tx, workspaceId, subject.conversationId)) === null) return false;
-  return (
-    subject.messageId === null || (await findMessage(tx, workspaceId, subject.messageId)) !== null
-  );
+  const { conversationId, messageId } = subject;
+  // A deleted message keeps its row so message.deleted can still go out.
+  const hasMessage =
+    messageId === null
+      ? undefined
+      : exists(
+          tx
+            .select({ one: sql`1` })
+            .from(message)
+            .where(and(eq(message.workspaceId, workspaceId), eq(message.id, messageId))),
+        );
+  const [found] = await tx
+    .select({ one: sql`1` })
+    .from(conversation)
+    .where(
+      and(
+        eq(conversation.workspaceId, workspaceId),
+        eq(conversation.id, conversationId),
+        hasMessage,
+      ),
+    );
+  return found !== undefined;
 }
 
 /** A delivery's columns for what it names. */
