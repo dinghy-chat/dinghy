@@ -457,6 +457,7 @@ const ISO_FORMAT = 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"';
 
 type ConversationRow = {
   id: string;
+  welcome: boolean;
   status: "open" | "closed";
   createdAt: string;
   updatedAt: string;
@@ -477,7 +478,7 @@ type ConversationRow = {
  */
 const visitorConversations = (tx: Transaction, workspaceId: string, visitors: SQL) =>
   tx.execute<ConversationRow>(sql`
-    SELECT c.id, c.status, c.visitor_id AS "visitorId", v.user_id IS NOT NULL AS "signedIn",
+    SELECT c.id, c.status, c.welcome, c.visitor_id AS "visitorId", v.user_id IS NOT NULL AS "signedIn",
            to_char(c.created_at AT TIME ZONE 'UTC', ${ISO_FORMAT}) AS "createdAt",
            to_char(c.updated_at AT TIME ZONE 'UTC', ${ISO_FORMAT}) AS "updatedAt",
            newest.body AS "lastBody", newest.kind AS "lastKind",
@@ -534,16 +535,19 @@ export async function readContact(tx: Transaction, workspaceId: string, visitorI
           )
         ).rows;
   const pages = await visitorPages(tx, workspaceId, visitorId);
-  const { attributes, pageContext, note, ...contact } = row;
-  return {
-    ...contactView(contact),
+  const { attributes, pageContext, note, ...fields } = row;
+  const contact = {
+    ...contactView(fields),
     attributes: (attributes as Record<string, unknown> | null) ?? null,
     pageContext: StoredPageContextSchema.parse(pageContext),
     note,
-    conversations: own.rows.map(({ visitorId: _, signedIn: __, ...one }) => one),
-    sameEmail,
+    conversations: own.rows.map(
+      ({ visitorId: _visitor, signedIn: _signedIn, welcome: _welcome, ...one }) => one,
+    ),
+    sameEmail: sameEmail.map(({ welcome: _welcome, ...one }) => one),
     pages: pages.map((page) => ({ ...page, viewedAt: page.viewedAt.toISOString() })),
   };
+  return { contact, hasWelcomeChat: own.rows.some((one) => one.welcome) };
 }
 
 const CSV_COLUMNS = [
@@ -665,7 +669,9 @@ export function registerContactRoutes(
   const readShown = async (tx: Transaction, workspaceId: string, visitorId: string) => {
     const found = await readContact(tx, workspaceId, visitorId);
     if (found === null) return null;
-    return withPicture(await founderFace(tx, workspaceId, founderPicture))(found);
+    // Both sides have a welcome chat. Only the customer side shows the founder's picture.
+    const face = found.hasWelcomeChat ? await founderFace(tx, workspaceId, founderPicture) : null;
+    return withPicture(face)(found.contact);
   };
 
   /** The contact with whether they are on the site now, which Valkey knows, not Postgres. */
