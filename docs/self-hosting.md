@@ -454,6 +454,8 @@ The old version's files stay in the `postgres` volume after a success, and the s
 
 Set `METRICS_TOKEN` to enable `/metrics`. Send the token as a bearer token. The alert gauges cover the whole installation and contain no workspace or recipient identifiers.
 
+With `METRICS_TOKEN` set, successful widget heartbeats no longer have individual request IDs or timings in the request log. Failed heartbeats still appear. The server keeps request counts and duration histograms in memory. Configure Prometheus to scrape `/metrics` to keep that history across restarts.
+
 | Gauge | What it measures |
 | --- | --- |
 | `dinghy_alert_oldest_event_seconds` | Age of the oldest event waiting for the worker to select recipients |

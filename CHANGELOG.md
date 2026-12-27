@@ -10,6 +10,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Links and text buttons in the web app are navy, as on the site. They were blue.
 - In the web inbox, a row shows how long a visitor waits, or until when a chat is snoozed, as an icon and a short time, such as 19m. The time, 2 labels and the teammate's picture now fit on 1 line. The full words show when you point at it.
 - The live demo at dinghy.chat/demo has more in it: screenshots and files in the chats, 6 campaigns with results, 4 teammates with pictures, longer histories, contact details, AI drafts, and every page of Settings filled. On a computer, it starts with a chat open.
+- With `METRICS_TOKEN` set, the server skips request logs for successful widget heartbeats. Each visible tab sends one per minute. The server still counts and times them in `/metrics` and logs failures. Without the token, logging stays the same.
 
 ### Fixed
 

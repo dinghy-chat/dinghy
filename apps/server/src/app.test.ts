@@ -13,6 +13,7 @@ import { workerHeartbeat } from "./db/schema.ts";
 import { inTurn, WORKSPACE_TURNS } from "./db/workspace-turns.ts";
 import { ERROR_CODES } from "./errors.ts";
 import { startWorker } from "./worker.ts";
+import { createWorkspace } from "./workspaces.ts";
 
 const logger = pino({ level: "silent" });
 const ok = async () => {};
@@ -393,21 +394,66 @@ describe("metrics", () => {
 });
 
 describe("logs", () => {
-  test("a request log holds no query string", async () => {
+  function captureLogs() {
     const lines: string[] = [];
     const capture = pino({ level: "info" }, { write: (line: string) => lines.push(line) });
+    const requests = () => lines.filter((line) => line.includes('"msg":"request"')).join("");
+    return { lines, capture, requests };
+  }
+
+  test("a request log holds no query string", async () => {
+    const { lines, capture } = captureLogs();
     await app({ logger: capture }).request("/v1/meta?token=secret-value");
     expect(lines.join("")).toContain('"route":"/v1/meta"');
     expect(lines.join("")).not.toContain("secret-value");
   });
 
   test("a passing health probe writes no line, and a failing one does", async () => {
-    const lines: string[] = [];
-    const capture = pino({ level: "info" }, { write: (line: string) => lines.push(line) });
+    const { requests, capture } = captureLogs();
     await app({ logger: capture }).request("/healthz");
     await app({ logger: capture }).request("/readyz");
-    expect(lines.filter((line) => line.includes('"msg":"request"'))).toEqual([]);
+    expect(requests()).toBe("");
     await app({ logger: capture, checks: { postgres: down, valkey: ok } }).request("/readyz");
-    expect(lines.join("")).toContain('"route":"/readyz","status":503');
+    expect(requests()).toContain('"route":"/readyz","status":503');
   });
+
+  test("successful widget beats log unless metrics are enabled, and failures always log", async () => {
+    const database = await createTestDatabase();
+    try {
+      await database.migrate();
+      const { db } = database.connect("app");
+      const site = "https://app.example.com";
+      const space = await createWorkspace(db, "Logs", [site]);
+      const { requests, capture } = captureLogs();
+      const instance = app({ db, logger: capture, metricsToken: "metrics-token" });
+      const beat = (origin: string, tab: string, server = instance) =>
+        server.request(`/v1/widget/${space.publicKey}/beat`, {
+          method: "POST",
+          headers: { origin, "content-type": "text/plain;charset=UTF-8" },
+          body: JSON.stringify({ tab, page: `${origin}/pricing` }),
+        });
+
+      const defaults = captureLogs();
+      const plain = app({ db, logger: defaults.capture });
+      expect((await beat(site, "tab123456", plain)).status).toBe(200);
+      expect(defaults.requests()).toContain('"route":"/v1/widget/:key/beat","status":200');
+
+      expect((await beat(site, "tab123456")).status).toBe(200);
+      expect(requests()).toBe("");
+      const metrics = await instance.request("/metrics", {
+        headers: { authorization: "Bearer metrics-token" },
+      });
+      const text = await metrics.text();
+      const labels = 'method="POST",route="/v1/widget/:key/beat"';
+      expect(text).toContain(`dinghy_http_requests_total{${labels},status="200"} 1`);
+      expect(text).toContain(`dinghy_http_request_duration_seconds_count{${labels}} 1`);
+
+      expect((await beat(site, "!")).status).toBe(400);
+      expect((await beat("https://elsewhere.example", "tab123456")).status).toBe(403);
+      expect(requests()).toContain('"status":400');
+      expect(requests()).toContain('"status":403');
+    } finally {
+      await database.drop();
+    }
+  }, 30_000);
 });
