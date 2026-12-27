@@ -86,8 +86,7 @@ export function renderTemplate(text: string, lookup: (path: string) => unknown):
 
 /** A part of a text: its words, or a tag with the variable it reads, null when it does not read. */
 export type TemplatePart =
-  | { kind: "text"; text: string }
-  | { kind: "tag"; tag: string; path: string | null };
+  { kind: "text"; text: string } | { kind: "tag"; tag: string; path: string | null };
 
 /** The text as its words and its tags, in order. */
 export function templateParts(text: string): TemplatePart[] {

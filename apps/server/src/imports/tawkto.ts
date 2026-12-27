@@ -24,8 +24,7 @@ const HOLD_MS = MINUTE_MS;
 const BUSY_RETRY_MS = 30_000;
 
 export type ExportQuestion =
-  | { kind: "check" }
-  | { kind: "page"; cursor: SourceCursor | null; bring: ReadonlySet<ImportKind> };
+  { kind: "check" } | { kind: "page"; cursor: SourceCursor | null; bring: ReadonlySet<ImportKind> };
 export type ExportAnswer = { preview: Preview } | { page: SourcePage } | { refused: string };
 
 /** The thread that holds one parsed export, between the questions about it. */

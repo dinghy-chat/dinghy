@@ -18,8 +18,7 @@ type EmailCodeRequestResponse = {
 
 type SignedInResponse = { status: "signed_in"; session: Session };
 type EmailCodeVerifyResponse =
-  | SignedInResponse
-  | { status: "totp_required"; challenge: string; expiresInSeconds?: number };
+  SignedInResponse | { status: "totp_required"; challenge: string; expiresInSeconds?: number };
 
 export type EmailCodeRequest = {
   origin: string;

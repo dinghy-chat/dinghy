@@ -348,8 +348,7 @@ interface MessageFields {
  * than theirs.
  */
 export type MessageVia =
-  | { via: "api" | "mcp" | "draft" | null }
-  | { via: "email"; fromAddress: string | null };
+  { via: "api" | "mcp" | "draft" | null } | { via: "email"; fromAddress: string | null };
 
 /** Only the `via` fields of a message, to copy them onto a line. */
 export const viaOf = (message: MessageVia): MessageVia =>
@@ -568,14 +567,7 @@ export interface ReplyReceipts {
 }
 
 type OutboundStatus =
-  | "scheduled"
-  | "sent"
-  | "delivered"
-  | "read"
-  | "replied"
-  | "dismissed"
-  | "cancelled"
-  | "expired";
+  "scheduled" | "sent" | "delivered" | "read" | "replied" | "dismissed" | "cancelled" | "expired";
 
 /** Why an outbound message waits, or why it was cancelled. */
 export type OutboundStatusReason =

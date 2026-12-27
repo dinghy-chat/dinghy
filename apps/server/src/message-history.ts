@@ -5,9 +5,7 @@ import { type Cursor, formatCursor, messageColumns, stored } from "./messages.ts
 import { workspaceCursor } from "./workspace-events.ts";
 
 export type HistoryPosition =
-  | { after: bigint }
-  | { before: bigint | null }
-  | { changesAfter: Cursor | null };
+  { after: bigint } | { before: bigint | null } | { changesAfter: Cursor | null };
 
 /** Read the newest page or changes with a cursor. Ordinary history only needs the message query. */
 export async function listConversationMessages(

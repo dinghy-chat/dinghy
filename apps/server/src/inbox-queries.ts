@@ -55,9 +55,7 @@ export async function findConversationDetail(
 
 /** Whose conversations a list holds: everyone's, one operator's, or no one's. */
 export type AssigneeFilter =
-  | { kind: "all" }
-  | { kind: "operator"; operatorId: string }
-  | { kind: "none" };
+  { kind: "all" } | { kind: "operator"; operatorId: string } | { kind: "none" };
 
 /**
  * What a list holds: whose conversations, with a label ID only those with that label, and with

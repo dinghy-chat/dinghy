@@ -206,14 +206,7 @@ export type SavedReply = {
 };
 
 export type LabelColor =
-  | "gray"
-  | "red"
-  | "orange"
-  | "yellow"
-  | "green"
-  | "teal"
-  | "blue"
-  | "purple";
+  "gray" | "red" | "orange" | "yellow" | "green" | "teal" | "blue" | "purple";
 
 export type Label = { id: string; name: string; color: LabelColor };
 
