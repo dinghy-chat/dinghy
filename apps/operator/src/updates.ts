@@ -32,6 +32,20 @@ export interface Update {
  */
 export const UPDATES: Update[] = [
   {
+    id: "mobile-app-opens",
+    date: "2026-12-27",
+    kind: "fix",
+    title: "Open the phone app again",
+    text: "Version 1.2.0 of the iPhone and Android apps could stay on its first screen. Install version 1.2.1 when your store shows it. Your chats are safe on the server.",
+  },
+  {
+    id: "iphone-status-bar",
+    date: "2026-12-27",
+    kind: "fix",
+    title: "Read the clock and battery in the iPhone app",
+    text: "The next version of the iPhone app shows them in dark text when its appearance is Light, even if your phone is in dark mode.",
+  },
+  {
     id: "motion",
     date: "2026-12-27",
     kind: "improvement",

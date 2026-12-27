@@ -12,11 +12,13 @@ export function flag(country: string): string {
   );
 }
 
-const countries = new Intl.DisplayNames([], { type: "region" });
+// Made on first use: the phone app loads this file too, and its engine has no Intl.DisplayNames.
+let countries: Intl.DisplayNames | undefined;
 
 /** "Portugal" for PT, in the operator's language, or the code when the browser does not know it. */
 export function countryName(country: string): string {
   try {
+    countries ??= new Intl.DisplayNames([], { type: "region" });
     return countries.of(country) ?? country;
   } catch {
     return country;

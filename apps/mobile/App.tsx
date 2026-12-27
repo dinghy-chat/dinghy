@@ -7,6 +7,7 @@ import { AppLock, changeAppLock, readAppLock } from "./src/app-lock";
 import { readSession } from "./src/auth";
 import { ErrorBoundary } from "./src/error-boundary";
 import { fontFiles } from "./src/fonts";
+import { LaunchScene } from "./src/launch-scene";
 import { SignInScreen } from "./src/sign-in-screen";
 import { SignedInApp } from "./src/signed-in-app";
 import {
@@ -30,12 +31,17 @@ function AppContent() {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   // A link that the app claims waits here while the operator signs in.
   const [link, setLink] = useState<string | null>(null);
+  const [hasLaunched, setLaunched] = useState(false);
   const isNight = displayTheme(session != null, theme ?? "system", systemTheme) === "dark";
   const palette = isNight ? night : day;
   // Native alerts, action sheets and keyboards follow the app's theme, not the phone's.
   const nativeTheme =
     session == null ? "light" : theme === "light" || theme === "dark" ? theme : "unspecified";
-  useEffect(() => Appearance.setColorScheme(nativeTheme), [nativeTheme]);
+  const isSessionRead = session !== undefined;
+  useEffect(() => {
+    // Until then the splash screen shows, in the phone's theme.
+    if (isSessionRead) Appearance.setColorScheme(nativeTheme);
+  }, [isSessionRead, nativeTheme]);
   useEffect(() => {
     let active = true;
     void readThemePreference().then(
@@ -73,42 +79,49 @@ function AppContent() {
     hasAppLock !== undefined &&
     session !== undefined &&
     (fontsLoaded || fontError !== null);
-  useEffect(() => {
-    if (isReady) SplashScreen.hide();
-  }, [isReady]);
-  if (!isReady) return null;
   return (
-    <ErrorBoundary palette={palette}>
-      <StatusBar barStyle={isNight ? "light-content" : "dark-content"} />
-      {session === null ? (
-        <SignInScreen
-          topInset={insets.top}
-          bottomInset={insets.bottom}
-          onSignedIn={setSession}
-          palette={palette}
-        />
-      ) : (
-        <AppLock isOn={hasAppLock} palette={palette}>
-          <SignedInApp
-            key={`${session.origin}-${session.workspace.id}-${session.operator.id}`}
-            hasAppLock={hasAppLock}
-            onAppLock={async (isOn) => {
-              if (await changeAppLock(isOn)) setAppLock(isOn);
-            }}
-            link={link}
-            onLinkOpened={() => setLink(null)}
-            onSignedOut={() => setSession(null)}
-            onTheme={(next) => {
-              setTheme(next);
-              void saveThemePreference(next).catch(() => undefined);
-            }}
-            palette={palette}
-            session={session}
-            theme={theme}
-          />
-        </AppLock>
+    <>
+      {isReady && (
+        <ErrorBoundary palette={palette}>
+          <StatusBar barStyle={isNight ? "light-content" : "dark-content"} />
+          {session === null ? (
+            <SignInScreen
+              topInset={insets.top}
+              bottomInset={insets.bottom}
+              onSignedIn={setSession}
+              palette={palette}
+            />
+          ) : (
+            <AppLock isOn={hasAppLock} palette={palette}>
+              <SignedInApp
+                key={`${session.origin}-${session.workspace.id}-${session.operator.id}`}
+                hasAppLock={hasAppLock}
+                onAppLock={async (isOn) => {
+                  if (await changeAppLock(isOn)) setAppLock(isOn);
+                }}
+                link={link}
+                onLinkOpened={() => setLink(null)}
+                onSignedOut={() => setSession(null)}
+                onTheme={(next) => {
+                  setTheme(next);
+                  void saveThemePreference(next).catch(() => undefined);
+                }}
+                palette={palette}
+                session={session}
+                theme={theme}
+              />
+            </AppLock>
+          )}
+        </ErrorBoundary>
       )}
-    </ErrorBoundary>
+      {!hasLaunched && (
+        <LaunchScene
+          isNight={systemTheme === "dark"}
+          isReady={isReady}
+          onDone={() => setLaunched(true)}
+        />
+      )}
+    </>
   );
 }
 

@@ -34,11 +34,9 @@ The app needs a Dinghy account. Sign in to Dinghy Cloud, or enter the address of
   keywords:
     "live chat,support,helpdesk,customer service,inbox,website chat,chat widget,crm,messaging",
   /** What changed since the version people have now. Google Play takes the same text, up to 500. */
-  whatsNew: `• The app connects again within about a minute after your phone changes networks, and shows the messages you missed.
-• Pictures in a chat load faster.
-• Long chats open faster, and load older messages as you scroll up.
-• The number on the app icon is right again when you return to the app.
-• Copy the app version from the bottom of Settings.`,
+  whatsNew: `• The app opens again. Version 1.2.0 could stay on its first screen.
+• The app opens with a short animation of the boat. With Reduce Motion on, it only fades.
+• On iPhone, the clock and battery stay readable when the app is Light and the phone is Dark.`,
   supportUrl: "https://dinghy.chat/support",
   marketingUrl: "https://dinghy.chat",
   privacyPolicyUrl: "https://dinghy.chat/privacy",

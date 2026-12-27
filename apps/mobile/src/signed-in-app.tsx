@@ -32,7 +32,7 @@ import {
 import { SettingsScreen } from "./settings-screen";
 import { TabBarInsetContext } from "./tab-bar-inset";
 import { TabPane } from "./tab-pane";
-import { type Palette, styles, type ThemePreference } from "./theme";
+import { night, type Palette, styles, type ThemePreference } from "./theme";
 import { conversationBackEdge } from "./thread-route";
 import { ThreadScreen } from "./thread-screen";
 import type { Me, Member, Session } from "./types";
@@ -707,6 +707,8 @@ export function SignedInApp({
       </View>
     );
   }
+  // On iOS, a screen without its own style takes the phone's theme, not the app's.
+  const statusBarStyle = palette === night ? "light" : "dark";
   return (
     <ScreenStack style={[styles.app, { backgroundColor: palette.paper }]}>
       <ScreenStackItem
@@ -717,6 +719,7 @@ export function SignedInApp({
         // native inbox search field, which Keyboard.dismiss does not reach.
         hideKeyboardOnSwipe
         screenId="tabs"
+        statusBarStyle={statusBarStyle}
         style={StyleSheet.absoluteFill}
       >
         {tabs}
@@ -737,6 +740,7 @@ export function SignedInApp({
           onDismissed={() => closeThread(opened.key)}
           replaceAnimation="push"
           screenId={opened.key}
+          statusBarStyle={statusBarStyle}
           style={StyleSheet.absoluteFill}
         >
           <View style={[styles.app, { paddingTop: insets.top, backgroundColor: palette.paper }]}>
