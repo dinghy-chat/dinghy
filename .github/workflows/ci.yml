@@ -112,7 +112,7 @@ jobs:
           bun x playwright install --only-shell chromium
           bun run test:e2e --grep @smoke --shard=${{ matrix.shard }}
 
-  # Keep a single required check, even when the number of shards changes.
+  # Keep one check name for branch protection, even when the number of shards changes.
   check:
     needs: [static, tests]
     if: always() && (github.head_ref != 'release' || github.event.pull_request.head.repo.full_name != github.repository)
