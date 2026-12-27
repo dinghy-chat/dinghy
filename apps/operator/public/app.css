@@ -1681,6 +1681,32 @@ button.workspace[aria-expanded="true"],
 .stage > .panel {
   flex: 1;
 }
+/* The public demo's line, inside the panel's round corners. */
+.demo-strip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  padding: 7px 16px;
+  background: var(--warn-soft);
+  color: var(--navy);
+  font-size: 13.5px;
+  line-height: 20px;
+  white-space: nowrap;
+}
+.demo-strip a {
+  margin-left: 8px;
+  color: inherit;
+  text-underline-offset: 3px;
+}
+/* A phone has room for the 2 sentences only. */
+@media (max-width: 450px) {
+  .demo-strip a {
+    display: none;
+  }
+}
 .split {
   display: grid;
   flex: 1;

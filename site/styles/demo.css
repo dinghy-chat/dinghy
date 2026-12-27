@@ -1,5 +1,4 @@
-/* The demo page: a short note at the header's edge, then the inbox in a frame that takes the rest of
-   the window. */
+/* The demo page: the inbox in a frame that takes the window under the header. */
 .demo-page {
   height: 100dvh;
 }
@@ -13,38 +12,9 @@
   background: #f3f2ee;
 }
 
-.demo-note {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  align-self: center;
-  white-space: nowrap;
-  font-size: 14px;
-  line-height: 20px;
-  padding: 2px 20px 8px;
-  border-radius: 0 0 16px 16px;
-  background: var(--yellow);
-  color: var(--navy);
-}
-
-.demo-note h1 {
-  font: 700 14px/20px var(--body);
-  letter-spacing: 0;
-}
-
-.demo-note a {
-  color: inherit;
-}
-
 .demo-app {
   flex: 1;
   width: 100%;
   min-height: 0;
   border: 0;
-}
-
-@media (max-width: 450px) {
-  .demo-note a {
-    display: none;
-  }
 }

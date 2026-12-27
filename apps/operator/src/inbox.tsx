@@ -7,6 +7,7 @@ import { pauseBots } from "./bots.tsx";
 import { CampaignsPage } from "./campaigns.tsx";
 import { focusComposer, useComposerEditor } from "./composer.tsx";
 import { ContactsPage } from "./contacts.tsx";
+import { DemoStrip } from "./demo-strip.tsx";
 import { NO_DRAFT, useDrafts } from "./drafts.ts";
 import type { PaneLook } from "./empty-look.ts";
 import { currentZone } from "./format.ts";
@@ -463,6 +464,7 @@ export function Inbox({
             onRemovalCancelled={onAccountChanged}
           />
           <main className="panel">
+            <DemoStrip />
             {view === "settings" && (
               <Settings
                 api={api}
