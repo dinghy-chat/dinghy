@@ -51,6 +51,15 @@ const movesOf = (page: Page, text: string) =>
     text,
   );
 
+/** Keeps each fading copy for `holdMs`, so a test can look at it. */
+const holdCopies = (page: Page, holdMs: number) =>
+  page.evaluate((hold) => {
+    window.setTimeout = new Proxy(window.setTimeout, {
+      apply: (target, self, [run, ms, ...rest]) =>
+        Reflect.apply(target, self, [run, ms === 120 ? hold : ms, ...rest]),
+    });
+  }, holdMs);
+
 /** The places an element shows at, frame by frame, while `act` runs and for half a second after. */
 async function placesDuring(page: Page, selector: string, act: () => Promise<void>) {
   const stop = await page.evaluateHandle((query) => {
@@ -123,6 +132,20 @@ test("a chat that has to turn back in the middle of its glide does not jump", as
   const jumps = places.slice(1).map((place, index) => Math.abs(place - (places[index] ?? place)));
   expect(Math.max(...jumps)).toBeLessThan(15);
   for (const page of [first, second, operator]) await page.context().close();
+});
+
+test("a chat that just closed shows once in the Closed list", async ({ browser }) => {
+  const other = await visitor(browser, server, PATH, "Still open");
+  const customer = await visitor(browser, server, PATH, "All done");
+  const operator = await signedIn(browser, server, "alice@example.com");
+  await rows(operator).filter({ hasText: "All done" }).click();
+  await holdCopies(operator, 20_000);
+  await operator.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(operator.locator(".rows .leaving")).toHaveText(/All done/);
+  await showStatus(operator, "Closed");
+  await expect(rows(operator).filter({ hasText: "All done" })).toBeVisible();
+  expect(await operator.locator(".rows .row", { hasText: "All done" }).count()).toBe(1);
+  for (const page of [other, customer, operator]) await page.context().close();
 });
 
 test("a row in view stays still when a chat below it moves to the top, twice in a row", async ({
@@ -200,13 +223,7 @@ test("a dialog and a menu are gone at once for the keyboard while their copies f
         ids: copy?.querySelectorAll("[id]").length,
       };
     }, selector);
-  await operator.evaluate(() => {
-    // Holds each copy, so the test can look at it.
-    window.setTimeout = new Proxy(window.setTimeout, {
-      apply: (target, self, [run, ms, ...rest]) =>
-        Reflect.apply(target, self, [run, ms === 120 ? 1500 : ms, ...rest]),
-    });
-  });
+  await holdCopies(operator, 1500);
   await operator.keyboard.press("Escape");
   expect(await afterEscape("[role=menu]")).toEqual({ real: 0, isInert: true, ids: 0 });
   await expect(operator.getByRole("button", { name: "More actions" })).toBeFocused();

@@ -1,7 +1,7 @@
 /** @jsxImportSource react */
 import { Component, createRef, type ReactNode } from "react";
 import type { Conversation } from "./api.ts";
-import { glide, type Places, placesOf } from "./motion.ts";
+import { endFades, glide, type Places, placesOf } from "./motion.ts";
 
 interface Props {
   rows: Conversation[];
@@ -58,7 +58,10 @@ export class InboxRows extends Component<Props, unknown, Before | null> {
     // A glide that still runs adds the same distance to both places.
     if (anchor?.row.isConnected)
       anchor.box.scrollTop += anchor.row.getBoundingClientRect().top - anchor.top;
-    if (places !== null && this.rows.current !== null) glide(this.rows.current, places);
+    const list = this.rows.current;
+    if (list === null) return;
+    if (places !== null) glide(list, places);
+    else if (this.props.isSearch || this.props.rows.length === 0) endFades(list);
   }
 
   override render() {

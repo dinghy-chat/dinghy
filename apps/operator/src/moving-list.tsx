@@ -1,6 +1,6 @@
 /** @jsxImportSource react */
 import { Component, createRef, type ReactNode } from "react";
-import { glide, type Places, placesOf } from "./motion.ts";
+import { endFades, glide, type Places, placesOf } from "./motion.ts";
 
 interface Props {
   className: string;
@@ -21,8 +21,11 @@ export class MovingList extends Component<Props, unknown, Places | null> {
     return isSame || list.current === null ? null : placesOf(list.current);
   }
 
-  override componentDidUpdate(_previous: Props, _state: unknown, places: Places | null) {
-    if (places !== null && this.list.current !== null) glide(this.list.current, places);
+  override componentDidUpdate({ view }: Props, _state: unknown, places: Places | null) {
+    const list = this.list.current;
+    if (list === null) return;
+    if (places !== null) glide(list, places);
+    else if (view !== this.props.view) endFades(list);
   }
 
   override render() {

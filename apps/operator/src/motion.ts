@@ -95,6 +95,11 @@ export function useBeat<T extends HTMLElement>(count: number) {
   return ref;
 }
 
+/** Ends the fades in a list that now shows other rows, where a chat that left may be back. */
+export function endFades(list: HTMLElement) {
+  for (const copy of list.querySelectorAll(":scope > .leaving")) copy.remove();
+}
+
 const glides = new WeakMap<Element, Animation>();
 
 /** How far a glide still holds a row from its place, which its rectangle includes. */
