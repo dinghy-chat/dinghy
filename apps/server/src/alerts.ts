@@ -751,17 +751,11 @@ export function planDelivery(
   const { workspaceId, conversationId } = row;
   const { publicUrl } = options;
   return withWorkspace(db, workspaceId, async (tx) => {
-    const [place] = await tx
+    const [written] = await tx
       .select({
         name: workspace.name,
         publicKey: workspace.publicKey,
         logoUpdatedAt: widgetSettings.logoUpdatedAt,
-      })
-      .from(workspace)
-      .leftJoin(widgetSettings, eq(widgetSettings.workspaceId, workspace.id))
-      .where(eq(workspace.id, workspaceId));
-    const [written] = await tx
-      .select({
         body: message.body,
         kind: message.kind,
         filename: filename(),
@@ -770,12 +764,14 @@ export function planDelivery(
         authorApiKeyId: message.authorApiKeyId,
         createdAt: message.createdAt,
       })
-      .from(message)
-      .where(and(eq(message.workspaceId, workspaceId), eq(message.id, row.messageId)));
-    if (place === undefined || written === undefined) return null;
+      .from(workspace)
+      .innerJoin(message, and(eq(message.workspaceId, workspace.id), eq(message.id, row.messageId)))
+      .leftJoin(widgetSettings, eq(widgetSettings.workspaceId, workspace.id))
+      .where(eq(message.workspaceId, workspaceId));
+    if (written === undefined) return null;
     const from: Place = {
-      name: place.name,
-      logoUrl: imageUrls(options.uploadsOrigin).logo(place.publicKey, place.logoUpdatedAt),
+      name: written.name,
+      logoUrl: imageUrls(options.uploadsOrigin).logo(written.publicKey, written.logoUpdatedAt),
     };
     if (row.visitorId !== null) {
       const [target] = await tx
