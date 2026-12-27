@@ -171,7 +171,7 @@ const SITE_CARD: Card = {
   detail: pill("$9 a month, or self-host"),
 };
 
-const ABOUT_CARD: Card = { scene: "about", headline: "About Dinghy", detail: pill("By @JulienCoulaud") };
+const ABOUT_CARD: Card = { scene: "about", headline: "About Dinghy" };
 
 const cards = [
   { file: join(PUBLIC, "og.png"), card: HOME },
