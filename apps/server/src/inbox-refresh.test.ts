@@ -22,7 +22,7 @@ import { createAuth } from "./auth.ts";
 import * as schema from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
 import { inboxPage } from "./inbox-page.ts";
-import { recordConversationChanges } from "./messages.ts";
+import { appendMessage, listWorkspaceEvents, recordConversationChanges } from "./messages.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
 interface Row {
@@ -87,6 +87,50 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await database.drop();
+});
+
+test("a current cursor needs only the workspace read while events are retained", async () => {
+  const queries: string[] = [];
+  const traced = drizzle(database.connect("app").pool, {
+    schema,
+    logger: { logQuery: (query) => queries.push(query) },
+  });
+  await withWorkspace(traced, space.id, async (tx) => {
+    const { cursor } = await listWorkspaceEvents(tx, space.id, undefined, PAGE);
+    const empty = { events: [], cursor, hasMore: false, resync: false };
+    const stale = { ...cursor, generation: cursor.generation + 1 };
+    expect(await listWorkspaceEvents(tx, space.id, stale, PAGE)).toEqual({
+      ...empty,
+      resync: true,
+    });
+    const future = { ...cursor, seq: cursor.seq + 1n };
+    expect(await listWorkspaceEvents(tx, space.id, future, PAGE)).toEqual({
+      ...empty,
+      cursor: future,
+    });
+
+    queries.length = 0;
+    expect(await listWorkspaceEvents(tx, space.id, cursor, PAGE)).toEqual(empty);
+    expect(queries).toHaveLength(1);
+    expect(queries[0]).toContain('from "workspace"');
+  });
+});
+
+test("a retry leaves the cursor at the last event until another message arrives", async () => {
+  const { id, publicKey } = await createWorkspace(db, "Retry", [SITE]);
+  const clientId = randomUUID();
+  const { visitorId, token } = await visitorStarts(app, publicKey, "Hello", { clientId });
+  const { cursor } = await withWorkspace(db, id, (tx) =>
+    listWorkspaceEvents(tx, id, undefined, PAGE),
+  );
+  const retry = await withWorkspace(db, id, (tx) =>
+    appendMessage(tx, id, { kind: "visitor", visitorId }, { clientId, body: "Hello" }),
+  );
+  expect(retry.created).toBe(false);
+  const read = () => withWorkspace(db, id, (tx) => listWorkspaceEvents(tx, id, cursor, PAGE));
+  expect(await read()).toEqual({ events: [], cursor, hasMore: false, resync: false });
+  await visitorSays(app, publicKey, token, "Again");
+  expect((await read()).events.map((row) => row.seq)).toEqual([cursor.seq + 2n]);
 });
 
 /** Mulberry32, so a failure repeats with its seed. */
