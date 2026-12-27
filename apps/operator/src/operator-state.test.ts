@@ -3,12 +3,13 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, test, vi } from "vitest";
 import type { OutboundMessage } from "./api.ts";
-import { accountReads } from "./session.ts";
 import { textOf } from "./template-text.tsx";
 
 afterEach(() => vi.unstubAllGlobals());
 
 test("only the newest account read can finish a move, and sign-out cancels pending reads", async () => {
+  browserGlobals();
+  const { accountReads } = await import("./session.ts");
   const opening = Promise.withResolvers<Response>();
   const moving = Promise.withResolvers<Response>();
   const refresh = Promise.withResolvers<Response>();

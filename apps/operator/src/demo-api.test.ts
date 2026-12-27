@@ -221,12 +221,20 @@ test("an action that the demo leaves out says so, and not as an error", async ()
     const shown = renderToStaticMarkup(createElement(Toaster));
     expect(shown).toContain("This is turned off in the demo.");
     expect(shown).not.toContain("bad-toast");
+    vi.runOnlyPendingTimers();
   }
 
   const refusal = await api.deleteWorkspace("Harbor Coffee").catch((error: unknown) => error);
   const note = renderToStaticMarkup(createElement(ErrorNote, { text: failureText(refusal, {}) }));
   expect(note).toContain("This is turned off in the demo.");
   expect(note).not.toContain("bad");
+
+  const { FailureNote } = await import("./import-fields.tsx");
+  const { importFailure } = await import("./import-job.tsx");
+  const message = renderToStaticMarkup(
+    createElement(FailureNote, { text: importFailure(refusal) }),
+  );
+  expect(message).toBe(note);
 });
 
 test("deleting a live chat removes its tab without moving the others", async () => {
@@ -322,41 +330,52 @@ test("reopening restores the first unanswered message and timed snoozes expire",
   expect((await list("waiting")).conversations[0]?.id).toBe(id);
 });
 
-test.each(["close", "snooze", "delete"])("a delayed visitor reply respects %s", async (action) => {
-  const id = (await list("personal")).conversations[0]?.id ?? "";
-  const stop = new AbortController();
-  const notice = vi.fn();
-  const change = vi.fn();
-  const stream = api
-    .stream(null, stop.signal, { change, notice, ready: () => {}, resync: () => {} })
-    .catch(() => null);
-  try {
-    await api.reply(id, crypto.randomUUID(), "Thanks", undefined, false, [], undefined);
-    if (action === "close") await api.setStatus(id, "closed");
-    if (action === "snooze") await api.setSnooze(id, { until: null });
-    if (action === "delete") await api.remove(id);
-    await vi.advanceTimersByTimeAsync(10_000);
-    if (action === "delete") {
-      expect(notice).not.toHaveBeenCalled();
-      expect(
-        change.mock.calls.some(
-          ([, kind, , fromVisitor]) => kind === "message.created" && fromVisitor,
-        ),
-      ).toBe(false);
-      await expect(newest(id)).rejects.toMatchObject({ status: 404 });
-    } else {
-      expect((await newest(id)).conversation).toMatchObject({
-        status: "open",
-        snooze: null,
-        unread: true,
-      });
-      expect((await list("waiting")).conversations.map((one) => one.id)).toContain(id);
+test.each(["close", "snooze", "delete", "delete while typing"])(
+  "a delayed visitor reply respects %s",
+  async (action) => {
+    const id = (await list("personal")).conversations[0]?.id ?? "";
+    const stop = new AbortController();
+    const notice = vi.fn();
+    const change = vi.fn();
+    const stream = api
+      .stream(null, stop.signal, { change, notice, ready: () => {}, resync: () => {} })
+      .catch(() => null);
+    try {
+      await api.reply(id, crypto.randomUUID(), "Thanks", undefined, false, [], undefined);
+      if (action === "close") await api.setStatus(id, "closed");
+      if (action === "snooze") await api.setSnooze(id, { until: null });
+      if (action === "delete while typing") {
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect(notice).toHaveBeenCalledWith(
+          expect.objectContaining({ kind: "typing", conversationId: id }),
+        );
+        notice.mockClear();
+      }
+      const deleted = action === "delete" || action === "delete while typing";
+      if (deleted) await api.remove(id);
+      await vi.advanceTimersByTimeAsync(10_000);
+      if (deleted) {
+        expect(notice).not.toHaveBeenCalled();
+        expect(
+          change.mock.calls.some(
+            ([, kind, , fromVisitor]) => kind === "message.created" && fromVisitor,
+          ),
+        ).toBe(false);
+        await expect(newest(id)).rejects.toMatchObject({ status: 404 });
+      } else {
+        expect((await newest(id)).conversation).toMatchObject({
+          status: "open",
+          snooze: null,
+          unread: true,
+        });
+        expect((await list("waiting")).conversations.map((one) => one.id)).toContain(id);
+      }
+    } finally {
+      stop.abort();
+      await stream;
     }
-  } finally {
-    stop.abort();
-    await stream;
-  }
-});
+  },
+);
 
 test("analytics counts the same seven local dates as its daily rows", async () => {
   const { threads } = await import("./demo-story.ts");
