@@ -1451,7 +1451,7 @@ describe("snooze", () => {
   });
 
   test("until a time: waiting again once it passes, and unsnooze ends it", async () => {
-    const { list, snooze } = await waitingChat("Hal");
+    const { chat, member, path, list, snooze } = await waitingChat("Hal");
     const later = new Date(Date.now() + 60 * 60 * 1000).toISOString();
     await snooze({ snooze: { until: later } });
     const snoozed = await list();
@@ -1471,6 +1471,8 @@ describe("snooze", () => {
     expect(ended.waiting).toBe(1);
     expect(ended.conversations[0]?.snooze).toBeNull();
     expect(ended.snoozeEndsInMs).toBeNull();
+    const thread = await get(`${path}/${chat.conversationId}/messages`, member);
+    expect(await thread.json()).toMatchObject({ conversation: { snooze: null } });
 
     await snooze({ snooze: { until: null } });
     expect((await snooze({ snooze: null })).status).toBe(200);
@@ -1861,6 +1863,8 @@ describe("unread conversations", () => {
     expect(listed.conversations.map((row) => row.unread)).toEqual([false]);
     const found = (await (await asKey(`${base}/search?q=For the key`)).json()) as Listed;
     expect(found.conversations.map((row) => row.unread)).toEqual([false]);
+    const thread = await asKey(`${base}/${conversationId}/messages`);
+    expect(await thread.json()).toMatchObject({ conversation: { unread: false } });
     const marked = await asKey(`${base}/${conversationId}/read`, {
       method: "POST",
       body: JSON.stringify({ seq: "1" }),
