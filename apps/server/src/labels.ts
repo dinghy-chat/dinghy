@@ -1,5 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { LABEL_NAME_MAX, LABELS_MAX } from "../../../packages/widget/src/shared.ts";
 import { SESSION, SESSION_OR_KEY } from "./api-security.ts";
 import type { App } from "./app.ts";
@@ -28,7 +28,7 @@ import {
 import { boundedText } from "./inputs.ts";
 import { type Live, OPERATORS } from "./live.ts";
 import { WORKSPACE_PREFIX, workspaceParams } from "./member.ts";
-import { changeWorkspace, lockWorkspace, nextSeq, wantsWebhook } from "./messages.ts";
+import { changeWorkspace, lockWorkspace, nextSeq, takeSeqs, wantsWebhook } from "./messages.ts";
 import { allowed } from "./team.ts";
 
 const PREFIX = `${WORKSPACE_PREFIX}/{workspaceId}/labels`;
@@ -270,6 +270,45 @@ export async function setLabel(
     needsWebhook: wantsWebhook(workspaceId),
   });
   return "changed";
+}
+
+/** The batch read came before the lock, so check both the label and the conversations again. */
+export async function addLabelToConversations(
+  tx: Transaction,
+  workspaceId: string,
+  ids: string[],
+  labelId: string,
+): Promise<LabelOutcome[]> {
+  if (ids.length === 0) return [];
+  await lockWorkspace(tx, workspaceId);
+  const valid = await tx
+    .select({ id: conversation.id })
+    .from(conversation)
+    .innerJoin(label, and(eq(label.workspaceId, workspaceId), eq(label.id, labelId)))
+    .where(and(eq(conversation.workspaceId, workspaceId), inArray(conversation.id, ids)));
+  if (valid.length === 0) return ids.map(() => "missing");
+  const inserted = await tx
+    .insert(conversationLabel)
+    .values(valid.map(({ id }) => ({ workspaceId, conversationId: id, labelId })))
+    .onConflictDoNothing()
+    .returning({ id: conversationLabel.conversationId });
+  const outcomes = new Map<string, LabelOutcome>(valid.map(({ id }) => [id, "unchanged"]));
+  for (const { id } of inserted) outcomes.set(id, "changed");
+  // RETURNING does not promise the request's order.
+  const changed = ids.filter((id) => outcomes.get(id) === "changed");
+  if (changed.length > 0) {
+    const first = await takeSeqs(tx, workspaceId, changed.length);
+    await tx.insert(event).values(
+      changed.map((conversationId, index) => ({
+        workspaceId,
+        seq: first + BigInt(index),
+        kind: "conversation.labeled" as const,
+        payload: { conversationId, labelId, added: true } satisfies LabeledPayload,
+        needsWebhook: wantsWebhook(workspaceId),
+      })),
+    );
+  }
+  return ids.map((id) => outcomes.get(id) ?? "missing");
 }
 
 /** Puts a label on a conversation or takes it off, and wakes the inboxes. The route and MCP share it. */
