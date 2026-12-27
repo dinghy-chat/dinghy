@@ -3,7 +3,7 @@ title: How to switch from Intercom to Dinghy | Dinghy
 nav: Intercom
 description: Import your Intercom conversations and replace Messenger with Dinghy.
 date: 2026-12-03
-updated: 2026-12-12
+updated: 2026-12-27
 order: 2
 card: Access token. Group threads appear for every participant. Import macro text separately by CSV.
 ---
@@ -11,6 +11,8 @@ card: Access token. Group threads appear for every participant. Import macro tex
 # Switch from Intercom to Dinghy
 
 Switch the chat on your website first. If you also use Intercom for other support channels, decide where your team will answer them.
+
+The company behind Intercom is now called Fin, and [Salesforce bought it](https://www.salesforce.com/news/press-releases/2026/09/10/salesforce-completes-acquisition-of-fin/) in September 2026. The help desk is still called Intercom, and so are the settings in this guide.
 
 ## What moves and what doesn't
 
