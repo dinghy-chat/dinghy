@@ -29,67 +29,69 @@ function attributeValues(html: string, attribute: string): string[] {
   );
 }
 
-describe.each(pages)("%s", (page) => {
+const headerOf = (html: string) =>
+  html.match(/<header class="site-header">[\s\S]*?<\/header>/)?.[0] ?? "";
+const homeHeader = headerOf(readPage("index.html"));
+
+test("the homepage has the short navigation", () => {
+  expect(homeHeader).toContain('aria-controls="main-nav"');
+  expect([...new Set(attributeValues(homeHeader, "href"))]).toEqual([
+    "/",
+    "/pricing",
+    "/compare/",
+    "/docs/",
+    "/blog/",
+    "https://github.com/dinghy-chat/dinghy",
+    "https://app.dinghy.chat",
+    "https://app.dinghy.chat/signup",
+  ]);
+});
+
+test.each(pages)("%s has working links, navigation and metadata", (page) => {
   const html = readPage(page);
+  expect(headerOf(html).replace(/ aria-current="(page|location)"/g, "")).toBe(homeHeader);
+  if (page !== "support.html" && page !== "demo.html") expect(html).toContain('href="/support"');
 
-  test("each internal link and source resolves", () => {
-    const targets = [...attributeValues(html, "href"), ...attributeValues(html, "src")].filter(
-      (target) => !/^(https?:|mailto:)/.test(target),
-    );
-    expect(targets.length).toBeGreaterThan(0);
-    for (const target of targets) {
-      const [path = "", id] = target.split("#");
-      const file = path ? fileForPath(path) : join(PUBLIC, page);
-      expect(file, `${target} has no file`).toBeDefined();
-      if (id && file)
-        expect(hasId(readFileSync(file, "utf8"), id), `${target} has no id`).toBe(true);
-    }
-  });
+  const targets = [...attributeValues(html, "href"), ...attributeValues(html, "src")].filter(
+    (target) => !/^(https?:|mailto:)/.test(target),
+  );
+  expect(targets.length).toBeGreaterThan(0);
+  for (const target of targets) {
+    const [path = "", id] = target.split("#");
+    const file = path ? fileForPath(path) : join(PUBLIC, page);
+    expect(file, `${target} has no file`).toBeDefined();
+    if (id && file) expect(hasId(readFileSync(file, "utf8"), id), `${target} has no id`).toBe(true);
+  }
 
-  test("it loads scripts, styles and fonts only from this site, and Dinghy's own chat", () => {
-    const tags = html.match(/<(script|link|img)\b[^>]*>/g) ?? [];
-    const loaded = tags.filter((tag) => !/rel="canonical"/.test(tag) && tag !== WIDGET_TAG);
-    for (const tag of loaded) expect(tag).not.toMatch(/\s(src|href)="https?:/);
-  });
+  const tags = html.match(/<(script|link|img)\b[^>]*>/g) ?? [];
+  const loaded = tags.filter((tag) => !/rel="canonical"/.test(tag) && tag !== WIDGET_TAG);
+  for (const tag of loaded) expect(tag).not.toMatch(/\s(src|href)="https?:/);
 
   // On the demo page the chat's button would cover the demo's own Send button.
-  test("it has Dinghy's chat once, except on the demo page", () => {
-    expect(html.split(`${WIDGET_TAG}</script>`)).toHaveLength(page === "demo.html" ? 1 : 2);
-  });
+  expect(html.split(`${WIDGET_TAG}</script>`)).toHaveLength(page === "demo.html" ? 1 : 2);
+  expect(html.split('<script src="/js/analytics.js" async></script>')).toHaveLength(2);
 
-  test("it loads the site analytics once", () => {
-    expect(html.split('<script src="/js/analytics.js" async></script>')).toHaveLength(2);
-  });
+  expect(html).not.toMatch(/\sstyle=/);
+  expect(html).not.toMatch(/<style/);
+  expect(html).not.toMatch(/\son[a-z]+=/);
+  expect(html).not.toMatch(/<script(?![^>]*\s(src=|type="application\/ld\+json"))/);
 
-  test("it has no inline style or handler, which the CSP would block", () => {
-    expect(html).not.toMatch(/\sstyle=/);
-    expect(html).not.toMatch(/<style/);
-    expect(html).not.toMatch(/\son[a-z]+=/);
-    expect(html).not.toMatch(/<script(?![^>]*\s(src=|type="application\/ld\+json"))/);
-  });
+  for (const [, json] of html.matchAll(/<script type="application\/ld\+json">([^<]*)<\/script>/g))
+    JSON.parse(json ?? "");
 
-  test("its structured data parses", () => {
-    for (const [, json] of html.matchAll(/<script type="application\/ld\+json">([^<]*)<\/script>/g))
-      expect(() => JSON.parse(json ?? "")).not.toThrow();
-  });
+  expect(html).toMatch(/<title>[^<]+<\/title>/);
+  expect(html).toMatch(/<meta name="description" content="[^"]+">/);
+  expect(html).toMatch(/<link rel="canonical" href="https:\/\/dinghy\.chat\/[^"]*">/);
+  const image = html.match(
+    /<meta property="og:image" content="https:\/\/dinghy\.chat(\/[^"]+)">/,
+  )?.[1];
+  expect(image).toBeDefined();
+  expect(html).toContain(`<meta name="twitter:image" content="https://dinghy.chat${image}">`);
 
-  test("its head is complete", () => {
-    expect(html).toMatch(/<title>[^<]+<\/title>/);
-    expect(html).toMatch(/<meta name="description" content="[^"]+">/);
-    expect(html).toMatch(/<link rel="canonical" href="https:\/\/dinghy\.chat\/[^"]*">/);
-    const image = html.match(
-      /<meta property="og:image" content="https:\/\/dinghy\.chat(\/[^"]+)">/,
-    )?.[1];
-    expect(image).toBeDefined();
-    expect(html).toContain(`<meta name="twitter:image" content="https://dinghy.chat${image}">`);
-  });
-
-  test("it has one h1, and no heading skips a level", () => {
-    const levels = [...html.matchAll(/<h([1-6])\b/g)].map((match) => Number(match[1]));
-    expect(levels.filter((level) => level === 1)).toHaveLength(1);
-    const skips = levels.filter((level, index) => level > (levels[index - 1] ?? 0) + 1);
-    expect(skips).toEqual([]);
-  });
+  const levels = [...html.matchAll(/<h([1-6])\b/g)].map((match) => Number(match[1]));
+  expect(levels.filter((level) => level === 1)).toHaveLength(1);
+  const skips = levels.filter((level, index) => level > (levels[index - 1] ?? 0) + 1);
+  expect(skips).toEqual([]);
 });
 
 const contentFile = ({ path }: { path: string }) =>
@@ -146,10 +148,15 @@ const textFiles = filesUnder("site").filter(
     /\.(html|css|js|toml|txt|svg|md|xml)$|_headers$/.test(file),
 );
 
-test.each(textFiles.map((file) => relative("site", file)))("%s has no banned words", (file) => {
-  const text = readFileSync(join("site", file), "utf8");
-  expect(text.toLowerCase()).not.toContain("fee per seat");
-  if (!file.endsWith("OFL.txt")) expect(text).not.toContain("—");
+test("the site copy has no banned words", () => {
+  const violations = textFiles.filter((file) => {
+    const text = readFileSync(file, "utf8");
+    return (
+      text.toLowerCase().includes("fee per seat") ||
+      (!file.endsWith("OFL.txt") && text.includes("—"))
+    );
+  });
+  expect(violations).toEqual([]);
 });
 
 test("the self-hosting page installs and upgrades to the release in compose.yaml", () => {
@@ -176,28 +183,6 @@ test("each doc in the sidebar has its page, and its code blocks name a language"
     if (labels.some(([, label]) => label !== "Text"))
       expect(html, page).toMatch(/<span class="(code|term)-[a-z]+/);
   }
-});
-
-const headerOf = (page: string) =>
-  readPage(page).match(/<header class="site-header">[\s\S]*?<\/header>/)?.[0] ?? "";
-
-test.each(pages)("%s has the same short navigation as the homepage", (page) => {
-  const header = headerOf(page).replace(/ aria-current="(page|location)"/g, "");
-  expect(header).toBe(headerOf("index.html"));
-  expect(header).toContain('aria-controls="main-nav"');
-  expect([...new Set(attributeValues(header, "href"))]).toEqual([
-    "/",
-    "/pricing",
-    "/compare/",
-    "/docs/",
-    "/blog/",
-    "https://github.com/dinghy-chat/dinghy",
-    "https://app.dinghy.chat",
-    "https://app.dinghy.chat/signup",
-  ]);
-  // The demo page holds the inbox and no footer.
-  if (page !== "support.html" && page !== "demo.html")
-    expect(readPage(page)).toContain('href="/support"');
 });
 
 test("the homepage's first screen offers Cloud, the agent prompt and self-hosting", () => {

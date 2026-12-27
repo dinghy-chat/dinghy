@@ -15,6 +15,7 @@ const WIDGET_FACING = [
 
 export default defineConfig({
   testDir: ".",
+  globalSetup: "./apps/server/test/browser-setup.ts",
   testMatch: ["tests/e2e/**/*.spec.ts", "ee/e2e/**/*.spec.ts"],
   // Each spec file starts its own server and database, so files can run side by side. Outside CI
   // they use a quarter of the cores, because tests time out on a machine that is too busy.

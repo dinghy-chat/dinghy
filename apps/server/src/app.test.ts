@@ -97,7 +97,6 @@ describe("health", () => {
   test("the readiness route and the metrics show whether the worker's passes still finish", async () => {
     const database = await createTestDatabase();
     try {
-      await database.migrate();
       const { db } = database.connect("app");
       const { db: workerDb } = database.connect("worker");
       const instance = app({ db, metricsToken: "metrics-token" });
@@ -522,7 +521,6 @@ describe("logs", () => {
   test("successful widget beats log unless metrics are enabled, and failures always log", async () => {
     const database = await createTestDatabase();
     try {
-      await database.migrate();
       const { db } = database.connect("app");
       const site = "https://app.example.com";
       const space = await createWorkspace(db, "Logs", [site]);

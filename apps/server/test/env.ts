@@ -1,3 +1,9 @@
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+// Only server and CLI children share compiled modules. The backup test limits all child writes.
+export const NODE_COMPILE_CACHE = join(tmpdir(), "node-cache");
+
 export const DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://postgres@127.0.0.1:55432/postgres";
 export const AUTH_SECRET = "a-test-secret-with-at-least-32-characters";

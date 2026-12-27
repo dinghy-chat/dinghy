@@ -216,15 +216,6 @@ afterAll(async () => {
 });
 
 describe("migrations", () => {
-  test("a second run on the same database leaves the migration history unchanged", async () => {
-    const history = async () =>
-      (await owner.execute(sql`select * from drizzle.__drizzle_migrations order by id`)).rows;
-    const before = await history();
-    expect(before.length).toBeGreaterThan(0);
-    await database.migrate();
-    expect(await history()).toEqual(before);
-  });
-
   test("the app role is not a superuser and owns no table", async () => {
     const roles = await owner.execute<{ rolsuper: boolean; rolbypassrls: boolean }>(
       sql`select rolsuper, rolbypassrls from pg_roles where rolname = ${ROLES.app}`,

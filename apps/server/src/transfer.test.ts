@@ -9,7 +9,7 @@ import { pino } from "pino";
 import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
-import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
+import { AUTH_SECRET, NODE_COMPILE_CACHE, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { jpeg, png } from "../test/images.ts";
 import { setReplyMode } from "../test/keys.ts";
 import { addOperator, openSignInLink, signIn as signInTo } from "../test/operators.ts";
@@ -1074,6 +1074,7 @@ describe("an operator on the new install", () => {
       encoding: "utf8",
       env: {
         ...process.env,
+        NODE_COMPILE_CACHE,
         DATABASE_URL: target.database.url("app"),
         VALKEY_URL,
         AUTH_SECRET,
@@ -1483,6 +1484,7 @@ test("the commands write and read a real file, and a failure leaves no whole-loo
       encoding: "utf8",
       env: {
         ...process.env,
+        NODE_COMPILE_CACHE,
         DATABASE_URL: database.url("app"),
         VALKEY_URL,
         AUTH_SECRET,

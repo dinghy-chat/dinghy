@@ -12,9 +12,7 @@ import pg from "pg";
 import { pino } from "pino";
 import { generateVAPIDKeys } from "web-push";
 import type { CloudSettings } from "../../../ee/server/index.ts";
-import { buildWidget } from "../../../packages/widget/build.ts";
 import type { BusinessHours, WidgetSettings } from "../../../packages/widget/src/shared.ts";
-import { buildOperator } from "../../operator/build.ts";
 import { createApp } from "../src/app.ts";
 import { forgetAppearances } from "../src/appearance-cache.ts";
 import { createAuth, signInLink } from "../src/auth.ts";
@@ -51,6 +49,7 @@ import { createTelegramBot } from "../src/telegram-bot.ts";
 import { HOUR_MS, MINUTE_MS } from "../src/time.ts";
 import { createUploads } from "../src/uploads.ts";
 import { createWorkspace } from "../src/workspaces.ts";
+import { buildBundles } from "./browser-setup.ts";
 import { createTestDatabase, TEMPLATE_VARIABLE } from "./database.ts";
 import { AUTH_SECRET, DATABASE_URL, VALKEY_URL } from "./env.ts";
 import { hostToken } from "./host-tokens.ts";
@@ -98,28 +97,31 @@ export async function startE2EServer(
     latestVersion?: string;
   } = {},
 ) {
-  const admin = new pg.Client({ connectionString: DATABASE_URL });
-  await admin.connect();
-  try {
-    await ensureRoles(admin);
-  } finally {
-    await admin.end();
+  // The standalone browser benchmark starts a server outside the test runners.
+  const standalone = process.env[TEMPLATE_VARIABLE] === undefined;
+  if (standalone) {
+    const admin = new pg.Client({ connectionString: DATABASE_URL });
+    await admin.connect();
+    try {
+      await ensureRoles(admin);
+    } finally {
+      await admin.end();
+    }
   }
 
   // Setup owns each resource until the finished server takes responsibility for stopping it.
   await using setup = new AsyncDisposableStack();
   const database = await createTestDatabase();
   setup.defer(() => database.drop());
-  await database.migrate();
+  if (standalone) await database.migrate();
   const { db } = database.connect("app", 20);
   const { db: owner } = database.connect("migrator");
   const { db: workerDb } = database.connect("worker", 1);
 
   const directory = await mkdtemp(join(tmpdir(), "dinghy-widget-"));
   setup.defer(() => rm(directory, { recursive: true, force: true }));
-  await buildWidget(directory);
-  const operatorBundle = join(directory, "operator");
-  await buildOperator(operatorBundle);
+  const bundles = process.env.DINGHY_TEST_BUNDLES ?? directory;
+  if (bundles === directory) await buildBundles(directory);
 
   const publisher = new Redis(VALKEY_URL, { enableOfflineQueue: false, maxRetriesPerRequest: 1 });
   setup.defer(() => publisher.disconnect());
@@ -148,8 +150,7 @@ export async function startE2EServer(
   const valkey = new Redis(VALKEY_URL, { enableOfflineQueue: false, maxRetriesPerRequest: 1 });
   setup.defer(() => valkey.disconnect());
   await once(valkey, "ready");
-  // Vitest already cleared the shared limits before its other tests started.
-  if (process.env[TEMPLATE_VARIABLE] === undefined) await clearLimits(valkey);
+  if (standalone) await clearLimits(valkey);
   const pushed: string[] = [];
   const push = createPush({ ...generateVAPIDKeys(), subject: "mailto:hello@dinghy.chat" }, (async (
     url: string,
@@ -202,14 +203,14 @@ export async function startE2EServer(
     logger,
     valkey,
     checks: { postgres: ok, valkey: ok },
-    widgetDirectory: directory,
+    widgetDirectory: bundles,
     uploads: createUploads({
       store: localStore(join(directory, "uploads")),
       secret: AUTH_SECRET,
       publicUrl: apiOrigin,
       now: () => Date.now() + imageClockMs,
     }),
-    operatorDirectory: operatorBundle,
+    operatorDirectory: join(bundles, "operator"),
     publicUrl: apiOrigin,
     ...(fetchClientDocument === undefined ? {} : { fetchClientDocument }),
     ...(inboundEmailDomain && { inboundEmail: { domain: inboundEmailDomain } }),

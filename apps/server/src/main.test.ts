@@ -3,9 +3,9 @@ import { connect } from "node:net";
 import { text } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
-import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
+import { AUTH_SECRET, NODE_COMPILE_CACHE, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { untilWaiting } from "../test/locks.ts";
 import { newToken, STATIC_KEY_PREFIX } from "./oauth-grants.ts";
 import { createWorkspace } from "./workspaces.ts";
@@ -25,6 +25,7 @@ function start(role: string, env: Record<string, string> = {}) {
   const child = spawn(process.execPath, [MAIN, role], {
     env: {
       ...process.env,
+      NODE_COMPILE_CACHE,
       DATABASE_URL: database.url("app"),
       WORKER_DATABASE_URL: database.url("worker"),
       VALKEY_URL,
@@ -71,29 +72,16 @@ async function stopCleanly(child: ChildProcess) {
   expect(await exited).toBe(0);
 }
 
-describe.each([
-  { role: "web", started: "listening" },
-  { role: "worker", started: "worker started" },
-  { role: "all", started: "worker started" },
-])("the $role role", ({ role, started }) => {
-  test("starts and stops cleanly", async () => {
+test.each(["worker", "all"])(
+  "the %s role starts and stops cleanly",
+  async (role) => {
     const { child, output } = start(role);
-    await waitFor(output, started);
+    await waitFor(output, "worker started");
     await stopCleanly(child);
     expect(output()).toContain('"msg":"stopped"');
-  }, 15_000);
-});
-
-test("the web role serves readiness against real services", async () => {
-  const { child, output } = start("web");
-  const port = await listeningPort(output);
-  await expect
-    .poll(async () => (await fetch(`http://127.0.0.1:${port}/readyz`)).status, {
-      timeout: 5000,
-    })
-    .toBe(200);
-  await stopCleanly(child);
-}, 15_000);
+  },
+  15_000,
+);
 
 test("a stop notes when the visitors with an open stream left", async () => {
   const space = await createWorkspace(database.connect("app").db, "Stop", [SITE]);
@@ -230,7 +218,8 @@ test("the web role keeps connections open while nobody asks for one", async () =
   const { child, output } = start("web");
   const port = await listeningPort(output);
   const ready = () => fetch(`http://127.0.0.1:${port}/readyz`);
-  await Promise.all([ready(), ready(), ready(), ready()]);
+  const responses = await Promise.all([ready(), ready(), ready(), ready()]);
+  expect(responses.map((response) => response.status)).toEqual([200, 200, 200, 200]);
   // Longer than the 10 seconds after which the pool closes an idle connection.
   await new Promise((resolve) => setTimeout(resolve, 11_000));
   const admin = new pg.Client({ connectionString: database.adminUrl() });
@@ -244,6 +233,7 @@ test("the web role keeps connections open while nobody asks for one", async () =
   expect(kept.rowCount).toBeLessThanOrEqual(2);
   await expect.poll(async () => (await ready()).status, { timeout: 5000 }).toBe(200);
   await stopCleanly(child);
+  expect(output()).toContain('"msg":"stopped"');
 }, 30_000);
 
 test("an unknown role exits with a usage error", async () => {

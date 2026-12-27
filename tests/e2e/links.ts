@@ -9,7 +9,10 @@ export async function openLink(page: Page, url: string, button = "Sign in") {
 /** Signs out through the user menu at the foot of the rail. */
 export async function signOut(page: Page) {
   await page.getByRole("button", { name: "Your account" }).click();
+  // Opening the next sign-in link too soon can cancel the request and leave the old stream open.
+  const request = page.waitForRequest("**/v1/auth/sign-out");
   await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await (await request).response();
 }
 
 /** Hands out sign-in links, as the e2e server does. */

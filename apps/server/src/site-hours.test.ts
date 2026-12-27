@@ -14,7 +14,6 @@ test("a rerun skips an unchanged hour but saves a new peak time or title alone",
 }) => {
   const database = await createTestDatabase();
   onTestFinished(() => database.drop());
-  await database.migrate();
   const owner = database.connect("migrator").db;
   const worker = database.connect("worker").db;
   const { id } = await createWorkspace(owner, "Rerun", [SITE]);

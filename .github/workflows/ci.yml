@@ -58,18 +58,21 @@ jobs:
           - { suite: startup }
           - { suite: smoke, shard: 1/2 }
           - { suite: smoke, shard: 2/2 }
-    # This file starts a real server for each case. In the first split it started 54 seconds
-    # into the busiest shard and kept the whole suite waiting for another 49 seconds.
+    # These three long files can start together. Migrations shared a shard with the stream
+    # tests, alerts held up another shard, and startup had two idle workers.
     env:
       STARTUP_TEST: apps/server/src/main.test.ts
+      MIGRATION_TEST: apps/server/src/db/migrate.test.ts
+      ALERT_TEST: apps/server/src/alerts.test.ts
     services:
       postgres:
         image: postgres:18-alpine@sha256:123b17998ccaf47e53b502e8c6a1e79afd8f579c6f3eec83c563da026f957395
         env:
           POSTGRES_HOST_AUTH_METHOD: trust
         ports:
-          - 55432:5432
+          - 5432
         options: >-
+          --tmpfs /var/lib/postgresql
           --health-cmd "pg_isready -U postgres"
           --health-interval 2s
           --health-retries 15
@@ -79,11 +82,11 @@ jobs:
           RUSTFS_ACCESS_KEY: dinghy-dev
           RUSTFS_SECRET_KEY: dinghy-dev-secret
         ports:
-          - 59000:9000
+          - 9000
       valkey:
         image: valkey/valkey:9-alpine@sha256:bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b
         ports:
-          - 56379:6379
+          - 6379
         options: >-
           --health-cmd "valkey-cli ping"
           --health-interval 2s
@@ -95,17 +98,17 @@ jobs:
         with:
           node-version: 24
       - run: bun install --frozen-lockfile
-      # The suite opens more connections than Postgres's default 100. A service container takes
-      # no command-line flags, so the limit is raised here and the container restarted.
-      - name: Raise the Postgres connection limit
+      # Let Docker pick free ports. Three Vitest workers fit the default connection limit,
+      # so the temporary Postgres data can stay in memory for the life of the container.
+      - name: Configure the test services
         run: |
-          docker exec ${{ job.services.postgres.id }} psql -U postgres -c "ALTER SYSTEM SET max_connections = 300"
-          docker restart ${{ job.services.postgres.id }}
-          until docker exec ${{ job.services.postgres.id }} pg_isready -U postgres; do sleep 1; done
+          echo "DATABASE_URL=postgres://postgres@127.0.0.1:${{ job.services.postgres.ports[5432] }}/postgres" >> "$GITHUB_ENV"
+          echo "VALKEY_URL=redis://127.0.0.1:${{ job.services.valkey.ports[6379] }}" >> "$GITHUB_ENV"
+          echo "S3_TEST_ENDPOINT=http://127.0.0.1:${{ job.services.s3.ports[9000] }}" >> "$GITHUB_ENV"
       - if: matrix.suite == 'vitest'
-        run: bun run test --shard=${{ matrix.shard }} --exclude "$STARTUP_TEST"
+        run: bun run test --maxWorkers=3 --shard=${{ matrix.shard }} --exclude "$STARTUP_TEST" --exclude "$MIGRATION_TEST" --exclude "$ALERT_TEST"
       - if: matrix.suite == 'startup'
-        run: bun run test "$STARTUP_TEST"
+        run: bun run test --maxWorkers=3 "$STARTUP_TEST" "$MIGRATION_TEST" "$ALERT_TEST"
       # The hosted runner already has Chromium's system libraries.
       - if: matrix.suite == 'smoke'
         run: |

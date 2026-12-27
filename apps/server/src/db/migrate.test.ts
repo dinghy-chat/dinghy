@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pg from "pg";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../../test/database.ts";
 import { copyMigrations, MIGRATIONS, migrationsBefore } from "../../test/migrations.ts";
 import { pgDumpWorks } from "../../test/pg-dump.ts";
@@ -22,14 +22,13 @@ const backup = async () => {
   backups += 1;
 };
 
-beforeEach(async () => {
-  backups = 0;
-  database = await createTestDatabase({ empty: true });
-});
-
-afterEach(async () => {
-  await database.drop();
-});
+function useDatabase({ empty = false } = {}) {
+  beforeEach(async () => {
+    backups = 0;
+    database = await createTestDatabase({ empty });
+    return () => database.drop();
+  });
+}
 
 const run = (migrationsFolder = MIGRATIONS, onBackup = backup) =>
   runMigrations({ adminUrl: database.adminUrl(), migrationsFolder, backup: onBackup });
@@ -85,6 +84,8 @@ const seedConversation = (workspace: string, conversation: string, visitor: stri
        values ('${workspace}', '${conversation}', '${visitor}')`);
 
 describe("chat migrate", () => {
+  useDatabase({ empty: true });
+
   test("a first install runs everything, with no backup, and the migrator owns the tables", async () => {
     const result = await run();
     expect(result.applied).toBe(migrationCount);
@@ -572,15 +573,6 @@ describe("chat migrate", () => {
     ]);
   });
 
-  test("a run with no pending migration takes no backup and changes nothing", async () => {
-    await run();
-    const before = await appliedCount();
-    const result = await run();
-    expect(result).toEqual({ applied: 0, backedUp: false });
-    expect(backups).toBe(0);
-    expect(await appliedCount()).toBe(before);
-  });
-
   test("instances that start together run the migrations once", async () => {
     const results = await Promise.all([run(), run(), run(), run()]);
     const applied = results.map((result) => result.applied).sort((a, b) => b - a);
@@ -588,9 +580,20 @@ describe("chat migrate", () => {
     expect(backups).toBe(0);
     expect(await appliedCount()).toBe(applied[0]);
   }, 30_000);
+});
+
+describe("chat migrate on an existing install", () => {
+  useDatabase();
+
+  test("a run with no pending migration takes no backup and changes nothing", async () => {
+    const before = await appliedCount();
+    const result = await run();
+    expect(result).toEqual({ applied: 0, backedUp: false });
+    expect(backups).toBe(0);
+    expect(await appliedCount()).toBe(before);
+  });
 
   test("a pending migration on an install with data takes a backup first", async () => {
-    await run();
     const folder = await withExtraMigration("CREATE TABLE extra_table (id integer);");
     let tableAtBackup: unknown;
     const result = await run(folder, async () => {
@@ -610,7 +613,6 @@ describe("chat migrate", () => {
   });
 
   test("a failed backup stops the run before anything changes", async () => {
-    await run();
     const before = await appliedCount();
     const folder = await withExtraMigration("CREATE TABLE extra_table (id integer);");
     await expect(
@@ -623,7 +625,6 @@ describe("chat migrate", () => {
   });
 
   test("a failed migration can run again, and another run is not blocked", async () => {
-    await run();
     const folder = await withExtraMigration("CREATE TABLE this is not sql;");
     await expect(run(folder)).rejects.toThrow();
     expect(await appliedCount()).toBe(migrationCount);
@@ -637,7 +638,6 @@ describe("chat migrate", () => {
   });
 
   test("the app role still cannot change the schema after a migrate", async () => {
-    await run();
     await expect(
       query("create table not_allowed (id integer)", database.url("app")),
     ).rejects.toThrow();
@@ -690,6 +690,8 @@ test("a malformed URL's password stays out of the error", () => {
 });
 
 describe("the version checks", () => {
+  useDatabase();
+
   test("data from a newer release stops the run with a clear error", async () => {
     const folder = await withExtraMigration("CREATE TABLE extra_table (id integer);");
     await run(folder);
@@ -699,7 +701,6 @@ describe("the version checks", () => {
   });
 
   test("data too old for a direct upgrade stops the run, before any backup", async () => {
-    await run();
     const folder = await withExtraMigration("CREATE TABLE extra_table (id integer);");
     await expect(
       runMigrations({
@@ -728,7 +729,9 @@ async function expectNoLeftovers() {
   expect(rows).toEqual([]);
 }
 
-describe("a dump and a restore", () => {
+describe("a dump and a restore", { timeout: 15_000 }, () => {
+  useDatabase();
+
   // Needs a pg_dump that can dump the test server, which CI's runner does not have.
   const dumpTest = test.skipIf(!pgDumpWorks);
 
@@ -766,7 +769,6 @@ describe("a dump and a restore", () => {
   });
 
   test("a failed restore leaves the old data, and removes its temporary database", async () => {
-    await run();
     await query("insert into instance_setting (key, value) values ('marker', 'old data')");
     const directory = await mkdtemp(join(tmpdir(), "dinghy-restore-"));
     const failing = join(directory, "fake");
@@ -786,7 +788,6 @@ describe("a dump and a restore", () => {
   });
 
   test("a restore refuses to run while something is connected", async () => {
-    await run();
     const holder = new pg.Client({ connectionString: database.adminUrl() });
     await holder.connect();
     try {
@@ -801,7 +802,6 @@ describe("a dump and a restore", () => {
   dumpTest(
     "a failure before the swap leaves the old data, and the step sees the new database",
     async () => {
-      await run();
       await query("insert into instance_setting (key, value) values ('marker', 'in the backup')");
       const file = join(await mkdtemp(join(tmpdir(), "dinghy-restore-")), "dump");
       await runDump({ url: database.url("backup"), file });
@@ -832,7 +832,6 @@ describe("a dump and a restore", () => {
   );
 
   dumpTest("a failed commit after the swap puts the old data back", async () => {
-    await run();
     await query("insert into instance_setting (key, value) values ('marker', 'in the backup')");
     const file = join(await mkdtemp(join(tmpdir(), "dinghy-restore-")), "dump");
     await runDump({ url: database.url("backup"), file });
@@ -865,7 +864,6 @@ describe("a dump and a restore", () => {
   dumpTest(
     "a failed cleanup names the retired database and leaves the restore committed",
     async () => {
-      await run();
       const file = join(await mkdtemp(join(tmpdir(), "dinghy-restore-")), "dump");
       await runDump({ url: database.url("backup"), file });
       // Even an offline subscription prevents DROP DATABASE. It never connects to a publisher.
@@ -904,7 +902,6 @@ describe("a dump and a restore", () => {
   );
 
   dumpTest("a restore recovers a database that a killed restore left closed", async () => {
-    await run();
     const file = join(await mkdtemp(join(tmpdir(), "dinghy-restore-")), "dump");
     await runDump({ url: database.url("backup"), file });
     const maintenance = new URL(database.adminUrl());
@@ -926,7 +923,6 @@ describe("a dump and a restore", () => {
   dumpTest(
     "a dump with an object only a superuser can make is refused, and the old data stays",
     async () => {
-      await run();
       await query(
         "insert into instance_setting (key, value) values ('marker', 'kept') on conflict (key) do update set value = 'kept'",
       );
@@ -956,7 +952,6 @@ describe("a dump and a restore", () => {
   dumpTest(
     "a dump's SQL runs as the migrator itself, so RESET ROLE cannot reach the superuser",
     async () => {
-      await run();
       const file = join(await mkdtemp(join(tmpdir(), "dinghy-restore-")), "dump");
       // A check constraint calls its function for each row the restore loads. This one records who
       // the restore runs as, after trying to drop a --role switch.
@@ -988,7 +983,6 @@ describe("a dump and a restore", () => {
   );
 
   dumpTest("the steps after the load run nothing from the dump as the superuser", async () => {
-    await run();
     await seedRestoreWorkspace();
     const file = join(await mkdtemp(join(tmpdir(), "dinghy-restore-")), "dump");
     // A trigger on the table the restore updates, and a view in place of the migrations' history.
@@ -1030,7 +1024,6 @@ describe("a dump and a restore", () => {
   });
 
   dumpTest("a database whose name needs encoding also gets a new generation", async () => {
-    await run();
     await seedRestoreWorkspace();
     const file = join(await mkdtemp(join(tmpdir(), "dinghy-restore-")), "dump");
     await runDump({ url: database.url("backup"), file });
@@ -1058,7 +1051,6 @@ describe("a dump and a restore", () => {
   dumpTest(
     "a real restore replaces the data, and gives each workspace a new generation",
     async () => {
-      await run();
       await seedRestoreWorkspace();
       const directory = await mkdtemp(join(tmpdir(), "dinghy-restore-"));
       const file = join(directory, "dump");
