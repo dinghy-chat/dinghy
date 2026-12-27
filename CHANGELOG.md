@@ -4,6 +4,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+## [0.95.0] - 2026-12-27
+
 ### Changed
 
 - In the web inbox, the number of people waiting is beside the title, and the view you picked is under the search. The search no longer moves when either changes.
@@ -1478,7 +1480,8 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - Workspace export and import, workspace suspension, a separate origin for images, health checks and metrics.
 - AGPL for the server, MIT for the widget, and the cloud's billing code in `ee/`, which stays off unless its settings are set.
 
-[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.94.0...HEAD
+[Unreleased]: https://github.com/dinghy-chat/dinghy/compare/v0.95.0...HEAD
+[0.95.0]: https://github.com/dinghy-chat/dinghy/compare/v0.94.0...v0.95.0
 [0.94.0]: https://github.com/dinghy-chat/dinghy/compare/v0.93.0...v0.94.0
 [0.93.0]: https://github.com/dinghy-chat/dinghy/compare/v0.92.0...v0.93.0
 [0.92.0]: https://github.com/dinghy-chat/dinghy/compare/v0.91.0...v0.92.0
