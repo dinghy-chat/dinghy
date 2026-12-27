@@ -318,8 +318,14 @@ export async function situation(
   {
     botsPaused,
     atSendTime,
+    skipOpen = false,
     found,
-  }: { botsPaused: boolean; atSendTime: boolean; found?: CampaignRow | undefined },
+  }: {
+    botsPaused: boolean;
+    atSendTime: boolean;
+    skipOpen?: boolean;
+    found?: CampaignRow | undefined;
+  },
 ): Promise<Situation> {
   const { campaignId, visitorId } = draft;
   const { blocked, isTest } =
@@ -332,7 +338,8 @@ export async function situation(
       draft.authorApiKeyId === null ? null : await keyState(tx, workspaceId, draft.authorApiKeyId),
     senderActive:
       draft.senderOperatorId === null || (await isMember(tx, workspaceId, draft.senderOperatorId)),
-    open: visitorId === null ? null : await openConversation(tx, workspaceId, visitorId),
+    open:
+      skipOpen || visitorId === null ? null : await openConversation(tx, workspaceId, visitorId),
     unlessMatched:
       atSendTime &&
       visitorId !== null &&
