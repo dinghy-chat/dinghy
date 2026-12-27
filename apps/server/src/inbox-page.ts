@@ -1,11 +1,5 @@
 import type { Transaction } from "./db/tenant.ts";
-import {
-  countOpenByAssignee,
-  countWaiting,
-  type ListFilter,
-  listConversations,
-  nextSnoozeEndMs,
-} from "./inbox-queries.ts";
+import { inboxCounts, type ListFilter, listConversations } from "./inbox-queries.ts";
 import { formatCursor, listWorkspaceEvents, parseCursor } from "./messages.ts";
 
 const MAX_CHANGES = 100;
@@ -71,8 +65,6 @@ export async function inboxPage(
         ...(changed && { changed }),
       },
     }),
-    waiting: await countWaiting(tx, workspaceId, operatorId),
-    snoozeEndsInMs: await nextSnoozeEndMs(tx, workspaceId),
-    openBy: await countOpenByAssignee(tx, workspaceId, operatorId),
+    ...(await inboxCounts(tx, workspaceId, operatorId)),
   };
 }

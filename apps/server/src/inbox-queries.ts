@@ -315,29 +315,6 @@ export async function listConversations(
   };
 }
 
-/** Open conversations for each assignee filter, across all pages: one scan of the workspace's. */
-export interface OpenCounts {
-  all: number;
-  /** The operator's own. Always 0 for an API key, which has no assignments. */
-  mine: number;
-  unassigned: number;
-}
-
-export async function countOpenByAssignee(
-  tx: Transaction,
-  workspaceId: string,
-  operatorId: string | null,
-): Promise<OpenCounts> {
-  const result = await tx.execute<{ every: number; mine: number; unassigned: number }>(sql`
-    select count(*)::int as every,
-           count(*) filter (where assignee_operator_id = ${operatorId}::uuid)::int as mine,
-           count(*) filter (where assignee_operator_id is null)::int as unassigned
-    from ${conversation}
-    where workspace_id = ${workspaceId} and status = 'open'`);
-  const row = result.rows[0];
-  return { all: row?.every ?? 0, mine: row?.mine ?? 0, unassigned: row?.unassigned ?? 0 };
-}
-
 /** A chat message, as `alias`, of the conversation `c` in a statement written by hand. */
 function chatMessageOf(alias: string, row: SQLWrapper = sql`c`): SQL {
   const m = sql.identifier(alias);
@@ -443,16 +420,48 @@ const canAnswer = (row: SQLWrapper, operatorId: string | null) =>
  * to no one, as a teammate's are not theirs to answer. An API key, with no assignments, counts them
  * all. It is not a per-operator read state.
  */
+const waitingCount = (workspaceId: string, operatorId: string | null) => sql`
+  select count(*)::int as count
+  from ${conversation} as c
+  where c.workspace_id = ${workspaceId} and ${waitsForReply(sql`c`)} and ${canAnswer(sql`c`, operatorId)}`;
+
 export async function countWaiting(
   tx: Transaction,
   workspaceId: string,
   operatorId: string | null,
 ): Promise<number> {
-  const result = await tx.execute<{ count: number }>(sql`
-    select count(*)::int as count
-    from ${conversation} as c
-    where c.workspace_id = ${workspaceId} and ${waitsForReply(sql`c`)} and ${canAnswer(sql`c`, operatorId)}`);
+  const result = await tx.execute<{ count: number }>(waitingCount(workspaceId, operatorId));
   return result.rows[0]?.count ?? 0;
+}
+
+/**
+ * Across all pages, even when the filter found no conversations. Separate subqueries let
+ * Postgres use conversation_waiting_idx and conversation_snooze_end_idx in the same round trip.
+ * An API key has no assignments, so its mine count is zero.
+ */
+export async function inboxCounts(tx: Transaction, workspaceId: string, operatorId: string | null) {
+  const result = await tx.execute<{
+    waiting: number;
+    snoozeEndsInMs: number | null;
+    all: number;
+    mine: number;
+    unassigned: number;
+  }>(sql`
+    select (${waitingCount(workspaceId, operatorId)}) as waiting,
+           (select ceil(extract(epoch from min(s.snoozed_until) - now()) * 1000)::float8
+            from ${conversation} as s
+            where s.workspace_id = ${workspaceId} and s.snoozed_until > now()) as "snoozeEndsInMs",
+           count(*)::int as "all",
+           count(*) filter (where o.assignee_operator_id = ${operatorId}::uuid)::int as mine,
+           count(*) filter (where o.assignee_operator_id is null)::int as unassigned
+    from ${conversation} as o
+    where o.workspace_id = ${workspaceId} and o.status = 'open'`);
+  const row = result.rows[0];
+  return {
+    waiting: row?.waiting ?? 0,
+    snoozeEndsInMs: row?.snoozeEndsInMs ?? null,
+    openBy: { all: row?.all ?? 0, mine: row?.mine ?? 0, unassigned: row?.unassigned ?? 0 },
+  };
 }
 
 /** countWaiting for each workspace of the operator. */
@@ -482,22 +491,6 @@ export async function waitingSince(tx: Transaction, workspaceId: string, ids: st
   for (const { id, since, assignee } of result.rows)
     waiting.set(id, { since: new Date(since).toISOString(), assigneeOperatorId: assignee });
   return waiting;
-}
-
-/**
- * How long until the workspace's next timed snooze ends, by the database's clock, or null with none.
- * A snooze ends with no event, so a client loads the list again then. Only an open conversation has
- * a snooze, which the conversation_snooze check holds, so conversation_snooze_end_idx serves this.
- */
-export async function nextSnoozeEndMs(
-  tx: Transaction,
-  workspaceId: string,
-): Promise<number | null> {
-  const result = await tx.execute<{ ms: number | null }>(sql`
-    select ceil(extract(epoch from min(snoozed_until) - now()) * 1000)::float8 as ms
-    from ${conversation}
-    where workspace_id = ${workspaceId} and snoozed_until > now()`);
-  return result.rows[0]?.ms ?? null;
 }
 
 /**

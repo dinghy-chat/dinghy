@@ -10,8 +10,8 @@ import { ROLES } from "../src/db/roles.ts";
 import * as schema from "../src/db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "../src/db/tenant.ts";
 import {
-  countOpenByAssignee,
   countWaiting,
+  inboxCounts,
   listConversations,
   searchConversations,
   waitingSince,
@@ -186,7 +186,7 @@ const reads = {
       50,
     ),
   ),
-  countOpenByAssignee: await time((tx) => countOpenByAssignee(tx, workspaceId, operatorId)),
+  inboxCounts: await time((tx) => inboxCounts(tx, workspaceId, operatorId)),
   countWaiting: await time((tx) => countWaiting(tx, workspaceId, operatorId)),
   waitingSince: await time((tx) => waitingSince(tx, workspaceId, shownIds)),
   searchRare: await time((tx) => searchConversations(tx, workspaceId, operatorId, rareWord, 20)),

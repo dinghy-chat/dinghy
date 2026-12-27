@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { pino } from "pino";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import {
@@ -18,7 +19,9 @@ import { asOperator } from "../test/requests.ts";
 import { SITE, visitorSays, visitorStarts } from "../test/visitors.ts";
 import { type App, createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
+import * as schema from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
+import { inboxPage } from "./inbox-page.ts";
 import { recordConversationChanges } from "./messages.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
@@ -96,6 +99,39 @@ function randomFrom(seed: number) {
     return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32;
   };
 }
+
+test("an empty page still reads all inbox counts in one more query", async () => {
+  const own = await createWorkspace(db, "Counts", [SITE]);
+  await owner.execute(sql`
+    insert into workspace_member (workspace_id, operator_id, role)
+    values (${own.id}, ${ana.id}, 'owner'), (${own.id}, ${ben.id}, 'member')`);
+  const chat = await visitorStarts(app, own.publicKey, "For Ana");
+  await owner.execute(sql`
+    update conversation set assignee_operator_id = ${ana.id}
+    where workspace_id = ${own.id} and id = ${chat.conversationId}`);
+  await visitorStarts(app, own.publicKey, "For anyone");
+
+  let queries = 0;
+  const traced = drizzle(db.$client, { schema, logger: { logQuery: () => queries++ } });
+  const all = { assignee: { kind: "all" } } as const;
+  await withWorkspace(traced, own.id, async (tx) => {
+    for (const [operatorId, waiting, mine] of [
+      [ana.id, 2, 1],
+      [ben.id, 1, 0],
+      [null, 2, 0],
+    ] as const) {
+      queries = 0;
+      const result = await inboxPage(tx, own.id, operatorId, "closed", all, undefined, PAGE);
+      expect(result).toMatchObject({
+        conversations: [],
+        waiting,
+        snoozeEndsInMs: null,
+        openBy: { all: 2, mine, unassigned: 1 },
+      });
+      expect(queries).toBe(2);
+    }
+  });
+});
 
 test("a list kept from its changed rows equals the list read again, after random changes", async () => {
   const seed = Number(process.env.INBOX_REFRESH_SEED ?? 1);
