@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { and, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { pino } from "pino";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
@@ -13,6 +14,7 @@ import { SITE, visitorStarts } from "../test/visitors.ts";
 import { pruneOnce } from "./alerts.ts";
 import { type App, createApp } from "./app.ts";
 import { type Auth, createAuth } from "./auth.ts";
+import * as schema from "./db/schema.ts";
 import { event, message, webhook, webhookDelivery } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
 import { rateConversation } from "./message-changes.ts";
@@ -292,6 +294,80 @@ describe("managing webhooks", () => {
 });
 
 describe("delivery", () => {
+  test("a first message checks each subscribed event in one small query", async () => {
+    const hook = await addWebhook(["conversation.created", "message.created"]);
+    const { conversationId, first } = await visitorStarts(app, space.publicKey, "Hello");
+    const queries: string[] = [];
+    const traced = drizzle(database.connect("worker").pool, {
+      schema,
+      logger: { logQuery: (query) => queries.push(query) },
+    });
+    expect(await fanOutWebhooksOne(traced)).toBe(true);
+    const reads = queries.filter((query) => /from "(conversation|message)"/.test(query));
+    expect(await runWorker()).toBe(2);
+    const events = received
+      .map((one) => verified(one, hook.secret))
+      .sort((a, b) => a.type.localeCompare(b.type));
+    expect(events).toMatchObject([
+      { type: "conversation.created", data: { conversation: { id: conversationId } } },
+      {
+        type: "message.created",
+        data: { conversation: { id: conversationId }, message: { id: first.id, body: "Hello" } },
+      },
+    ]);
+    expect(reads).toHaveLength(2);
+    for (const read of reads) expect(read).toMatch(/^select 1 from /);
+  });
+
+  test("a conversation deleted before fan-out leaves no deliveries", async () => {
+    const hook = await addWebhook(["conversation.created", "message.created"]);
+    const { conversationId } = await visitorStarts(app, space.publicKey, "Gone");
+    const path = inSpace(`/conversations/${conversationId}`);
+    expect((await asOperator(app, boss.cookie, "DELETE", path)).status).toBe(200);
+    expect(await runWorker()).toBe(0);
+    expect(await deliveriesOf(hook.id)).toEqual([]);
+  });
+
+  test("a queued reply sends its latest text and its deletion still reaches the webhook", async () => {
+    const { conversationId } = await visitorStarts(app, space.publicKey, "Hi");
+    const hook = await addWebhook(["message.created", "message.deleted"]);
+    const path = inSpace(`/conversations/${conversationId}/messages`);
+    const sent = await asOperator(app, boss.cookie, "POST", path, {
+      clientId: "reply",
+      body: "Draft",
+    });
+    const { id } = (await sent.json()) as { id: string };
+    while (await fanOutWebhooksOne(workerDb)) {}
+    expect(await deliveriesOf(hook.id)).toHaveLength(1);
+    await asOperator(app, boss.cookie, "PATCH", `${path}/${id}`, { body: "Final" });
+    await runWorker();
+    await asOperator(app, boss.cookie, "DELETE", `${path}/${id}`);
+    await runWorker();
+    expect(received.map((one) => verified(one, hook.secret))).toMatchObject([
+      { type: "message.created", data: { message: { id, body: "Final" } } },
+      { type: "message.deleted", data: { message: { id, deleted: true, body: null } } },
+    ]);
+  });
+
+  test("without row-level security, both references must belong to the event's workspace", async () => {
+    const other = await createWorkspace(db, "Other", [SITE]);
+    const theirs = await visitorStarts(app, other.publicKey, "Theirs");
+    const ours = await visitorStarts(app, space.publicKey, "Ours");
+    const hook = await addWebhook(["message.created"]);
+    const worker = database.connectBypass("worker");
+    for (const payload of [
+      { conversationId: theirs.conversationId, messageId: ours.first.id },
+      { conversationId: ours.conversationId, messageId: theirs.first.id },
+    ]) {
+      await owner
+        .update(event)
+        .set({ payload, needsWebhook: true })
+        .where(and(eq(event.workspaceId, space.id), eq(event.kind, "message.created")));
+      expect(await fanOutWebhooksOne(worker)).toBe(true);
+    }
+    expect(await deliveriesOf(hook.id)).toEqual([]);
+  });
+
   test("notes, handoffs and a bot's return arrive with their data", async () => {
     const hook = await addWebhook([
       "message.created",
