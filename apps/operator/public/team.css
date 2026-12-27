@@ -1,0 +1,100 @@
+.you {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--tile-blue);
+  color: var(--navy);
+  font-size: 12px;
+  font-weight: 600;
+}
+.email-cell {
+  overflow-wrap: anywhere;
+  color: var(--mute);
+}
+.two-factor-cell {
+  color: var(--mute);
+  white-space: nowrap;
+}
+.end-cell {
+  width: 1%;
+  text-align: right;
+  white-space: nowrap;
+}
+/* The menu is a block, which would put the buttons after it on a second line. */
+.team-table .end-cell > div {
+  display: inline-block;
+}
+.phone-only {
+  display: none;
+}
+.team-table td > .chip:not(.warn) {
+  min-height: 36px;
+  padding: 0 14px;
+  color: var(--navy);
+  font-size: 14.5px;
+}
+.team-table .role .select-button {
+  width: max-content;
+}
+.team-table .role .select-value {
+  overflow: visible;
+}
+.team-table .who-lines {
+  overflow-wrap: anywhere;
+}
+/* The settings list can leave the team as little room as on a phone. */
+@container (max-width: 760px) {
+  .team-table thead,
+  .team-table .avatar,
+  .team-table .email-cell,
+  .team-table .two-factor-cell {
+    display: none;
+  }
+  .team-table .phone-only {
+    display: block;
+    justify-self: start;
+  }
+  .team-table tr td {
+    padding: 12px 4px;
+  }
+  .team-table tr:first-child td {
+    border-top: 0;
+  }
+}
+@container (max-width: 440px) {
+  .team-table tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+  }
+  .team-table td + td {
+    padding-top: 8px;
+    border-top: 0;
+  }
+  .team-table td:first-child {
+    grid-column: 1 / -1;
+    padding-bottom: 0;
+  }
+  .team-table .end-cell {
+    width: auto;
+  }
+}
+.lock-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 16px 12px 0;
+  color: var(--mute);
+  font-size: 13.5px;
+}
+.lock-note svg {
+  flex: none;
+}
+@media (max-width: 760px) {
+  .lock-note {
+    align-items: flex-start;
+    margin-inline: 6px;
+  }
+  .lock-note svg {
+    margin-top: 3px;
+  }
+}

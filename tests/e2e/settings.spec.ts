@@ -185,6 +185,23 @@ test("the Team page has the Invite button, and no other page does", async ({ bro
   await page.context().close();
 });
 
+test("Team keeps the role and actions in view with and without the settings list", async ({
+  browser,
+}) => {
+  const page = await signedIn(browser, server, "owner@example.com");
+  await openSettings(page, "Team");
+  const role = page.getByRole("button", { name: "Role: member@example.com" });
+  const actions = page.getByRole("button", { name: "Actions for member@example.com" });
+  const remove = page.getByRole("button", { name: "Remove member@example.com" });
+  for (const width of [320, 820]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(role).toBeInViewport({ ratio: 1 });
+    await expect(actions).toBeInViewport({ ratio: 1 });
+    await expect(remove).toBeInViewport({ ratio: 1 });
+  }
+  await page.context().close();
+});
+
 test("renaming the workspace shows the new name in the sidebar, here and in another tab", async ({
   browser,
 }) => {
