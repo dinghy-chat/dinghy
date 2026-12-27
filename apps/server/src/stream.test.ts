@@ -8,7 +8,13 @@ import { SignJWT } from "jose";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, onTestFinished, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
-import { AUTH_SECRET, fromSocket, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
+import {
+  AUTH_SECRET,
+  fromSocket,
+  NODE_COMPILE_CACHE,
+  PUBLIC_URL,
+  VALKEY_URL,
+} from "../test/env.ts";
 import { hostToken } from "../test/host-tokens.ts";
 import { sendOperatorMessage } from "../test/messages.ts";
 import { newVisitor as createVisitor, SITE as ORIGIN, visitorSays } from "../test/visitors.ts";
@@ -865,6 +871,7 @@ describe("the connection", () => {
       {
         env: {
           ...process.env,
+          NODE_COMPILE_CACHE,
           AUTH_SECRET,
           PUBLIC_URL,
           DATABASE_URL: database.url("app"),

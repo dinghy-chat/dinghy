@@ -42,7 +42,6 @@ beforeAll(async () => {
   directory = await mkdtemp(join(tmpdir(), "dinghy-waiting-"));
   const database = await createTestDatabase();
   databases.push(database);
-  await database.migrate();
   db = database.connect("app").db;
   const owner = database.connect("migrator").db;
   workspaceId = (await createWorkspace(db, "Waits", ["https://app.example.com"])).id;
@@ -295,7 +294,6 @@ describe("conversation.waiting_since", () => {
 
     const target = await createTestDatabase();
     databases.push(target);
-    await target.migrate();
     const targetDb = target.connect("app").db;
     await importArchive(targetDb, store, open);
     await expectRight(targetDb);

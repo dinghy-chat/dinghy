@@ -17,7 +17,6 @@ test("a fresh checkout cannot erase another checkout's demo, even with the same 
 }) => {
   const database = await createTestDatabase();
   onTestFinished(() => database.drop());
-  await database.migrate();
   const owner = database.connect("migrator").db;
   const app = database.connect("app").db;
   const directory = await mkdtemp(join(tmpdir(), "dinghy-seed-"));
@@ -46,7 +45,6 @@ test("development signs in the intended owner and serves only an available widge
 }) => {
   const database = await createTestDatabase();
   onTestFinished(() => database.drop());
-  await database.migrate();
   const owner = database.connect("migrator").db;
   const admin = new pg.Client({ connectionString: database.adminUrl() });
   await admin.connect();

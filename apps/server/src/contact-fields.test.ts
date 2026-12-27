@@ -17,7 +17,6 @@ let space: NewWorkspace;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app").db;
   space = await createWorkspace(db, "Contacts", [SITE]);
 });

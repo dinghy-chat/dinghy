@@ -250,6 +250,18 @@ describe("identity.sign", () => {
   });
 });
 
+// These check the SDK's public types during typecheck. There is no runtime event to verify.
+type DataOf<T extends WebhookEvent["type"]> = Extract<WebhookEvent, { type: T }>["data"];
+type Schemas = components["schemas"];
+expectTypeOf<DataOf<"draft.change_requested">>().toEqualTypeOf<{
+  changeRequest: Schemas["DraftChangeRequest"];
+  draft: Schemas["Draft"];
+}>();
+expectTypeOf<DataOf<"campaign.updated">>().toEqualTypeOf<{ campaign: Schemas["Campaign"] }>();
+expectTypeOf<DataOf<"conversation.closed">>().toEqualTypeOf<{
+  conversation: Schemas["Conversation"];
+}>();
+
 describe("webhooks.verify", () => {
   const secret = "whsec_test";
   const body = JSON.stringify({
@@ -274,19 +286,6 @@ describe("webhooks.verify", () => {
     const event = await dinghy.webhooks.verify(request);
     expect(event.type).toBe("outbound_message.read");
     if (event.type === "outbound_message.read") expect(event.data.outboundMessage.id).toBe("om_1");
-  });
-
-  test("types each event's data by its type", () => {
-    type DataOf<T extends WebhookEvent["type"]> = Extract<WebhookEvent, { type: T }>["data"];
-    type Schemas = components["schemas"];
-    expectTypeOf<DataOf<"draft.change_requested">>().toEqualTypeOf<{
-      changeRequest: Schemas["DraftChangeRequest"];
-      draft: Schemas["Draft"];
-    }>();
-    expectTypeOf<DataOf<"campaign.updated">>().toEqualTypeOf<{ campaign: Schemas["Campaign"] }>();
-    expectTypeOf<DataOf<"conversation.closed">>().toEqualTypeOf<{
-      conversation: Schemas["Conversation"];
-    }>();
   });
 
   test("takes a raw body and Node's headers", async () => {

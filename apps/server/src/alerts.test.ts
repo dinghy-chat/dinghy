@@ -10,7 +10,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { generateVAPIDKeys } from "web-push";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { until } from "../test/delivery.ts";
-import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
+import { AUTH_SECRET, NODE_COMPILE_CACHE, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { lockWaiters, untilWaiting } from "../test/locks.ts";
 import { deletedDuring, signedInOperator } from "../test/operators.ts";
 import { asOperator } from "../test/requests.ts";
@@ -902,6 +902,7 @@ describe("crashes of the real worker process", () => {
     return spawn(process.execPath, [MAIN, "worker"], {
       env: {
         ...process.env,
+        NODE_COMPILE_CACHE,
         DATABASE_URL: database.url("app"),
         WORKER_DATABASE_URL: database.url("worker"),
         VALKEY_URL,

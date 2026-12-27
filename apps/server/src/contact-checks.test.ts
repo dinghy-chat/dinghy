@@ -17,7 +17,6 @@ test("a goal checks one ID before locking and counts both messages in the window
 }) => {
   const database = await createTestDatabase();
   onTestFinished(() => database.drop());
-  await database.migrate();
   const owner = database.connect("migrator").db;
   const checks: { query: string; params: unknown[] }[] = [];
   const db = drizzle(database.connect("app").pool, {

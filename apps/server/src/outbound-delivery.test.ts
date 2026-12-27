@@ -18,7 +18,6 @@ let database: TestDatabase;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
 });
 
 afterAll(() => database.drop());

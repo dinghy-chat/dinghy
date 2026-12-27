@@ -14,7 +14,6 @@ test("a visitor who is still waiting triggers no alert until the team can reply 
 }) => {
   const database = await createTestDatabase();
   onTestFinished(() => database.drop());
-  await database.migrate();
   const owner = database.connect("migrator").db;
   const worker = database.connect("worker").db;
   const { id: workspaceId } = await createWorkspace(owner, "Wait", []);

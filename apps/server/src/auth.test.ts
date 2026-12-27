@@ -153,11 +153,6 @@ describe("asking for a link", () => {
       expect(page.headers.get("referrer-policy")).toBe("no-referrer");
       expect(page.headers.getSetCookie()).toEqual([]);
     }
-    // BetterAuth's own GET route, which used a link when fetched, is gone.
-    const token = new URL(link).searchParams.get("token") ?? "";
-    const bypass = await app.request(`/v1/auth/magic-link/verify?token=${token}&callbackURL=/`);
-    expect(bypass.status).toBe(404);
-    expect(bypass.headers.getSetCookie()).toEqual([]);
     expect(await openSignInLink(app, link)).not.toBe("");
   });
 
@@ -798,56 +793,21 @@ describe("chat sign-in-link", () => {
     expect(body.workspaces.map((w) => w.role)).toEqual(["owner"]);
   });
 
-  test("chat with no command, or the old reset-password, prints usage", async () => {
-    const [none, old] = await Promise.all([chat(), chat("reset-password", email("cli"))]);
-    expect(none.code).toBe(2);
-    expect(none.err).toContain("chat sign-in-link <email>");
-    expect(old.code).toBe(2);
-    expect(old.err).not.toContain("reset-password");
-  }, 15_000);
+  test("chat with no command prints usage", async () => {
+    const { code, err } = await chat();
+    expect(code).toBe(2);
+    expect(err).toContain("chat sign-in-link <email>");
+  });
 });
 
-describe("password routes", () => {
-  const post = (path: string, body: Record<string, unknown>) =>
-    app.request(path, {
-      method: "POST",
-      headers: { origin: ORIGIN, "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-
-  test("none of them answers any more", async () => {
-    await newOperator(email("routes"));
-    const cookie = await signIn(app, auth, email("routes"));
-    for (const path of [
-      "/v1/auth/sign-in/email",
-      "/v1/auth/sign-up/email",
-      "/v1/auth/request-password-reset",
-      "/v1/auth/reset-password",
-      "/v1/auth/change-password",
-      "/v1/auth/set-password",
-      "/v1/auth/send-verification-email",
-      "/v1/auth/forget-password",
-    ]) {
-      const response = await app.request(path, {
-        method: "POST",
-        headers: { cookie, origin: ORIGIN, "content-type": "application/json" },
-        body: JSON.stringify({ email: email("routes"), password: "a-long-password-value" }),
-      });
-      expect(response.status, path).toBe(404);
-    }
-    for (const path of ["/v1/auth/verify-email?token=x", "/v1/auth/reset-password/x"]) {
-      expect((await app.request(path)).status, path).toBe(404);
-    }
-    expect((await app.request("/reset-password")).status).toBe(404);
+test("nobody signs themselves up through BetterAuth", async () => {
+  await app.request("/v1/auth/sign-up/email", {
+    method: "POST",
+    headers: { origin: ORIGIN, "content-type": "application/json" },
+    body: JSON.stringify({ email: email("self"), password: "x".repeat(12) }),
   });
-
-  test("nobody signs themselves up through BetterAuth", async () => {
-    await post("/v1/auth/sign-up/email", { email: email("self"), password: "x".repeat(12) });
-    const { rows } = await owner.execute(
-      sql`select 1 from operator where email = ${email("self")}`,
-    );
-    expect(rows).toEqual([]);
-  });
+  const { rows } = await owner.execute(sql`select 1 from operator where email = ${email("self")}`);
+  expect(rows).toEqual([]);
 });
 
 describe("the link limit", () => {

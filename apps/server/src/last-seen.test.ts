@@ -16,7 +16,6 @@ test.for(["update", "delete"])(
   async (change, { onTestFinished }) => {
     const database = await createTestDatabase();
     onTestFinished(() => database.drop());
-    await database.migrate();
     const { db, pool } = database.connect("app");
     const { id: workspaceId } = await createWorkspace(db, "Last seen", []);
     const first = randomUUID();

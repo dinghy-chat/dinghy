@@ -17,10 +17,11 @@ test.afterAll(async () => {
   await server.stop();
 });
 
-test("the widget says when the team is online, and names nobody", async ({
+test("the widget shows the team going online and away without naming anyone", async ({
   browser,
   page: visitor,
 }) => {
+  await visitor.clock.install();
   await openWidget(visitor, server);
   await expect(visitor.getByText("Away, we reply")).toBeVisible();
   await expect(visitor.getByText("Online", { exact: true })).toHaveCount(0);
@@ -32,36 +33,58 @@ test("the widget says when the team is online, and names nobody", async ({
   await expect(visitor.getByText("Online", { exact: true })).toBeVisible();
   await expect(visitor.getByText("Away, we reply")).toHaveCount(0);
   await expect(visitor.getByText("anna@example.com")).toHaveCount(0);
-  await anna.close();
+
+  const account = anna.getByRole("button", { name: "Your account, Available" });
+  await expect(account.locator(".status-dot")).not.toHaveClass(/away/);
+  await account.click();
+  await anna.getByRole("menuitem", { name: "Set yourself as away" }).click();
+  await expect(anna.getByRole("button", { name: "Your account, Away" })).toBeVisible();
+  await expect(anna.locator(".me .status-dot")).toHaveClass(/away/);
+  // Advance only the visitor's clock. Waiting for a real poll also lets a stale heartbeat expire.
+  await visitor.clock.fastForward(30_000);
+  await expect(visitor.getByText("Away, we reply")).toBeVisible();
+
+  await anna.getByRole("button", { name: "Your account, Away" }).click();
+  await anna.getByRole("menuitem", { name: "Set yourself as available" }).click();
+  await expect(anna.getByRole("button", { name: "Your account, Available" })).toBeVisible();
+  await anna.context().close();
 });
 
 test("an operator sees who has a conversation open, and it clears when they leave @smoke", async ({
   browser,
 }) => {
-  test.setTimeout(90_000);
   await server.seedConversations(1, "shared");
   const anna = await signedIn(browser, server, "anna@example.com");
   const ben = await signedIn(browser, server, "ben@example.com");
+  await anna.clock.install();
+  const viewing = anna.waitForResponse(
+    (response) =>
+      response.request().method() === "PUT" &&
+      response.url().endsWith("/presence") &&
+      response.request().postDataJSON().viewing !== null,
+  );
   await anna.locator(".row", { hasText: "shared" }).click();
+  await viewing;
   await ben.locator(".row", { hasText: "shared" }).click();
-
-  // Each sees the other, and neither sees themselves. A heartbeat can take 10 seconds.
-  const annaSees = anna.locator(".thread .replying");
-  await expect(annaSees).toHaveText(/ben@example\.com has this conversation open/, {
-    timeout: 15_000,
-  });
   await expect(ben.locator(".thread .replying")).toHaveText(
     /anna@example\.com has this conversation open/,
-    {
-      timeout: 15_000,
-    },
   );
+
+  // Ben's first heartbeat has arrived. Anna sees it on her next one.
+  const annaSees = anna.locator(".thread .replying");
+  await anna.clock.fastForward(10_000);
+  await expect(annaSees).toHaveText(/ben@example\.com has this conversation open/);
   await expect(anna.locator(".row em")).toHaveText(/ben@example\.com has this conversation open/);
 
-  // A closing page sends a leave request, but under Playwright Firefox does not clear it within 15
-  // seconds. So this also allows for the 30-second expiry that covers a crash or a lost network.
   await ben.close();
-  await expect(annaSees).toHaveCount(0, { timeout: 35_000 });
+  // The closing tab's leave can reach the server just after Anna asks.
+  await expect
+    .poll(async () => {
+      await anna.clock.fastForward(10_000);
+      return annaSees.count();
+    })
+    .toBe(0);
+  await anna.context().close();
   await server.closeConversations();
 });
 
@@ -88,27 +111,6 @@ test("a closed widget asks nothing about the team", async ({ page }) => {
   expect(asked).toEqual([]);
   await page.getByRole("button", { name: "Open chat" }).click();
   await expect.poll(() => asked.length).toBe(1);
-});
-
-test("Away makes the widget say away at its next check", async ({ browser, page: visitor }) => {
-  test.setTimeout(90_000);
-  const anna = await signedIn(browser, server, "anna@example.com");
-  await openWidget(visitor, server);
-  await expect(visitor.getByText("Online", { exact: true })).toBeVisible();
-
-  const account = anna.getByRole("button", { name: "Your account, Available" });
-  await expect(account.locator(".status-dot")).not.toHaveClass(/away/);
-  await account.click();
-  await anna.getByRole("menuitem", { name: "Set yourself as away" }).click();
-  await expect(anna.getByRole("button", { name: "Your account, Away" })).toBeVisible();
-  await expect(anna.locator(".me .status-dot")).toHaveClass(/away/);
-  // The widget asks every 30 seconds, and the open panel is not reloaded.
-  await expect(visitor.getByText("Away, we reply")).toBeVisible({ timeout: 35_000 });
-
-  await anna.getByRole("button", { name: "Your account, Away" }).click();
-  await anna.getByRole("menuitem", { name: "Set yourself as available" }).click();
-  await expect(anna.getByRole("button", { name: "Your account, Available" })).toBeVisible();
-  await anna.context().close();
 });
 
 test("a hidden tab keeps its operator online, and the header marks them", async ({
