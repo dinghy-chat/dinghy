@@ -160,18 +160,17 @@ export async function revokeEmailedAccess(
 async function writeContact(
   tx: Transaction,
   workspaceId: string,
-  visitorId: string,
+  seen: ContactState & { id: string },
   fields: ContactFields,
   at: number,
 ): Promise<string[]> {
-  const one = and(eq(visitor.workspaceId, workspaceId), eq(visitor.id, visitorId));
-  const [seen] = await tx.select(contactState).from(visitor).where(one);
-  if (seen === undefined || mergeContact(seen, fields, at) === null) return [];
+  if (mergeContact(seen, fields, at) === null) return [];
+  const one = and(eq(visitor.workspaceId, workspaceId), eq(visitor.id, seen.id));
   const [current] = await tx.select(contactState).from(visitor).where(one).for("no key update");
   const change = current === undefined ? null : mergeContact(current, fields, at);
   if (current === undefined || change === null) return [];
   await tx.update(visitor).set(change).where(one);
-  await revokeEmailedAccess(tx, workspaceId, visitorId, current.email, change.email);
+  await revokeEmailedAccess(tx, workspaceId, seen.id, current.email, change.email);
   return changedFields(current, change);
 }
 
@@ -187,7 +186,8 @@ export async function upsertContact(
   at: number,
 ): Promise<{ visitorId: string; created: boolean; changed: string[] }> {
   const ofUser = and(eq(visitor.workspaceId, workspaceId), eq(visitor.userId, userId));
-  let [existing] = await tx.select({ id: visitor.id }).from(visitor).where(ofUser);
+  const columns = { id: visitor.id, ...contactState };
+  let [existing] = await tx.select(columns).from(visitor).where(ofUser);
   if (existing === undefined) {
     const empty = { name: null, email: null, attributes: null, fieldTimes: {} };
     const [created] = await tx
@@ -197,9 +197,9 @@ export async function upsertContact(
       .returning({ id: visitor.id });
     if (created !== undefined) return { visitorId: created.id, created: true, changed: [] };
     // Two first requests arrived together, and the other one created the row.
-    [existing] = await tx.select({ id: visitor.id }).from(visitor).where(ofUser);
+    [existing] = await tx.select(columns).from(visitor).where(ofUser);
     if (existing === undefined) throw new Error("The visitor row is missing");
   }
-  const changed = await writeContact(tx, workspaceId, existing.id, fields, at);
+  const changed = await writeContact(tx, workspaceId, existing, fields, at);
   return { visitorId: existing.id, created: false, changed };
 }
