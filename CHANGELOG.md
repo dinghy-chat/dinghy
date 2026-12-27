@@ -26,7 +26,7 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 - A slow save or refresh no longer replaces newer drafts, notes, contact edits or campaign changes. Search counts include imported chats. Keyboard selection keeps the chosen saved reply in view.
 - Campaigns respect edited end dates, short months and clock changes. Filters keep commas, booleans and fractional values. Retrying a send preserves later changes to the contact.
 - Expired messages stay expired when a visitor replies from an old tab. Reading a message stops its reminder. Read-only workspaces stop creating new long-wait alerts.
-- The widget keeps the right conversation when requests finish out of order. Notification clicks open the intended chat. The mobile app reports failed refreshes and uses the same reply rate as the web app on current servers.
+- The widget keeps quick messages in order and shows the right conversation when requests finish out of order. Notification clicks open the intended chat. The mobile app reports failed refreshes and uses the same reply rate as the web app on current servers.
 - Changing an email address invalidates chat links and reply addresses sent to the old one. Incoming email preserves line breaks and rejects oversized messages before creating a contact.
 - Imports keep confirmed contact IDs and messages from deleted teammates without restoring their sign-in. They handle more than one page of mailboxes, messages with identical timestamps and files deleted in Zendesk.
 - Backups handle short reads and writes and reject individual files of 8 GiB or more instead of writing a damaged archive. Failed restores put the original secrets and images back. If cleanup fails after a successful restore, Dinghy names the old database.

@@ -1604,7 +1604,9 @@ export async function setConversationsStatus(
       ids.flatMap((conversationId, index) => {
         if (!changed.has(conversationId)) return [];
         const seq = first + BigInt(index);
-        return [{ workspaceId, conversationId, seq, kind, clientId: statusClientId(seq), ...author }];
+        return [
+          { workspaceId, conversationId, seq, kind, clientId: statusClientId(seq), ...author },
+        ];
       }),
     )
     .returning({ id: message.id, conversationId: message.conversationId, seq: message.seq });

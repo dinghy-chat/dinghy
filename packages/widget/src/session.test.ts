@@ -242,6 +242,29 @@ test("the address confirmed is the only one submitted while the save waits", asy
   ).toEqual(["one@example.com"]);
 });
 
+test("quick messages wait for the previous send and continue after a refusal", async () => {
+  context.identity = "token";
+  context.wanted = [undefined];
+  const first = Promise.withResolvers<Response>();
+  const posted: string[] = [];
+  const refused = () => Response.json({ error: { code: "blocked" } }, { status: 403 });
+  await start((path, init) => {
+    if (path === "messages") {
+      posted.push(JSON.parse(String(init.body)).body);
+      return posted.length === 1 ? first.promise : refused();
+    }
+  });
+  for (const body of ["One", "Two"]) {
+    await fire(control("textarea"), "input", body);
+    await fire(control("form", "class", "compose"), "submit");
+  }
+  await settle();
+  expect(posted).toEqual(["One"]);
+  first.resolve(refused());
+  await settle();
+  expect(posted).toEqual(["One", "Two"]);
+});
+
 test("a send answer cannot reopen a conversation closed later on the stream", async () => {
   context.identity = "token";
   context.wanted = [undefined];

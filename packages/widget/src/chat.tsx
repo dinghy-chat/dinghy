@@ -64,6 +64,9 @@ const RECHECK_DELAY_MS = 60_000;
 /** How far from the top older messages start to load. */
 const PREFETCH_PX = 400;
 
+const hasStatus = (error: unknown, status: number): error is ApiError =>
+  error instanceof ApiError && error.status === status;
+
 const noop = () => {};
 const increment = (current: number) => current + 1;
 
@@ -240,6 +243,7 @@ function Chat({
   // The quote the next message carries. It shows at once, and the server's copy replaces it.
   const [quoting, setQuoting] = useState<Quote | null>(null);
   const [lost, setLost] = useState(false);
+  const lastText = useRef<Promise<void> | null>(null);
   const started = useRef(0);
   const answered = useRef(0);
   const [problem, setProblem] = useState<string | null>(null);
@@ -488,7 +492,7 @@ function Chat({
         if (replaced) return;
         // A refused token gets no next check: a plain string cannot renew, and a renewal or a
         // cleared token asks again by itself.
-        if (!(error instanceof ApiError) || error.status !== 401) {
+        if (!hasStatus(error, 401)) {
           setMeAnswers(increment);
           // With no answer, the widget asks for an email rather than wait for it forever.
           setHasEmail((current) => current ?? false);
@@ -733,8 +737,8 @@ function Chat({
   const deliver = async (
     { id: lineId, body, quote, button }: Pick<Line, "id" | "body" | "quote" | "button">,
     file?: File,
-    previous?: Promise<void>,
   ) => {
+    const previous = lastText.current;
     const order = ++started.current;
     // A slow answer from an earlier send cannot change the newer permission notice.
     const permissionResult = (problem: string | null) => {
@@ -756,8 +760,7 @@ function Chat({
       const sent = await post(first).catch(async (error: unknown) => {
         // A tab open past the token's expiry asks the host for a new one and tries once more.
         // The client ID makes this safe.
-        const renewed =
-          error instanceof ApiError && error.status === 401 ? await renewToken() : null;
+        const renewed = hasStatus(error, 401) ? await renewToken() : null;
         if (renewed === null) throw error;
         return post(renewed);
       });
@@ -777,7 +780,7 @@ function Chat({
       if (!alive.current) return;
       // A block, or a site the workspace no longer serves: its allowed sites changed, or the
       // workspace became read-only or suspended during this visit.
-      if (error instanceof ApiError && error.status === 403) {
+      if (hasStatus(error, 403)) {
         permissionResult(t(error.code === "origin_not_allowed" ? "notHere" : "blocked"));
       }
       throw error;
@@ -787,8 +790,8 @@ function Chat({
   const temporary = (error: unknown) =>
     error instanceof TypeError || (error instanceof DOMException && error.name === "TimeoutError");
 
-  const sendText = (line: Line, previous?: Promise<void>) =>
-    deliver(line, undefined, previous).catch((error: unknown) => {
+  const sendText = (line: Line) =>
+    deliver(line).catch((error: unknown) => {
       updateLine(line.id, { status: "failed" });
       if (temporary(error)) retries.current.set(line.id, () => sendText(line));
     });
@@ -809,10 +812,9 @@ function Chat({
   });
 
   // New texts commit in typing order. A retry of an older line can proceed independently.
-  const lastText = useRef<Promise<void>>();
   const sendLine = (line: Line) => {
     setLines((current) => [...current, line]);
-    lastText.current = sendText(line, lastText.current);
+    lastText.current = sendText(line);
   };
   /** A value button answers with its label. Any other button is the hook's. */
   const choose = (one: Choosable, index: number) => {
@@ -841,7 +843,7 @@ function Chat({
     const asked = cursor.current;
     const page = await client.older(token, before).catch((error: unknown) => {
       // During an upgrade, a server from before this route still sends the whole history.
-      if (!(error instanceof ApiError && error.status === 404) || refreshedLately()) return;
+      if (!hasStatus(error, 404) || refreshedLately()) return;
       cursor.current = null;
       oldest.current = 0n;
       setTokenEpoch(increment);
@@ -978,9 +980,7 @@ function Chat({
     } catch (error) {
       savingEmail.current = false;
       // The server checked the address, so only a 400 means it is wrong.
-      setEmailState(
-        error instanceof ApiError && error.status === 400 ? "emailInvalid" : "emailFailed",
-      );
+      setEmailState(hasStatus(error, 400) ? "emailInvalid" : "emailFailed");
     }
   };
 
@@ -1101,10 +1101,11 @@ function Chat({
   // Only the chat that ended last, until the visitor writes again, and only when someone answered
   // what they wrote since the close before.
   const last = lines.at(-1);
-  const closedAt = lines.findLastIndex(
-    (line, index) => index < lines.length - 1 && line.note === "closed",
-  );
-  const repliedAt = lines.findLastIndex((line) => line.author !== null);
+  const closedAt = lines
+    .slice(0, -1)
+    .map((line) => line.note)
+    .lastIndexOf("closed");
+  const repliedAt = lines.map((line) => line.author !== null).lastIndexOf(true);
   // A chat longer than the loaded lines counts as answered, as its start is not here to tell.
   const isAnswered =
     (hasOlder && closedAt === -1) ||

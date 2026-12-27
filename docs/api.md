@@ -40,7 +40,7 @@ Start each path with `/v1/operator/workspaces/{workspaceId}`.
 - [`GET /widget` and `PUT /widget`](#the-widgets-look), [`PUT /business-hours`](#business-hours)
 - [`GET /contacts` and `GET /analytics`](#visitors), [`POST /imports/check` and `POST /imports`](#imports-from-another-chat-tool)
 - [`PUT /contacts/by-user/{userId}` and `POST /outbound-messages`](#outbound-messages-and-contacts)
-- [`POST /campaigns`, `PUT /campaigns/by-key/{key}` and `POST /track`](#campaigns)
+- [`POST /campaigns`, `PUT /campaigns/by-key/{ref}` and `POST /track`](#campaigns)
 - [`POST /api-keys`](#api-keys), [`POST /webhooks`](webhooks.md#webhooks) and [`PUT /bots-paused`](mcp.md#pause-all-bots)
 - [`GET /automations` and `PUT /automations`](#automations), [`POST /email-inbox`](#email-that-starts-a-conversation)
 - [`GET /audit`](#audit-history) and [`GET /update`](#check-for-updates)
@@ -90,6 +90,7 @@ Branch on `code`, which is stable, and show `message` only to people. The OpenAP
 | 409 | `human_handling`, `bots_paused`, `drafts_text_only` | For an API key: a person handles the conversation and the key sends directly, an owner or admin paused every bot, or a key in draft mode sent an image or a file. See [Bots](mcp.md#bots-reply-modes-drafts-notes-and-handoff) |
 | 409 | `draft_not_waiting`, `rewrites_off`, `change_request_pending`, `change_request_closed`, `client_id_reused` | For [Ask to change](mcp.md#ask-to-change): the draft no longer waits or is stale, its key does not rewrite drafts, another request waits on it, a key's answer came after the request ended, or its `clientId` made another draft |
 | 409 | `article_limit`, `email_not_available` | The workspace has 200 [help articles](#help-articles) already, or the server does not both send and receive email, so it has no [support address](#email-that-starts-a-conversation) |
+| 409 | `campaign_changed`, `team_changed` | The campaign changed during an edit, or team membership changed during account deletion. Check the current state before retrying |
 | 413 | `too_large` | The body is too large |
 | 415 | `unsupported_media_type` | Send a content type listed for this operation. For JSON, set `Content-Type: application/json` |
 | 429 | `too_many_requests`, `too_many_streams` | A rate limit. Wait for the `Retry-After` header's seconds |
@@ -456,13 +457,13 @@ The widget's [send](#sending-without-duplicates) takes `outboundIds`, `button` a
 
 ## Campaigns
 
-A campaign is a saved rule that sends outbound messages: who gets one, when, what it says and how often. Its definition is one JSON object. [Campaigns](campaigns.md) describes every field, the triggers, the rules and the results, with recipes. These routes are under `/v1/operator/workspaces/{workspaceId}`. A route on one campaign takes its ID, `/campaigns/{id}`, or its key, `/campaigns/by-key/{key}`. Every member and every API key reads them. Owners, admins and Full access keys change them, and anyone else gets 403 `forbidden`.
+A campaign is a saved rule that sends outbound messages: who gets one, when, what it says and how often. Its definition is one JSON object. [Campaigns](campaigns.md) describes every field, the triggers, the rules and the results, with recipes. These routes are under `/v1/operator/workspaces/{workspaceId}`. A route on one campaign takes its ID, `/campaigns/{id}`, or its key, `/campaigns/by-key/{ref}`. Every member and every API key reads them. Owners, admins and Full access keys change them, and anyone else gets 403 `forbidden`.
 
 | Route | What it does |
 |---|---|
 | `GET /campaigns` | Lists them, oldest first, as `{ campaigns }`. `status` keeps one status: `draft`, `live`, `paused` or `ended` |
 | `POST /campaigns` | Creates a draft from the whole definition, and answers 201 with `{ campaign }`. A key that another campaign has answers 409 `campaign_key_taken` |
-| `PUT /campaigns/by-key/{key}` | Creates a draft with this key, 201, or replaces the definition of the campaign that has it, 200. It never changes the status |
+| `PUT /campaigns/by-key/{ref}` | Creates a draft with this key, 201, or replaces the definition of the campaign that has it, 200. It never changes the status. Omit the body key or make it match the key in the path |
 | `GET /campaigns/{id}` | Reads one, as `{ campaign }` |
 | `PATCH /campaigns/{id}` | Replaces the parts the body gives, such as `message` or `rules`, each one whole, and checks the whole definition again |
 | `POST /campaigns/{id}/resume` | Starts a draft, or resumes a paused campaign |
@@ -478,6 +479,8 @@ A campaign is a saved rule that sends outbound messages: who gets one, when, wha
 | `POST /track` | Tracks a server event about a contact. API keys only |
 
 A campaign is `{ id, status, version, definition, totals, createdAt, updatedAt, liveAt, endedAt }`. `version` goes up by one on each save. `totals` adds up its results since it started. `liveAt` is when it last went live, and `endedAt` when it ended.
+
+To avoid overwriting a teammate’s changes, include the last `version` and `status` you read as `expectedVersion` and `expectedStatus` in a PATCH. If either supplied value differs, the server returns 409 `campaign_changed`. Read the campaign again before you retry. Omit `audience` or `variants` to keep it. Send null to clear it.
 
 A save checks the definition, and answers 400 `invalid_request` with one line for each problem, such as an unknown variable or a `page` campaign with `show: "chat"`. A campaign's messages come from the member or key that saved it last, so a save answers 403 `send_mode_required` from a key in draft mode, `send_as_member_required` for a member `sender` from a key without the `send_as_member` permission, and `send_email_required` for `sendEmail` or `emailIfUnread` from a key without `send_email`. An ended campaign answers 409 `campaign_ended` to a save or an action. An action from a status it does not start from changes nothing, and answers the campaign as it is.
 
