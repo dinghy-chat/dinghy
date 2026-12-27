@@ -1,6 +1,6 @@
-import { expect, type Page, test } from "@playwright/test";
+import { type Browser, expect, type Page, test } from "@playwright/test";
 import type { startE2EServer } from "../../apps/server/test/e2e-server.ts";
-import { say, visitor } from "./chat.ts";
+import { answer, say, visitor } from "./chat.ts";
 import { signedIn } from "./links.ts";
 
 export function conversationLogTests(getServer: () => Awaited<ReturnType<typeof startE2EServer>>) {
@@ -17,7 +17,6 @@ export function conversationLogTests(getServer: () => Awaited<ReturnType<typeof 
     await expect(owner.locator(".row .preview")).toHaveText("My invoice number is 4417");
     await expect(owner.locator(".row .preview mark")).toHaveText("invoice number");
     await expect(owner.locator(".row .chip", { hasText: "1 match" })).toBeVisible();
-    // The conversation opens with its find bar on the match.
     await owner.locator(".row").click();
     const find = owner.getByRole("textbox", { name: "Find in this conversation" });
     await expect(find).toHaveValue("invoice number");
@@ -87,14 +86,11 @@ export function conversationLogTests(getServer: () => Awaited<ReturnType<typeof 
     await expect(owner.locator(".msg", { hasText: "One more thing" })).toBeInViewport();
     await expect(owner.getByRole("button", { name: "New messages below" })).toHaveCount(0);
     // The operator's own replies still go down, the second one too.
-    const reply = owner.getByRole("textbox", { name: "Your reply" });
     for (const text of ["First reply", "Second reply"]) {
       await log.evaluate((box) => box.scrollTo({ top: 0 }));
       await expect(arrow).toBeVisible();
-      await reply.fill(text);
-      await reply.press("Enter");
+      await answer(owner, text);
       await expect(owner.locator(".msg", { hasText: text })).toBeInViewport();
-      await expect(owner.locator(".state", { hasText: "Sending" })).toHaveCount(0);
     }
   });
 
@@ -178,12 +174,18 @@ export function conversationLogTests(getServer: () => Awaited<ReturnType<typeof 
     return () => page.evaluate(() => (globalThis as { flickers?: string[] }).flickers);
   }
 
-  test("a long conversation shows only once it is at its newest message", async ({ browser }) => {
+  async function trackingHistory(browser: Browser, order: number) {
     const server = getServer();
-    await visitor(browser, server, "/pricing", "Where did order 7741 go?");
+    const customer = await visitor(browser, server, "/pricing", `Where did order ${order} go?`);
     // More than one page of messages, which the thread loads newest first.
-    for (let reply = 1; reply <= 110; reply++) await server.reply(`Tracking 7741, step ${reply}`);
+    for (let reply = 1; reply <= 110; reply++)
+      await server.reply(`Tracking ${order}, step ${reply}`);
     const owner = await signedIn(browser, server, "owner@example.com");
+    return { server, customer, owner };
+  }
+
+  test("a long conversation shows only once it is at its newest message", async ({ browser }) => {
+    const { owner } = await trackingHistory(browser, 7741);
     const flickers = await watchFlicker(owner, "Tracking 7741, step 110");
     await owner.locator(".row", { hasText: "Tracking 7741, step 110" }).click();
     const newest = owner.locator(".msg", { hasText: "Tracking 7741, step 110" });
@@ -195,10 +197,7 @@ export function conversationLogTests(getServer: () => Awaited<ReturnType<typeof 
   test("a long conversation whose first load fails still opens at its newest message", async ({
     browser,
   }) => {
-    const server = getServer();
-    const customer = await visitor(browser, server, "/pricing", "Where did order 6630 go?");
-    for (let reply = 1; reply <= 110; reply++) await server.reply(`Tracking 6630, step ${reply}`);
-    const owner = await signedIn(browser, server, "owner@example.com");
+    const { customer, owner } = await trackingHistory(browser, 6630);
     await owner.route(/\/messages\?before=end$/, (route) => route.abort(), { times: 1 });
     const flickers = await watchFlicker(owner, "Found it, thanks");
     await owner.locator(".row", { hasText: "Tracking 6630, step 110" }).click();
@@ -212,11 +211,7 @@ export function conversationLogTests(getServer: () => Awaited<ReturnType<typeof 
   });
 
   test("a long conversation still shows when an older page fails to load", async ({ browser }) => {
-    const server = getServer();
-    // More than one page, as in the test above.
-    await visitor(browser, server, "/pricing", "Where did order 8852 go?");
-    for (let reply = 1; reply <= 110; reply++) await server.reply(`Tracking 8852, step ${reply}`);
-    const owner = await signedIn(browser, server, "owner@example.com");
+    const { owner } = await trackingHistory(browser, 8852);
     await owner.route(/\/messages\?before=\d/, (route) => route.abort(), { times: 1 });
     await owner.locator(".row", { hasText: "Tracking 8852, step 110" }).click();
     await expect(owner.locator(".msg", { hasText: "Tracking 8852, step 110" })).toBeInViewport();
@@ -257,11 +252,7 @@ export function conversationLogTests(getServer: () => Awaited<ReturnType<typeof 
   });
 
   test("older pages come in above without moving what the operator reads", async ({ browser }) => {
-    const server = getServer();
-    await visitor(browser, server, "/pricing", "Where did order 5512 go?");
-    // The newest page holds steps 11 to 110, and the page before it the rest.
-    for (let reply = 1; reply <= 110; reply++) await server.reply(`Tracking 5512, step ${reply}`);
-    const owner = await signedIn(browser, server, "owner@example.com");
+    const { server, owner } = await trackingHistory(browser, 5512);
     const held = Promise.withResolvers<void>();
     let requests = 0;
     await owner.route(/\/messages\?before=\d/, async (route) => {

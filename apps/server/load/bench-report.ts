@@ -6,15 +6,13 @@ import { fileURLToPath } from "node:url";
 interface Run {
   label: string;
   sha: string;
-  assets: Record<string, { bytes: number; revalidateBytes: number; cache: string }>;
-  idle: { streams: number; streamsOpenMs: number; valkeyCommandsPerSecond: number };
+  assets: Record<string, { bytes: number; revalidateBytes: number }>;
+  idle: { streamsOpenMs: number; valkeyCommandsPerSecond: number };
   steady: {
-    rate: number;
     deliveryMs: { p50: number | null; p99: number | null };
     sqlStatementsPerMessage: number;
   };
   saturated: {
-    rate: number;
     sentPerSecond: number;
     deliveryMs: { p50: number | null; p99: number | null };
   };
@@ -41,7 +39,6 @@ const runs = readFileSync(file, "utf8")
   .filter((line) => line.trim() !== "")
   .map((line) => JSON.parse(line) as Run);
 const labels = process.argv.slice(2);
-// The latest run of each label.
 const chosen =
   labels.length === 0
     ? runs

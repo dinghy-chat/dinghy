@@ -36,29 +36,12 @@ const SOURCES = {
   olark: olarkSource,
 };
 
-export const SOURCE_IDS = [
-  "csv",
-  "crisp",
-  "intercom",
-  "help-scout",
-  "front",
-  "drift",
-  "zendesk",
-  "freshdesk",
-  "freshchat",
-  "gorgias",
-  "livechat",
-  "chatwoot",
-  "papercups",
-  "tidio",
-  "tawkto",
-  "olark",
-] as const satisfies readonly (keyof typeof SOURCES)[];
-type SourceId = (typeof SOURCE_IDS)[number];
+type SourceId = keyof typeof SOURCES;
+export const SOURCE_IDS = Object.keys(SOURCES) as SourceId[];
+
+export const sourceFor = (id: SourceId): ImportSource<unknown> => SOURCES[id];
 
 /** The adapter for a stored job's source, or undefined for one this version does not know. */
 export function sourceOf(id: string): ImportSource<unknown> | undefined {
-  return Object.hasOwn(SOURCES, id)
-    ? (SOURCES[id as SourceId] as ImportSource<unknown>)
-    : undefined;
+  return Object.hasOwn(SOURCES, id) ? sourceFor(id as SourceId) : undefined;
 }

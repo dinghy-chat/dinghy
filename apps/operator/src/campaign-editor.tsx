@@ -6,7 +6,6 @@ import {
   type RefObject,
   type SetStateAction,
   useEffect,
-  useId,
   useRef,
   useState,
 } from "react";
@@ -44,6 +43,7 @@ import { freeKey } from "./campaign-templates.ts";
 import { StatusChip } from "./campaign-tile.tsx";
 import { Icon } from "./icons.tsx";
 import { useLoad } from "./load.ts";
+import { leave } from "./nav.ts";
 import { Menu, type MenuItem } from "./popup.tsx";
 import { type TextId, t } from "./text.ts";
 import { toast } from "./toast.tsx";
@@ -52,17 +52,11 @@ import { ago } from "./visitor.ts";
 
 type Action = "save" | "live" | "pause" | "resume" | "duplicate" | Ending;
 
-/**
- * The page's buttons: a save, the one step the status allows next, go live, pause or resume, and
- * the rest in a menu: a test, a duplicate, the code, the end and the delete. An ended campaign's
- * one step is its duplicate.
- */
 function EditorActions({
   campaign,
   canEdit,
   unsaved,
   busy,
-  formId,
   onAction,
   onGoLive,
   onTest,
@@ -72,7 +66,6 @@ function EditorActions({
   canEdit: boolean;
   unsaved: boolean;
   busy: boolean;
-  formId: string;
   onAction(action: Action): void;
   onGoLive(): void;
   onTest(): void;
@@ -89,7 +82,6 @@ function EditorActions({
   ): ReactNode => (
     <button
       type="submit"
-      form={formId}
       value={action}
       className={isDark ? "pill dark" : "pill"}
       disabled={busy || isIdle}
@@ -118,7 +110,12 @@ function EditorActions({
   }
   items.push({ label: t("campaignCode"), lead: <Icon name="code" size={18} />, onSelect: onCode });
   const ending = canEdit && campaign !== null ? endingItem(campaign, onAction) : null;
-  if (ending !== null) items.push({ ...ending, divider: true });
+  if (ending !== null)
+    items.push({
+      ...ending,
+      divider: true,
+      ...(unsaved && campaign?.totals.sent !== 0 && { unavailable: t("campaignEndSaveFirst") }),
+    });
   return (
     <>
       {editable &&
@@ -174,7 +171,6 @@ function EditorActions({
   );
 }
 
-/** One campaign's page: its editor beside the preview, and its results once it is saved. */
 export function CampaignEditor({
   api,
   me,
@@ -183,7 +179,7 @@ export function CampaignEditor({
   campaignId,
   canEdit,
   onBack,
-  onSaved,
+  version,
   onOpen,
   onOpenConversation,
 }: {
@@ -195,9 +191,7 @@ export function CampaignEditor({
   campaignId: string | null;
   canEdit: boolean;
   onBack(): void;
-  /** A new campaign was saved, so the address can name it. */
-  onSaved(id: string): void;
-  /** Opens another campaign, such as a duplicate. */
+  version: number;
   onOpen(id: string): void;
   onOpenConversation(id: string): void;
 }) {
@@ -228,12 +222,13 @@ export function CampaignEditor({
       members={members}
       workspace={workspace}
       initial={current}
+      version={version}
       appearance={appearance.data}
       canEdit={canEdit}
       onBack={onBack}
       onSaved={(id) => {
         setCreatedId(id);
-        onSaved(id);
+        onOpen(id);
       }}
       onOpen={onOpen}
       onOpenConversation={onOpenConversation}
@@ -245,16 +240,15 @@ type Dialog =
   | { kind: "code" | "live" | Ending }
   | { kind: "test"; blockedBy: OutboundStatusReason | null; conversationId: string | null };
 
-/**
- * What the page's buttons do, each while the page is busy, with its failure kept for the page. A
- * pause or an end keeps the changes not saved yet, and only a save clears them.
- */
+/** An explicit action waits for the current draft write, then uses its returned version. */
 function useCampaignActions({
   api,
   campaign,
   definition,
   members,
   unsaved,
+  form,
+  canWrite,
   setCampaign,
   setEdited,
   setDialog,
@@ -267,39 +261,91 @@ function useCampaignActions({
   definition: CampaignDefinition;
   members: Member[];
   unsaved: boolean;
+  form: RefObject<HTMLFormElement | null>;
+  canWrite: boolean;
   setCampaign(campaign: Campaign): void;
-  setEdited(definition: CampaignDefinition | null): void;
+  setEdited: Dispatch<SetStateAction<CampaignDefinition | null>>;
   setDialog(dialog: Dialog | null): void;
   onSaved(id: string): void;
   onOpen(id: string): void;
   onDeleted(): void;
 }) {
-  const [busy, setBusy] = useState(false);
+  const [operation, setOperation] = useState<"write" | "close" | null>(null);
+  const busy = operation !== null;
+  const [pending, setPending] = useState<{
+    draft: CampaignDefinition;
+    write: Promise<Campaign>;
+  } | null>(null);
   const [failure, setFailure] = useState<TextId | null>(null);
-  const busyWhile = async (work: () => Promise<void>) => {
-    setBusy(true);
+  const [failedDraft, setFailedDraft] = useState<{
+    draft: CampaignDefinition;
+    error: TextId;
+  } | null>(null);
+  const autosaveFailure =
+    campaign?.status === "draft" && unsaved && failedDraft?.draft === definition
+      ? failedDraft.error
+      : null;
+
+  // After a write finishes the effect schedules only the latest edit, if one is still waiting.
+  useEffect(() => {
+    if (!canWrite || busy || pending || autosaveFailure || campaign?.status !== "draft" || !unsaved)
+      return;
+    const timer = setTimeout(() => {
+      if (!form.current?.checkValidity()) return;
+      const write = api.saveCampaign(campaign, definition).then(({ campaign }) => campaign);
+      setPending({ draft: definition, write });
+      void write
+        .then(
+          (saved) => {
+            setCampaign(saved);
+            setEdited((current) => (current === definition ? null : current));
+            setFailedDraft(null);
+          },
+          (error: unknown) => setFailedDraft({ draft: definition, error: campaignFailure(error) }),
+        )
+        .finally(() => setPending(null));
+    }, AUTOSAVE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [
+    api,
+    campaign,
+    definition,
+    unsaved,
+    canWrite,
+    busy,
+    pending,
+    autosaveFailure,
+    form,
+    setCampaign,
+    setEdited,
+  ]);
+
+  const busyWhile = async (
+    work: (saved: Campaign | null) => Promise<void>,
+    operation: "write" | "close" = "write",
+  ) => {
+    if (busy) return;
+    setOperation(operation);
     setFailure(null);
     try {
-      await work();
+      await work(pending === null ? campaign : await pending.write);
     } catch (error) {
       setFailure(campaignFailure(error));
     } finally {
-      setBusy(false);
+      setOperation(null);
     }
   };
-  const run = (work: () => Promise<Campaign>, done: TextId, { saves }: { saves: boolean }) =>
-    void busyWhile(async () => {
-      setCampaign(await work());
-      if (saves) setEdited(null);
-      toast(done);
-    });
-  // Kept at once, so a resume that fails after a first save does not create it twice.
-  const save = async () => {
-    if (campaign !== null) return (await api.saveCampaign(definition)).campaign;
-    const created = (await api.createCampaign(definition)).campaign;
-    setCampaign(created);
-    onSaved(created.id);
-    return created;
+  const save = async (current: Campaign | null) => {
+    if (current && (pending ? pending.draft === definition : !unsaved)) return current;
+    const { campaign: saved } =
+      current === null
+        ? await api.createCampaign(definition)
+        : await api.saveCampaign(current, definition);
+    // Keep the new ID even when a subsequent launch or test fails.
+    setCampaign(saved);
+    setEdited((latest) => (latest === definition ? null : latest));
+    if (current === null) onSaved(saved.id);
+    return saved;
   };
   /** Saves a copy of the saved campaign as a new draft with a free key, and opens it. */
   const duplicate = () =>
@@ -314,46 +360,44 @@ function useCampaignActions({
         now: new Date(),
       });
       onOpen((await api.createCampaign(copy)).campaign.id);
-    });
+    }, "close");
   const act = (action: Action) => {
+    if (!canWrite || busy || (action === "end" && unsaved)) return;
     if (action === "end" || action === "delete") return setDialog({ kind: action });
     if (action === "duplicate") return duplicate();
-    if (action === "save") return run(save, "campaignSaved", { saves: true });
-    if (action === "pause") {
-      if (campaign === null) return;
-      return run(
-        async () => (await api.setCampaignStatus(campaign.id, "pause")).campaign,
-        "campaignPausedToast",
-        { saves: false },
-      );
-    }
-    // Going live or resuming saves the changes first.
-    run(
-      async () => {
-        const current = unsaved || campaign === null ? await save() : campaign;
-        return (await api.setCampaignStatus(current.id, "resume")).campaign;
-      },
-      "campaignLiveToast",
-      { saves: true },
-    );
+    void busyWhile(async (current) => {
+      if (action === "pause") {
+        if (!current) return;
+        setCampaign((await api.setCampaignStatus(current.id, "pause")).campaign);
+        toast("campaignPausedToast");
+        return;
+      }
+      const saved = await save(current);
+      if (action === "save") return toast("campaignSaved");
+      setCampaign((await api.setCampaignStatus(saved.id, "resume")).campaign);
+      toast("campaignLiveToast");
+    });
   };
   /** Ends or deletes it, once the operator confirmed. A delete leaves the page. */
   const finish = (kind: Ending) => {
     setDialog(null);
-    if (campaign === null) return;
-    void busyWhile(async () => {
-      const after = await stopCampaign(api, campaign, kind);
+    if (!canWrite || (kind === "end" && unsaved)) return;
+    void busyWhile(async (current) => {
+      if (current === null) return;
+      const after = await stopCampaign(api, current, kind, setCampaign);
       toast(endedText(kind));
-      if (after !== null) return setCampaign(after);
+      if (after !== null) {
+        setEdited(null);
+        return setCampaign(after);
+      }
       // Its changes not saved go with it, so leaving the page asks nothing.
       flushSync(() => setEdited(null));
       onDeleted();
-    });
+    }, "close");
   };
   const test = () =>
-    void busyWhile(async () => {
-      const current = campaign ?? (await save());
-      if (campaign === null) setEdited(null);
+    void busyWhile(async (saved) => {
+      const current = saved ?? (await save(null));
       const sent = await api.testCampaign(current.id);
       setDialog({
         kind: "test",
@@ -361,7 +405,15 @@ function useCampaignActions({
         conversationId: sent.outboundMessage.conversationId,
       });
     });
-  return { busy, failure, act, finish, test };
+  return {
+    busy,
+    closing: operation === "close",
+    saving: pending !== null,
+    failure: failure ?? autosaveFailure,
+    act,
+    finish,
+    test,
+  };
 }
 
 /** The page's tabs. An ended campaign changes no more, so its results come first. */
@@ -372,48 +424,6 @@ const TABS: Option<"edit" | "results">[] = [
 
 /** How long a draft waits after the last change before it saves itself. */
 const AUTOSAVE_DELAY_MS = 800;
-
-/**
- * Saves a saved draft a moment after each change, while the form is valid. A live or paused
- * campaign waits for Save, since a save changes what it sends. Answers why the last try failed.
- */
-function useDraftAutosave({
-  api,
-  campaign,
-  edited,
-  unsaved,
-  form,
-  setCampaign,
-  setEdited,
-}: {
-  api: WorkspaceApi;
-  campaign: Campaign | null;
-  edited: CampaignDefinition | null;
-  unsaved: boolean;
-  form: RefObject<HTMLFormElement | null>;
-  setCampaign(campaign: Campaign): void;
-  setEdited: Dispatch<SetStateAction<CampaignDefinition | null>>;
-}): TextId | null {
-  const [failure, setFailure] = useState<TextId | null>(null);
-  // It runs again on each new campaign from the server, so a change typed while a save ran saves
-  // in its turn.
-  useEffect(() => {
-    if (campaign?.status !== "draft" || edited === null || !unsaved) return;
-    const timer = setTimeout(() => {
-      if (form.current?.checkValidity() !== true) return;
-      api.saveCampaign(edited).then(
-        (saved) => {
-          setFailure(null);
-          setCampaign(saved.campaign);
-          setEdited((current) => (current === edited ? null : current));
-        },
-        (error: unknown) => setFailure(campaignFailure(error)),
-      );
-    }, AUTOSAVE_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [api, campaign, edited, unsaved, form, setCampaign, setEdited]);
-  return failure;
-}
 
 /** "Saved 2 minutes ago", "Ended 3 days ago", or that the changes wait for a save. */
 function savedText(campaign: Campaign | null, unsaved: boolean): string {
@@ -432,6 +442,7 @@ function CampaignHead({
   definition,
   campaign,
   editable,
+  creating,
   unsaved,
   actions,
   onChange,
@@ -439,6 +450,7 @@ function CampaignHead({
   definition: CampaignDefinition;
   campaign: Campaign | null;
   editable: boolean;
+  creating: boolean;
   unsaved: boolean;
   actions: ReactNode;
   onChange(definition: CampaignDefinition): void;
@@ -460,7 +472,7 @@ function CampaignHead({
                 value={definition.name}
                 onChange={(event) => {
                   const name = event.target.value;
-                  const followsName = campaign === null && !isKeyTyped;
+                  const followsName = campaign === null && !creating && !isKeyTyped;
                   onChange({ ...definition, name, ...(followsName && { key: keyFromName(name) }) });
                 }}
               />
@@ -479,7 +491,7 @@ function CampaignHead({
               aria-label={t("campaignKey")}
               title={t("campaignKeyHelp")}
               required
-              disabled={!editable}
+              disabled={!editable || creating}
               pattern={CAMPAIGN_KEY_PATTERN}
               spellCheck={false}
               autoCapitalize="none"
@@ -505,6 +517,7 @@ function CampaignPage({
   members,
   workspace,
   initial,
+  version,
   appearance,
   canEdit,
   onBack,
@@ -513,6 +526,7 @@ function CampaignPage({
   onOpenConversation,
 }: Omit<Parameters<typeof CampaignEditor>[0], "campaignId"> & {
   initial: Campaign | null;
+  onSaved(id: string): void;
   appearance: Awaited<ReturnType<WorkspaceApi["widget"]>> | null;
 }) {
   const [campaign, setCampaign] = useState(initial);
@@ -524,13 +538,18 @@ function CampaignPage({
   const [dialog, setDialog] = useState<Dialog | null>(null);
   // One object for a new campaign, so the preview's memo holds until the first change.
   const [blank] = useState(newDefinition);
-  const formId = useId();
   const form = useRef<HTMLFormElement>(null);
   const saved = campaign?.definition ?? null;
   const definition = edited ?? saved ?? blank;
   const unsaved = edited !== null && JSON.stringify(edited) !== JSON.stringify(saved);
   const editable = canEdit && campaign?.status !== "ended";
-  const { busy, failure, act, finish, test } = useCampaignActions({
+  const [refreshFailure, setRefreshFailure] = useState<TextId | null>(null);
+  const [revision, setRevision] = useState(0);
+  const [retry, setRetry] = useState(0);
+  const canWrite = canEdit && refreshFailure === null;
+  const { busy, closing, saving, failure, act, finish, test } = useCampaignActions({
+    form,
+    canWrite,
     api,
     campaign,
     definition,
@@ -543,17 +562,41 @@ function CampaignPage({
     onOpen,
     onDeleted: onBack,
   });
-  const autosaveFailure = useDraftAutosave({
-    api,
-    campaign,
-    edited,
-    unsaved,
-    form,
-    setCampaign,
-    setEdited,
-  });
+  // A workspace change can be our own save. Check only after its response has arrived.
+  const checked = useRef(version);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: retry repeats a failed refresh.
+  useEffect(() => {
+    if (!campaign || checked.current === version || busy || saving) return;
+    let active = true;
+    void api.campaign(campaign.id).then(
+      ({ campaign: latest }) => {
+        if (!active) return;
+        const changed = latest.version !== campaign.version || latest.status !== campaign.status;
+        if (changed && unsaved) {
+          setRefreshFailure("campaignConflict");
+          return;
+        }
+        checked.current = version;
+        setRefreshFailure(null);
+        if (changed) {
+          setCampaign(latest);
+          setEdited(null);
+          setDialog(null);
+          // The condition builders take their initial values only once.
+          setRevision((value) => value + 1);
+        }
+      },
+      (error: unknown) => {
+        if (active) setRefreshFailure(campaignFailure(error));
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [api, version, busy, saving, campaign, unsaved, retry]);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!canWrite || busy) return;
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const action = submitter instanceof HTMLButtonElement ? (submitter.value as Action) : "save";
     if (action === "save" && campaign?.status === "live") {
@@ -566,9 +609,14 @@ function CampaignPage({
   const ending = dialog?.kind === "end" || dialog?.kind === "delete" ? dialog.kind : null;
   return (
     <section className="page campaign-page" aria-label={title}>
-      <LeaveGuard unsaved={unsaved} />
-      <form ref={form} id={formId} className="campaign-form" onSubmit={submit}>
-        <button type="button" className="text-button back-link" onClick={onBack}>
+      <LeaveGuard unsaved={unsaved || saving} busy={busy} />
+      <form ref={form} inert={closing} className="campaign-form" onSubmit={submit}>
+        <button
+          type="button"
+          className="text-button back-link"
+          disabled={busy}
+          onClick={() => leave(onBack)}
+        >
           <Icon name="back" size={14} />
           {t("campaigns")}
         </button>
@@ -576,15 +624,15 @@ function CampaignPage({
           definition={definition}
           campaign={campaign}
           editable={editable}
+          creating={campaign === null && busy}
           unsaved={unsaved}
           onChange={setEdited}
           actions={
             <EditorActions
               campaign={campaign}
-              canEdit={canEdit}
-              unsaved={unsaved}
-              busy={busy}
-              formId={formId}
+              canEdit={canWrite}
+              unsaved={unsaved || saving}
+              busy={busy || refreshFailure !== null}
               onAction={act}
               onGoLive={() => {
                 if (form.current?.reportValidity()) setDialog({ kind: "live" });
@@ -597,7 +645,12 @@ function CampaignPage({
           }
         />
         <div className="page-body">
-          <ErrorNote text={failure ?? autosaveFailure} />
+          <ErrorNote text={refreshFailure ?? failure} />
+          {refreshFailure !== null && refreshFailure !== "campaignConflict" && (
+            <button type="button" className="pill" onClick={() => setRetry((count) => count + 1)}>
+              {t("reload")}
+            </button>
+          )}
           {campaign !== null && (
             <Choices<"edit" | "results">
               label={t("campaignTabs")}
@@ -636,6 +689,7 @@ function CampaignPage({
                 )}
                 {editable ? (
                   <CampaignSteps
+                    key={revision}
                     api={api}
                     definition={definition}
                     members={members}
@@ -658,7 +712,7 @@ function CampaignPage({
         <TestDialog
           blockedBy={dialog.blockedBy}
           conversationId={dialog.conversationId}
-          onOpenConversation={onOpenConversation}
+          onOpenConversation={(id) => leave(() => onOpenConversation(id))}
           onClose={() => setDialog(null)}
         />
       )}

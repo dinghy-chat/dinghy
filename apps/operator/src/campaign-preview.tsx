@@ -3,13 +3,14 @@ import { memo, useState } from "react";
 import { pickLocale } from "../../../packages/widget/src/locale.ts";
 import {
   firstName,
-  LOCALES,
   type OutboundButton,
   type TeamFace,
 } from "../../../packages/widget/src/shared.ts";
 import { renderTemplate } from "../../../packages/widget/src/template.ts";
+import { messagesOf } from "../../server/src/campaign-parts.ts";
 import type { CampaignDefinition, Me, Member, OperatorAppearance } from "./api.ts";
-import { type Language, LOCALE_TEXT, messageIn } from "./campaign-message.tsx";
+import { senderMember } from "./campaign-draft.ts";
+import { type Language, LanguageTabs, messageIn } from "./campaign-message.tsx";
 import { previewAddress } from "./campaign-summary.ts";
 import { Icon } from "./icons.tsx";
 import { t } from "./text.ts";
@@ -48,12 +49,7 @@ function senderFace(
   { me, members, workspace }: { me: Me; members: Member[]; workspace: TeamFace },
 ): TeamFace {
   if (sender === "team") return workspace;
-  const member =
-    sender === undefined
-      ? undefined
-      : members.find((one) =>
-          "operatorId" in sender ? one.id === sender.operatorId : one.email === sender.email,
-        );
+  const member = sender === undefined ? undefined : senderMember(sender, members);
   const face = member ?? me;
   return { id: face.id, name: firstName(face.name), pictureUrl: face.pictureUrl };
 }
@@ -88,7 +84,6 @@ export const CampaignPreview = memo(function CampaignPreview({
     window.matchMedia("(max-width: 760px)").matches ? "phone" : "desktop",
   );
   const { message, presentation } = definition;
-  const translated = LOCALES.filter((one) => message.translations?.[one] !== undefined);
   const { body, buttons } = messageIn(message, language);
   const show = device === "phone" && presentation.show === "chat" ? "preview" : presentation.show;
   return (
@@ -109,18 +104,11 @@ export const CampaignPreview = memo(function CampaignPreview({
             options={THEMES}
             onChange={setTheme}
           />
-          {translated.length > 0 && (
-            <Choices<Language>
-              label={t("campaignLanguages")}
-              variant="outlined"
-              value={language}
-              options={[
-                { value: "default", label: "campaignDefaultLanguage" },
-                ...translated.map((one) => ({ value: one, label: LOCALE_TEXT[one] })),
-              ]}
-              onChange={onLanguage}
-            />
-          )}
+          <LanguageTabs
+            messages={messagesOf(definition)}
+            language={language}
+            onLanguage={onLanguage}
+          />
         </div>
       }
       note={

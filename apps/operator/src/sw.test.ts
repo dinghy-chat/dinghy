@@ -1,10 +1,9 @@
 import { readFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
 import { beforeEach, expect, test, vi } from "vitest";
 
 type Listener = (event: Record<string, unknown>) => void;
 
-const source = await readFile(fileURLToPath(new URL("../public/sw.js", import.meta.url)), "utf8");
+const source = await readFile(new URL("../public/sw.js", import.meta.url), "utf8");
 
 const listeners = new Map<string, Listener>();
 const showNotification = vi.fn(async () => {});
@@ -27,23 +26,23 @@ beforeEach(() => {
   });
 });
 
-async function push(data: unknown) {
+async function dispatch(name: string, fields: Record<string, unknown> = {}) {
   const pending: Promise<unknown>[] = [];
-  listeners.get("push")?.({
-    data,
+  listeners.get(name)?.({
+    ...fields,
     waitUntil: (work: Promise<unknown>) => pending.push(work),
   });
+  expect(pending).toHaveLength(1);
   await Promise.all(pending);
 }
 
+const push = (data: unknown) => dispatch("push", { data });
+
 async function click(url?: string) {
-  const pending: Promise<unknown>[] = [];
   const close = vi.fn();
-  listeners.get("notificationclick")?.({
+  await dispatch("notificationclick", {
     notification: { close, data: url === undefined ? undefined : { url } },
-    waitUntil: (work: Promise<unknown>) => pending.push(work),
   });
-  await Promise.all(pending);
   expect(close).toHaveBeenCalled();
 }
 
@@ -120,15 +119,11 @@ test("a click cannot open another site, whatever the push said", async () => {
 });
 
 test("a new worker takes control of the tab that registered it", async () => {
-  const pending: Promise<unknown>[] = [];
-  listeners.get("activate")?.({ waitUntil: (work: Promise<unknown>) => pending.push(work) });
-  await Promise.all(pending);
+  await dispatch("activate");
   expect(claim).toHaveBeenCalled();
 });
 
 test("a new worker does not wait for every open tab to close", async () => {
-  const pending: Promise<unknown>[] = [];
-  listeners.get("install")?.({ waitUntil: (work: Promise<unknown>) => pending.push(work) });
-  await Promise.all(pending);
+  await dispatch("install");
   expect(skipWaiting).toHaveBeenCalled();
 });

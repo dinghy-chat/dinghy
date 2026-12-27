@@ -76,9 +76,14 @@ const sourceIdsOf = (item: Imported): string[] => {
     case "contact":
       return [item.sourceId];
     case "conversation":
-      return [item.sourceId, ...(item.contactSourceId ?? []), ...item.participantSourceIds];
+      return [
+        item.sourceId,
+        ...(item.contactSourceId === null ? [] : [item.contactSourceId]),
+        ...item.participantSourceIds,
+      ];
     case "message":
       return [item.sourceId, item.conversationSourceId, ...item.files.map((file) => file.sourceId)];
+    case "removedFile":
     case "removedMessage":
       return [item.sourceId];
     default:
@@ -100,10 +105,7 @@ const cappedAttributes = (attributes: Record<string, string>) =>
     Object.entries(attributes)
       .filter(([name]) => name !== "")
       .slice(0, ATTRIBUTES_MAX)
-      .map(([name, value]) => [
-        name.slice(0, ATTRIBUTE_NAME_MAX),
-        String(value).slice(0, TEXT_MAX),
-      ]),
+      .map(([name, value]) => [name.slice(0, ATTRIBUTE_NAME_MAX), value.slice(0, TEXT_MAX)]),
   );
 
 const inScope = (
@@ -443,7 +445,7 @@ async function writeSettings(tx: Transaction, scope: JobScope, items: Imported[]
 
 /**
  * Writes one page in the caller's transaction. It writes no conversation, message, visitor or event
- * row, so nothing live sees the import. A rerun skips every row it wrote before.
+ * row, so nothing live sees the import. A rerun updates known rows and counts only new ones.
  */
 export async function writePage(
   tx: Transaction,
@@ -462,6 +464,20 @@ export async function writePage(
   if (messages.added > 0) out.counts.messages = messages.added;
   await clearRemoved(tx, scope, ofKind(valid, "removedMessage"), out);
   await writeFiles(tx, scope, staged, messages.ids, limits, out);
+  const removedFiles = ofKind(valid, "removedFile");
+  if (removedFiles.length > 0) {
+    const files = await tx
+      .delete(importedFile)
+      .where(
+        inScope(
+          importedFile,
+          scope,
+          removedFiles.map((file) => file.sourceId),
+        ),
+      )
+      .returning({ storageKey: importedFile.storageKey });
+    out.unused.push(...files.map((file) => file.storageKey));
+  }
   await writeSettings(tx, scope, valid, out);
   for (const { name, reason } of ofKind(valid, "skipped"))
     out.skipped.push(skippedEntry(name, reason));

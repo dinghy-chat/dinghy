@@ -2,11 +2,12 @@ import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Redis } from "iovalkey";
-import { SignJWT } from "jose";
-import { pino } from "pino";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { captureAudit } from "../test/audit.ts";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
+import { hostToken } from "../test/host-tokens.ts";
+import { captureWakes } from "../test/live.ts";
 import { untilWaiting } from "../test/locks.ts";
 import {
   captureMail,
@@ -17,8 +18,10 @@ import {
   signedInOperator,
   signIn,
 } from "../test/operators.ts";
-import { asOperator } from "../test/requests.ts";
-import { type App, createApp } from "./app.ts";
+import { asOperator, ORIGIN } from "../test/requests.ts";
+import { openStream } from "../test/sse.ts";
+import { SITE } from "../test/visitors.ts";
+import { type App, type AppOptions, createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
 import * as schema from "./db/schema.ts";
 import {
@@ -33,23 +36,10 @@ import {
 } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
 import { sha256Hex, visitorAuthorId } from "./identity.ts";
-import type { Live } from "./live.ts";
 import { appendMessage } from "./messages.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
-const ORIGIN = new URL(PUBLIC_URL).origin;
-const SITE = "https://app.example.com";
-// Captures the audit lines that security changes write.
-const lines: Record<string, unknown>[] = [];
-const logger = pino(
-  { level: "info" },
-  {
-    write: (line: string) => {
-      const parsed = JSON.parse(line) as Record<string, unknown>;
-      if (parsed.msg === "audit") lines.push(parsed);
-    },
-  },
-);
+const { logger, lines } = captureAudit();
 const audits = (event: string) => lines.filter((line) => line.event === event);
 const ok = async () => {};
 
@@ -58,23 +48,12 @@ let db: Database;
 let owner: Database;
 let auth: ReturnType<typeof createAuth>;
 let app: App;
+let options: AppOptions;
 /** The same server with a mail server, so join links go by email. */
 let mailApp: App;
 const mail = captureMail();
 let space: NewWorkspace;
-const wakes: string[] = [];
-const live: Live = {
-  wake(_workspaceId, subscriber) {
-    wakes.push(subscriber);
-  },
-  revoke() {},
-  tell() {},
-  tellVisitor() {},
-  async subscribe() {
-    return () => {};
-  },
-  stop() {},
-};
+const { live, wakes } = captureWakes();
 
 interface Person {
   id: string;
@@ -90,7 +69,6 @@ const person = (
     app,
     auth,
     owner,
-    email: `${role ?? "outsider"}-${randomUUID()}@example.com`,
     ...(role === null ? {} : { workspaceId, role }),
   });
 
@@ -109,16 +87,10 @@ const inSpace = (path: string, id = space.id) => `/v1/operator/workspaces/${id}$
 const newEmail = () => `invitee-${randomUUID()}@example.com`;
 
 /** Invites `email` as `by`, and returns the answer's body. */
-async function createInvite(
-  by: Person,
-  role: "admin" | "member" = "member",
-  email = newEmail(),
-  server = app,
-) {
-  const response = await server.request(inSpace("/invites"), {
-    method: "POST",
-    headers: { cookie: by.cookie, origin: ORIGIN, "content-type": "application/json" },
-    body: JSON.stringify({ email, role }),
+async function createInvite(by: Person, role: "admin" | "member", email: string, server = app) {
+  const response = await asOperator(server, by.cookie, "POST", inSpace("/invites"), {
+    email,
+    role,
   });
   expect(response.status).toBe(201);
   return (await response.json()) as { id: string; email: string; token: string | null };
@@ -154,12 +126,12 @@ async function plantInvite(by: Person, email: string, role: "admin" | "member") 
   return token;
 }
 
-const memberRow = async (operatorId: string, workspaceId = space.id) => {
+const memberRow = async (operatorId: string) => {
   const [row] = await owner
     .select()
     .from(workspaceMember)
     .where(
-      and(eq(workspaceMember.workspaceId, workspaceId), eq(workspaceMember.operatorId, operatorId)),
+      and(eq(workspaceMember.workspaceId, space.id), eq(workspaceMember.operatorId, operatorId)),
     );
   return row;
 };
@@ -185,9 +157,9 @@ async function joinNew(token: string, server = app) {
 }
 
 /** Opens a join link and selects the page's button, as a person does. */
-async function openJoin(url: string, server = app) {
-  await openLink(server, url);
-  const response = await pressLinkButton(server, url);
+async function openJoin(url: string) {
+  await openLink(mailApp, url);
+  const response = await pressLinkButton(mailApp, url);
   const body = (await response.json()) as { workspaceId?: string; error?: { code: string } };
   return {
     cookie: cookieOf(response),
@@ -199,27 +171,33 @@ async function openJoin(url: string, server = app) {
 const operatorRow = async (email: string) =>
   (await owner.select().from(operator).where(eq(operator.email, email)))[0];
 
+async function aConversation(workspaceId = space.id, body = "Hello") {
+  const visitorId = randomUUID();
+  await owner.execute(
+    sql`insert into visitor (workspace_id, id, token_hash) values (${workspaceId}, ${visitorId}, ${randomUUID()})`,
+  );
+  const { message } = await withWorkspace(db, workspaceId, (tx) =>
+    appendMessage(
+      tx,
+      workspaceId,
+      { kind: "visitor", visitorId },
+      {
+        clientId: randomUUID(),
+        body,
+      },
+    ),
+  );
+  return message.conversationId;
+}
+
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   owner = database.connect("migrator").db;
   auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
-  app = createApp({
-    auth,
-    db,
-    live,
-    logger,
-    checks: { postgres: ok, valkey: ok },
-  });
-  mailApp = createApp({
-    auth,
-    db,
-    live,
-    logger,
-    mailer: mail,
-    checks: { postgres: ok, valkey: ok },
-  });
+  options = { auth, db, live, logger, checks: { postgres: ok, valkey: ok } };
+  app = createApp(options);
+  mailApp = createApp({ ...options, mailer: mail });
 }, 30_000);
 
 afterAll(async () => {
@@ -227,7 +205,6 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  wakes.length = 0;
   space = await createWorkspace(db, "Acme", [SITE]);
 });
 
@@ -250,10 +227,9 @@ describe("inviting by email", () => {
         throw error;
       };
       try {
-        const response = await mailApp.request(inSpace("/invites"), {
-          method: "POST",
-          headers: { cookie: boss.cookie, origin: ORIGIN, "content-type": "application/json" },
-          body: JSON.stringify({ email, role: "member" }),
+        const response = await asOperator(mailApp, boss.cookie, "POST", inSpace("/invites"), {
+          email,
+          role: "member",
         });
         expect(response.status).toBe(status);
         expect(await response.json()).toMatchObject({ error: { code } });
@@ -283,12 +259,11 @@ describe("inviting by email", () => {
     expect(await listed.json()).toMatchObject({ invites: [{ id: created.id, email }] });
   });
 
-  test("with no mail server, the answer shows the token and nothing is sent", async () => {
+  test("with no mail server, the answer shows the token", async () => {
     const boss = await person("owner");
     const email = newEmail();
     const created = await createInvite(boss, "member", email);
     expect(created.token?.startsWith(`${space.id}.`)).toBe(true);
-    expect(mail.countTo(email)).toBe(0);
   });
 
   test("inviting the same email again replaces the old invite", async () => {
@@ -368,16 +343,14 @@ describe("inviting by email", () => {
     expect(mail.sent.at(-1)?.subject).toBe("Join Acme on Dinghy");
     expect(mail.sent.at(-1)?.text).toContain(`${boss.email} invited you to Acme.`);
     expect(mail.sent.at(-1)?.text).toContain("Sign in and join Acme (");
-    // The HTML puts the link behind those words.
     expect(mail.sent.at(-1)?.html).toMatch(/<a href="[^"]+"[^>]*>Sign in and join Acme<\/a>/);
     expect(mail.sent.at(-1)?.text).toContain("for the next 15 minutes");
     // Opening the link, as a mail scanner does, uses nothing.
     await openLink(mailApp, link);
     expect(await memberRow(existing.id)).toBeUndefined();
-    const { cookie, workspaceId } = await openJoin(link, mailApp);
+    const { cookie, workspaceId } = await openJoin(link);
     expect(workspaceId).toBe(space.id);
     expect((await memberRow(existing.id))?.role).toBe("member");
-    // Its own name stays.
     const me = await mailApp.request("/v1/operator/me", { headers: { cookie } });
     expect(await me.json()).toMatchObject({ id: existing.id, name: existing.email });
     const again = await pressLinkButton(mailApp, link);
@@ -396,7 +369,7 @@ describe("inviting by email", () => {
       .update(verification)
       .set({ expiresAt: new Date(Date.now() - 1000) })
       .where(sql`${verification.identifier} like 'invite-join:%'`);
-    expect((await openJoin(link, mailApp)).error).toBe("link_invalid");
+    expect((await openJoin(link)).error).toBe("link_invalid");
     expect(await memberRow(existing.id)).toBeUndefined();
     expect((await call("POST", "/v1/invites/preview", null, { token })).status).toBe(200);
   });
@@ -413,7 +386,7 @@ describe("inviting by email", () => {
     expect(await offer.json()).toMatchObject({ hasAccount: true, needsName: true });
     expect((await join(token, { server: mailApp, name: null })).status).toBe(400);
     await join(token, { server: mailApp });
-    const { cookie } = await openJoin(await mail.linkTo(unnamed.email, 1), mailApp);
+    const { cookie } = await openJoin(await mail.linkTo(unnamed.email, 1));
     const me = await mailApp.request("/v1/operator/me", { headers: { cookie } });
     expect(await me.json()).toMatchObject({ id: unnamed.id, name: "New Person" });
   });
@@ -433,7 +406,7 @@ describe("inviting by email", () => {
     }[];
     await call("DELETE", inSpace(`/invites/${pending?.id}`), boss);
     for (const { email } of [used, revoked]) {
-      const opened = await openJoin(await mail.linkTo(email, 1), mailApp);
+      const opened = await openJoin(await mail.linkTo(email, 1));
       expect(opened).toEqual({ cookie: "", workspaceId: null, error: "invite_invalid" });
     }
     expect(await memberRow(revoked.id)).toBeUndefined();
@@ -468,26 +441,15 @@ describe("inviting by email", () => {
 
   test("a teammate who joins starts with the history read", async () => {
     const boss = await person("owner");
-    const visitorId = randomUUID();
-    await owner.execute(
-      sql`insert into visitor (workspace_id, id, token_hash) values (${space.id}, ${visitorId}, ${randomUUID()})`,
-    );
-    const { message } = await withWorkspace(db, space.id, (tx) =>
-      appendMessage(
-        tx,
-        space.id,
-        { kind: "visitor", visitorId },
-        { clientId: randomUUID(), body: "Hi" },
-      ),
-    );
-    const cookie = await joinNew(await newInvite(boss, "member", newEmail()));
+    const conversationId = await aConversation(space.id, "Hi");
+    const cookie = await joinNew(await newInvite(boss));
     const listed = await app.request(`/v1/operator/workspaces/${space.id}/conversations`, {
       headers: { cookie },
     });
     const { conversations } = (await listed.json()) as {
       conversations: { id: string; unread: boolean }[];
     };
-    expect(conversations.find((row) => row.id === message.conversationId)?.unread).toBe(false);
+    expect(conversations.find((row) => row.id === conversationId)?.unread).toBe(false);
   });
 
   test("with no mail server, an existing account cannot join without signing in", async () => {
@@ -642,7 +604,6 @@ describe("each role can do only what it should", () => {
       const as = await person(role);
       const response = await call("PATCH", inSpace(`/members/${target.id}`), as, { role: "admin" });
       expect(response.status).toBe(403);
-      // Nobody promotes themselves either.
       const self = await call("PATCH", inSpace(`/members/${as.id}`), as, { role: "owner" });
       expect(self.status).toBe(403);
     }
@@ -749,8 +710,13 @@ describe("the last owner", () => {
       expect(await answer.json()).toEqual({ error: refused });
     }
     const second = await person("member");
-    await call("PATCH", inSpace(`/members/${second.id}`), boss, { role: "owner" });
+    expect(
+      (await call("PATCH", inSpace(`/members/${second.id}`), boss, { role: "owner" })).status,
+    ).toBe(200);
     expect((await call("PATCH", path, boss, { role: "admin" })).status).toBe(200);
+    expect((await call("PATCH", path, second, { role: "owner" })).status).toBe(200);
+    expect((await call("DELETE", path, boss)).status).toBe(200);
+    expect((await memberRow(boss.id))?.removedAt).toBeInstanceOf(Date);
   });
 
   test("two owners who demote each other at once leave one owner", async () => {
@@ -765,14 +731,14 @@ describe("the last owner", () => {
         .where(eq(workspaceMember.workspaceId, space.id))
         .for("update");
       both = Promise.all([
-        Promise.resolve(call("PATCH", inSpace(`/members/${two.id}`), one, { role: "member" })),
-        Promise.resolve(call("PATCH", inSpace(`/members/${one.id}`), two, { role: "member" })),
+        call("PATCH", inSpace(`/members/${two.id}`), one, { role: "member" }),
+        call("PATCH", inSpace(`/members/${one.id}`), two, { role: "member" }),
       ]);
       await untilWaiting(owner, 2);
     });
     const [first, second] = (await both) ?? [];
     if (first === undefined || second === undefined) throw new Error("No responses");
-    expect([first.status, second.status].filter((status) => status === 200)).toHaveLength(1);
+    expect([first.status, second.status].sort()).toEqual([200, 403]);
     const owners = await owner
       .select()
       .from(workspaceMember)
@@ -786,21 +752,7 @@ describe("team changes and other writes at once", () => {
     const boss = await person("owner");
     const replier = await person("member");
     const target = await person("member");
-    const visitorId = randomUUID();
-    await owner.execute(
-      sql`insert into visitor (workspace_id, id, token_hash) values (${space.id}, ${visitorId}, ${randomUUID()})`,
-    );
-    const { message } = await withWorkspace(db, space.id, (tx) =>
-      appendMessage(
-        tx,
-        space.id,
-        { kind: "visitor", visitorId },
-        {
-          clientId: randomUUID(),
-          body: "Hello",
-        },
-      ),
-    );
+    const conversationId = await aConversation();
     let changed: Promise<Response> | undefined;
     // The reply holds the workspace row while the team change starts, as in the real overlap.
     await withWorkspace(db, space.id, async (tx) => {
@@ -816,7 +768,7 @@ describe("team changes and other writes at once", () => {
       await tx
         .update(conversation)
         .set({ assigneeOperatorId: replier.id })
-        .where(eq(conversation.id, message.conversationId));
+        .where(eq(conversation.id, conversationId));
     });
     expect((await changed)?.status).toBe(200);
   });
@@ -852,8 +804,12 @@ describe("team changes and other writes at once", () => {
     const boss = await person("owner");
     const admin = await person("admin");
     const link = await newInvite(admin);
-    await call("PATCH", inSpace(`/members/${admin.id}`), boss, { role: "admin" });
-    await call("PATCH", inSpace(`/members/${admin.id}`), boss, { role: "owner" });
+    expect(
+      (await call("PATCH", inSpace(`/members/${admin.id}`), boss, { role: "admin" })).status,
+    ).toBe(200);
+    expect(
+      (await call("PATCH", inSpace(`/members/${admin.id}`), boss, { role: "owner" })).status,
+    ).toBe(200);
     expect((await call("POST", "/v1/invites/preview", null, { token: link })).status).toBe(200);
   });
 });
@@ -1000,7 +956,7 @@ describe("invites", () => {
       );
       both = Promise.all(
         [boss, admin].map((who) =>
-          Promise.resolve(call("POST", inSpace("/invites"), who, { email, role: "member" })),
+          call("POST", inSpace("/invites"), who, { email, role: "member" }),
         ),
       );
       await untilWaiting(owner, 2);
@@ -1027,9 +983,7 @@ describe("invites", () => {
     await owner.transaction(async (tx) => {
       await tx.select().from(invite).where(eq(invite.workspaceId, space.id)).for("update");
       both = Promise.all(
-        tokens.map((token) =>
-          Promise.resolve(call("POST", "/v1/operator/invites/accept", someone, { token })),
-        ),
+        tokens.map((token) => call("POST", "/v1/operator/invites/accept", someone, { token })),
       );
       await untilWaiting(owner, 2);
     });
@@ -1038,6 +992,9 @@ describe("invites", () => {
     const used = await owner.select().from(invite).where(eq(invite.workspaceId, space.id));
     const winner = used.filter((row) => row.usedAt !== null);
     expect(winner).toHaveLength(1);
+    const unused = used.filter((row) => row.usedAt === null);
+    expect(unused).toMatchObject([{ revokedAt: null }]);
+    expect(unused[0]?.expiresAt.getTime()).toBeGreaterThan(Date.now());
     expect((await memberRow(someone.id))?.role).toBe(winner[0]?.role);
   });
 
@@ -1107,10 +1064,8 @@ describe("settings", () => {
     const boss = await person("owner");
     const queries: string[] = [];
     const traced = createApp({
+      ...options,
       db: drizzle(db.$client, { schema, logger: { logQuery: (query) => queries.push(query) } }),
-      auth,
-      logger,
-      checks: { postgres: ok, valkey: ok },
     });
     const response = await asOperator(traced, boss.cookie, "GET", inSpace("/settings"));
     expect(await response.json()).toMatchObject({
@@ -1123,16 +1078,8 @@ describe("settings", () => {
     expect(counts[0]).toContain('from "workspace_member"');
   });
 
-  const widgetToken = (secret: string, subject = "user-1") => {
-    const now = Math.floor(Date.now() / 1000);
-    return new SignJWT({})
-      .setProtectedHeader({ alg: "HS256" })
-      .setAudience(space.publicKey)
-      .setSubject(subject)
-      .setIssuedAt(now)
-      .setExpirationTime(now + 600)
-      .sign(new TextEncoder().encode(secret));
-  };
+  const widgetToken = (signingSecret: string, subject = "user-1") =>
+    hostToken({ ...space, signingSecret }, subject);
   const widgetMe = (token: string, origin = SITE) =>
     app.request(`/v1/widget/${space.publicKey}/me`, {
       headers: { origin, authorization: `Bearer ${token}` },
@@ -1169,21 +1116,12 @@ describe("settings", () => {
     const response = await server.request(`/v1/widget/${space.publicKey}/stream`, {
       headers: { origin: SITE, authorization: `Bearer ${token}` },
     });
-    const reader = response.body?.getReader();
-    const decoder = new TextDecoder();
-    let text = "";
-    const until = async (needle: string) => {
-      while (reader !== undefined && !text.includes(needle)) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        text += decoder.decode(value);
-      }
-    };
-    await until("event: ready");
-    await call("POST", inSpace("/settings/rotate-secret"), boss, {});
+    await using stream = openStream(response);
+    await stream.until("event: ready");
+    expect((await call("POST", inSpace("/settings/rotate-secret"), boss, {})).status).toBe(200);
     wake();
-    await until("event: close");
-    expect(text).toContain("event: close");
+    const text = await stream.until("event: close");
+    expect(text).toContain('"reason":"unauthorized"');
   });
 
   test("a changed origin list takes effect at once, and a bad origin changes nothing", async () => {
@@ -1280,24 +1218,6 @@ describe("renaming the workspace", () => {
 });
 
 describe("assignment", () => {
-  async function aConversation(workspaceId = space.id) {
-    const visitorId = randomUUID();
-    await owner.execute(
-      sql`insert into visitor (workspace_id, id, token_hash) values (${workspaceId}, ${visitorId}, ${randomUUID()})`,
-    );
-    const { message } = await withWorkspace(db, workspaceId, (tx) =>
-      appendMessage(
-        tx,
-        workspaceId,
-        { kind: "visitor", visitorId },
-        {
-          clientId: randomUUID(),
-          body: "Hello",
-        },
-      ),
-    );
-    return message.conversationId;
-  }
   const path = (conversationId: string) => inSpace(`/conversations/${conversationId}/assignee`);
 
   test("any member assigns to any member, and clears it", async () => {
@@ -1344,8 +1264,8 @@ describe("assignment", () => {
 
 describe("presence routes", () => {
   const conversationId = "00000000-0000-4000-8000-000000000001";
-  const beat = (as: Person | null, workspaceId = space.id) =>
-    call("PUT", inSpace("/presence", workspaceId), as, {
+  const beat = (as: Person | null) =>
+    call("PUT", inSpace("/presence"), as, {
       viewing: conversationId,
       left: null,
       hidden: false,
@@ -1418,23 +1338,12 @@ describe("presence routes", () => {
     let withValkey: App;
     beforeAll(() => {
       valkey = new Redis(VALKEY_URL, { maxRetriesPerRequest: 1 });
-      withValkey = createApp({
-        auth,
-        db,
-        live,
-        logger,
-        valkey,
-        checks: { postgres: ok, valkey: ok },
-      });
+      withValkey = createApp({ ...options, valkey });
     });
     afterAll(() => valkey.disconnect());
 
     const send = (method: string, path: string, as: Person, body: unknown) =>
-      withValkey.request(path, {
-        method,
-        headers: { cookie: as.cookie, origin: ORIGIN, "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
+      asOperator(withValkey, as.cookie, method, path, body);
     const widget = async () =>
       (
         await withValkey.request(`/v1/widget/${space.publicKey}/presence`, {
@@ -1512,43 +1421,16 @@ describe("a removed operator", () => {
     const response = await server.request(inSpace("/stream"), {
       headers: { cookie: removed.cookie },
     });
-    const reader = response.body?.getReader();
-    const decoder = new TextDecoder();
-    let text = "";
-    const until = async (needle: string) => {
-      while (reader !== undefined && !text.includes(needle)) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        text += decoder.decode(value);
-      }
-    };
-    await until("event: ready");
-    const before = text;
+    await using stream = openStream(response);
+    const before = await stream.until("event: ready");
 
-    const gone = await server.request(inSpace(`/members/${removed.id}`), {
-      method: "DELETE",
-      headers: { cookie: boss.cookie, origin: ORIGIN },
-    });
+    const gone = await asOperator(server, boss.cookie, "DELETE", inSpace(`/members/${removed.id}`));
     expect(gone.status).toBe(200);
 
-    const visitorId = randomUUID();
-    await owner.execute(
-      sql`insert into visitor (workspace_id, id, token_hash) values (${space.id}, ${visitorId}, ${randomUUID()})`,
-    );
-    await withWorkspace(db, space.id, (tx) =>
-      appendMessage(
-        tx,
-        space.id,
-        { kind: "visitor", visitorId },
-        {
-          clientId: randomUUID(),
-          body: "Secret",
-        },
-      ),
-    );
+    await aConversation(space.id, "Secret");
     // The next message's wake reaches this stream, and its drain checks membership first.
     wake();
-    await until("event: close");
+    const text = await stream.until("event: close");
     const after = text.slice(before.length);
     expect(after).toContain('"reason":"unauthorized"');
     expect(after).not.toContain("event: change");

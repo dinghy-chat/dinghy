@@ -56,11 +56,10 @@ let selfHosted: App;
 let imageSize: number;
 
 // A 1x1 PNG. The server re-encodes it, and the test reads the stored size from the same code.
-const testImage = async () =>
-  Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-    "base64",
-  );
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
 
 const app = (settings: CloudSettings | undefined) =>
   createApp({
@@ -82,14 +81,13 @@ const app = (settings: CloudSettings | undefined) =>
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 20).db;
   owner = database.connect("migrator", 2).db;
   workerDb = database.connect("worker", 2).db;
   valkey = new Redis(VALKEY_URL, { maxRetriesPerRequest: 1 });
   directory = await mkdtemp(join(tmpdir(), "dinghy-limits-"));
   auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
-  const processed = await processImage(await testImage());
+  const processed = await processImage(PNG);
   if (typeof processed === "string") throw new Error(processed);
   imageSize = processed.data.byteLength;
   cloud = app({
@@ -138,18 +136,19 @@ const call = (server: App, method: string, path: string, as: Person | null, body
   });
 const inSpace = (space: NewWorkspace, path: string) => `/v1/operator/workspaces/${space.id}${path}`;
 
+async function usage(server: App, space: NewWorkspace, by: Person) {
+  const response = await call(server, "GET", inSpace(space, "/settings"), by);
+  expect(response.status).toBe(200);
+  return ((await response.json()) as { usage: unknown }).usage;
+}
+
 const newEmail = () => `invitee-${randomUUID()}@example.com`;
 
 async function invite(server: App, space: NewWorkspace, by: Person, email = newEmail()) {
   return call(server, "POST", inSpace(space, "/invites"), by, { email, role: "member" });
 }
 
-async function token(
-  server: App,
-  space: NewWorkspace,
-  by: Person,
-  email = newEmail(),
-): Promise<string> {
+async function token(server: App, space: NewWorkspace, by: Person, email: string): Promise<string> {
   const response = await invite(server, space, by, email);
   expect(response.status).toBe(201);
   return ((await response.json()) as { token: string }).token;
@@ -208,9 +207,7 @@ async function importedFileIn(space: NewWorkspace, byteSize: number, createdAt =
 }
 
 const files = async (space: NewWorkspace) =>
-  (await readdir(join(directory, space.id)).catch(() => [] as string[])).filter(
-    (name) => !name.endsWith(".tmp"),
-  );
+  (await readdir(join(directory, space.id))).filter((name) => !name.endsWith(".tmp"));
 
 /** A signed-out visitor's token on this workspace's widget. */
 async function visitorToken(server: App, space: NewWorkspace): Promise<string> {
@@ -231,7 +228,7 @@ async function upload(server: App, space: NewWorkspace, visitorBearer: string, a
       "content-type": "image/png",
       "x-forwarded-for": address,
     },
-    body: await testImage(),
+    body: PNG,
   });
 }
 
@@ -334,10 +331,7 @@ describe("Cloud workspace limits", () => {
   test("Settings shows the plan's use", async () => {
     const space = await createWorkspace(db, "Usage", [SITE]);
     const boss = await person(cloud, space);
-    const body = (await (await call(cloud, "GET", inSpace(space, "/settings"), boss)).json()) as {
-      usage: unknown;
-    };
-    expect(body.usage).toEqual({
+    expect(await usage(cloud, space, boss)).toEqual({
       operators: { used: 1, limit: 5 },
       uploadBytes: { used: 0, limit: Math.floor(imageSize * 2.5) },
     });
@@ -349,10 +343,7 @@ describe("uploads: a byte limit per workspace on the cloud", () => {
     const space = await createWorkspace(db, "Imported usage", [SITE]);
     const boss = await person(cloud, space);
     await importedFileIn(space, 100);
-    const body = (await (await call(cloud, "GET", inSpace(space, "/settings"), boss)).json()) as {
-      usage: { uploadBytes: { used: number } };
-    };
-    expect(body.usage.uploadBytes.used).toBe(100);
+    expect(await usage(cloud, space, boss)).toMatchObject({ uploadBytes: { used: 100 } });
     await importedFileIn(space, Math.floor(imageSize * 2.5));
     const bearer = await visitorToken(cloud, space);
     expect((await upload(cloud, space, bearer, "192.0.2.40")).status).toBe(507);
@@ -436,10 +427,7 @@ describe("uploads: a byte limit per workspace on the cloud", () => {
     expect((await call(cloud, "DELETE", path, boss)).status).toBe(200);
     expect((await call(cloud, "DELETE", path, boss)).status).toBe(404);
     expect(await storedBytes(space)).toBe(0);
-    const usage = (await (await call(cloud, "GET", inSpace(space, "/settings"), boss)).json()) as {
-      usage: { uploadBytes: { used: number } };
-    };
-    expect(usage.usage.uploadBytes.used).toBe(0);
+    expect(await usage(cloud, space, boss)).toMatchObject({ uploadBytes: { used: 0 } });
     // With room again, an upload works.
     expect((await upload(cloud, space, bearer, "192.0.2.4")).status).toBe(201);
     expect(await storedBytes(space)).toBe(imageSize);
@@ -481,7 +469,7 @@ describe("uploads: a byte limit per workspace on the cloud", () => {
       {
         method: "POST",
         headers: { cookie: boss.cookie, origin: ORIGIN, "content-type": "image/png" },
-        body: await testImage(),
+        body: PNG,
       },
     );
     expect(response.status).toBe(507);
@@ -552,9 +540,10 @@ test("an API key's streams have places of their own, and leave the operators the
 });
 
 describe("uploads older than 12 months", () => {
+  const past = new Date(uploadCutoff(new Date()).getTime() - 86_400_000);
+
   test("a file imported from another tool goes after 12 months from its import", async () => {
     const space = await createWorkspace(db, "Old import", [SITE]);
-    const past = new Date(uploadCutoff(new Date()).getTime() - 86_400_000);
     const old = await importedFileIn(space, 10, past);
     const kept = await importedFileIn(space, 10);
     expect(await removeOldUploads(workerDb)).toBeGreaterThanOrEqual(1);
@@ -579,7 +568,6 @@ describe("uploads older than 12 months", () => {
     expect((await upload(cloud, space, bearer, "192.0.2.21")).status).toBe(201);
     expect(await files(space)).toHaveLength(2);
     // One image is a day past the cutoff.
-    const past = new Date(uploadCutoff(new Date()).getTime() - 86_400_000);
     await owner
       .update(attachment)
       .set({ createdAt: past })
@@ -626,7 +614,6 @@ describe("uploads older than 12 months", () => {
     const space = await createWorkspace(db, "Old file", [SITE]);
     const bearer = await visitorToken(cloud, space);
     const sent = (await (await uploadPdf(cloud, space, bearer, 100)).json()) as { id: string };
-    const past = new Date(uploadCutoff(new Date()).getTime() - 86_400_000);
     await owner
       .update(attachment)
       .set({ createdAt: past })
@@ -679,10 +666,7 @@ describe("uploads older than 12 months", () => {
         },
       ),
     );
-    await owner
-      .update(attachment)
-      .set({ createdAt: new Date(uploadCutoff(new Date()).getTime() - 86_400_000) })
-      .where(eq(attachment.id, attachmentId));
+    await owner.update(attachment).set({ createdAt: past }).where(eq(attachment.id, attachmentId));
     expect(await removeOldUploads(workerDb)).toBe(1);
     const [after] = await owner.select().from(message).where(eq(message.id, sent.message.id));
     expect(after?.metadata).toEqual({ link: { ...link, image: null } });
@@ -702,7 +686,6 @@ describe("uploads older than 12 months", () => {
       }
     }
     const ids = spaces.map((space) => space.id);
-    const past = new Date(uploadCutoff(new Date()).getTime() - 86_400_000);
     await owner
       .update(attachment)
       .set({ createdAt: past })
@@ -734,10 +717,7 @@ describe("a self-hosted install", () => {
     expect(accepted.status).toBe(200);
     expect(await members(space)).toBe(7);
 
-    const settings = (await (
-      await call(selfHosted, "GET", inSpace(space, "/settings"), boss)
-    ).json()) as { usage: unknown };
-    expect(settings.usage).toBeNull();
+    expect(await usage(selfHosted, space, boss)).toBeNull();
 
     const bearer = await visitorToken(selfHosted, space);
     for (const address of ["192.0.2.30", "192.0.2.31", "192.0.2.32"]) {

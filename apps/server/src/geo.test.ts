@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pino } from "pino";
@@ -9,10 +9,15 @@ const logger = pino({ level: "silent" });
 
 test("with no database, or one it cannot read, every country is unknown", async () => {
   expect(loadCountries(undefined, logger)("1.1.1.1")).toBeNull();
-  expect(loadCountries(join(tmpdir(), "no-such.mmdb"), logger)("1.1.1.1")).toBeNull();
-  const junk = join(tmpdir(), `junk-${process.pid}.mmdb`);
-  await writeFile(junk, "not a database");
-  expect(loadCountries(junk, logger)("1.1.1.1")).toBeNull();
+  const directory = await mkdtemp(join(tmpdir(), "dinghy-geo-"));
+  try {
+    expect(loadCountries(join(directory, "no-such.mmdb"), logger)("1.1.1.1")).toBeNull();
+    const junk = join(directory, "junk.mmdb");
+    await writeFile(junk, "not a database");
+    expect(loadCountries(junk, logger)("1.1.1.1")).toBeNull();
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 // The image's database, when a developer points to a copy: GEOIP_COUNTRY_FILE=... bun run test.

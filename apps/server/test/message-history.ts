@@ -133,7 +133,8 @@ export function testMessageHistory(fixture: () => HistoryFixture) {
     test("a visitor quotes a reply: the operator sees the full name, the visitor the first name", async () => {
       const { app, space, ana, reply, widget, operatorLines, widgetLines } = fixture();
       const { token, conversationId } = await visitorStarts(app, space.publicKey, "Hello");
-      const answer = await reply(ana.cookie, conversationId, "x".repeat(300));
+      const text = "x".repeat(300);
+      const answer = await reply(ana.cookie, conversationId, text);
       const response = await widget(token, "POST", "messages", {
         clientId: randomUUID(),
         body: "Thanks",
@@ -141,7 +142,6 @@ export function testMessageHistory(fixture: () => HistoryFixture) {
       });
       expect(response.status).toBe(201);
       // The whole message, however long.
-      const text = "x".repeat(300);
       expect((await operatorLines(conversationId)).at(-1)?.replyTo).toMatchObject({
         id: answer.id,
         authorName: "Ana Lee",
@@ -158,25 +158,13 @@ export function testMessageHistory(fixture: () => HistoryFixture) {
       const mine = await visitorStarts(app, space.publicKey, "Mine");
       const elsewhere = await visitorStarts(app, space.publicKey, "Elsewhere");
       const theirs = await visitorStarts(app, other.publicKey, "Theirs");
-      await asOperator(
-        app,
-        ana.cookie,
-        "PATCH",
-        `/v1/operator/workspaces/${space.id}/conversations/${mine.conversationId}`,
-        {
-          status: "closed",
-        },
-      );
-      await asOperator(
-        app,
-        ana.cookie,
-        "PATCH",
-        `/v1/operator/workspaces/${space.id}/conversations/${mine.conversationId}`,
-        {
-          status: "open",
-        },
-      );
+      const path = `/v1/operator/workspaces/${space.id}/conversations/${mine.conversationId}`;
+      for (const status of ["closed", "open"]) {
+        const changed = await asOperator(app, ana.cookie, "PATCH", path, { status });
+        expect(changed.status).toBe(200);
+      }
       const status = (await operatorLines(mine.conversationId)).at(-1);
+      expect(status).toMatchObject({ kind: "reopened" });
       for (const quoted of [elsewhere.first.id, theirs.first.id, status?.id ?? "", randomUUID()]) {
         const response = await asOperator(app, ana.cookie, "POST", thread(mine.conversationId), {
           clientId: randomUUID(),

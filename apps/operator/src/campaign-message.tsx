@@ -15,7 +15,7 @@ import {
   templateProblems,
 } from "../../../packages/widget/src/template.ts";
 import type { CampaignDefinition, CampaignTrigger, Member } from "./api.ts";
-import { keyFromName, replaceAt, withPart } from "./campaign-draft.ts";
+import { keyFromName, replaceAt, senderMember, withPart } from "./campaign-draft.ts";
 import { variableWords } from "./campaign-summary.ts";
 import { Icon } from "./icons.tsx";
 import { Menu, Select } from "./popup.tsx";
@@ -29,7 +29,7 @@ type Translation = NonNullable<CampaignMessage["translations"]>[Locale];
 /** The message's own text, or one of its translations. */
 export type Language = "default" | Locale;
 
-export const LOCALE_TEXT: Record<Locale, TextId> = {
+const LOCALE_TEXT: Record<Locale, TextId> = {
   en: "widgetLanguageEnglish",
   fr: "widgetLanguageFrench",
   es: "widgetLanguageSpanish",
@@ -59,7 +59,6 @@ function otherVariables(trigger: CampaignTrigger["type"]): string[] {
   return [...CONTACT_VARIABLES.filter((name) => name !== "firstName"), ...extra];
 }
 
-/** A problem with a variable of the text, in words. */
 function problemText(problem: TemplateProblem): string {
   switch (problem.kind) {
     case "noVariable":
@@ -75,10 +74,6 @@ function problemText(problem: TemplateProblem): string {
   }
 }
 
-/**
- * The text, with its variables as tokens in words, then `children` (its buttons), then the
- * variables that go in at the caret. A variable that does not read is named under the box.
- */
 function BodyField({
   body,
   trigger,
@@ -95,7 +90,7 @@ function BodyField({
   const labelId = useId();
   const problemsId = useId();
   const problems = [
-    ...templateProblems(body, knownVariable(trigger)).map(problemText),
+    ...new Set(templateProblems(body, knownVariable(trigger)).map(problemText)),
     ...(body.length > MESSAGE_MAX
       ? [t("campaignBodyTooLong", { max: MESSAGE_MAX.toLocaleString() })]
       : []),
@@ -179,7 +174,6 @@ const BUTTON_KINDS: { value: ButtonKind; label: TextId }[] = [
 const kindOfButton = (button: Button): ButtonKind =>
   "url" in button ? "link" : "dismiss" in button ? "dismiss" : "answer";
 
-/** A button of a kind, with its words, its value and its page. */
 function buttonOf(kind: ButtonKind, label: string, value: string, url: string): Button {
   if (kind === "link") return { label, url, value };
   if (kind === "dismiss") return { label, dismiss: true, value };
@@ -327,7 +321,7 @@ function SenderField({
         ? SENDER_TEAM
         : "operatorId" in sender
           ? sender.operatorId
-          : (members.find((one) => one.email === sender.email)?.id ?? sender.email);
+          : (senderMember(sender, members)?.id ?? sender.email);
   return (
     <div className="composer-from">
       <span aria-hidden="true">{t("campaignSender")}</span>
@@ -360,7 +354,6 @@ function SenderField({
   );
 }
 
-/** "+ Translation": a menu of the languages that `missing` lists, or nothing when it is empty. */
 export function AddTranslation({
   label,
   missing,
@@ -386,17 +379,18 @@ export function AddTranslation({
   );
 }
 
-/** The languages the message has, as a small segmented control, once it has a translation. */
-function LanguageTabs({
-  message,
+export function LanguageTabs({
+  messages,
   language,
   onLanguage,
 }: {
-  message: CampaignMessage;
+  messages: CampaignMessage[];
   language: Language;
   onLanguage(language: Language): void;
 }) {
-  const translated = LOCALES.filter((one) => message.translations?.[one] !== undefined);
+  const translated = LOCALES.filter((one) =>
+    messages.some((message) => message.translations?.[one] !== undefined),
+  );
   if (translated.length === 0) return null;
   return (
     <Choices<Language>
@@ -473,7 +467,6 @@ function TranslationFields({
   );
 }
 
-/** The composer: who sends the message, its text with variables, its buttons and its languages. */
 export function MessageFields({
   message,
   trigger,
@@ -500,7 +493,7 @@ export function MessageFields({
           members={members}
           onChange={(sender) => onChange(withPart(message, "sender", sender))}
         />
-        <LanguageTabs message={message} language={shown} onLanguage={onLanguage} />
+        <LanguageTabs messages={[message]} language={shown} onLanguage={onLanguage} />
       </div>
       {message.translations !== undefined && (
         <p className="hint composer-hint">{t("campaignLanguagesHelp")}</p>

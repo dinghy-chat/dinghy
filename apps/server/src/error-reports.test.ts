@@ -50,7 +50,8 @@ test("an error the logger writes reaches Sentry with its stack, and no request d
   const fail = (text: string) =>
     new Error(`the worker pass failed after ${text.length} characters`);
   logger.error({ err: fail(written) }, "worker pass failed");
-  logger.info("an info line, which stays here");
+  const info = randomUUID();
+  logger.info(info);
   await stop?.();
 
   const sent = envelopes.join("\n");
@@ -69,6 +70,7 @@ test("an error the logger writes reaches Sentry with its stack, and no request d
   expect(types.filter((type) => type !== "event" && type !== "session")).toEqual([]);
   expect(sent).not.toContain('"request"');
   expect(sent).not.toContain(written);
+  expect(sent).not.toContain(info);
 });
 
 test("events lose request data and the parameters of a failed query", () => {

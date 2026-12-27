@@ -70,6 +70,7 @@ export type Imported =
     }
   /** A message whose content the tool removed, such as a redacted Intercom part. */
   | { kind: "removedMessage"; sourceId: string }
+  | { kind: "removedFile"; sourceId: string }
   | { kind: "label"; name: string }
   | { kind: "savedReply"; shortcut: string; text: string }
   | {
@@ -148,7 +149,13 @@ export interface ImportSource<Credential> {
 }
 
 /** The tool refused or failed. Its message is shown to the team as the tool wrote it. */
-export class SourceError extends Error {}
+export class SourceError extends Error {
+  readonly status: number | undefined;
+  constructor(message: string, status?: number) {
+    super(message);
+    this.status = status;
+  }
+}
 
 /** The tool asked to wait, with a 429 or a Retry-After. The page is tried again then. */
 export class RetryLater extends Error {

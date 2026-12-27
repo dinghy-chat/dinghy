@@ -31,7 +31,6 @@ let space: NewWorkspace;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   app = database.connect("app").db;
   workerDb = database.connect("worker").db;
   space = await createWorkspace(app, "A", ["https://app.example.com"]);
@@ -51,13 +50,7 @@ afterAll(async () => {
   await database.drop();
 });
 
-async function until(check: () => Promise<boolean>) {
-  const deadline = performance.now() + 5000;
-  while (!(await check())) {
-    if (performance.now() > deadline) throw new Error("Timed out");
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-}
+const WAIT = { interval: 20, timeout: 5000 };
 
 async function visitorWrites() {
   const visitorId = randomUUID();
@@ -117,12 +110,12 @@ test("a wake ends the idle worker's wait, so a new alert goes out at once", asyn
     pollMs: LONG_POLL_MS,
   });
   try {
-    // The first pass finds nothing, and the worker waits.
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    await expect.poll(() => fanOut, WAIT).toContain("webhooks");
+    await expect.poll(() => hookClaims, WAIT).toBe(1);
     await visitorWrites();
     expect(pushes).toBe(0);
     worker.wake();
-    await until(async () => pushes === 1);
+    await expect.poll(() => pushes, WAIT).toBe(1);
     // Only the startup check. The new push must not poll for webhooks.
     expect(hookClaims).toBe(1);
     expect(fanOut).not.toContain("poll");
@@ -144,7 +137,7 @@ test("empty polls skip both queues and still let the worker record its next hear
   });
   const worker = startPolling(db);
   try {
-    await until(async () => beats >= 2);
+    await expect.poll(() => beats, WAIT).toBeGreaterThanOrEqual(2);
     expect(fanOut.slice(0, 2)).toEqual(["alerts", "webhooks"]);
     expect(new Set(fanOut.slice(2))).toEqual(new Set(["poll"]));
   } finally {
@@ -157,9 +150,9 @@ test("a poll finds an alert without a wake and only the busy repeat checks webho
   const { db, fanOut } = traceWorker();
   const worker = startPolling(db);
   try {
-    await until(async () => fanOut.includes("poll"));
+    await expect.poll(() => fanOut, WAIT).toContain("poll");
     await visitorWrites();
-    await until(async () => fanOut.indexOf("webhooks", 2) !== -1);
+    await expect.poll(() => fanOut.slice(2), WAIT).toContain("webhooks");
     // The alert stage claims the message, then checks for more. The repeat runs both stages.
     const first = fanOut.indexOf("alerts", 2);
     expect(fanOut.slice(first - 1, first + 4)).toEqual([
@@ -180,8 +173,9 @@ test("when the poll fails the worker still checks both queues", async () => {
   });
   const worker = startPolling(db);
   try {
-    await until(async () => fanOut.length >= 5);
-    expect(fanOut.slice(0, 5)).toEqual(["alerts", "webhooks", "poll", "alerts", "webhooks"]);
+    await expect
+      .poll(() => fanOut.slice(0, 5), WAIT)
+      .toEqual(["alerts", "webhooks", "poll", "alerts", "webhooks"]);
   } finally {
     await worker.stop();
   }
@@ -237,13 +231,17 @@ test("a wake for the operators also wakes the worker, and a visitor's alone does
   try {
     const heard: string[] = [];
     listener.on("message", (channel: string) => heard.push(channel));
-    await listener.subscribe(WORKER_CHANNEL);
+    const afterVisitor = randomUUID();
+    const afterOperators = randomUUID();
+    await listener.subscribe(WORKER_CHANNEL, afterVisitor, afterOperators);
     const signals = createSignals(publisher, logger);
+    // The same connection publishes each marker after all messages for that wake.
     signals.wake(space.id, randomUUID());
+    await publisher.publish(afterVisitor, "");
     signals.wake(space.id, OPERATORS);
-    await until(async () => heard.length > 0);
-    // Published in order on one connection, so the visitor's wake would have arrived first.
-    expect(heard).toEqual([WORKER_CHANNEL]);
+    await publisher.publish(afterOperators, "");
+    await expect.poll(() => heard.at(-1), WAIT).toBe(afterOperators);
+    expect(heard).toEqual([afterVisitor, WORKER_CHANNEL, afterOperators]);
   } finally {
     publisher.disconnect();
     listener.disconnect();

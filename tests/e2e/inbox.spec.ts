@@ -1,10 +1,8 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
-import { answer, say, visitor } from "./chat.ts";
+import { answer, SNIPPET, say, setVisibility, visitor } from "./chat.ts";
 import { inboxFilter, showStatus } from "./filters.ts";
-import { signedIn } from "./links.ts";
-
-const SNIPPET = '<script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>';
+import { conversationId, signedIn } from "./links.ts";
 
 // The visitor's page, whose query and fragment the inbox must not show.
 const PRICING = "/pricing?coupon=SECRET#top";
@@ -34,13 +32,11 @@ const row = (page: Page, text: string) => page.locator(".row", { hasText: text }
 const openCount = (page: Page) => page.locator(".nav .count:not(.live)");
 const favicon = (page: Page) => page.locator('link[rel="icon"]');
 
-/** Runs an action from the conversation's "…" menu. */
 async function moreAction(page: Page, name: string) {
   await page.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name, exact: true }).click();
 }
 
-/** Opens the … menu's Snooze submenu and picks a choice in it. */
 async function snooze(page: Page, name: string) {
   await moreAction(page, "Snooze");
   await page.getByRole("menuitem", { name, exact: true }).click();
@@ -78,7 +74,6 @@ test("a snoozed conversation leaves the count until the visitor writes again", a
   await operator.getByRole("menuitem", { name: "Snooze", exact: true }).click();
   await operator.getByRole("menuitem", { name: "Until tomorrow", exact: true }).click();
 
-  // The visitor writes again, so it waits again.
   await say(customer, "Any news?");
   await expect(openCount(operator)).toHaveText("1");
   await showStatus(operator, "Open");
@@ -111,7 +106,7 @@ test("each reply shows who sent it, and your own say You", async ({ browser }) =
 
   // The visitor sees the replies, and no operator's name.
   await expect(customer.locator(".msg:not(.mine)", { hasText: "Bob joins." })).toBeVisible();
-  await expect(customer.getByText("alice@example.com")).toHaveCount(0);
+  await expect(customer.getByText(/(alice|bob)@example\.com/i)).toHaveCount(0);
 
   // A signed-out visitor has a short code, and the thread shows the page without its query.
   await expect(alice.locator(".thread-head h2")).toHaveText(/^Visitor [0-9A-Z]{4}$/);
@@ -132,7 +127,6 @@ test("the Inbox item, the tab title and the favicon count the conversations that
   await expect(openCount(operator)).toHaveCount(0);
   await expect(operator).toHaveTitle(/^Inbox · .+ · Dinghy$/);
 
-  // A new message arrives live, with no reload.
   const first = await visitor(browser, server, PRICING, "First question");
   await expect(openCount(operator)).toHaveText("1");
   await expect(operator).toHaveTitle(/^\(1\) Inbox · .+ · Dinghy$/);
@@ -168,7 +162,6 @@ test("the Inbox item, the tab title and the favicon count the conversations that
   await expect(openCount(teammate)).toHaveText("1");
   await expect(row(operator, "Answered.").locator(".chip.warn")).toHaveCount(0);
 
-  // The visitor writes again, so it waits again.
   await say(first, "Thanks, and one more thing");
   await expect(openCount(operator)).toHaveText("2");
 
@@ -180,7 +173,6 @@ test("the Inbox item, the tab title and the favicon count the conversations that
   await expect(favicon(operator)).toHaveAttribute("href", /^data:image\/png/);
 
   // A teammate's conversation is not theirs to answer, so it leaves their count.
-  await row(operator, "Second question").click();
   await operator.getByRole("button", { name: /^Who answers/ }).click();
   await operator.getByRole("option", { name: "alice@example.com" }).click();
   await expect(openCount(teammate)).toHaveCount(0);
@@ -233,11 +225,7 @@ test("while the list loads, the Inbox shows skeleton rows and never says nothing
   const operator = await signedIn(browser, server, "alice@example.com");
   await expect(row(operator, "Is anyone there?")).toBeVisible();
 
-  // The list's answer waits until the test lets it through.
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
   await operator.route(/\/conversations\?/, async (route) => {
     await held;
     await route.continue();
@@ -262,10 +250,7 @@ test("a hidden tab's title counts a visitor who writes while it is hidden", asyn
   await operator.clock.install();
   await operator.reload();
   await expect(operator).toHaveTitle(/^Inbox · .+ · Dinghy$/);
-  await operator.evaluate(() => {
-    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
-    document.dispatchEvent(new Event("visibilitychange"));
-  });
+  await setVisibility(operator, "hidden");
   const writer = await visitor(browser, server, PRICING, "Written while hidden");
   await operator.clock.runFor(60_000);
   await expect(operator).toHaveTitle(/^\(1\) Inbox · .+ · Dinghy$/);
@@ -304,6 +289,7 @@ test("a draft stays with its conversation when the operator opens another", asyn
   // A reload of the tab keeps both.
   await operator.reload();
   await expect(row(operator, "Half a sentence for one")).toContainText("Draft:");
+  await expect(reply).toHaveText("For two");
   for (const page of [one, two, operator]) await page.context().close();
 });
 
@@ -348,24 +334,16 @@ test("the inbox asks for its first page beside the account, not after it", async
   const customer = await visitor(browser, server, PRICING, "Asked for early");
   const operator = await signedIn(browser, server, "alice@example.com");
   await expect(row(operator, "Asked for early")).toBeVisible();
-  // The account answers late, so a page asked for once it names the workspace comes after it.
+  const account = Promise.withResolvers<void>();
   await operator.route("**/v1/operator/me", async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await account.promise;
     await route.continue();
   });
-  let accountAnswered = false;
-  let listedBeforeIt = false;
-  operator.on("response", (response) => {
-    if (new URL(response.url()).pathname === "/v1/operator/me") accountAnswered = true;
-  });
-  operator.on("request", (request) => {
-    if (request.url().includes("/conversations?status=open") && !accountAnswered) {
-      listedBeforeIt = true;
-    }
-  });
+  const early = operator.waitForRequest("**/conversations?status=open*");
   await operator.goto(new URL("/", operator.url()).href);
+  await early;
+  account.resolve();
   await expect(row(operator, "Asked for early")).toBeVisible();
-  expect(listedBeforeIt).toBe(true);
   for (const page of [customer, operator]) await page.context().close();
 });
 
@@ -441,7 +419,6 @@ test("the Closed switch lists closed conversations, by keyboard too, and a reloa
   const page = await signedIn(browser, server, "alice@example.com");
   await row(page, "Close this one").click();
   await page.getByRole("button", { name: "Close", exact: true }).click();
-  // A conversation that stops matching leaves the list.
   await expect(row(page, "Close this one")).toHaveCount(0);
 
   const open = await inboxFilter(page, "Open");
@@ -486,7 +463,6 @@ test("Mine and Unassigned follow assignments as they change", async ({ browser }
   await expect(row(bob, "For Bob")).toBeVisible();
   await expect(row(bob, "For Alice")).toHaveCount(0);
 
-  // Reassigned away, it leaves.
   await assign("For Bob", "alice@example.com");
   await expect(row(bob, "For Bob")).toHaveCount(0);
   await (await inboxFilter(bob, "Unassigned")).click();
@@ -502,6 +478,7 @@ test("an old Closed link opens the Inbox with Closed picked, and a conversation 
 }) => {
   const customer = await visitor(browser, server, PRICING, "Linked and closed");
   const page = await signedIn(browser, server, "alice@example.com");
+  const id = await conversationId(row(page, "Linked and closed"));
   await row(page, "Linked and closed").click();
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await expect(row(page, "Linked and closed")).toHaveCount(0);
@@ -511,15 +488,7 @@ test("an old Closed link opens the Inbox with Closed picked, and a conversation 
   await expect(await inboxFilter(page, "Closed")).toBeChecked();
   await expect(row(page, "Linked and closed")).toBeVisible();
 
-  const workspaceId = server.workspaceId();
-  const listed = await page.request.get(
-    `${server.apiOrigin}/v1/operator/workspaces/${workspaceId}/conversations?status=closed`,
-  );
-  const { conversations } = (await listed.json()) as {
-    conversations: { id: string; lastMessage: { body: string } | null }[];
-  };
-  const linked = conversations.find((one) => one.lastMessage?.body === "Linked and closed");
-  await page.goto(`${server.apiOrigin}/?workspace=${workspaceId}&conversation=${linked?.id}`);
+  await page.goto(`${server.apiOrigin}/?workspace=${server.workspace.id}&conversation=${id}`);
   await expect(page.getByText("This conversation is closed.")).toBeVisible();
   await expect(await inboxFilter(page, "Closed")).toBeChecked();
   for (const one of [customer, page]) await one.context().close();
@@ -549,7 +518,6 @@ test("each operator sees the conversations they have not read, with a dot", asyn
   await expect(row(alice, "Is anyone reading?")).not.toHaveClass(/\bunread\b/);
   await expect(dot(bob, "Is anyone reading?")).toBeVisible();
 
-  // The visitor writes again, so it is unread again.
   await say(customer, "Hello again");
   await expect(dot(alice, "Hello again")).toBeVisible();
 
@@ -585,18 +553,13 @@ test("a live message loads only the rows that changed, and a new stream the whol
   await expect(other.locator(".log")).toContainText("First again");
   await expect(row(other, "First again")).not.toHaveClass(/\bunread\b/);
   const whole = listed(false);
-  for (const state of ["hidden", "visible"]) {
-    await operator.evaluate((value) => {
-      Object.defineProperty(document, "visibilityState", { configurable: true, get: () => value });
-      document.dispatchEvent(new Event("visibilitychange"));
-    }, state);
-  }
+  await setVisibility(operator, "hidden");
+  await setVisibility(operator, "visible");
   await whole;
   await expect(dot).toHaveCount(0);
   for (const page of [first, second, operator]) await page.context().close();
 });
 
-/** The row of the conversation on screen. */
 const current = (page: Page) => page.locator('.row[aria-current="true"]');
 
 /** Three open conversations, and the texts of their rows from the top. */
@@ -623,10 +586,7 @@ test("a close opens a row still in the list when a teammate closed the next one 
   const [first, next, last] = texts as [string, string, string];
 
   // Alice's close waits until Bob has closed the row it would open.
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
   await alice.route(/\/conversations\/[^/]+$/, async (route) => {
     if (route.request().method() === "PATCH") await held;
     await route.continue();
@@ -651,18 +611,9 @@ for (const order of ["a reply, then a close", "a close, then a reply"]) {
 
     // The reply reaches the server after the close, which refuses it.
     const closing = order.startsWith("a close");
-    let release = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let sending = () => {};
-    const replySent = new Promise<void>((resolve) => {
-      sending = resolve;
-    });
-    let saved = () => {};
-    const savedOnServer = new Promise<void>((resolve) => {
-      saved = resolve;
-    });
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
+    const { promise: replySent, resolve: sending } = Promise.withResolvers<void>();
+    const { promise: savedOnServer, resolve: saved } = Promise.withResolvers<void>();
     await alice.route(/\/messages$/, async (route) => {
       if (route.request().method() !== "POST") return route.continue();
       if (!closing) await held;

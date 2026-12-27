@@ -47,11 +47,18 @@ async function* messages(body: ReadableStream<Uint8Array>): AsyncGenerator<Messa
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffered = "";
+  let endedWithCR = false;
   try {
     for (;;) {
-      const { done, value } = await reader.read();
-      if (done) return;
-      buffered += decoder.decode(value, { stream: true }).replace(/\r\n?/g, "\n");
+      // A broken connection ends this response. Errors decoding its records must reach the caller.
+      const chunk = await reader.read().catch(() => null);
+      if (!chunk || chunk.done) return;
+      const text = decoder.decode(chunk.value, { stream: true });
+      if (!text) continue;
+      // CRLF split between chunks is one line ending, not the end of a record.
+      const lines = endedWithCR && text.startsWith("\n") ? text.slice(1) : text;
+      endedWithCR = text.endsWith("\r");
+      buffered += lines.replace(/\r\n?/g, "\n");
       let end = buffered.indexOf("\n\n");
       while (end !== -1) {
         yield parseBlock(buffered.slice(0, end));
@@ -73,13 +80,21 @@ async function connect(client: Client, options: StreamOptions, lastId: string | 
     accept: "text/event-stream",
   };
   if (lastId !== undefined) headers["last-event-id"] = lastId;
-  const response = await withRetries(client.fetch, { method: "get", url: url.href, headers }, true);
+  const response = await withRetries(
+    client.fetch,
+    { method: "get", url: url.href, headers },
+    true,
+  ).catch(() => null);
+  if (!response || RETRY_STATUSES.has(response.status)) {
+    await response?.body?.cancel();
+    return null;
+  }
   if (!response.ok || response.body === null) throw await errorOf(response);
   return response.body;
 }
 
 /** What one message means: an item to yield, a cursor to keep, or the end of this connection. */
-function read(message: Message): StreamItem | "skip" | "reconnect" {
+function read(message: Message): StreamItem | { type: "ready"; id: string } | "skip" | "reconnect" {
   if (message.event === "close") {
     const { reason } = JSON.parse(message.data) as { reason: string };
     if (reason === "unauthorized") {
@@ -87,12 +102,17 @@ function read(message: Message): StreamItem | "skip" | "reconnect" {
     }
     return "reconnect";
   }
-  if (message.event === "resync") {
-    const { cursor } = JSON.parse(message.data) as { cursor: string };
-    return { id: cursor, type: "resync", data: {} };
+  if (message.event === "ready" || message.event === "resync") {
+    const { cursor } = JSON.parse(message.data) as { cursor: unknown };
+    if (cursor === null && message.event === "ready") return "skip";
+    if (typeof cursor !== "string") throw new SyntaxError("Missing event cursor");
+    return { id: cursor, type: message.event, data: {} };
   }
   if (message.id === null) return "skip";
   const { type, data } = JSON.parse(message.data) as Pick<StreamEvent, "type" | "data">;
+  if (typeof type !== "string" || !data || typeof data !== "object") {
+    throw new SyntaxError("Missing event type or data");
+  }
   return { id: message.id, type, data } as StreamEvent;
 }
 
@@ -106,16 +126,16 @@ export async function* streamEvents(
 ): AsyncGenerator<StreamItem> {
   let lastId: string | undefined;
   for (;;) {
-    try {
-      for await (const message of messages(await connect(client, options, lastId))) {
+    const body = await connect(client, options, lastId);
+    if (body) {
+      for await (const message of messages(body)) {
         const item = read(message);
         if (item === "reconnect") break;
         if (item === "skip") continue;
+        // Even a quiet workspace needs a starting position if the connection drops.
         lastId = item.id;
-        yield item;
+        if (item.type !== "ready") yield item;
       }
-    } catch (error) {
-      if (error instanceof DinghyError && !RETRY_STATUSES.has(error.status)) throw error;
     }
     await wait(RECONNECT_DELAY_MS);
   }

@@ -8,6 +8,7 @@ import {
   groupOf,
   isGroup,
   kindOf,
+  listValues,
   type Op,
   type RuleDraft,
   takesList,
@@ -127,13 +128,7 @@ function valueWords(rule: RuleDraft): string {
   const name = (value: string) =>
     hasChoices(rule.field) && rule.op !== "contains" ? choiceLabel(rule.field, value) : value;
   if (takesList(rule.op)) {
-    return OR_LIST.format(
-      rule.text
-        .split(",")
-        .map((part) => part.trim())
-        .filter((part) => part !== "")
-        .map(name),
-    );
+    return OR_LIST.format(listValues(rule).map((value) => name(String(value))));
   }
   if (rule.op === "older_than") return durationWords(rule.text);
   if (kindOf(rule.field) === "time") {
@@ -160,7 +155,7 @@ const opWords = (rule: RuleDraft) =>
 function rulePhrase(rule: RuleDraft): { kind: "did" | "is"; words: string } {
   const { field, op } = rule;
   if (isBooleanField(field)) {
-    // A yes or no compares only as is, or is not.
+    if (!takesValue(op)) return { kind: "is", words: `${t(FIELD_TEXT[field])} ${opWords(rule)}` };
     const isYes = (rule.text === "true") === (op !== "ne");
     return { kind: "did", words: t(DID_TEXT[field][isYes ? 0 : 1]) };
   }
@@ -348,7 +343,8 @@ function eventCountWords(audience: Condition | undefined, trigger: CampaignTrigg
   const rule = onlyRule(groupOf(audience));
   if (rule?.field !== "eventCount" || rule.key !== trigger.name) return null;
   if (rule.op !== "gte" && rule.op !== "gt") return null;
-  const count = Number(rule.text) + (rule.op === "gt" ? 1 : 0);
+  const threshold = Number(rule.text);
+  const count = rule.op === "gt" ? Math.floor(threshold) + 1 : Math.ceil(threshold);
   return t("summaryEventFrom", {
     event: trigger.name,
     times: plural(count, "summaryTimeOne", "summaryTimeMany"),

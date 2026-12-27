@@ -20,7 +20,6 @@ const SENDERS: Record<AlertChannel, AlertSender> = {
   transcript: "mail",
 };
 
-/** The channels that one kind of sender sends. */
 const channelsOf = (sender: AlertSender) =>
   Object.entries(SENDERS).flatMap(([channel, by]) => (by === sender ? [channel] : []));
 

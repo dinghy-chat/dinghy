@@ -121,7 +121,7 @@ const routes = () =>
       results([
         {
           id: "rsp_16yc",
-          name: "Refund policy",
+          name: "Refund policy!",
           subject: null,
           body: "<p>Our refund policy<br>is 30 days.</p>",
           attachments: [],
@@ -161,6 +161,17 @@ const readAll = (bring: ImportKind[], tool = fakeTool(routes())) =>
   readAllPages(frontSource, credential, bring, tool);
 
 describe("the Front source", () => {
+  test("Check follows the next page of teammates", async () => {
+    const url = `${API}/teammates`;
+    const map = routes()
+      .set(url, results([ada], `${COMPANY}/teammates?page_token=two`))
+      .set(`${url}?page_token=two`, results([{ ...ada, id: "next" }]));
+    const http = await sourceHttp(frontSource, credential, fakeTool(map).transport);
+    const { teammates } = await frontSource.check(credential, http);
+    expect(teammates).toHaveLength(2);
+    expect(teammates.at(-1)?.sourceId).toBe("next");
+  });
+
   test("Check reads teammates, a contact sample with custom handles, and tags, with the token", async () => {
     const tool = fakeTool(routes());
     const http = await sourceHttp(frontSource, credential, tool.transport);
@@ -186,7 +197,9 @@ describe("the Front source", () => {
       ]),
     );
     const http = await sourceHttp(frontSource, credential, tool.transport);
-    await expect(frontSource.check(credential, http)).rejects.toBeInstanceOf(SourceError);
+    const refused = frontSource.check(credential, http);
+    await expect(refused).rejects.toBeInstanceOf(SourceError);
+    await expect(refused).rejects.toThrow("answered 401");
   });
 
   test("tags, templates, contacts on the company host's next links, then conversations, messages and comments", async () => {
@@ -298,6 +311,7 @@ describe("the Front source", () => {
       ]),
     );
     const { items, pages } = await readAll(["conversations"], tool);
+    expect(messagesOf(items)).toHaveLength(270);
     expect(new Set(messagesOf(items).map((one) => one.sourceId)).size).toBe(270);
     for (const one of pages) expect(messagesOf(one).length).toBeLessThanOrEqual(100);
   });

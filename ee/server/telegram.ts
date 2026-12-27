@@ -18,7 +18,6 @@ type TelegramTopic = keyof TelegramSettings["topics"];
 /** A field's text, or a name with its ID in code, such as a workspace's. */
 type FieldValue = string | { name: string; id: string };
 
-/** A title in bold, then one line per field. */
 export interface Notice {
   title: string;
   fields: [label: string, value: FieldValue][];
@@ -54,7 +53,6 @@ const valueHtml = (value: FieldValue) =>
     ? escapeHtml(value)
     : `${escapeHtml(value.name)} (<code>${escapeHtml(value.id)}</code>)`;
 
-/** The notice in Telegram's HTML. */
 export function noticeHtml({ title, fields }: Notice): string {
   const lines = fields.map(([label, value]) => `<b>${escapeHtml(label)}:</b> ${valueHtml(value)}`);
   return [`<b>${escapeHtml(title)}</b>`, "", ...lines].join("\n");

@@ -35,7 +35,7 @@ import { MINUTE_SECONDS } from "./time.ts";
 /** Tracks a minute for one API key, apart from its rate limit for every request. */
 const TRACKS_PER_KEY_PER_MINUTE = 600;
 /** The IDs a contact's row keeps per name, so a retry soon after counts once. */
-const RECENT_IDS_KEPT = 20;
+export const RECENT_IDS_KEPT = 20;
 const PROPERTIES_MAX_BYTES = 4096;
 
 const KEYS_ONLY = failure("forbidden", "Only your server tracks events, with an API key.");
@@ -70,9 +70,8 @@ async function countEvent(
   visitorId: string,
   { name, occurredAt, id }: TrackInput,
 ): Promise<boolean> {
-  const at = new Date(
-    Math.min(Date.now(), occurredAt === undefined ? Date.now() : Date.parse(occurredAt)),
-  );
+  const now = Date.now();
+  const at = new Date(occurredAt === undefined ? now : Math.min(now, Date.parse(occurredAt)));
   const ids = id === undefined ? [] : [id];
   const counted = await tx
     .insert(contactEvent)

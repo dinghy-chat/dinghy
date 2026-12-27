@@ -94,14 +94,13 @@ export function drawScope(ctx: CanvasRenderingContext2D) {
     for (let x = -r - 1; x <= r + 1; x += 1) {
       const d = Math.hypot(x, y);
       if (d > r + 1) continue;
-      let color: string = d > r ? P.k : d < r * 0.55 ? P["9"] : P.k;
+      let color: string = d < r * 0.55 ? P["9"] : P.k;
       const isGrid =
         Math.abs(d - r / 3) < 0.5 || Math.abs(d - (2 * r) / 3) < 0.5 || x === 0 || y === 0;
       if (d <= r && isGrid) color = P["0"];
       fillRun(ctx, color, CX + x, cy + y, 1);
     }
   }
-  drawMiddle(ctx);
   // Brass bolts round the bezel, and the wooden stand.
   for (const [x, y] of [
     [0, -r - 3],
@@ -178,6 +177,6 @@ export function createLookout(canvas: HTMLCanvasElement, kind: LookoutKind, scal
       ctx = pixelCanvas(canvas, W, H, next);
       draw();
     },
-    stop: () => loop.stop(),
+    stop: loop.stop,
   };
 }

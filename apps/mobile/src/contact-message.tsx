@@ -58,7 +58,9 @@ export function ContactMessageSheet({
   return (
     <Sheet
       dismissible={!isSending}
-      onClose={onClose}
+      onClose={() => {
+        if (!isSending) onClose();
+      }}
       palette={palette}
       title={t("outboundMessageTo", { name })}
       visible={visible}

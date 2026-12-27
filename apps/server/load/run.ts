@@ -27,15 +27,29 @@ const { positionals, values } = parseArgs({
   },
 });
 const [base, key, origin, streamsArg, rateArg, secondsArg] = positionals;
-if (base === undefined || key === undefined || origin === undefined) {
-  throw new Error("Usage: run.ts <base URL> <public key> <origin> <streams> <rate> <seconds>");
-}
 const STREAMS = Number(streamsArg);
 const RATE = Number(rateArg);
 const SECONDS = Number(secondsArg);
+const IMAGE_RATE = Number(values["image-rate"] ?? 0);
+const IDLE_SECONDS = Number(values.idle ?? 0);
+if (
+  base === undefined ||
+  key === undefined ||
+  origin === undefined ||
+  !Number.isSafeInteger(STREAMS) ||
+  STREAMS <= 0 ||
+  !Number.isFinite(SECONDS) ||
+  SECONDS <= 0 ||
+  ![RATE, IMAGE_RATE, IDLE_SECONDS].every((n) => Number.isFinite(n) && n >= 0) ||
+  (IMAGE_RATE > 0 && values.image === undefined)
+) {
+  throw new Error(
+    "Usage: run.ts <base URL> <public key> <origin> <streams> <rate> <seconds> [--image <file> --image-rate <rate>]",
+  );
+}
+const RESPONSE_WAIT_MS = 10_000;
 const SETUP_CONCURRENCY = 25;
 const IMAGE = values.image === undefined ? null : readFileSync(values.image);
-const IMAGE_RATE = Number(values["image-rate"] ?? 0);
 const OPERATOR_STREAMS =
   values["operator-streams"] === undefined
     ? null
@@ -64,6 +78,7 @@ function request(method: string, path: string, token?: string, body?: string) {
         },
       },
       (res) => {
+        res.on("error", reject);
         let text = "";
         res.on("data", (chunk) => {
           text += chunk;
@@ -124,10 +139,7 @@ function openStream(token: string) {
         });
       },
     );
-    req.on("error", (error) => {
-      count(errors, error.message);
-      reject(error);
-    });
+    req.on("error", reject);
     req.end();
   });
 }
@@ -191,10 +203,7 @@ function openOperatorStream(workspaceId: string, cookie: string) {
         });
       },
     );
-    req.on("error", (error) => {
-      count(errors, error.message);
-      reject(error);
-    });
+    req.on("error", reject);
     req.end();
   });
 }
@@ -220,8 +229,11 @@ const setupStarted = Date.now();
 await inBatches(STREAMS, async () => {
   const { status, text } = await request("POST", `/v1/widget/${key}/visitors`);
   if (status !== 201) throw new Error(`visitor status ${status}`);
-  tokens.push((JSON.parse(text) as { token: string }).token);
+  const { token } = JSON.parse(text) as { token?: unknown };
+  if (typeof token !== "string" || !token) throw new Error("No visitor token");
+  tokens.push(token);
 });
+if (tokens.length === 0) throw new Error(`No visitors created: ${JSON.stringify(errors)}`);
 const visitorsMs = Date.now() - setupStarted;
 
 const streamsStarted = Date.now();
@@ -238,16 +250,17 @@ if (OPERATOR_STREAMS !== null) {
   });
 }
 
-const IDLE_SECONDS = Number(values.idle ?? 0);
 if (values["after-open"] !== undefined) execSync(values["after-open"], { stdio: "inherit" });
 await new Promise((resolve) => setTimeout(resolve, IDLE_SECONDS * 1000));
 if (values["before-send"] !== undefined) execSync(values["before-send"], { stdio: "inherit" });
 
 function uploadImage(token: string, number: number, bytes: Uint8Array) {
   const started = Date.now();
-  return new Promise<void>((resolve) => {
+  const signal = AbortSignal.timeout(RESPONSE_WAIT_MS);
+  return new Promise<number>((resolve, reject) => {
     const req = client.request(
       {
+        signal,
         // Its own connection, as from another browser. A refused upload closes its connection.
         agent: false,
         host: url.hostname,
@@ -264,20 +277,20 @@ function uploadImage(token: string, number: number, bytes: Uint8Array) {
         },
       },
       (res) => {
+        res.on("error", reject);
+        res.on("end", () => resolve(res.statusCode ?? 0));
         res.resume();
-        res.on("end", () => {
-          count(imageStatuses, String(res.statusCode));
-          if (res.statusCode === 201) imageTimes.push(Date.now() - started);
-          resolve();
-        });
       },
     );
-    req.on("error", (error) => {
-      count(imageStatuses, error.message);
-      resolve();
-    });
+    req.on("error", reject);
     req.end(bytes);
-  });
+  }).then(
+    (status) => {
+      count(imageStatuses, String(status));
+      if (status === 201) imageTimes.push(Date.now() - started);
+    },
+    (error: Error) => count(imageStatuses, signal.aborted ? "upload timeout" : error.message),
+  );
 }
 
 let sent = 0;
@@ -352,7 +365,6 @@ await new Promise<void>((resolve) => {
 await imagesFinished;
 // A send can still be waiting for its workspace turn after the three-second delivery window.
 // Let the responses settle first, with a bound so a stuck server still reports unfinished sends.
-const RESPONSE_WAIT_MS = 10_000;
 const DELIVERY_WAIT_MS = 3000;
 const CHECK_MS = 50;
 const deadline = Date.now() + RESPONSE_WAIT_MS;

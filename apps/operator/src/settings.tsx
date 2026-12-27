@@ -22,25 +22,8 @@ import { type TextId, t } from "./text.ts";
 import { AppLink, Loading, Page } from "./ui.tsx";
 import { PlanRow, WorkspacePage } from "./workspace.tsx";
 
-const PAGES = [
-  "profile",
-  "notifications",
-  "workspace",
-  "billing",
-  "team",
-  "saved-replies",
-  "labels",
-  "automations",
-  "import",
-  "history",
-  "appearance",
-  "articles",
-  "business-hours",
-  "install",
-  "developers",
-] as const;
 /** One page of Settings, each at its own address, such as /settings/team. */
-export type SettingsPage = (typeof PAGES)[number];
+export type SettingsPage = keyof typeof PAGE_TEXT;
 
 /** The list on the left of Settings, in groups, in this order. */
 const GROUPS: { label: TextId; pages: SettingsPage[] }[] = [
@@ -62,7 +45,9 @@ const GROUPS: { label: TextId; pages: SettingsPage[] }[] = [
   { label: "settingsGroupDevelopers", pages: ["developers"] },
 ];
 
-export const PAGE_TEXT: Record<SettingsPage, TextId> = {
+const PAGES = GROUPS.flatMap((group) => group.pages);
+
+export const PAGE_TEXT = {
   profile: "pageProfile",
   notifications: "pageNotifications",
   workspace: "pageWorkspace",
@@ -78,7 +63,7 @@ export const PAGE_TEXT: Record<SettingsPage, TextId> = {
   "business-hours": "pageBusinessHours",
   install: "pageInstall",
   developers: "pageDevelopers",
-};
+} satisfies Record<string, TextId>;
 
 /** The pages that read the workspace's settings: its usage, its delete's counts or its code. */
 const SETTINGS_READERS: readonly SettingsPage[] = ["workspace", "billing", "team", "install"];
@@ -176,7 +161,6 @@ export function Settings({
   role,
   members,
   onMembersChanged,
-  workspaceId,
   workspaceName,
   logoUrl,
   billing,
@@ -198,7 +182,6 @@ export function Settings({
   /** The team, which the inbox keeps too. */
   members: Member[];
   onMembersChanged(): void;
-  workspaceId: string;
   workspaceName: string;
   logoUrl: string | null;
   /** The owner's billing state on the cloud plan, and null otherwise. */
@@ -221,6 +204,7 @@ export function Settings({
   onProfileChanged(): void;
   onAccountDeleted(): void;
 }) {
+  const { workspaceId } = api;
   const team = useTeam(api, role, members, onMembersChanged);
   const pages = settingsPagesFor(me, role);
   const hasBilling = pages.includes("billing");
@@ -241,13 +225,16 @@ export function Settings({
   const showsAvailability = shown === "appearance" || shown === "business-hours";
   const alerts = useLoad(() => (showsAvailability ? api.alerts() : null), [api, showsAvailability]);
   const counted = settings.data?.usage ?? null;
-  // The plan's limit counts pending invites as operators, so the bar and the line count them too.
+  // Until the roster arrives, use the saved count. Pending invites take a seat too.
   const usage =
     counted === null
       ? null
       : {
           ...counted,
-          operators: { ...counted.operators, used: counted.operators.used + team.invites.length },
+          operators: {
+            ...counted.operators,
+            used: (members.length || counted.operators.used) + team.invites.length,
+          },
         };
 
   const pageView = () => {
@@ -325,7 +312,6 @@ export function Settings({
             }
             api={api}
             me={me}
-            workspaceId={workspaceId}
             canEdit={role !== "member"}
             onOpenWorkspace={() => onPage("workspace")}
           />

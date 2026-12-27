@@ -4,7 +4,6 @@ import { useLatestLoad, usePolling } from "./load.ts";
 
 /** How often the waiting counts load again, which a hidden tab's timers allow anyway. */
 const WAITING_EVERY_MS = 60_000;
-/** How often the sidebar asks how many people are on the site. */
 const LIVE_COUNT_EVERY_MS = 30_000;
 
 /**
@@ -18,7 +17,6 @@ export function useWaitingBy(visible: boolean): Record<string, number> {
     const { workspaces } = await getWaiting();
     setCounts(Object.fromEntries(workspaces.map((one) => [one.workspaceId, one.waiting])));
   });
-  // Showing or hiding the tab asks for a load.
   usePolling(load, WAITING_EVERY_MS, true, visible);
   return counts;
 }

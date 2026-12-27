@@ -52,6 +52,11 @@ test("both names mention both people when the note holds both", () => {
   expect(mentionsOf("@Jean, ask @Jean-Luc", team).sort()).toEqual(["jean", "jean-luc"]);
 });
 
+test("matching one name cannot join the text on its sides into a second name", () => {
+  const members = [member("long", "Longer"), member("lee", "An Lee")];
+  expect(mentionsOf("@An@Longer Lee", members)).toEqual(["long"]);
+});
+
 test("a name that goes on is not a mention", () => {
   expect(mentionsOf("@Annabel will reply", team)).toEqual([]);
 });
@@ -82,13 +87,15 @@ test("an edited note keeps the member it mentioned, unless the edit picks anothe
 const typed = { trigger: "/" as const, word: "", from: 7, to: 8 };
 
 test("the arrows' choice holds for the same trigger and word, within the items there are", () => {
-  expect(chosenIndex({ from: 7, word: "", index: 2 }, typed, 4)).toBe(2);
-  expect(chosenIndex({ from: 7, word: "", index: 2 }, typed, 1)).toBe(0);
+  expect(chosenIndex({ ...typed, index: 2 }, typed, 4)).toBe(2);
+  expect(chosenIndex({ ...typed, index: 2 }, typed, 1)).toBe(0);
 });
 
 test("a new trigger starts at the first item, even with the same word", () => {
-  expect(chosenIndex({ from: 1, word: "", index: 2 }, typed, 4)).toBe(0);
-  expect(chosenIndex({ from: 7, word: "re", index: 2 }, typed, 4)).toBe(0);
+  expect(chosenIndex({ ...typed, trigger: "@", index: 2 }, typed, 4)).toBe(0);
+  expect(chosenIndex(null, typed, 4)).toBe(0);
+  expect(chosenIndex({ ...typed, from: 1, index: 2 }, typed, 4)).toBe(0);
+  expect(chosenIndex({ ...typed, word: "re", index: 2 }, typed, 4)).toBe(0);
 });
 
 test("the picker builds at most 8 saved replies, those that start with the word first", () => {
@@ -99,7 +106,7 @@ test("the picker builds at most 8 saved replies, those that start with the word 
     updatedAt: "2026-11-13T10:00:00.000Z",
   }));
   const items = composerPicks(replies, VISITOR, [], "me", false)["/"]?.("refund") ?? [];
-  expect(items.map((item) => item.label)).toHaveLength(8);
+  expect(items).toHaveLength(8);
   expect(items[0]).toMatchObject({ label: "/refund", detail: "Hello" });
 });
 

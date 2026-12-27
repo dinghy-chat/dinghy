@@ -46,12 +46,6 @@ function AppContent() {
         if (active) setTheme("system");
       },
     );
-    return () => {
-      active = false;
-    };
-  }, []);
-  useEffect(() => {
-    let active = true;
     void readSession().then(
       (storedSession) => {
         if (active) setSession(storedSession);
@@ -60,12 +54,6 @@ function AppContent() {
         if (active) setSession(null);
       },
     );
-    return () => {
-      active = false;
-    };
-  }, []);
-  useEffect(() => {
-    let active = true;
     void readAppLock().then((isOn) => {
       if (active) setAppLock(isOn);
     });

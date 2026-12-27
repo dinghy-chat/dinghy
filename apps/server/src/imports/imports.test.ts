@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -25,7 +25,6 @@ import {
   importJob,
   importStagedFile,
   label,
-  message,
   savedReply,
   storageDeletion,
   visitor,
@@ -51,6 +50,8 @@ let owner: Database;
 let db: Database;
 let auth: Auth;
 let store: ObjectStore;
+let storePath: string;
+let finder: Database;
 
 /** Answers the test changes between runs, read by both the app's Check and the worker. */
 const routes: ToolRoutes = new Map();
@@ -59,11 +60,12 @@ let app: App;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   owner = database.connect("migrator").db;
   auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
-  store = localStore(await mkdtemp(join(tmpdir(), "dinghy-imports-")));
+  finder = database.connect("worker").db;
+  storePath = await mkdtemp(join(tmpdir(), "dinghy-imports-"));
+  store = localStore(storePath);
   const ok = async () => {};
   app = createApp({
     db,
@@ -77,12 +79,16 @@ beforeAll(async () => {
 }, 30_000);
 
 afterAll(async () => {
-  await database.drop();
+  try {
+    await database.drop();
+  } finally {
+    if (storePath) await rm(storePath, { recursive: true, force: true });
+  }
 });
 
 const runner = (more: Partial<ImportRunner> = {}): ImportRunner => ({
   db,
-  finder: database.connect("worker").db,
+  finder,
   store,
   limits: NO_LIMITS,
   authSecret: AUTH_SECRET,
@@ -115,13 +121,6 @@ async function team() {
   const space: NewWorkspace = await createWorkspace(owner, "Acme", [SITE]);
   const email = `ada-${randomUUID()}@acme.test`;
   const boss = await signedInOperator({ app, auth, owner, workspaceId: space.id, email });
-  const member = await signedInOperator({
-    app,
-    auth,
-    owner,
-    workspaceId: space.id,
-    role: "member",
-  });
   const at = (path: string) => `/v1/operator/workspaces/${space.id}${path}`;
   const call = (method: string, path: string, body?: unknown) =>
     asOperator(app, boss.cookie, method, at(path), body);
@@ -131,7 +130,7 @@ async function team() {
     return (await started.json()) as Job;
   };
   const job = async (id: string) => (await (await call("GET", `/imports/${id}`)).json()) as Job;
-  return { space, boss, member, email, at, call, start, job };
+  return { space, boss, email, call, start, job };
 }
 
 const WEBSITE = "8c842203-7ed8-4e29-a608-7cf78a7d2fcc";
@@ -194,6 +193,7 @@ function crisp(teammateEmail: string, websiteId = WEBSITE, extra: unknown[] = []
 function tawkExport(files: number): [string, string[]] {
   const id = randomUUID();
   const urls = Array.from({ length: files }, (_, index) => `https://tawk.test/${id}/${index}.pdf`);
+  for (const url of urls) routes.set(url, { bytes: PDF });
   const time = "2026-01-01T00:00:00Z";
   const attchs = urls.map((url, index) => ({
     type: "file",
@@ -214,6 +214,13 @@ const tawkBody = (exports: string) => ({
 });
 
 const ALL = ["contacts", "conversations", "labels"];
+const fullCrisp = {
+  source: "crisp",
+  credential: crispKey(),
+  bring: ALL,
+  appUserIdsConfirmed: false,
+};
+const conversationsOnly = { ...fullCrisp, bring: ["conversations"] };
 
 const rowsOf = async (workspaceId: string) => {
   const count = (table: string) =>
@@ -313,7 +320,15 @@ describe("an import from a file", () => {
   });
 
   test("only owners and admins import, one job runs at a time, and a bad file is refused", async () => {
-    const { space, member, call, start } = await team();
+    const { space, call, start } = await team();
+    const member = await signedInOperator({
+      app,
+      auth,
+      owner,
+      workspaceId: space.id,
+      role: "member",
+    });
+
     const credential = { contacts: "email\na@b.co" };
     const asMember = await asOperator(
       app,
@@ -341,19 +356,13 @@ describe("an import from a file", () => {
 
 describe("an import from Crisp", () => {
   test("brings the thread with its teammate, note and file, and Import again adds only what is new", async () => {
-    const { space, email, start, job, call } = await team();
+    const { space, boss, email, start, job, call } = await team();
     crisp(email);
     const checked = (await (
       await call("POST", "/imports/check", { source: "crisp", credential: crispKey() })
     ).json()) as { teammates: { operatorId: string | null }[] };
-    expect(checked.teammates[0]?.operatorId).not.toBeNull();
-    const body = {
-      source: "crisp",
-      credential: crispKey(),
-      bring: ALL,
-      appUserIdsConfirmed: false,
-    };
-    const first = await start(body);
+    expect(checked.teammates[0]?.operatorId).toBe(boss.id);
+    const first = await start(fullCrisp);
     await runAll();
     expect(await job(first.id)).toMatchObject({
       status: "done",
@@ -394,7 +403,7 @@ describe("an import from Crisp", () => {
         fingerprint: 5_000,
       },
     ]);
-    const again = await start(body);
+    const again = await start(fullCrisp);
     await runAll();
     expect(await job(again.id)).toEqual(
       expect.objectContaining({
@@ -421,23 +430,42 @@ describe("an import from Crisp", () => {
     expect(await rowsOf(space.id)).toMatchObject({ conversations: 2, messages: 8, files: 2 });
   });
 
+  test("Check reports an unreachable tool and gives the requested retry time", async () => {
+    const { call } = await team();
+    const url = `https://api.crisp.chat/v1/website/${WEBSITE}/operators/list`;
+    const check = () => call("POST", "/imports/check", { source: "crisp", credential: crispKey() });
+    routes.set(url, () => {
+      throw new Error("ENOTFOUND");
+    });
+    const unreachable = await check();
+    expect(unreachable.status).toBe(422);
+    expect(await unreachable.json()).toMatchObject({
+      error: {
+        code: "source_refused",
+        message: expect.stringContaining("could not reach api.crisp.chat"),
+      },
+    });
+    const deadline = new Date(Date.now() + 1_800_000);
+    deadline.setMilliseconds(0);
+    routes.set(url, { status: 429, retryAfter: deadline.toUTCString() });
+    const limited = await check();
+    expect(limited.status).toBe(422);
+    expect(await limited.json()).toMatchObject({
+      error: { code: "source_refused", message: expect.stringContaining(deadline.toISOString()) },
+    });
+  });
+
   test("a rate limit waits for Retry-After, and three failures in a row end with the tool's words", async () => {
     const { email, start, job } = await team();
     crisp(email);
     const people = `https://api.crisp.chat/v1/website/${WEBSITE}/people/profiles/1?per_page=50`;
     routes.set(people, { status: 429, retryAfter: "3600" });
-    const limited = await start({
-      source: "crisp",
-      credential: crispKey(),
-      bring: ALL,
-      appUserIdsConfirmed: false,
-    });
+    const limited = await start(fullCrisp);
     await runAll();
     const waiting = await job(limited.id);
     expect(waiting.status).toBe("running");
     expect(Date.parse(waiting.retryAt ?? "")).toBeGreaterThan(Date.now() + 3_500_000);
 
-    await owner.update(importJob).set({ cursor: {} }).where(eq(importJob.id, limited.id));
     routes.set(people, { status: 500, json: { reason: "server_error" } });
     for (let failures = 0; failures < 3; failures += 1) {
       await owner
@@ -460,13 +488,7 @@ describe("an import from Crisp", () => {
       expect((await call("POST", `/imports/${id}/cancel`)).status).toBe(200);
       return { bytes: PDF };
     });
-    const body = {
-      source: "crisp",
-      credential: crispKey(),
-      bring: ["conversations"],
-      appUserIdsConfirmed: false,
-    };
-    id = (await start(body)).id;
+    id = (await start(conversationsOnly)).id;
     await runAll();
     const cancelled = await job(id);
     expect(cancelled.status).toBe("cancelled");
@@ -474,7 +496,7 @@ describe("an import from Crisp", () => {
     expect(await queued(space.id)).toHaveLength(1);
 
     crisp(email);
-    const again = await start(body);
+    const again = await start(conversationsOnly);
     await runAll();
     expect((await job(again.id)).status).toBe("done");
     expect(await rowsOf(space.id)).toMatchObject({ messages: 4, files: 1 });
@@ -483,13 +505,7 @@ describe("an import from Crisp", () => {
   test("a full plan skips files, and a write that fails queues only the files it staged", async () => {
     const { space, email, start, job } = await team();
     crisp(email);
-    const body = {
-      source: "crisp",
-      credential: crispKey(),
-      bring: ["conversations"],
-      appUserIdsConfirmed: false,
-    };
-    const full = await start(body);
+    const full = await start(conversationsOnly);
     await runAll(runner({ limits: { ...NO_LIMITS, mayStore: async () => false } }));
     expect(await job(full.id)).toMatchObject({
       status: "done",
@@ -499,7 +515,7 @@ describe("an import from Crisp", () => {
     expect(await queued(space.id)).toHaveLength(0);
 
     await owner.delete(importedMessage).where(eq(importedMessage.workspaceId, space.id));
-    const failing = await start(body);
+    const failing = await start(conversationsOnly);
     let asked = 0;
     const broken = runner({
       limits: {
@@ -521,8 +537,7 @@ describe("an import from Crisp", () => {
 
   test("a message with very many files brings 50, lists the others, and Import again brings them", async () => {
     const { space, start, job } = await team();
-    const [exports, urls] = tawkExport(60);
-    for (const url of urls) routes.set(url, { bytes: PDF });
+    const [exports] = tawkExport(60);
     const { id } = await start(tawkBody(exports));
     await runAll();
     const done = await job(id);
@@ -543,8 +558,7 @@ describe("an import from Crisp", () => {
 
   test("Import again brings the files far down a long list, 50 at a time", async () => {
     const { space, start, job } = await team();
-    const [exports, urls] = tawkExport(510);
-    for (const url of urls) routes.set(url, { bytes: PDF });
+    const [exports] = tawkExport(510);
     for (let run = 0; run < 10; run += 1) {
       await start(tawkBody(exports));
       await runAll();
@@ -564,7 +578,6 @@ describe("an import from Crisp", () => {
     const { start, job, call } = await team();
     const [exports, urls] = tawkExport(5);
     let id = "";
-    for (const url of urls) routes.set(url, { bytes: PDF });
     routes.set(urls[1] ?? "", async () => {
       expect((await call("POST", `/imports/${id}/cancel`)).status).toBe(200);
       return { bytes: PDF };
@@ -580,12 +593,7 @@ describe("an import from Crisp", () => {
   test("a suspended workspace ends its job and keeps nothing it fetched", async () => {
     const { space, email, start, job } = await team();
     crisp(email);
-    const started = await start({
-      source: "crisp",
-      credential: crispKey(),
-      bring: ["conversations"],
-      appUserIdsConfirmed: false,
-    });
+    const started = await start(conversationsOnly);
     await owner
       .update(workspace)
       .set({ suspendedAt: new Date() })
@@ -596,15 +604,45 @@ describe("an import from Crisp", () => {
     expect((await rowsOf(space.id)).messages).toBe(0);
   });
 
+  test("a cancellation during the staged file sweep survives an unreadable key", async () => {
+    const { space, email, start, call, job } = await team();
+    crisp(email);
+    const { id } = await start(fullCrisp);
+    const key = `${space.id}/import-${randomUUID()}`;
+    await owner
+      .insert(importStagedFile)
+      .values({ workspaceId: space.id, jobId: id, storageKey: key, createdAt: new Date(0) });
+    let work: Promise<boolean> | undefined;
+    await owner.transaction(async (tx) => {
+      // Hold the sweep between the claim and the credential read.
+      await tx
+        .select()
+        .from(importStagedFile)
+        .where(eq(importStagedFile.storageKey, key))
+        .for("update");
+      work = runImportPage(runner({ authSecret: "another-secret-with-at-least-32-characters" }), {
+        workspaceId: space.id,
+        jobId: id,
+      });
+      await expect
+        .poll(async () => {
+          const [row] = await owner
+            .select({ until: importJob.claimedUntil })
+            .from(importJob)
+            .where(eq(importJob.id, id));
+          return row?.until;
+        })
+        .toBeInstanceOf(Date);
+      expect((await call("POST", `/imports/${id}/cancel`)).status).toBe(200);
+    });
+    expect(await work).toBe(true);
+    expect(await job(id)).toMatchObject({ status: "cancelled", error: null });
+  });
+
   test("a key sealed under another AUTH_SECRET ends the job without a request", async () => {
     const { email, start, job } = await team();
     crisp(email);
-    const started = await start({
-      source: "crisp",
-      credential: crispKey(),
-      bring: ALL,
-      appUserIdsConfirmed: false,
-    });
+    const started = await start(fullCrisp);
     const requests = tool.seen.length;
     await runAll(runner({ authSecret: "another-secret-with-at-least-32-characters" }));
     expect(await job(started.id)).toMatchObject({ status: "failed", error: "key_unreadable" });
@@ -651,7 +689,7 @@ async function seedHistory(
 
 describe("who sees imported history", () => {
   test("an email finds its imported contact through the index", async () => {
-    const { space } = await team();
+    const space = await createWorkspace(owner, "Acme", [SITE]);
     const plan = await appPlan(database, space.id, {
       query: "select id from imported_contact where workspace_id = $1 and email = lower($2)",
       params: [space.id, "Jo@Example.com"],
@@ -700,6 +738,33 @@ describe("who sees imported history", () => {
     expect((await rowsOf(space.id)).contacts).toBe(0);
   });
 
+  test("equal message positions use thread order for the preview and reverse order for search", async () => {
+    const { space, call } = await team();
+    const { conversationId } = await seedHistory(space.id, { email: null, appUserId: null });
+    await owner.insert(importedMessage).values(
+      ["ffffffff-ffff-4fff-8fff-ffffffffffff", "00000000-0000-4000-8000-000000000000"].map(
+        (id, index) => ({
+          id,
+          workspaceId: space.id,
+          source: "crisp",
+          sourceAccount: WEBSITE,
+          sourceId: randomUUID(),
+          conversationId,
+          position: 0,
+          side: "visitor" as const,
+          body: index === 0 ? "tiebreak last" : "tiebreak first",
+          createdAt: new Date(),
+        }),
+      ),
+    );
+    const thread = await call("GET", `/imported-conversations/${conversationId}`);
+    expect(await thread.json()).toMatchObject({ conversation: { preview: "tiebreak first" } });
+    const search = await call("GET", "/conversations/search?q=tiebreak");
+    expect(await search.json()).toMatchObject({
+      imported: [{ id: conversationId, preview: "tiebreak last" }],
+    });
+  });
+
   test("a message the tool removed or hid is not shown, and a thread with none left is not listed", async () => {
     const { space, call } = await team();
     const email = `jo-${randomUUID()}@example.com`;
@@ -734,12 +799,7 @@ describe("who sees imported history", () => {
   test("an imported file downloads through its signed address only", async () => {
     const { space, email, start, call } = await team();
     crisp(email);
-    await start({
-      source: "crisp",
-      credential: crispKey(),
-      bring: ["conversations"],
-      appUserIdsConfirmed: false,
-    });
+    await start(conversationsOnly);
     await runAll();
     const [conversation] = await owner
       .select()
@@ -803,7 +863,7 @@ describe("who sees imported history", () => {
   });
 
   test("the list of imported contacts never compares each one with every visitor", async () => {
-    const { space } = await team();
+    const space = await createWorkspace(owner, "Acme", [SITE]);
     const queries: { query: string; params: unknown[] }[] = [];
     const { pool } = database.connect("app", 1);
     const traced = drizzle(pool, {
@@ -838,12 +898,7 @@ describe("who sees imported history", () => {
   test("an imported contact without a live visitor is listed, and deleting it queues its files", async () => {
     const { space, email, start, call } = await team();
     crisp(email);
-    await start({
-      source: "crisp",
-      credential: crispKey(),
-      bring: ALL,
-      appUserIdsConfirmed: false,
-    });
+    await start(fullCrisp);
     await runAll();
     const listed = (await (await call("GET", "/imported-contacts?q=jo@")).json()) as {
       contacts: { id: string; email: string }[];
@@ -864,13 +919,9 @@ describe("who sees imported history", () => {
       conversations: 0,
       messages: 0,
       files: 0,
+      liveMessages: 0,
     });
     expect(await queued(space.id)).toHaveLength(1);
-    const liveMessages = await owner
-      .select()
-      .from(message)
-      .where(eq(message.workspaceId, space.id));
-    expect(liveMessages).toEqual([]);
   });
 });
 
@@ -878,12 +929,7 @@ describe("a deleted workspace", () => {
   test("its purge removes the imported history and jobs, and queues the imported files", async () => {
     const { space, email, start } = await team();
     crisp(email);
-    await start({
-      source: "crisp",
-      credential: crispKey(),
-      bring: ALL,
-      appUserIdsConfirmed: false,
-    });
+    await start(fullCrisp);
     await runAll();
     const [file] = await owner
       .select()
@@ -914,31 +960,33 @@ describe("a contact's delete", () => {
     const { space, call } = await team();
     const email = `jo-${randomUUID()}@example.com`;
     const otherPerson = await seedHistory(space.id, { email, appUserId: "user-2" });
-    const samePerson = await seedHistory(space.id, { email, appUserId: null });
+    await seedHistory(space.id, { email, appUserId: null });
     const started = await visitorStarts(app, space.publicKey, "Hi");
     await owner
       .update(visitor)
       .set({ email, userId: "user-1", tokenHash: null })
       .where(eq(visitor.id, started.visitorId));
+    const listed = await call("GET", "/imported-contacts");
+    expect(await listed.json()).toMatchObject({
+      total: 1,
+      contacts: [{ id: otherPerson.contactId }],
+    });
+    const csv = await (await call("GET", "/contacts/export?imported=true")).text();
+    expect(csv).toContain("user-2");
     expect((await call("DELETE", `/contacts/${started.visitorId}`)).status).toBe(200);
     const left = await owner
       .select({ id: importedContact.id })
       .from(importedContact)
       .where(eq(importedContact.workspaceId, space.id));
     expect(left.map((one) => one.id)).toEqual([otherPerson.contactId]);
-    expect(left.map((one) => one.id)).not.toContain(samePerson.contactId);
   });
 });
 
 describe("Import again", () => {
   const contact = (sourceId: string): Imported => ({
-    kind: "contact",
-    sourceId,
-    email: null,
+    ...contactItem(sourceId),
     name: sourceId,
     appUserId: `app-${sourceId}`,
-    attributes: {},
-    createdAt: null,
   });
   const thread = (contactSourceId: string, others: string[]): Imported => ({
     kind: "conversation",
@@ -965,7 +1013,7 @@ describe("Import again", () => {
   });
 
   test("takes the thread's current contact, people, text and privacy", async () => {
-    const { space } = await team();
+    const space = await createWorkspace(owner, "Acme", [SITE]);
     const scope: JobScope = {
       workspaceId: space.id,
       source: "intercom",
@@ -1015,8 +1063,51 @@ describe("Import again", () => {
     ).toEqual([]);
   });
 
+  test("an explicit attachment removal keeps the message and other files, including in another account", async () => {
+    const space = await createWorkspace(owner, "Acme", [SITE]);
+    const scope: JobScope = {
+      workspaceId: space.id,
+      source: "zendesk",
+      sourceAccount: "first",
+      options: { bring: ["conversations"], teammates: {}, appUserIdsConfirmed: false },
+    };
+    const files = ["one", "two"].map((id) => ({
+      sourceId: `t1/m1/${id}`,
+      name: `${id}.pdf`,
+      url: `https://files.test/${id}.pdf`,
+    }));
+    const items: Imported[] = [
+      contact("a"),
+      thread("a", []),
+      { ...said("See attached", false), files },
+    ];
+    const staged = (account: string) =>
+      files.map((ref) => ({
+        ref,
+        messageSourceId: "t1/m1",
+        storageKey: `${space.id}/${account}/${ref.name}`,
+        contentType: "application/pdf",
+        byteSize: 10,
+        name: ref.name,
+      }));
+    await withWorkspace(db, space.id, async (tx) => {
+      await writePage(tx, scope, items, staged("first"), NO_LIMITS);
+      await writePage(tx, { ...scope, sourceAccount: "other" }, items, staged("other"), NO_LIMITS);
+      const removal: Imported = { kind: "removedFile", sourceId: "t1/m1/one" };
+      const written = await writePage(tx, scope, [removal], [], NO_LIMITS);
+      expect(written.unused).toEqual([`${space.id}/first/one.pdf`]);
+      expect((await writePage(tx, scope, [removal], [], NO_LIMITS)).unused).toEqual([]);
+    });
+    expect(await rowsOf(space.id)).toMatchObject({ files: 3, messages: 2 });
+    const messages = await owner
+      .select({ body: importedMessage.body })
+      .from(importedMessage)
+      .where(eq(importedMessage.workspaceId, space.id));
+    expect(messages.map((row) => row.body)).toEqual(["See attached", "See attached"]);
+  });
+
   test("a removed message loses its text and files, which are queued for deletion", async () => {
-    const { space } = await team();
+    const space = await createWorkspace(owner, "Acme", [SITE]);
     const scope: JobScope = {
       workspaceId: space.id,
       source: "intercom",
@@ -1050,7 +1141,7 @@ describe("Import again", () => {
   });
 
   test("a Yes writes the tool's user ID as it comes, and keeps it only where the tool does not report it, and a No clears it", async () => {
-    const { space } = await team();
+    const space = await createWorkspace(owner, "Acme", [SITE]);
     const scope = (appUserIdsConfirmed: boolean): JobScope => ({
       workspaceId: space.id,
       source: "intercom",
@@ -1080,29 +1171,23 @@ describe("Import again", () => {
   test("retries a file that did not fit, and keeps a file it has", async () => {
     const { space, email, start, job } = await team();
     crisp(email);
-    const body = {
-      source: "crisp",
-      credential: crispKey(),
-      bring: ["conversations"],
-      appUserIdsConfirmed: false,
-    };
-    await start(body);
+    await start(conversationsOnly);
     await runAll(runner({ limits: { ...NO_LIMITS, mayStore: async () => false } }));
     expect((await rowsOf(space.id)).files).toBe(0);
-    const again = await start(body);
+    const again = await start(conversationsOnly);
     await runAll();
     expect(await job(again.id)).toMatchObject({ status: "done", counts: { files: 1 } });
     expect((await rowsOf(space.id)).files).toBe(1);
     const downloads = () => tool.seen.filter((one) => one.url === "https://files.crisp.test/r.pdf");
     const before = downloads().length;
-    await start(body);
+    await start(conversationsOnly);
     await runAll();
     expect(downloads().length).toBe(before);
     expect((await rowsOf(space.id)).files).toBe(1);
   });
 
   test("a summary name the archive cannot hold is cut, so the export restores", async () => {
-    const { space } = await team();
+    const space = await createWorkspace(owner, "Acme", [SITE]);
     const scope: JobScope = {
       workspaceId: space.id,
       source: "csv",
@@ -1126,11 +1211,14 @@ describe("Import again", () => {
             createdAt: null,
           },
           contactItem("z".repeat(1001)),
+          thread("z".repeat(1001), []),
+          thread("", []),
         ],
         [],
         NO_LIMITS,
       ),
     );
+    expect((await rowsOf(space.id)).conversations).toBe(0);
     expect(written.skipped.map((one) => one.name.length)).toEqual([200, 200]);
     const people = await owner
       .select()
@@ -1207,12 +1295,6 @@ describe("a long imported thread", () => {
 });
 
 describe("an object stored before its page commits", () => {
-  const conversationsOnly = {
-    source: "crisp",
-    credential: crispKey(),
-    bring: ["conversations"],
-    appUserIdsConfirmed: false,
-  };
   const stagedKeys = async (workspaceId: string) =>
     (
       await owner
@@ -1350,12 +1432,6 @@ describe("imports side by side", () => {
   const stopWorkers = async () => {
     await Promise.all(workers.splice(0).map((worker) => worker.stop()));
   };
-  const talksFromCrisp = {
-    source: "crisp",
-    credential: crispKey(),
-    bring: ["conversations"],
-    appUserIdsConfirmed: false,
-  };
   /** Contacts from a file, which needs no tool. A page reads 1,000 of them. */
   const contactsFile = (rows: number) => ({
     source: "csv",
@@ -1375,7 +1451,7 @@ describe("imports side by side", () => {
       asked.resolve();
       return file.promise;
     });
-    const waiting = await slow.start(talksFromCrisp);
+    const waiting = await slow.start(conversationsOnly);
     try {
       work();
       await asked.promise;
@@ -1441,7 +1517,7 @@ describe("imports side by side", () => {
     const one = await team();
     crisp(one.email);
     const two = await team();
-    const talks = await one.start(talksFromCrisp);
+    const talks = await one.start(conversationsOnly);
     const people = await two.start(contactsFile(5000));
     const seen = tool.seen.length;
     try {
@@ -1453,7 +1529,13 @@ describe("imports side by side", () => {
       await stopWorkers();
     }
     const urls = tool.seen.slice(seen).map((request) => request.url);
-    expect(urls.filter((url) => url === "https://files.crisp.test/r.pdf")).toHaveLength(1);
+    const site = `https://api.crisp.chat/v1/website/${WEBSITE}`;
+    expect(urls).toEqual([
+      `${site}/conversations/1?per_page=20`,
+      `${site}/conversation/session_aa/messages`,
+      "https://files.crisp.test/r.pdf",
+      `${site}/conversation/session_aa/messages?timestamp_before=1000`,
+    ]);
     expect((await two.job(people.id)).counts).toEqual({ contacts: 5000 });
     expect(await rowsOf(one.space.id)).toMatchObject({ conversations: 1, messages: 4, files: 1 });
   }, 60_000);

@@ -9,7 +9,8 @@ const APP_USER = 1000;
 const DATABASE_HOST = "postgres";
 const DATABASE_NAME = "dinghy";
 
-const newSecret = (bytes = 32) => randomBytes(bytes).toString("hex");
+const SECRET_BYTES = 32;
+const newSecret = () => randomBytes(SECRET_BYTES).toString("hex");
 
 async function exists(path: string): Promise<string | null> {
   return readFile(path, "utf8").catch((error: unknown) => {
@@ -62,20 +63,15 @@ export async function runInit(root: string): Promise<number> {
   await ownedDirectory(app, APP_USER);
 
   // The file names in migrate are the ones chat migrate reads.
-  const before = (await exists(join(migrate, "admin_password"))) === null;
   const adminPassword = await keep(join(migrate, "admin_password"), APP_USER, newSecret);
   await keep(join(postgres, "password"), POSTGRES_USER, () => adminPassword);
   const appPassword = await keep(join(migrate, "app"), APP_USER, newSecret);
   const workerPassword = await keep(join(migrate, "worker"), APP_USER, newSecret);
   await keep(join(migrate, "migrator"), APP_USER, newSecret);
   await keep(join(migrate, "backup"), APP_USER, newSecret);
-  await keep(
-    join(migrate, "admin_database_url"),
-    APP_USER,
-    () => `postgres://postgres:${adminPassword}@${DATABASE_HOST}:5432/${DATABASE_NAME}`,
-  );
   const url = (role: string, password: string) =>
     `postgres://${role}:${password}@${DATABASE_HOST}:5432/${DATABASE_NAME}`;
+  await keep(join(migrate, "admin_database_url"), APP_USER, () => url("postgres", adminPassword));
   await keep(join(app, "database_url"), APP_USER, () => url("dinghy_app", appPassword));
   await keep(join(app, "worker_database_url"), APP_USER, () =>
     url("dinghy_worker", workerPassword),
@@ -86,7 +82,7 @@ export async function runInit(root: string): Promise<number> {
   const valkeyPassword = await keep(join(migrate, "valkey"), APP_USER, newSecret);
   await follow(join(valkey, "valkey.conf"), VALKEY_USER, `requirepass ${valkeyPassword}\n`);
   await follow(join(app, "valkey_url"), APP_USER, `redis://:${valkeyPassword}@valkey:6379`);
-  console.log(before ? "Wrote the secrets." : "The secrets are already there.");
+  console.log("The secrets are ready.");
   return 0;
 }
 

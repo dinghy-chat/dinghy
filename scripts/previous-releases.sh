@@ -16,7 +16,7 @@ published() {
   exit 1
 }
 
-tags=$(git tag --list 'v*' --merged HEAD --no-contains HEAD --sort=v:refname | grep -v -- '-' || true)
+tags=$(git tag --list 'v*' --merged HEAD --no-contains HEAD --sort=v:refname | sed '/-/d')
 first=""
 for tag in $tags; do
   if published "${tag#v}"; then

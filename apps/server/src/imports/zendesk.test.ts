@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { fakeTool, messagesOf, readAllPages, type ToolAnswer } from "../../test/import-tool.ts";
 import { sourceHttp, type Transport } from "./http.ts";
-import { RetryLater, SourceError } from "./source.ts";
+import { SourceError } from "./source.ts";
+import { expectRetryAfter, ok } from "./test-answers.ts";
 import type { ImportKind } from "./types.ts";
 import { zendeskSource } from "./zendesk.ts";
 
@@ -12,7 +13,6 @@ const credential = zendeskSource.credential.parse({
   token: "a-zendesk-token",
 });
 
-const ok = (json: unknown): ToolAnswer => ({ json });
 const end = { has_more: false, after_cursor: null, before_cursor: null };
 
 const ada = {
@@ -177,6 +177,17 @@ const readAll = (bring: ImportKind[], tool = fakeTool(routes())) =>
   readAllPages(zendeskSource, credential, bring, tool);
 
 describe("the Zendesk source", () => {
+  test("Check follows the next page of teammates", async () => {
+    const url = `${API}/users?role[]=agent&role[]=admin&page[size]=100`;
+    const map = routes()
+      .set(url, ok({ users: [ada], meta: { has_more: true, after_cursor: "two=" } }))
+      .set(`${url}&page[after]=two%3D`, ok({ users: [{ ...ada, id: 2 }] }));
+    const http = await sourceHttp(zendeskSource, credential, fakeTool(map).transport);
+    const { teammates } = await zendeskSource.check(credential, http);
+    expect(teammates).toHaveLength(2);
+    expect(teammates.at(-1)?.sourceId).toBe("2");
+  });
+
   test("Check reads agents, a sample of app user IDs and counts, with the API token", async () => {
     expect(credential.subdomain).toBe("acme");
     expect(zendeskSource.credential.parse(credential)).toEqual(credential);
@@ -251,15 +262,15 @@ describe("the Zendesk source", () => {
       },
     ]);
     // The requester comes with the ticket, and an agent in the side-load does not.
-    expect(
-      items
-        .filter((item) => item.kind === "contact")
-        .map((one) => one.kind === "contact" && one.sourceId),
-    ).toEqual(["501", "501"]);
+    expect(items.filter((item) => item.kind === "contact").map((one) => one.sourceId)).toEqual([
+      "501",
+      "501",
+    ]);
   });
 
   test("authors map to sides, private comments are notes, HTML stays HTML, and deleted files stay out", async () => {
-    const found = messagesOf((await readAll(["conversations"])).items);
+    const { items } = await readAll(["conversations"]);
+    const found = messagesOf(items);
     expect(
       found.map((one) => [one.side, one.teammateSourceId, one.note, one.body, one.authorName]),
     ).toEqual([
@@ -273,6 +284,9 @@ describe("the Zendesk source", () => {
       ],
       ["teammate", "9001", true, { html: "<p>Ordered a new one</p>" }, "Ada Lovelace"],
       ["teammate", "9001", false, { html: "<p>A new printer is on its way.</p>" }, "Ada Lovelace"],
+    ]);
+    expect(items.filter((item) => item.kind === "removedFile")).toEqual([
+      { kind: "removedFile", sourceId: "35436/01JSED0VSGBJP9TJ471NTUGYYD/8639388162332" },
     ]);
     expect(found[1]?.files).toEqual([
       {
@@ -362,31 +376,34 @@ describe("the Zendesk source", () => {
         [next, ok({ tickets: [], users: [], after_cursor: "abc=", end_of_stream: true })],
       ]),
     );
-    const { items, seen } = await readAll(["conversations"], tool);
+    const { items, pages, seen } = await readAll(["conversations"], tool);
+    expect(pages.map((page) => messagesOf(page).length).filter(Boolean)).toEqual([100, 50]);
+    expect(messagesOf(items)).toHaveLength(150);
     expect(new Set(messagesOf(items).map((one) => one.sourceId)).size).toBe(150);
     expect(seen.at(-1)).toBe(next);
   });
 
   test("a ticket's audits and its Conversation Log come side by side", async () => {
     const tool = fakeTool(routes());
-    let logAsked = () => {};
-    const log = new Promise<void>((resolve) => {
-      logAsked = resolve;
-    });
-    // The audits answer only once the log was asked for, so one after the other never ends.
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const pending = new Set<string>();
     const transport: Transport = async (...request) => {
-      if (request[0].pathname.endsWith("/conversation_log")) logAsked();
-      if (request[0].pathname.endsWith("/audits")) await log;
+      const action = request[0].pathname.split("/").at(-1);
+      if (action === "audits" || action === "conversation_log") {
+        pending.add(action);
+        if (pending.size === 2) resolve();
+        await promise;
+      }
       return tool.transport(...request);
     };
     const { items } = await readAll(["conversations"], { ...tool, transport });
+    expect(pending).toEqual(new Set(["audits", "conversation_log"]));
     expect(messagesOf(items)).toHaveLength(4);
   });
 
   test("a 429 asks the worker to wait as long as Zendesk says", async () => {
-    const tool = fakeTool(new Map([[exportUrl, { status: 429, retryAfter: "60" }]]));
-    const waiting = readAll(["conversations"], tool);
-    await expect(waiting).rejects.toBeInstanceOf(RetryLater);
+    const tool = fakeTool(new Map([[exportUrl, { status: 429, retryAfter: "37" }]]));
+    await expectRetryAfter(37, () => readAll(["conversations"], tool));
   });
 
   test("a subdomain that is not one is refused before any request", () => {

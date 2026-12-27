@@ -56,7 +56,7 @@ export function ScheduleField(props: FieldProps) {
               <Calendar
                 value={value}
                 timeZone={props.timeZone}
-                min={min ?? ""}
+                min={props.min}
                 optional={!required}
                 choose={choose}
               />
@@ -138,7 +138,7 @@ function Calendar({
   min = "",
   optional,
   choose,
-}: Picker & { timeZone: string; min?: string; optional: boolean }) {
+}: Picker & { timeZone: string; min?: string | undefined; optional: boolean }) {
   const today = new Date().toLocaleDateString("en-CA", { timeZone });
   const [cursor, setCursor] = useState(() => {
     const initial = value.length === 10 ? value : today;
@@ -172,8 +172,10 @@ function Calendar({
     if (!target) return;
     event.preventDefault();
     if (target.getUTCFullYear() < 1 || target.getUTCFullYear() > 9999) return;
+    const day = dayKey(target) < min ? new Date(min) : target;
+    if (dayKey(day) === active) return;
     moving.current = true;
-    setCursor(dayKey(target) < min ? new Date(min) : target);
+    setCursor(day);
   }
 
   return (

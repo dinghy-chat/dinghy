@@ -1,6 +1,21 @@
 # shellcheck shell=bash
-# Sourced by the check scripts. A sign-in link opens a confirm page, and only that page's button
-# uses its token, so these do what the button does.
+# Sourced by the image and installation checks.
+failures=0
+
+pass() { echo "ok - $1"; }
+fail() {
+  echo "FAILED - $1"
+  failures=$((failures + 1))
+}
+
+finish_checks() {
+  echo
+  if [ "$failures" != 0 ]; then
+    echo "$failures checks failed"
+    exit 1
+  fi
+  echo "All checks passed"
+}
 
 # The link that `chat setup` and `chat sign-in-link` print.
 link_in() { grep -o 'http[^ ]*/link?for=[^ ]*' | tail -1; }

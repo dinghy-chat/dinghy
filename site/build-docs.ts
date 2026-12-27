@@ -1,6 +1,6 @@
 /**
- * The Site workflow builds the homepage from site/home/ and the other generated pages from
- * docs/ and site/content/. Run `bun run docs:build` before previewing the site locally.
+ * The Site workflow builds the homepage from site/home/ and the other pages from
+ * docs/, site/static/ and site/content/. Run `bun run docs:build` before previewing the site locally.
  */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -9,7 +9,7 @@ import {
   isIndex, OWNED_DIRS, type Page, PUBLIC, REPO, rewriteLink, SITE,
 } from "./pages.ts";
 import { escape, plain, render, type Rendered } from "./markdown.ts";
-import { head } from "./metadata.ts";
+import { head, staticHead } from "./metadata.ts";
 import { homeStylesheet, stylesheet } from "./styles.ts";
 import { docNext, nextStep, type Step } from "./next-steps.ts";
 import { buildDemo } from "../apps/operator/build.ts";
@@ -26,12 +26,14 @@ const longDate = (date: string) => {
   return `${MONTHS[(month ?? 1) - 1]} ${day}, ${year}`;
 };
 
-const homePart = (file: string) => readFileSync(join("site/home", file), "utf8").trimEnd();
+function homePart(file: string): string {
+  return readFileSync(join("site/home", file), "utf8").trimEnd().replace(
+    /^ *<!-- include ([a-z-]+\.html) -->$/gm,
+    (_, part: string) => homePart(part),
+  );
+}
 
-export const HOME = homePart("index.html").replace(
-  /^ *<!-- include ([a-z-]+\.html) -->$/gm,
-  (_, file: string) => homePart(file),
-) + "\n";
+export const HOME = homePart("index.html") + "\n";
 
 function homeFragment(pattern: RegExp): string {
   const match = HOME.match(pattern);
@@ -49,16 +51,18 @@ function header(page: Page): string {
   return HEADER.replaceAll(`href="${section}"`, `href="${section}" aria-current="${current}"`);
 }
 
-const FOOTER = `  <footer>
+function footer(path: string): string {
+  const github = path.startsWith("/docs/") ? `\n        <a href="${REPO}">GitHub</a>` : "";
+  const support = path === "/support" ? "" : '\n        <a href="/support">Support</a>';
+  return `  <footer>
     <div class="sand">
       <div class="wrap sand-row">
-        <a class="maker" href="https://x.com/JulienCoulaud" target="_blank" rel="noopener"><img src="/img/julien.webp" width="32" height="32" alt=""><span>Made by <b>@JulienCoulaud</b></span></a>
-        <a href="${REPO}">GitHub</a>
-        <a href="/support">Support</a>
+        <a class="maker" href="https://x.com/JulienCoulaud" target="_blank" rel="noopener"><img src="/img/julien.webp" width="32" height="32" alt=""><span>Made by <b>@JulienCoulaud</b></span></a>${github}${support}
         <a class="sand-mail" href="mailto:hello@dinghy.chat">hello@dinghy.chat</a>
       </div>
     </div>
   </footer>`;
+}
 
 /** The docs sidebar, with a link to the changelog, which is a content page. */
 function pageList(current: Page): string {
@@ -92,8 +96,34 @@ const BAND = (heading: string, lede: string, meta: string, extra = "") => `    <
       </div>
     </section>`;
 
-/** Content folders whose name labels a card that links across folders. */
-const LABELLED_GROUPS = new Set(["Why Dinghy", "Compare", "Free tools", "Templates", "Use cases", "Install guides", "Switch to Dinghy", "Blog"]);
+const STATIC_PAGES = ["/demo", "/about", "/terms", "/privacy", "/support", "/404"];
+
+function buildStatic(path: string): string {
+  const file = `site/static${path}.html`;
+  const { meta, body } = frontMatter(readFileSync(file, "utf8"));
+  const { title, description, heading, updated } = meta;
+  if (!title || !description) throw new Error(`${file} needs a title and description`);
+  const lede = updated ? `${description} Last updated on ${updated}.` : description;
+  const main = heading ? `  <main id="main" class="reading-page">
+${BAND(`<h1>${escape(heading)}</h1>`, escape(lede), "")}
+
+    <div class="wrap legal-body">
+      <article class="doc legal-doc">
+${body.trimEnd()}
+      </article>
+    </div>
+  </main>` : body.trimEnd();
+  return `${staticHead(path, title, description)}
+<body${path === "/demo" ? ' class="demo-page"' : ""}>
+  <a class="skip-link" href="#main">Skip to the content</a>
+
+${HEADER}
+
+${main}${path === "/demo" ? "" : `\n\n${footer(path)}`}
+</body>
+</html>
+`;
+}
 
 /** A content page's title, from its Markdown, for the cards that link to it. */
 export function headingOf(page: Page): string {
@@ -110,7 +140,7 @@ const minutesToRead = (page: Page) => {
 function groupPages(group: string): Page[] {
   const pages = CONTENT_PAGES.filter((page) => page.group === group && !isIndex(page));
   return group === "Blog"
-    ? [...pages].sort((a, b) => (b.date ?? "").localeCompare(a.date ?? "") || b.order - a.order)
+    ? pages.sort((a, b) => (b.date ?? "").localeCompare(a.date ?? "") || b.order - a.order)
     : pages;
 }
 
@@ -163,7 +193,7 @@ function cards(pages: Page[], from?: Page): string {
         page.group === "Blog" && page.date
           ? `${longDate(page.date)} · ${minutesToRead(page)} min read`
           : from && from.group !== page.group
-            ? (LABELLED_GROUPS.has(page.group) ? page.group : "")
+            ? (Object.hasOwn(CARD_ACTION, page.group) ? page.group : "")
             : "";
       const logo = page.logo
         ? `\n          <img class="card-logo" src="/img/logos/${page.logo}.svg" width="28" height="28" alt="">`
@@ -227,7 +257,6 @@ function moveCard(guide: Page): string {
 
 const toolLogo = (page: Page) => page.path.slice("/compare/".length).replace("tawk-to", "tawkto");
 
-/** What the same team pays for Dinghy Cloud and for the other tool. */
 function versusPrices(page: Page, { name, prices }: NonNullable<Page["versus"]>): string {
   const rows = prices
     .map(({ size, price }) => `<tr><th scope="row">${escape(size)}</th><td>$9</td><td>${escape(price)}</td></tr>`)
@@ -243,7 +272,6 @@ function versusPrices(page: Page, { name, prices }: NonNullable<Page["versus"]>)
         </table>`;
 }
 
-/** The title, the answer in short and the prices, side by side. */
 function versusBand(page: Page, versus: NonNullable<Page["versus"]>, title: string, meta: string): string {
   return `<div class="versus${versus.prices.length ? "" : " versus-text-only"}">
           <div>
@@ -402,7 +430,7 @@ ${doc.html.trim()}${next ? `
     <p class="visually-hidden" role="status" data-copy-status></p>
   </main>
 
-${FOOTER}
+${footer(page.path)}
 </body>
 </html>
 `;
@@ -440,7 +468,7 @@ function llmsFull(): string {
 /** Every page on the site, for search engines. The 404 page is left out. */
 function sitemap(): string {
   const entries = [
-    ...["/", "/demo", "/about", "/terms", "/privacy", "/support"].map((path) => ({ path, updated: undefined as string | undefined })),
+    ...["/", ...STATIC_PAGES].filter((path) => path !== "/404").map((path) => ({ path, updated: undefined as string | undefined })),
     ...ALL_PAGES.map((page) => ({ path: page.path, updated: page.updated })),
   ]
     .map(({ path, updated }) => {
@@ -464,10 +492,10 @@ function llms(): string {
   return `${[intro.trim(), ...lists, ...tail].join("\n\n")}\n`;
 }
 
-/** Every file this script makes, by path, with the contents it should have now. */
 export function buildSite(): Map<string, string | Buffer> {
   const files = new Map<string, string | Buffer>();
   files.set(fileFor("/"), HOME);
+  for (const path of STATIC_PAGES) files.set(fileFor(path), buildStatic(path));
   files.set(join(PUBLIC, "css/site.css"), stylesheet());
   files.set(join(PUBLIC, "css/home.css"), homeStylesheet());
   files.set(join(PUBLIC, "img/import-tools.svg"), readFileSync("apps/operator/public/import-tools.svg"));
@@ -483,7 +511,6 @@ export function buildSite(): Map<string, string | Buffer> {
   return files;
 }
 
-/** Writes every generated file afresh, and returns how many it wrote. */
 export function writeSite(): number {
   for (const dir of OWNED_DIRS) rmSync(dir, { recursive: true, force: true });
   const files = buildSite();

@@ -1,4 +1,3 @@
-/* Docs: a band or the install hero, then the pages, the doc and its sections in three columns. */
 .docs-grid {
   display: grid;
   grid-template-columns: 236px minmax(0, 1fr) 212px;
@@ -21,7 +20,6 @@
 
 .docs-band h1 {
   font-size: clamp(38px, 4.4vw, 62px);
-  text-wrap: balance;
 }
 
 .docs-band .lede {
@@ -69,16 +67,6 @@
   box-shadow: inset 0 0 0 1.5px var(--line), 0 1px 2px rgb(11 34 57 / .04), 0 10px 28px rgb(11 34 57 / .06);
 }
 
-.doc.legal-doc th {
-  padding: 14px 18px;
-  background: var(--fog);
-  color: var(--mute);
-  font: 700 12.5px/1.3 var(--body);
-  letter-spacing: .05em;
-  text-transform: uppercase;
-  vertical-align: bottom;
-}
-
 .doc.legal-doc th:first-child {
   border-top-left-radius: 18px;
 }
@@ -87,13 +75,8 @@
   border-top-right-radius: 18px;
 }
 
-.doc.legal-doc td {
-  padding: 15px 18px;
-}
-
 .doc.legal-doc td:first-child {
   width: auto;
-  color: var(--navy);
   font-weight: 650;
 }
 
@@ -383,16 +366,8 @@
   background: var(--navy);
 }
 
-.doc ol {
-  counter-reset: step;
-}
-
-.doc ol > li {
-  counter-increment: step;
-}
-
 .doc ol > li::before {
-  content: counter(step);
+  content: counter(list-item);
   position: absolute;
   left: 0;
   top: .2em;
@@ -474,6 +449,22 @@
   color: var(--navy);
 }
 
+.doc.legal-doc th,
+.story-doc th {
+  padding: 14px 18px;
+  background: var(--fog);
+  color: var(--mute);
+  font: 700 12.5px/1.3 var(--body);
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  vertical-align: bottom;
+}
+
+.doc.legal-doc td,
+.story-doc td {
+  padding: 15px 18px;
+}
+
 .doc-code {
   margin-block: 22px;
   border-radius: 16px;
@@ -486,8 +477,6 @@
 
 .doc-code .terminal-code {
   padding: 16px 20px 18px;
-  font-size: 14px;
-  line-height: 1.75;
 }
 
 .terminal-plain .terminal-code {
@@ -580,10 +569,6 @@
   /* Phones have no chat boat, so the text sits lower and the water comes closer. */
   .hero {
     padding-top: 56px;
-  }
-
-  .hero-water {
-    margin-top: 32px;
   }
 
   .hero-water::before {

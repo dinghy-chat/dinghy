@@ -44,7 +44,6 @@ export interface Page {
 }
 
 interface DocEntry {
-  source: string;
   slug: string;
   nav: string;
   group: string;
@@ -53,9 +52,8 @@ interface DocEntry {
 
 /** The docs pages in sidebar order. An empty slug is the docs home, at /docs/. */
 const DOCS: DocEntry[] = [
-  { source: "README.md", slug: "", nav: "Overview", group: "" },
+  { slug: "", nav: "Overview", group: "" },
   {
-    source: "self-hosting.md",
     slug: "self-hosting",
     nav: "Self-hosting",
     group: "Get started",
@@ -63,7 +61,6 @@ const DOCS: DocEntry[] = [
       "Run Dinghy on one small Linux server. One install script, no third-party account and no API key.",
   },
   {
-    source: "add-to-your-site.md",
     slug: "add-to-your-site",
     nav: "Add the chat to your site",
     group: "Get started",
@@ -71,7 +68,6 @@ const DOCS: DocEntry[] = [
       "Put the Dinghy chat on your website with one tag. Set its colors, open it from your own button and show who is chatting.",
   },
   {
-    source: "operator-guide.md",
     slug: "operator-guide",
     nav: "Operator guide",
     group: "Use it",
@@ -79,7 +75,6 @@ const DOCS: DocEntry[] = [
       "Sign in, answer chats, send images and files, use saved replies, notes and labels, and get alerts on your phone.",
   },
   {
-    source: "agents.md",
     slug: "agents",
     nav: "AI agents",
     group: "Use it",
@@ -87,7 +82,6 @@ const DOCS: DocEntry[] = [
       "Connect Claude Code or your own bot with OAuth or an API key, install the chat, answer chats with drafts first, and hand off to people.",
   },
   {
-    source: "outbound-messages.md",
     slug: "outbound-messages",
     nav: "Outbound messages",
     group: "Use it",
@@ -95,7 +89,6 @@ const DOCS: DocEntry[] = [
       "Send a visitor a message from your server, an AI agent or the operator app, before any chat: once, later, unless a condition matches, with buttons.",
   },
   {
-    source: "campaigns.md",
     slug: "campaigns",
     nav: "Campaigns",
     group: "Use it",
@@ -103,7 +96,6 @@ const DOCS: DocEntry[] = [
       "Send outbound messages by a rule: who, when, what and how often, from the operator app or your code, with results per day and A/B variant.",
   },
   {
-    source: "troubleshooting.md",
     slug: "troubleshooting",
     nav: "Troubleshooting",
     group: "Help",
@@ -111,7 +103,6 @@ const DOCS: DocEntry[] = [
       "What to check when the install, the chat widget, alerts, sign-in or backups do not work.",
   },
   {
-    source: "runbooks.md",
     slug: "runbooks",
     nav: "Runbooks",
     group: "Help",
@@ -119,14 +110,12 @@ const DOCS: DocEntry[] = [
       "What to do when the disk is full, Postgres or Valkey is down, mail fails, a release breaks or backups fail.",
   },
   {
-    source: "deploy-coolify-dokploy.md",
     slug: "deploy-coolify-dokploy",
     nav: "Deploy on Coolify or Dokploy",
     group: "Help",
     description: "How Dinghy's Compose file fits Coolify and Dokploy, behind the platform's own proxy.",
   },
   {
-    source: "architecture.md",
     slug: "architecture",
     nav: "Architecture",
     group: "Develop",
@@ -134,7 +123,6 @@ const DOCS: DocEntry[] = [
       "How Dinghy's processes, tenant isolation, messages and events, live signals and background jobs fit together.",
   },
   {
-    source: "api.md",
     slug: "api",
     nav: "API",
     group: "Develop",
@@ -142,7 +130,6 @@ const DOCS: DocEntry[] = [
       "Dinghy's HTTP API: versioning, sign-in, errors, live streams with cursors, and the OpenAPI document.",
   },
   {
-    source: "mcp.md",
     slug: "mcp",
     nav: "MCP server",
     group: "Develop",
@@ -150,7 +137,6 @@ const DOCS: DocEntry[] = [
       "Dinghy's MCP server for AI agents: its address, tools and prompts, the OAuth routes, and the HTTP routes for bots.",
   },
   {
-    source: "webhooks.md",
     slug: "webhooks",
     nav: "Webhooks",
     group: "Develop",
@@ -158,7 +144,6 @@ const DOCS: DocEntry[] = [
       "The chat and campaign events Dinghy sends to your server, how to check their signature, retries, and the event stream for bots.",
   },
   {
-    source: "measurements.md",
     slug: "measurements",
     nav: "Measurements",
     group: "Develop",
@@ -169,7 +154,7 @@ const DOCS: DocEntry[] = [
 
 export const DOCS_PAGES: Page[] = DOCS.map((entry, index) => ({
   kind: "docs",
-  file: `docs/${entry.source}`,
+  file: `docs/${entry.slug || "README"}.md`,
   path: entry.slug ? `/docs/${entry.slug}` : "/docs/",
   nav: entry.nav,
   group: entry.group,

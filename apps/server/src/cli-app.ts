@@ -1,5 +1,4 @@
 // The `chat` commands that use the app's own code: accounts, workspaces, exports and the cloud.
-import { randomUUID } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
 import { readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -111,7 +110,7 @@ async function suspendCommand(
   console.log(
     suspend
       ? valkeyUrl
-        ? `Suspended ${workspaceId}. Its open chats close now.`
+        ? `Suspended ${workspaceId}. Its open chats may take up to 15 minutes to close.`
         : `Suspended ${workspaceId}. Without VALKEY_URL, its open chats close within 15 minutes.`
       : `Lifted the suspension of ${workspaceId}.`,
   );
@@ -171,15 +170,9 @@ function readFlags<const Name extends string>(
     const { values } = parseArgs({
       args,
       allowPositionals: true,
-      strict: true,
       options: Object.fromEntries(names.map((name) => [name, { type: "string" as const }])),
     });
-    const flags: Partial<Record<Name, string>> = {};
-    for (const name of names) {
-      const value = values[name];
-      if (typeof value === "string") flags[name] = value;
-    }
-    return flags;
+    return values as Partial<Record<Name, string>>;
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     return null;
@@ -192,7 +185,7 @@ async function readSetupAnswers(args: string[]): Promise<SetupAnswers | null> {
   if (flags === null) return null;
   const ask = async (name: keyof typeof flags, question: string): Promise<string | null> => {
     const given = flags[name];
-    if (given !== undefined) return given;
+    if (given !== undefined) return given.trim();
     if (!process.stdin.isTTY) {
       console.error(`Pass --${name}, because this has no terminal to ask at.`);
       return null;
@@ -426,7 +419,7 @@ async function createOperatorCommand(
   if (flags === null) return 2;
   const [user] = await db
     .insert(schema.operator)
-    .values({ id: randomUUID(), email: email.toLowerCase(), name, emailVerified: true })
+    .values({ email: email.toLowerCase(), name, emailVerified: true })
     .returning({ id: schema.operator.id });
   if (user === undefined) throw new Error("The operator insert returned no row");
   console.log(`Created the operator ${email}.`);
@@ -456,15 +449,11 @@ export async function appCommand(
   const config = loadConfig(process.env);
   const pool = new pg.Pool({ connectionString: config.DATABASE_URL, max: 2 });
   const db: Database = drizzle(pool, { schema });
-  if (command === "export" || command === "import") {
-    try {
-      return await transfer(db, storeFromConfig(config), command, args);
-    } finally {
-      await pool.end();
-    }
-  }
-  const auth = createAuth({ db, secret: config.AUTH_SECRET, baseURL: config.PUBLIC_URL });
   try {
+    if (command === "export" || command === "import") {
+      return await transfer(db, storeFromConfig(config), command, args);
+    }
+    const auth = createAuth({ db, secret: config.AUTH_SECRET, baseURL: config.PUBLIC_URL });
     if (command === "setup") return await setupCommand(db, auth, config, args);
     const [email, name] = args;
     if (email === undefined) {

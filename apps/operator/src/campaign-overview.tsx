@@ -23,7 +23,7 @@ type Message = CampaignDefinition["message"];
 
 /** Who it comes from, as the editor's sender list names them. */
 export function senderWords(sender: Message["sender"], members: Member[]): string {
-  if (sender === undefined) return t("senderAuthor");
+  if (sender === undefined) return t("senderAuthorYou");
   if (sender === "team") return t("outboundTeam");
   const member = senderMember(sender, members);
   if (member !== undefined) return member.name;
@@ -49,8 +49,9 @@ function MessageText({
       <p className="overview-body">{body}</p>
       {buttons.length > 0 && (
         <p className="overview-buttons">
-          {buttons.map((button) => (
-            <span key={button.label} className="chip">
+          {buttons.map((button, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: read-only buttons can share a label.
+            <span key={index} className="chip">
               {button.label}
               {"url" in button && <span className="overview-url">{button.url}</span>}
               {"dismiss" in button && <span className="overview-url">{t("overviewDismiss")}</span>}
@@ -62,7 +63,6 @@ function MessageText({
   );
 }
 
-/** One line of a part, as a step's body. */
 const Line = ({ children }: { children: ReactNode }) => <p className="overview-line">{children}</p>;
 
 export function CampaignOverview({
@@ -79,7 +79,7 @@ export function CampaignOverview({
   return (
     <div className="campaign-steps">
       <Step number={1} title={t("stepWho")}>
-        <Line>{whoWords(audience)}</Line>
+        <Line>{trigger.type === "api" ? t("campaignCodeRecipients") : whoWords(audience)}</Line>
       </Step>
       <Step number={2} title={t("stepWhen")}>
         <Line>{asLine(triggerWords(trigger))}</Line>

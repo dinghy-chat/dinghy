@@ -1,5 +1,5 @@
 /** @jsxImportSource react */
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   addCounts,
   CAMPAIGN_COUNTS,
@@ -19,7 +19,6 @@ import { percent, Stat, shareOf, Tipped } from "./stat.tsx";
 import { type TextId, t } from "./text.ts";
 import { Loading } from "./ui.tsx";
 
-/** Each count's column head. */
 const COUNT_TEXT: Record<CampaignCount, TextId> = {
   entered: "resultReached",
   sent: "resultSent",
@@ -50,7 +49,6 @@ function RateStat({ title, count, total }: { title: TextId; count: number; total
   );
 }
 
-/** One row per day or per variant, with each count. */
 function CountsTable({
   head,
   rows,
@@ -105,8 +103,11 @@ function Clicks({ clicks }: { clicks: Record<string, number> }) {
   );
 }
 
-/** A campaign's results per day and per variant, in the style of Analytics. */
 export function CampaignResultsView({ api, campaign }: { api: WorkspaceApi; campaign: Campaign }) {
+  const filter = useMemo(
+    () => ({ group: "campaign" as const, campaignId: campaign.id }),
+    [campaign.id],
+  );
   const [replies, setReplies] = useState(false);
   const loaded = useLoad(() => api.campaignResults(campaign.id), [api, campaign]);
   const results = loaded.data;
@@ -176,7 +177,7 @@ export function CampaignResultsView({ api, campaign }: { api: WorkspaceApi; camp
         <ReportConversations
           api={api}
           title={campaign.definition.name}
-          filter={{ group: "campaign", campaignId: campaign.id }}
+          filter={filter}
           onClose={() => setReplies(false)}
         />
       )}
@@ -195,7 +196,10 @@ export function CampaignResultsView({ api, campaign }: { api: WorkspaceApi; camp
             <Card title="resultPerVariant">
               <CountsTable
                 head="resultVariant"
-                rows={results.variants.map((one) => ({ name: one.variant ?? "", counts: one }))}
+                rows={results.variants.map((one) => ({
+                  name: one.variant ?? t("resultOriginal"),
+                  counts: one,
+                }))}
               />
             </Card>
           )}

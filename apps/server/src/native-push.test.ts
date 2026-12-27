@@ -139,9 +139,12 @@ describe("native push", () => {
       "https://fcm.googleapis.com/v1/projects/project/messages:send",
       "https://fcm.googleapis.com/v1/projects/project/messages:send",
     ]);
-    expect(JSON.parse(String(calls[1]?.init?.body))).toEqual(
-      JSON.parse(fcmBody("device-token-one", payload)),
-    );
+    const sent = calls.slice(1).map((call) => JSON.parse(String(call.init?.body)));
+    expect(sent.map(({ message }) => message.token).sort()).toEqual([
+      "device-token-one",
+      "device-token-two",
+    ]);
+    for (const body of sent) expect(body).toEqual(JSON.parse(fcmBody(body.message.token, payload)));
   });
 
   test("an empty native configuration enables no provider", () => {

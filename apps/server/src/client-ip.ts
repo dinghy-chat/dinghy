@@ -38,7 +38,6 @@ export function clientIp(c: Context, trustedProxyHops: number): string {
   };
   if (trustedProxyHops === 0) return socket();
   const entries = (c.req.header("x-forwarded-for") ?? "").split(",");
-  const entry =
-    entries.length >= trustedProxyHops ? entries[entries.length - trustedProxyHops] : "";
+  const entry = entries[entries.length - trustedProxyHops];
   return normalize(entry ?? "") ?? socket();
 }

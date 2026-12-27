@@ -177,7 +177,7 @@ export interface Situation {
   /** Whether the member it shows as is still on the team. True for any other sender. */
   senderActive: boolean;
   /** The visitor's open conversation, or null. */
-  open: { id: string; humanSince: Date | null } | null;
+  open: { humanSince: Date | null } | null;
   /** The `unless` condition matches the contact now. */
   unlessMatched: boolean;
   /** What its campaign says, checked when it is about to become sent. Null otherwise. */
@@ -194,7 +194,7 @@ export interface KeyState {
 
 type Verdict =
   | { kind: "go" }
-  | { kind: "join"; conversationId: string }
+  | { kind: "join" }
   // `until` is when to look again: null waits for a change that wakes it, such as a resume, and
   // undefined looks again soon.
   | { kind: "wait"; reason: OutboundStatusReason; until?: Date | null | undefined }
@@ -257,7 +257,7 @@ export function decide(message: Message, state: Situation): Verdict {
     if (gate === "draft") return { kind: "wait", reason: "permission_revoked" };
     if (gate !== "send") return { kind: "wait", reason: gate };
   }
-  return state.open === null ? { kind: "go" } : { kind: "join", conversationId: state.open.id };
+  return state.open === null ? { kind: "go" } : { kind: "join" };
 }
 
 /**
@@ -290,7 +290,7 @@ export type Draft = Pick<
 /** The visitor's open conversation, or null. */
 async function openConversation(tx: Transaction, workspaceId: string, visitorId: string) {
   const [open] = await tx
-    .select({ id: conversation.id, humanSince: conversation.humanSince })
+    .select({ humanSince: conversation.humanSince })
     .from(conversation)
     .where(
       and(

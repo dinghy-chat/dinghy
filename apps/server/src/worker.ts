@@ -181,14 +181,6 @@ function boundedMailer(mailer: Mailer, stopping: AbortSignal, timeoutMs: number)
   const deadline = () => AbortSignal.any([stopping, AbortSignal.timeout(timeoutMs)]);
   let sending = 0;
   const waiters: (() => void)[] = [];
-  const takeConnection = async (signal: AbortSignal) => {
-    let gaveUp: Promise<never> | undefined;
-    while (sending >= MAIL_CONNECTIONS) {
-      gaveUp ??= aborted(signal);
-      await Promise.race([new Promise<void>((resolve) => waiters.push(resolve)), gaveUp]);
-    }
-    sending += 1;
-  };
   // Every waiter checks again, because one that gave up waiting is still in the list, and waking
   // only the first could wake nobody. There are only a few of them.
   const freeConnection = () => {
@@ -197,10 +189,15 @@ function boundedMailer(mailer: Mailer, stopping: AbortSignal, timeoutMs: number)
   };
   return {
     async send(to, subject, text, extras) {
-      await takeConnection(deadline());
+      const waiting = deadline();
+      let gaveUp: Promise<never> | undefined;
+      while (sending >= MAIL_CONNECTIONS) {
+        gaveUp ??= aborted(waiting);
+        await Promise.race([new Promise<void>((resolve) => waiters.push(resolve)), gaveUp]);
+      }
+      waiting.throwIfAborted();
+      sending += 1;
       const sent = mailer.send(to, subject, text, extras).finally(freeConnection);
-      // A send that fails after the worker stopped waiting must not crash the process.
-      sent.catch(() => {});
       await Promise.race([sent, aborted(deadline())]);
     },
   };
@@ -315,6 +312,7 @@ export function startWorker({
     if (row.attempts > MAX_ATTEMPTS) {
       logger.error({ deliveryId: row.id }, "alert stopped after repeated crashes");
       await finishDelivery(db, row, "failed");
+      tellReceipts(row);
       return;
     }
     try {
@@ -661,21 +659,18 @@ export function startWorker({
   })();
 
   // Alert traffic must not poll the webhook queue for every send, or vice versa.
-  const sendingPushes = (async () => {
+  const poll = async (
+    name: string,
+    start: () => Promise<boolean>,
+    idle: ReturnType<typeof idleWait>,
+  ) => {
     while (!stopping.signal.aborted) {
-      if (!(await stage("deliveries", pushes.start))) await pushesIdle.wait(pollMs);
+      if (!(await stage(name, start))) await idle.wait(pollMs);
     }
-  })();
-  const sendingMail = (async () => {
-    while (!stopping.signal.aborted) {
-      if (!(await stage("email deliveries", mails.start))) await mailIdle.wait(pollMs);
-    }
-  })();
-  const sendingHooks = (async () => {
-    while (!stopping.signal.aborted) {
-      if (!(await stage("webhooks", startWebhooks))) await hooksIdle.wait(pollMs);
-    }
-  })();
+  };
+  const sendingPushes = poll("deliveries", pushes.start, pushesIdle);
+  const sendingMail = poll("email deliveries", mails.start, mailIdle);
+  const sendingHooks = poll("webhooks", startWebhooks, hooksIdle);
 
   const importRunner: ImportRunner = {
     db: appDb,
@@ -717,11 +712,7 @@ export function startWorker({
     }
     return sweepEndedJobs(importRunner, IMPORT_BATCH);
   };
-  const importing = (async () => {
-    while (!stopping.signal.aborted) {
-      if (!(await stage("imports", startImports))) await importsIdle.wait(pollMs);
-    }
-  })();
+  const importing = poll("imports", startImports, importsIdle);
 
   logger.info("worker started");
   return {

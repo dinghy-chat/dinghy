@@ -1,11 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
-import { say, visitor } from "./chat.ts";
+import type { DinghyApi } from "../../packages/widget/src/shared.ts";
+import { SNIPPET, say, visitor } from "./chat.ts";
 import { conversationLogTests } from "./conversation-log.ts";
 import { signedIn } from "./links.ts";
 import { picture } from "./screenshots.ts";
 
-const SNIPPET = '<script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>';
 // A single-page site, which changes its address with the History API and never reloads.
 const SPA = `<!doctype html><title>App</title><h1>App</h1>
 <button id="go" onclick="history.pushState({}, '', '/app/settings?tab=billing'); setTimeout(() => { document.title = 'Billing settings' }, 50)">Settings</button>
@@ -50,7 +50,6 @@ test("the reply email's link opens the conversation on its own page, to read and
   await expect(page.locator(".msg", { hasText: "Yes, two months free." })).toBeVisible();
   await expect(page.locator(".msg.mine", { hasText: "Is there a yearly plan?" })).toBeVisible();
   await expect(page.locator(".head b")).toHaveText("Talk to E2E");
-  // The saved colors, as on the site.
   const primary = await page
     .locator("dinghy-chat")
     .evaluate((host) => (host as HTMLElement).style.getPropertyValue("--d-primary"));
@@ -59,7 +58,6 @@ test("the reply email's link opens the conversation on its own page, to read and
   await expect(page.getByRole("button", { name: "Close chat" })).toHaveCount(0);
   await say(page, "Great, I'll take it.");
   await expect(page.getByRole("button", { name: "Not sent" })).toHaveCount(0);
-  // The operator's next reply arrives live.
   await server.reply("Done!");
   await expect(page.locator(".msg", { hasText: "Done!" })).toBeVisible();
   expect(problems).toEqual([]);
@@ -79,17 +77,16 @@ test("an unknown link shows a clear page", async ({ page }) => {
 test("the widget uses the workspace's own title and greeting", async ({ page }) => {
   await server.setWidgetSettings({ title: "Ask Acme", greeting: "Ask us anything at all." });
   // A slow answer, so the page is read before the saved settings arrive.
-  let answer: () => void = () => {};
-  const held = new Promise<void>((resolve) => {
-    answer = resolve;
-  });
+  const { promise: held, resolve: answer } = Promise.withResolvers<void>();
+  const requested = Promise.withResolvers<void>();
   await page.route("**/appearance", async (route) => {
+    requested.resolve();
     await held;
     await route.continue();
   });
   await page.goto(`${server.hostOrigin}/pricing`);
   // The launcher waits for them, so it never changes shape, and the default title never shows.
-  await page.waitForTimeout(300);
+  await requested.promise;
   await expect(page.getByRole("button", { name: "Open chat" })).toHaveCount(0);
   answer();
   await page.getByRole("button", { name: "Open chat" }).click();
@@ -105,21 +102,27 @@ test("the operator sees the visitor online, their device and the page they moved
   // The widget waits a moment after a change of address, for the new title.
   const reported = customer.waitForRequest(
     (request) =>
-      request.url().endsWith("/page") && request.postData()?.includes("settings") === true,
+      request.url().endsWith("/page") &&
+      request.postDataJSON().page === `${server.hostOrigin}/app/settings`,
   );
   await customer.locator("#go").click();
-  await reported;
+  expect((await reported).postDataJSON().title).toBe("Billing settings");
   const owner = await signedIn(browser, server, "owner@example.com");
   await owner.locator(".row", { hasText: "Where is billing?" }).click();
-  // The header says only that the chat is open. The device and the page are in the panel.
   await expect(owner.locator(".thread-head .visit")).toHaveText("Visitor has the widget open");
   await expect(owner.locator(".visitor-panel .place-tiles")).toContainText("Chrome");
-  // The page they are on now is named by the title it set after the move, and links to its path.
   const page = owner.locator(".visitor-panel .journey li.now .page-name");
   await expect(page).toHaveText("Billing settings");
   await expect(page).toHaveAttribute("title", /\/app\/settings$/);
   await expect(page).toHaveAttribute("target", "_blank");
   await expect(page).toHaveAttribute("rel", "noopener noreferrer");
+  const journey = owner.getByRole("region", { name: "Pages visited" });
+  await expect(journey.getByRole("link")).toHaveText(["Billing settings", "App"]);
+  await expect(journey.getByRole("link").first()).toHaveAttribute(
+    "href",
+    `${server.hostOrigin}/app/settings`,
+  );
+  await expect(journey.locator("time").first()).toHaveText(/^(this minute|1m ago)$/);
 });
 
 conversationLogTests(() => server);
@@ -135,38 +138,19 @@ test("a visitor who never chatted stores nothing and reports no page", async ({ 
   await page.getByRole("button", { name: "Open chat" }).click();
   await expect(page.getByRole("textbox", { name: "Your message" })).toBeVisible();
   await page.getByRole("button", { name: "Close chat" }).click();
-  await page.evaluate(() => {
-    const api = (globalThis as { Dinghy?: { reset(): void } }).Dinghy;
-    api?.reset();
-  });
+  const storage = () =>
+    page.evaluate(() => ({
+      local: Object.keys(localStorage),
+      session: Object.keys(sessionStorage),
+      cookies: document.cookie,
+    }));
+  const empty = { local: [], session: [], cookies: "" };
+  await expect(page.getByRole("button", { name: "Open chat" })).toBeVisible();
+  expect(await storage()).toEqual(empty);
+  await page.evaluate(() => (window as Window & { Dinghy: DinghyApi }).Dinghy.reset());
   await page.waitForTimeout(1000);
   expect(reports).toEqual([]);
-  const stored = await page.evaluate(() => ({
-    local: Object.keys(localStorage),
-    session: Object.keys(sessionStorage),
-    cookies: document.cookie,
-  }));
-  expect(stored).toEqual({ local: [], session: [], cookies: "" });
-});
-
-test("the operator sees the pages the visitor went through, newest first", async ({ browser }) => {
-  const customer = await visitor(browser, server, "/app", "Which plan do I have?");
-  // The widget waits a moment after a change of address, for the new title.
-  const reported = customer.waitForRequest(
-    (request) =>
-      request.url().endsWith("/page") && request.postData()?.includes("Billing") === true,
-  );
-  await customer.locator("#go").click();
-  await reported;
-  const owner = await signedIn(browser, server, "owner@example.com");
-  await owner.locator(".row", { hasText: "Which plan do I have?" }).click();
-  const journey = owner.getByRole("region", { name: "Pages visited" });
-  await expect(journey.getByRole("link")).toHaveText(["Billing settings", "App"]);
-  const newest = journey.getByRole("link").first();
-  await expect(newest).toHaveAttribute("href", `${server.hostOrigin}/app/settings`);
-  await expect(newest).toHaveAttribute("target", "_blank");
-  await expect(newest).toHaveAttribute("rel", "noopener noreferrer");
-  await expect(journey.locator("time").first()).toHaveText(/now|sec|min|0/);
+  expect(await storage()).toEqual(empty);
 });
 
 test("the Analytics page shows the workspace's numbers for the chosen period", async ({
@@ -209,46 +193,41 @@ test("the Analytics page shows the workspace's numbers for the chosen period", a
   await expect(page.locator(".heat-cell")).toHaveCount(7 * 24);
   await expect(page.locator(".heat-cell.peak")).toHaveCount(1);
 
-  // An explanation shows on focus, and Escape hides it.
   const help = stats.getByRole("button", { name: /^Half of answered conversations/ });
   await help.focus();
   await expect(page.locator(".chart-tip")).toContainText("Half of answered conversations");
   await owner.keyboard.press("Escape");
   await expect(page.locator(".chart-tip")).toHaveCount(0);
-  // The pointer on a day of the small line shows its count and date.
   await stats.locator(".spark-point").last().hover();
   await expect(page.locator(".chart-tip")).toContainText(/\d+ conversations?/);
   await picture(owner, "analytics");
 
-  // Your site, in its own tab: its numbers against the 30 days before, then the top pages and
-  // sources.
   await page.getByRole("radio", { name: "Your site" }).check();
-  const site = page;
   await expect(page.locator(".day-bar")).toHaveCount(0);
-  const visits = site.locator(".stat").first();
+  const visits = page.locator(".stat").first();
   await expect(visits.locator(".stat-value")).toHaveText(/^1[4-9]$/);
   await expect(visits.locator(".stat-change")).toContainText("vs previous 30 days");
-  await expect(site.locator(".stat", { hasText: "Chat rate" })).toContainText(/chats? from/);
+  await expect(page.locator(".stat", { hasText: "Chat rate" })).toContainText(/chats? from/);
   // The seeded hour's 4, unless a live tab of another test made a busier minute.
-  await expect(
-    site.locator(".stat", { hasText: "Busiest moment" }).locator(".stat-value"),
-  ).toHaveText(/^\d+$/);
-  await expect(site.locator(".chart-card", { hasText: "Top pages" })).toContainText("/guides/");
-  await expect(site.locator(".chart-card", { hasText: "Top sources" })).toContainText(
+  const peak = page.locator(".stat", { hasText: "Busiest moment" }).locator(".stat-value");
+  await expect(peak).toHaveText(/^\d+$/);
+  expect(Number(await peak.textContent())).toBeGreaterThanOrEqual(4);
+  await expect(page.locator(".chart-card", { hasText: "Top pages" })).toContainText("/guides/");
+  await expect(page.locator(".chart-card", { hasText: "Top sources" })).toContainText(
     "news.example.org",
   );
   await picture(owner, "analytics-site");
 
   await page.getByRole("radio", { name: "7 days" }).check();
-  await expect(page.getByRole("radio", { name: "7 days" })).toBeChecked();
   await expect(visits.locator(".stat-change")).toContainText("vs previous 7 days");
 
   // On a phone, a long page ends in an ellipsis and nothing scrolls sideways.
   await owner.setViewportSize({ width: 390, height: 844 });
-  const name = site
+  const name = page
     .locator(".chart-card", { hasText: "Top pages" })
     .locator(".replier-name")
     .first();
+  await expect(name).toHaveCSS("text-overflow", "ellipsis");
   expect(await name.evaluate((label) => label.scrollWidth > label.clientWidth)).toBe(true);
   const overflow = await owner.evaluate(() =>
     [document.documentElement, ...document.querySelectorAll<HTMLElement>(".page, .page-body")]

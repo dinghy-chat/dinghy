@@ -9,7 +9,8 @@ const GAP_PX = 6;
 const EDGE_PX = 8;
 
 /** Anything with a title, and a button or link with no text of its own, named by its aria-label. */
-const TARGET = '[title], button[aria-label], a[aria-label], [role="button"][aria-label]';
+const TARGET =
+  '[title], [data-tooltip-title], button[aria-label], a[aria-label], [role="button"][aria-label]';
 
 /** The element under `node` that shows a tooltip, and what it says. A field keeps its own title. */
 function find(node: EventTarget | null): { element: HTMLElement; text: string } | null {
@@ -21,7 +22,7 @@ function find(node: EventTarget | null): { element: HTMLElement; text: string } 
   // An explicit empty title suppresses both native and automatic tips on a custom hover card.
   if (element.getAttribute("title") === "" || element.getAttribute("aria-expanded") === "true")
     return null;
-  const title = element.title;
+  const title = element.title || element.dataset.tooltipTitle || "";
   if (title !== "") return { element, text: title };
   const label = element.getAttribute("aria-label") ?? "";
   if (!label) return null;
@@ -51,10 +52,10 @@ export function Tooltips() {
       clearTimeout(timer);
       if (shown === null) return;
       // Back as it was, unless React wrote a new title meanwhile.
-      if (shown.dataset.tip !== undefined && !shown.hasAttribute("title")) {
-        shown.title = shown.dataset.tip;
+      if (shown.dataset.tooltipTitle !== undefined && !shown.hasAttribute("title")) {
+        shown.title = shown.dataset.tooltipTitle;
       }
-      delete shown.dataset.tip;
+      delete shown.dataset.tooltipTitle;
       shown = null;
       hiddenAt = Date.now();
       setTip(null);
@@ -67,7 +68,7 @@ export function Tooltips() {
       const { element, text } = found;
       shown = element;
       if (element.title !== "") {
-        element.dataset.tip = element.title;
+        element.dataset.tooltipTitle = element.title;
         element.removeAttribute("title");
       }
       const show = () => setTip({ element, text });

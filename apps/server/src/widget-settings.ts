@@ -34,14 +34,17 @@ import {
 } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import {
+  binaryBody,
   errorAnswer,
   FORBIDDEN,
+  jsonBody,
   KEY_LIMITED,
-  MEMBER_ERRORS,
   NOT_FOUND,
+  RESTRICTED_READ,
   ROLE_WRITE_ERRORS,
 } from "./errors.ts";
 import { visitorAuthorId } from "./identity.ts";
+import { controlFreeText } from "./inputs.ts";
 import type { Live } from "./live.ts";
 import { workspaceParams } from "./member.ts";
 import { changeWorkspace, isChat } from "./messages.ts";
@@ -64,12 +67,10 @@ const APPEARANCE_PER_MINUTE = 600;
 
 /** The widget's own words. Null means the widget's default, and the operator app sends no blank. */
 const widgetText = (max: number) =>
-  z
-    .string()
-    .trim()
+  controlFreeText
     .min(1)
     .max(max)
-    .regex(/^[^\p{Cc}]*$/u)
+
     .nullable();
 // The same check as the column's, which goes into the host page's CSS.
 const color = z
@@ -161,7 +162,7 @@ const getRoute = createRoute({
   security: SESSION_OR_SETUP_KEY,
   summary: "Get the widget's look, words and behavior",
   request: { params: workspaceParams },
-  responses: { ...KEY_LIMITED, 200: appearanceAnswer, ...MEMBER_ERRORS },
+  responses: { ...KEY_LIMITED, 200: appearanceAnswer, ...RESTRICTED_READ },
 });
 
 const putRoute = createRoute({
@@ -172,7 +173,7 @@ const putRoute = createRoute({
     "Replace the widget's look, words and behavior. Sites show it within 5 minutes. Owners, admins and Full access (`setup`) API keys only",
   request: {
     params: workspaceParams,
-    body: { required: true, content: { "application/json": { schema: WidgetSettingsSchema } } },
+    body: jsonBody(WidgetSettingsSchema),
   },
   responses: { ...KEY_LIMITED, 200: appearanceAnswer, ...ROLE_WRITE_ERRORS },
 });
@@ -183,7 +184,7 @@ const setLogoRoute = createRoute({
   security: SESSION,
   summary:
     "Set the logo from a PNG, JPEG or WebP of at most 2 MB, as the raw request body. The server shrinks it to fit 256 pixels and stores it as WebP.",
-  request: { params: workspaceParams },
+  request: { body: binaryBody, params: workspaceParams },
   responses: {
     200: appearanceAnswer,
     ...ROLE_WRITE_ERRORS,
@@ -200,10 +201,7 @@ const typingPreviewRoute = createRoute({
     "Turn on or off whether operators see what visitors type before they send it. Sites follow within 5 minutes.",
   request: {
     params: workspaceParams,
-    body: {
-      required: true,
-      content: { "application/json": { schema: z.object({ enabled: z.boolean() }) } },
-    },
+    body: jsonBody(z.object({ enabled: z.boolean() })),
   },
   responses: { 200: appearanceAnswer, ...ROLE_WRITE_ERRORS },
 });
@@ -415,15 +413,6 @@ export function registerWidgetSettingsRoutes(
       }),
     );
 
-  /** Runs a change, and answers with the settings after it. */
-  const change = (workspaceId: string, write: (tx: Transaction) => Promise<unknown>) =>
-    savingAppearance(
-      withWorkspace(db, workspaceId, async (tx) => {
-        await write(tx);
-        return readAppearance(tx, urls, workspaceId);
-      }),
-    );
-
   app.openapi(getRoute, async (c) =>
     c.json(await appearance.read(c.get("memberWorkspaceId")), 200),
   );
@@ -435,11 +424,14 @@ export function registerWidgetSettingsRoutes(
   app.openapi(typingPreviewRoute, async (c) => {
     const id = c.get("memberWorkspaceId");
     const { enabled } = c.req.valid("json");
-    const saved = await change(id, (tx) =>
-      tx
-        .update(widgetSettings)
-        .set({ typingPreview: enabled })
-        .where(eq(widgetSettings.workspaceId, id)),
+    const saved = await savingAppearance(
+      withWorkspace(db, id, async (tx) => {
+        await tx
+          .update(widgetSettings)
+          .set({ typingPreview: enabled })
+          .where(eq(widgetSettings.workspaceId, id));
+        return readAppearance(tx, urls, id);
+      }),
     );
     return c.json(saved, 200);
   });

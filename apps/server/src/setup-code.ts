@@ -371,7 +371,7 @@ export function webhookVerification(language: WebhookLanguage) {
     code: VERIFIERS[language],
     notes: [
       "Dinghy-Signature is t=<unix seconds>,v1=<hex>: the HMAC-SHA256 of `<t>.<raw body>` with the webhook's signing secret, which create_webhook answered once.",
-      `Check the raw body before parsing it, compare in constant time, and refuse a t older than ${SIGNATURE_TOLERANCE_SECONDS / 60} minutes.`,
+      `Check the raw body before parsing it, compare in constant time, and refuse a t older than ${SIGNATURE_TOLERANCE_MINUTES} minutes.`,
       "Delivery is at least once: drop a repeat by its Dinghy-Event-Id header. Answer 2xx quickly, or Dinghy retries for about a day.",
       "Keep the webhook's secret in the receiver's environment, not in code.",
     ],

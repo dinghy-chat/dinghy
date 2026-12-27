@@ -25,6 +25,8 @@ import {
   errorAnswer,
   FORBIDDEN,
   failure,
+  jsonAnswer,
+  jsonBody,
   OPERATOR_ERRORS,
   OPERATOR_WRITE_ERRORS,
   RATE_LIMITED,
@@ -47,7 +49,7 @@ import { MINUTE_SECONDS } from "./time.ts";
 // server checks every parameter again on each step and trusts nothing the page kept.
 
 /** A workspace keeps at most this many live grants, which bounds what a stolen session can add. */
-export const GRANT_LIMIT = 50;
+const GRANT_LIMIT = 50;
 const APPROVALS_PER_MINUTE = 20;
 /** Room for the longest client ID and redirect URI Dinghy accepts, percent-encoded, and the rest. */
 const REQUEST_MAX_LENGTH = 16 * 1024;
@@ -106,33 +108,28 @@ const infoRoute = createRoute({
     }),
   },
   responses: {
-    200: {
-      description:
-        "`consent`: show the screen. `redirect`: a parameter is not valid, so offer to send the browser back to the app with the error",
-      content: {
-        "application/json": {
-          schema: z.discriminatedUnion("kind", [
-            z.object({
-              kind: z.literal("consent"),
-              client: Client,
-              // The known scopes asked for. Unknown ones, such as offline_access, are dropped.
-              scopes: z.array(z.enum(API_KEY_LEVELS)),
-              // The level to preselect.
-              level: z.enum(API_KEY_LEVELS),
-              // Where this operator is an owner or admin.
-              workspaces: z.array(z.object({ id: z.string(), name: z.string() })),
-            }),
-            z.object({
-              kind: z.literal("redirect"),
-              redirectTo: z.string(),
-              // Where that goes. The page goes there by itself only when it is local.
-              host: z.string(),
-              local: z.boolean(),
-            }),
-          ]),
-        },
-      },
-    },
+    200: jsonAnswer(
+      "`consent`: show the screen. `redirect`: a parameter is not valid, so offer to send the browser back to the app with the error",
+      z.discriminatedUnion("kind", [
+        z.object({
+          kind: z.literal("consent"),
+          client: Client,
+          // The known scopes asked for. Unknown ones, such as offline_access, are dropped.
+          scopes: z.array(z.enum(API_KEY_LEVELS)),
+          // The level to preselect.
+          level: z.enum(API_KEY_LEVELS),
+          // Where this operator is an owner or admin.
+          workspaces: z.array(z.object({ id: z.string(), name: z.string() })),
+        }),
+        z.object({
+          kind: z.literal("redirect"),
+          redirectTo: z.string(),
+          // Where that goes. The page goes there by itself only when it is local.
+          host: z.string(),
+          local: z.boolean(),
+        }),
+      ]),
+    ),
     400: errorAnswer(
       "invalid_client or invalid_redirect_uri: show an error. Never send the browser to the app",
     ),
@@ -141,31 +138,26 @@ const infoRoute = createRoute({
   },
 });
 
-const redirectAnswer = {
-  description: "Where to send the browser",
-  content: { "application/json": { schema: z.object({ redirectTo: z.string() }) } },
-};
+const redirectAnswer = jsonAnswer(
+  "Where to send the browser",
+  z.object({ redirectTo: z.string() }),
+);
 
 const grantRoute = createRoute({
   method: "post",
   path: `${WORKSPACE_PREFIX}/{workspaceId}/oauth/grants`,
   security: SESSION,
   summary:
-    "Approve an OAuth client for this workspace. Owners and admins only. It replaces the operator's earlier grant to the same client, and answers the redirect with the code",
+    "Approve an OAuth client for this workspace. Owners and admins only. Return the redirect with the code. Earlier grants with a live access or refresh token stay active",
   request: {
     params: workspaceParams,
-    body: {
-      required: true,
-      content: {
-        "application/json": {
-          schema: z.object({
-            request: AuthorizeRequestText,
-            level: z.enum(API_KEY_LEVELS),
-            replyMode: z.enum(REPLY_MODES).default("draft"),
-          }),
-        },
-      },
-    },
+    body: jsonBody(
+      z.object({
+        request: AuthorizeRequestText,
+        level: z.enum(API_KEY_LEVELS),
+        replyMode: z.enum(REPLY_MODES).default("draft"),
+      }),
+    ),
   },
   responses: {
     201: redirectAnswer,
@@ -182,10 +174,7 @@ const denyRoute = createRoute({
   security: SESSION,
   summary: "Cancel an OAuth authorization request: the app gets access_denied",
   request: {
-    body: {
-      required: true,
-      content: { "application/json": { schema: z.object({ request: AuthorizeRequestText }) } },
-    },
+    body: jsonBody(z.object({ request: AuthorizeRequestText })),
   },
   responses: {
     200: redirectAnswer,

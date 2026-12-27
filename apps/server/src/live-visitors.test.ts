@@ -3,18 +3,19 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Redis } from "iovalkey";
 import { pino } from "pino";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { signedInOperator } from "../test/operators.ts";
 import { asOperator } from "../test/requests.ts";
+import { newVisitor, SITE, visitorSays, visitorStarts } from "../test/visitors.ts";
 import { pruneOnce } from "./alerts.ts";
 import { type App, createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
 import * as schema from "./db/schema.ts";
 import { conversation, siteHour, visitor } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
-import { createLiveVisitors, LIVE_TAB_CAP } from "./live-visitors.ts";
+import { createLiveVisitors, LIVE_TAB_CAP, tabsKey } from "./live-visitors.ts";
 import {
   HOUR_FIELD_CAP,
   HOURS_KEY,
@@ -27,7 +28,6 @@ import {
 import { DAY_MS, HOUR_MS, MINUTE_MS } from "./time.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
-const SITE = "https://app.example.com";
 const logger = pino({ level: "silent" });
 
 let database: TestDatabase;
@@ -96,36 +96,18 @@ const count = async () =>
 const tab = () => Math.random().toString(36).slice(2, 14);
 /** One tab in this workspace's live list, or undefined when it is not there. */
 const liveTab = async (id: string) => (await live()).visitors?.find((one) => one.tab === id);
-// The Valkey keys of a workspace's live tabs: their order by expiry, and their details.
+// The sorted set of live tabs by expiry.
 const orderKey = (workspaceId: string) => `dinghy:live:${workspaceId}`;
-const tabsKey = (workspaceId: string) => `dinghy:live:${workspaceId}:tabs`;
 
-/** A new visitor of a workspace, by default this one, with the token their widget holds. */
-const newVisitor = async (key = space.publicKey) => {
-  const created = await app.request(`/v1/widget/${key}/visitors`, {
-    method: "POST",
-    headers: { origin: SITE },
+function pinClock() {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  onTestFinished(() => {
+    vi.useRealTimers();
   });
-  return (await created.json()) as { token: string; visitorId: string };
-};
-/** Sends a message as a visitor, and answers the conversation it went to. */
-const sendAsVisitor = async (token: string, clientId: string, body: string) => {
-  const sent = await app.request(`/v1/widget/${space.publicKey}/messages`, {
-    method: "POST",
-    headers: { origin: SITE, authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify({ clientId, body }),
-  });
-  return ((await sent.json()) as { conversationId: string }).conversationId;
-};
-/** A new visitor who has sent a first message. */
-const chattingVisitor = async (clientId: string, body: string) => {
-  const { token, visitorId } = await newVisitor();
-  return { token, visitorId, conversationId: await sendAsVisitor(token, clientId, body) };
-};
+}
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   owner = database.connect("migrator").db;
   workerDb = database.connect("worker", 2).db;
@@ -181,6 +163,11 @@ describe("the beat", () => {
     expect(JSON.stringify(listed)).not.toContain("81.2.69.160");
     expect(listed.lastHour).toHaveLength(60);
     const stored = await valkey.hgetall(tabsKey(space.id));
+    const entry = JSON.parse(stored[id] ?? "null");
+    expect(entry).toMatchObject({ tab: id });
+    expect(entry).not.toHaveProperty("seenAt");
+    expect(await valkey.pttl(tabsKey(space.id))).toBeGreaterThan(0);
+    expect(await valkey.pttl(orderKey(space.id))).toBeGreaterThan(0);
     expect(JSON.stringify(stored)).not.toContain("81.2.69.160");
     expect(await count()).toBeGreaterThanOrEqual(1);
   });
@@ -203,7 +190,9 @@ describe("the beat", () => {
   });
 
   test("a visitor with a token gets their country and time zone saved, and a Chatting link", async () => {
-    const { token, visitorId, conversationId } = await chattingVisitor("live-1", "Hi");
+    const { token, visitorId, conversationId } = await visitorStarts(app, space.publicKey, "Hi", {
+      clientId: "live-1",
+    });
     const id = tab();
     // A zone in another case is stored under the one spelling.
     await beat({ tab: id, page: `${SITE}/app`, timeZone: "europe/lisbon" }, { token });
@@ -219,7 +208,9 @@ describe("the beat", () => {
   });
 
   test("a beat sent as plain text, with the token in its body, counts the tab as the visitor's", async () => {
-    const { token, visitorId, conversationId } = await chattingVisitor("live-plain", "Hi");
+    const { token, visitorId, conversationId } = await visitorStarts(app, space.publicKey, "Hi", {
+      clientId: "live-plain",
+    });
     // What a browser sends for a string body, which needs no CORS preflight.
     const plain = (body: string) =>
       app.request(`/v1/widget/${space.publicKey}/beat`, {
@@ -248,6 +239,7 @@ describe("the beat", () => {
   test("a leave takes the tab away", async () => {
     const id = tab();
     await beat({ tab: id, page: `${SITE}/x` });
+    expect(await liveTab(id)).toBeDefined();
     const left = await app.request(`/v1/widget/${space.publicKey}/leave?tab=${id}`, {
       method: "POST",
       headers: { origin: SITE },
@@ -320,7 +312,9 @@ describe("the beat", () => {
   test("another workspace's operators never see these tabs", async () => {
     const id = tab();
     await beat({ tab: id, page: `${SITE}/private` });
-    expect(JSON.stringify(await live(otherCookie, other))).not.toContain(id);
+    expect(await liveTab(id)).toMatchObject({ page: `${SITE}/private` });
+    const theirs = await live(otherCookie, other);
+    expect(theirs.visitors?.some((one) => one.tab === id)).toBe(false);
     const refused = await app.request(`/v1/operator/workspaces/${space.id}/visitors/live`, {
       headers: { cookie: otherCookie },
     });
@@ -370,6 +364,30 @@ describe("the history", () => {
     });
   });
 
+  test("overlapping beats after navigation count the new page once", async () => {
+    const { id } = await fresh();
+    const visitors = createLiveVisitors(valkey, logger);
+    const first = {
+      tab: tab(),
+      page: SITE,
+      title: null,
+      referrer: "https://news.example.org",
+      country: null,
+      timeZone: null,
+      device: null,
+      visitorId: null,
+      conversationId: null,
+    };
+    expect(await visitors.beat(id, { ...first, arrival: "entrance" })).toBe(true);
+    const next = { ...first, page: `${SITE}/pricing`, arrival: null, referrer: null };
+    expect(await Promise.all([visitors.beat(id, next), visitors.beat(id, next)])).toEqual([
+      true,
+      true,
+    ]);
+    expect(await stats(id)).toMatchObject({ visits: 1, pageViews: 2 });
+    expect(await visitors.list(id)).toMatchObject([{ page: next.page, referrer: first.referrer }]);
+  });
+
   test("a first beat counts once: not again when the tab comes back or when it is sent twice, and still when overtaken", async () => {
     const { id, publicKey } = await fresh();
     const back = tab();
@@ -401,7 +419,7 @@ describe("the history", () => {
     expect(Math.max(...(lastHour ?? []))).toBe(3);
     const found = await stats(id);
     expect(found.peak?.count).toBe(3);
-    expect(Date.now() - Date.parse(found.peak?.at ?? "")).toBeLessThan(2 * 60_000);
+    expect(Math.abs(Date.now() - Date.parse(found.peak?.at ?? ""))).toBeLessThan(2 * 60_000);
     expect(await createLiveVisitors(null, logger).lastHour(id)).toBeNull();
   });
 
@@ -418,6 +436,7 @@ describe("the history", () => {
 
   test("an hour keeps at most its cap of pages and referrers, and still counts the ones it has", async () => {
     const { id, publicKey } = await fresh();
+    pinClock();
     await valkey.hset(hourKey(id, hourOf(Date.now())), {
       np: HOUR_FIELD_CAP,
       nr: HOUR_FIELD_CAP,
@@ -456,6 +475,7 @@ describe("the roll-up", () => {
 
   test("copies each hour, a rerun changes nothing, and a finished hour leaves the set", async () => {
     const { id, publicKey } = await createWorkspace(db, "Roll-up", [SITE]);
+    pinClock();
     const hour = hourOf(Date.now());
     const finished = hourKey(id, hour - 2);
     await valkey.hset(finished, {
@@ -725,7 +745,7 @@ describe("the stats route", () => {
       owner,
       workspaceId: mine.id,
     });
-    const { visitorId } = await newVisitor(mine.publicKey);
+    const { visitorId } = await newVisitor(app, mine.publicKey);
     const conversations = (more: Partial<typeof conversation.$inferInsert>[]) =>
       more.map((one) => ({ workspaceId: mine.id, visitorId, status: "closed" as const, ...one }));
     await owner.insert(conversation).values(
@@ -771,15 +791,17 @@ describe("the stats route", () => {
 
 describe("waiting", () => {
   test("a chatting visitor waits from their message until an operator replies", async () => {
-    const { token, conversationId } = await chattingVisitor("wait-1", "Anyone there?");
+    const { token, conversationId } = await visitorStarts(app, space.publicKey, "Anyone there?", {
+      clientId: "wait-1",
+    });
     const id = tab();
     await beat({ tab: id, page: `${SITE}/help` }, { token });
     const waiting = (await liveTab(id))?.visitor;
     expect(waiting?.conversationId).toBe(conversationId);
-    expect(Date.now() - Date.parse(waiting?.waitingSince ?? "")).toBeLessThan(60_000);
+    expect(Math.abs(Date.now() - Date.parse(waiting?.waitingSince ?? ""))).toBeLessThan(60_000);
 
     // A second message does not restart the wait.
-    await sendAsVisitor(token, "wait-2", "Hello?");
+    await visitorSays(app, space.publicKey, token, "Hello?", { clientId: "wait-2" });
     expect((await liveTab(id))?.visitor?.waitingSince).toBe(waiting?.waitingSince);
 
     const replied = await asOperator(

@@ -73,7 +73,6 @@ function RemovalBanner({ completesAt, onCancelled }: { completesAt: string; onCa
   );
 }
 
-/** The workspace's plan: suspended, waiting for the cloud, or its billing. */
 function PlanBanner({
   api,
   me,
@@ -102,10 +101,6 @@ function PlanBanner({
   );
 }
 
-/**
- * The banners above every page: a lost stream, a removal request that waits, a workspace just
- * deleted, the plan, and paused bots.
- */
 export function InboxBanners({
   lost,
   deletedName,
@@ -122,9 +117,7 @@ export function InboxBanners({
   deletedName: string | null;
   onCloseDeleted(): void;
   botsPaused: boolean;
-  /** Who paused them, or null. */
   botsPausedBy: string | null;
-  /** When they were paused, or null. */
   botsPausedAt: string | null;
   /** Null for a member, who cannot resume them. */
   onResumeBots: (() => void) | null;

@@ -1,8 +1,9 @@
-import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { type BrowserContext, expect, type Page, type Route, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
 import type { DinghyApi } from "../../packages/widget/src/shared.ts";
+import { SNIPPET, setVisibility } from "./chat.ts";
+import { input, launcher, sendInOpenChat, visitorId } from "./widget.ts";
 
-const SNIPPET = '<script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>';
 const PLAIN = `<!doctype html><title>Host</title><h1>Host</h1>${SNIPPET}`;
 // A site that does what real sites do to an embedded widget.
 const HOSTILE = `<!doctype html><title>Hostile</title>
@@ -59,31 +60,22 @@ test.afterAll(async () => {
   await server.stop();
 });
 
-const launcher = (page: Page) => page.getByRole("button", { name: "Open chat" });
-const input = (page: Page) => page.getByRole("textbox", { name: "Your message" });
-
 async function sendMessage(page: Page, text: string) {
   await launcher(page).click();
-  await input(page).fill(text);
-  await input(page).press("Enter");
-  await expect(page.locator(".msg.mine", { hasText: text })).toBeVisible();
-  await expect(page.locator(".state", { hasText: "Sending" })).toHaveCount(0);
+  await sendInOpenChat(page, text);
 }
 
-async function sendMessageWhenOpen(page: Page, text: string) {
-  await launcher(page).click();
-  await input(page).fill(text);
-  await input(page).press("Enter");
-  await expect(page.locator(".msg.mine", { hasText: text })).toBeVisible();
-  await expect(page.locator(".state", { hasText: "Sending" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Not sent" })).toHaveCount(0);
+async function hideAndWaitForDisconnect(page: Page) {
+  const dropped = page.waitForEvent("requestfailed", (r) => r.url().includes("/stream"));
+  await setVisibility(page, "hidden");
+  await dropped;
 }
 
-function setVisibility(page: Page, state: "hidden" | "visible") {
-  return page.evaluate((value) => {
-    Object.defineProperty(document, "visibilityState", { get: () => value, configurable: true });
-    document.dispatchEvent(new Event("visibilitychange"));
-  }, state);
+/** The caller continues or answers the intercepted request once the competing action finishes. */
+async function holdNext(page: Page, url: string) {
+  const { promise, resolve } = Promise.withResolvers<Route>();
+  await page.route(url, (route) => resolve(route), { times: 1 });
+  return { request: promise };
 }
 
 /** Makes new tabs report that they are hidden. Headless browsers report every tab as visible. */
@@ -202,10 +194,8 @@ test("the widget works under the strictest CSP it documents", async ({ page }) =
 });
 
 test("a page load with no conversation asks for the look and beats, and writes no row", async ({
-  browser,
+  page,
 }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
   const requests: string[] = [];
   page.on("request", (request) => requests.push(request.url()));
   const before = await server.visitorCount();
@@ -220,12 +210,9 @@ test("a page load with no conversation asks for the look and beats, and writes n
     ]);
   expect(requests.filter((url) => url.includes("/widget/widget.js"))).toEqual([]);
   expect(await server.visitorCount()).toBe(before);
-  await context.close();
 });
 
-test("a visitor with only a closed conversation holds no stream", async ({ browser }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
+test("a visitor with only a closed conversation holds no stream", async ({ page }) => {
   await page.goto(`${server.hostOrigin}/plain`);
   await sendMessage(page, "Closed soon");
   await server.closeConversations();
@@ -234,53 +221,42 @@ test("a visitor with only a closed conversation holds no stream", async ({ brows
 
   const requests: string[] = [];
   page.on("request", (request) => requests.push(request.url()));
+  const lookup = page.waitForResponse("**/me");
   await page.reload();
-  await expect.poll(() => requests.some((url) => url.endsWith("/me"))).toBe(true);
-  await page.waitForTimeout(300);
+  expect((await lookup).ok()).toBe(true);
+  await expect.poll(() => visitorId(page)).toBeTruthy();
+  await expect(launcher(page)).toBeVisible();
   expect(requests.filter((url) => url.includes("/stream"))).toEqual([]);
-  await context.close();
 });
 
-test("a chat left open on a closed conversation stays closed after a reload", async ({
-  browser,
-}) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
+test("a chat left open on a closed conversation stays closed after a reload", async ({ page }) => {
   await page.goto(`${server.hostOrigin}/plain`);
   await sendMessage(page, "Closed while open");
+  const remembered = () =>
+    page.evaluate(() => Object.keys(sessionStorage).some((key) => key.startsWith("dinghy:open:")));
+  await expect.poll(remembered).toBe(true);
   await server.closeConversations();
 
   // The panel stays shut while /me is held, so it never flashes open and shut.
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await page.route("**/me", async (route) => {
-    const response = await route.fetch();
-    await held;
-    await route.fulfill({ response }).catch(() => {});
-  });
-  const answered = page.waitForResponse("**/me");
+  const lookup = await holdNext(page, "**/me");
   await page.reload();
+  const route = await lookup.request;
+  const response = await route.fetch();
   await expect(launcher(page)).toBeVisible();
   await expect(page.locator(".panel")).toHaveCount(0);
-  release();
-  await answered;
-  await page.waitForTimeout(300);
+  await route.fulfill({ response });
+  await expect.poll(() => visitorId(page)).toBeTruthy();
+  await expect.poll(remembered).toBe(false);
   await expect(page.locator(".panel")).toHaveCount(0);
   await expect(launcher(page)).toBeVisible();
 
   // The tab's flag is gone, so the next reload does not try again.
-  await page.unroute("**/me");
   await page.reload();
-  await page.waitForTimeout(300);
+  await expect.poll(() => visitorId(page)).toBeTruthy();
   await expect(page.locator(".panel")).toHaveCount(0);
-  await context.close();
 });
 
-test("a refused stream waits for Retry-After before it tries again", async ({ browser }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
+test("a refused stream waits for Retry-After before it tries again", async ({ page }) => {
   const tries: number[] = [];
   await page.route("**/stream*", async (route) => {
     tries.push(Date.now());
@@ -303,14 +279,11 @@ test("a refused stream waits for Retry-After before it tries again", async ({ br
   await page.evaluate(() => void dispatchEvent(new Event("online")));
   await expect.poll(() => tries.length, { timeout: 6000 }).toBe(2);
   expect((tries[1] ?? 0) - (tries[0] ?? 0)).toBeGreaterThanOrEqual(2900);
-  await context.close();
 });
 
 test("after the first message, the email question is a card in the conversation", async ({
-  browser,
+  page,
 }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
   await page.goto(`${server.hostOrigin}/plain`);
   await launcher(page).click();
   await expect(input(page)).toBeFocused();
@@ -334,26 +307,20 @@ test("after the first message, the email question is a card in the conversation"
   await expect(card).toHaveCount(0);
   await expect(page.locator(".msg.mine")).toHaveCount(1);
   expect(await server.visitorEmails()).toContain("pat@example.com");
-  await context.close();
 });
 
-test("a hidden tab catches up when it becomes visible", async ({ browser }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
+test("a hidden tab catches up when it becomes visible", async ({ page }) => {
   await page.goto(`${server.hostOrigin}/plain`);
   await sendMessage(page, "Before hiding");
 
   // A hidden tab drops its stream, so wait for that before sending.
-  const dropped = page.waitForEvent("requestfailed", (r) => r.url().includes("/stream"));
-  await setVisibility(page, "hidden");
-  await dropped;
+  await hideAndWaitForDisconnect(page);
   await server.reply("Sent while hidden");
   await page.waitForTimeout(200);
   await expect(page.locator(".msg", { hasText: "Sent while hidden" })).toHaveCount(0);
 
   await setVisibility(page, "visible");
   await expect(page.locator(".msg", { hasText: "Sent while hidden" })).toBeVisible();
-  await context.close();
 });
 
 test("a visitor whose network comes back sees the reply at once", async ({ page }) => {
@@ -401,45 +368,34 @@ test("a visitor whose network comes back sees the reply at once", async ({ page 
   await expect(page.getByText("Reconnecting")).toHaveCount(0);
 });
 
-test("seven open tabs on HTTP/1.1 can still send", async ({ browser }) => {
-  const context = await browser.newContext();
-  const first = await context.newPage();
+test("seven open tabs on HTTP/1.1 can still send", async ({ context, page: first }) => {
   await first.goto(`${server.hostOrigin}/plain`);
   await sendMessage(first, "First tab");
 
   // Six more tabs that report hidden, as background tabs do. None may hold a stream.
   await hideNewTabs(context);
   const streams: string[] = [];
-  const pages: Page[] = [];
   for (let i = 0; i < 6; i++) {
     const page = await context.newPage();
     page.on("request", (request) => {
       if (request.url().includes("/stream")) streams.push(request.url());
     });
     await page.goto(`${server.hostOrigin}/plain`);
-    pages.push(page);
+    await expect
+      .poll(() =>
+        page.evaluate(() => (window as Window & { Dinghy: DinghyApi }).Dinghy.state.ready),
+      )
+      .toBe(true);
   }
-  await pages.at(-1)?.waitForTimeout(300);
   expect(streams).toEqual([]);
 
   // The first tab still holds its stream, and it can still send.
-  await input(first).fill("Still works");
-  await input(first).press("Enter");
-  await expect(first.locator(".msg.mine", { hasText: "Still works" })).toBeVisible();
-  await expect(first.locator(".state", { hasText: "Sending" })).toHaveCount(0);
-  await context.close();
+  await sendInOpenChat(first, "Still works");
 });
 
 test.describe("the host page API", () => {
   type Win = Window & {
-    Dinghy: {
-      open(): void;
-      close(): void;
-      identify(token: unknown): void;
-      reset(): void;
-      on(event: "unread", callback: (count: number) => void): () => void;
-      state: { conversation: boolean };
-    };
+    Dinghy: DinghyApi;
     counts: number[];
     renewals: number;
   };
@@ -485,9 +441,7 @@ test.describe("the host page API", () => {
     await expect(launcher(page)).toBeHidden();
   });
 
-  test("a signed-in user chats as that user, with no email field", async ({ browser }) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
+  test("a signed-in user chats as that user, with no email field", async ({ page }) => {
     await page.goto(`${server.hostOrigin}/plain`);
     await identify(page, await server.hostToken("user-a"));
     await sendMessage(page, "Signed in");
@@ -495,15 +449,14 @@ test.describe("the host page API", () => {
     // Its token stays out of storage, and the next page load must call identify() again.
     const stored = await page.evaluate(() => Object.keys(localStorage));
     expect(stored.filter((name) => name.startsWith("dinghy:token:"))).toEqual([]);
-    await context.close();
   });
 
-  test("a send across token expiry renews the token", async ({ browser }) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
+  test("a send across token expiry renews the token", async ({ page }) => {
+    // Only the send can renew the token here. A live stream also renews on expiry.
+    await page.route("**/stream*", (route) => route.abort());
+    await page.goto(`${server.hostOrigin}/plain`);
     const expired = await server.hostToken("renewing", 2);
     const fresh = await server.hostToken("renewing");
-    await page.goto(`${server.hostOrigin}/plain`);
     await page.evaluate(
       ([first, second]) => {
         const win = window as unknown as Win;
@@ -513,24 +466,22 @@ test.describe("the host page API", () => {
           return win.renewals === 1 ? first : second;
         });
       },
-      [expired, fresh],
+      [expired, fresh] as const,
     );
+    const renewals = () => page.evaluate(() => (window as unknown as Win).renewals);
+    await expect.poll(() => visitorId(page)).toBeTruthy();
     await sendMessage(page, "Before expiry");
     await page.waitForTimeout(2500);
-    await input(page).fill("After expiry");
-    await input(page).press("Enter");
-    await expect(page.locator(".msg.mine", { hasText: "After expiry" })).toBeVisible();
-    await expect(page.locator(".state", { hasText: "Sending" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Not sent" })).toHaveCount(0);
-    expect(await page.evaluate(() => (window as unknown as Win).renewals)).toBeGreaterThan(1);
-    await context.close();
+    expect(await renewals()).toBe(1);
+    const rejected = page.waitForResponse(
+      (response) => response.url().endsWith("/messages") && response.status() === 401,
+    );
+    await sendInOpenChat(page, "After expiry");
+    await rejected;
+    expect(await renewals()).toBe(2);
   });
 
-  test("a late response for user A does not render after a switch to user B", async ({
-    browser,
-  }) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
+  test("a late response for user A does not render after a switch to user B", async ({ page }) => {
     await page.goto(`${server.hostOrigin}/plain`);
     await identify(page, await server.hostToken("switch-a"));
     await sendMessage(page, "Private to A");
@@ -538,25 +489,22 @@ test.describe("the host page API", () => {
 
     // A's history is on its way when the page signs out and signs in B.
     await page.reload();
-    let heldA = false;
-    await page.route("**/stream*", async (route) => {
-      const isA = !heldA;
-      heldA = true;
-      if (isA) await new Promise((resolve) => setTimeout(resolve, 800));
-      await route.continue().catch(() => {});
-    });
+    const history = await holdNext(page, "**/stream*");
     await identify(page, await server.hostToken("switch-a"));
     await page.evaluate(() => (window as unknown as Win).Dinghy.open());
+    const streamA = await history.request;
+    await expect.poll(() => visitorId(page)).toBeTruthy();
+    const userA = await visitorId(page);
     await page.evaluate(() => (window as unknown as Win).Dinghy.reset());
     await identify(page, tokenB);
-    await page.waitForTimeout(1200);
+    await expect.poll(() => visitorId(page)).toBeTruthy();
+    expect(await visitorId(page)).not.toBe(userA);
+    await streamA.continue();
+    await sendInOpenChat(page, "Private to B");
     await expect(page.locator(".msg", { hasText: "Private to A" })).toHaveCount(0);
-    await context.close();
   });
 
-  test("a rejected token does not cause a request loop", async ({ browser }) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
+  test("a rejected token does not cause a request loop", async ({ page }) => {
     await page.goto(`${server.hostOrigin}/plain`);
     await page.evaluate(() => {
       const win = window as unknown as Win;
@@ -571,12 +519,9 @@ test.describe("the host page API", () => {
     const calls = await page.evaluate(() => (window as unknown as Win).renewals);
     expect(calls).toBeGreaterThan(0);
     expect(calls).toBeLessThanOrEqual(4);
-    await context.close();
   });
 
-  test("a renewal that fails once is retried", async ({ browser }) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
+  test("a renewal that fails once is retried", async ({ page }) => {
     const good = await server.hostToken("retried");
     await page.goto(`${server.hostOrigin}/plain`);
     await page.evaluate((token) => {
@@ -588,13 +533,13 @@ test.describe("the host page API", () => {
         return token;
       });
     }, good);
-    await sendMessageWhenOpen(page, "After a failed renewal");
-    await context.close();
+    await expect.poll(() => visitorId(page)).toBeTruthy();
+    expect(await page.evaluate(() => (window as unknown as Win).renewals)).toBe(2);
+    await sendMessage(page, "After a failed renewal");
+    await expect(page.getByLabel("Your email")).toHaveCount(0);
   });
 
-  test("a send does not mark a reply as read before it arrives", async ({ browser }) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
+  test("a send does not mark a reply as read before it arrives", async ({ page }) => {
     await page.goto(`${server.hostOrigin}/plain`);
     await sendMessage(page, "Question");
     const reads: string[] = [];
@@ -603,45 +548,34 @@ test.describe("the host page API", () => {
     });
 
     // The tab is hidden when the reply commits, and its stream comes back slowly.
-    const dropped = page.waitForEvent("requestfailed", (r) => r.url().includes("/stream"));
-    await setVisibility(page, "hidden");
-    await dropped;
+    await hideAndWaitForDisconnect(page);
     const replySeq = await server.reply("Unseen reply");
-    let release = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    await page.route("**/stream*", async (route) => {
-      await held;
-      await route.continue().catch(() => {});
-    });
+    const replay = await holdNext(page, "**/stream*");
     await setVisibility(page, "visible");
 
     // The send's response has a higher position than the reply that has not arrived yet.
-    await input(page).fill("Sent before the reply arrived");
-    await input(page).press("Enter");
-    await expect(page.locator(".state", { hasText: "Sending" })).toHaveCount(0);
+    const stream = await replay.request;
+    const sent = page.waitForResponse("**/messages");
+    await sendInOpenChat(page, "Sent before the reply arrived");
+    const result = await sent;
+    expect(result.ok()).toBe(true);
+    expect(BigInt((await result.json()).seq)).toBeGreaterThan(replySeq);
     await page.waitForTimeout(200);
     const positions = () => reads.map((body) => BigInt((JSON.parse(body) as { seq: string }).seq));
     expect(positions().every((seq) => seq < replySeq)).toBe(true);
 
-    release();
+    await stream.continue();
     await expect(page.locator(".msg", { hasText: "Unseen reply" })).toBeVisible();
     await expect.poll(() => positions().some((seq) => seq >= replySeq)).toBe(true);
-    await context.close();
   });
 
   test("a reply followed by a close while the tab is hidden still shows a badge", async ({
-    browser,
+    page,
   }) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
     await page.goto(`${server.hostOrigin}/plain`);
     await sendMessage(page, "Closing soon");
     await page.keyboard.press("Escape");
-    const dropped = page.waitForEvent("requestfailed", (r) => r.url().includes("/stream"));
-    await setVisibility(page, "hidden");
-    await dropped;
+    await hideAndWaitForDisconnect(page);
     await server.reply("Reply before closing");
     await server.closeConversations();
     await setVisibility(page, "visible");
@@ -653,14 +587,9 @@ test.describe("the host page API", () => {
     await page.keyboard.press("Escape");
     await expect(launcher(page)).toBeVisible();
     await expect(page.getByRole("button", { name: "Open chat (1)" })).toHaveCount(0);
-    await context.close();
   });
 
-  test("a late response cannot bring back a badge for a reply already read", async ({
-    browser,
-  }) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
+  test("a late response cannot bring back a badge for a reply already read", async ({ page }) => {
     await page.goto(`${server.hostOrigin}/plain`);
     await sendMessage(page, "Closed with a reply");
     await page.keyboard.press("Escape");
@@ -668,33 +597,27 @@ test.describe("the host page API", () => {
     await server.closeConversations();
 
     // The next /me is slow, and it reports the reply as unread.
-    let release = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    await page.route("**/me", async (route) => {
-      const response = await route.fetch();
-      await held;
-      await route.fulfill({ response }).catch(() => {});
-    });
+    const lookup = await holdNext(page, "**/me");
     await page.reload();
+    const route = await lookup.request;
+    const response = await route.fetch();
+    expect((await response.json()).unread).toBe(1);
     const read = page.waitForResponse("**/read");
     await launcher(page).click();
     await expect(page.locator(".msg", { hasText: "Read before the slow response" })).toBeVisible();
     await read;
     await page.keyboard.press("Escape");
     await expect(launcher(page)).toBeVisible();
-    release();
-    await page.waitForTimeout(200);
+    await route.fulfill({ response });
+    await expect.poll(() => visitorId(page)).toBeTruthy();
+    await expect(launcher(page)).toHaveAccessibleName("Open chat");
     await expect(page.getByRole("button", { name: "Open chat (1)" })).toHaveCount(0);
-    await context.close();
   });
 
   test("a read in another tab clears this tab's count when it becomes visible", async ({
-    browser,
+    context,
+    page: first,
   }) => {
-    const context = await browser.newContext();
-    const first = await context.newPage();
     await first.goto(`${server.hostOrigin}/plain`);
     await sendMessage(first, "Two tabs");
     await first.keyboard.press("Escape");
@@ -712,19 +635,13 @@ test.describe("the host page API", () => {
     await setVisibility(first, "hidden");
     await setVisibility(first, "visible");
     await expect(first.getByRole("button", { name: "Open chat (1)" })).toHaveCount(0);
-    await context.close();
   });
 
   test("a late 401 from an old session does not erase the new session's token", async ({
-    browser,
+    page,
   }) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
     await page.goto(`${server.hostOrigin}/plain`);
-    let releaseOld = () => {};
-    const held = new Promise<void>((resolve) => {
-      releaseOld = resolve;
-    });
+    const { promise: held, resolve: releaseOld } = Promise.withResolvers<void>();
     await page.route("**/me", async (route) => {
       if (route.request().headers().authorization === "Bearer dbt_invalid") await held;
       await route.continue().catch(() => {});
@@ -748,12 +665,9 @@ test.describe("the host page API", () => {
     releaseOld();
     await page.waitForTimeout(200);
     expect(await tokens()).toHaveLength(1);
-    await context.close();
   });
 
-  test("reset ends the session in another tab too", async ({ browser }) => {
-    const context = await browser.newContext();
-    const first = await context.newPage();
+  test("reset ends the session in another tab too", async ({ context, page: first }) => {
     await first.goto(`${server.hostOrigin}/plain`);
     await sendMessage(first, "Private text");
     const second = await context.newPage();
@@ -768,12 +682,9 @@ test.describe("the host page API", () => {
     await expect(second.locator(".msg", { hasText: "Private text" })).toHaveCount(0);
     const stored = await first.evaluate(() => Object.keys(localStorage));
     expect(stored.filter((name) => name.startsWith("dinghy:token:"))).toEqual([]);
-    await context.close();
   });
 
-  test("a visitor who starts after reset is a new visitor", async ({ browser }) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
+  test("a visitor who starts after reset is a new visitor", async ({ page }) => {
     await page.goto(`${server.hostOrigin}/plain`);
     await sendMessage(page, "Old visitor");
     await page.evaluate(() => (window as unknown as Win).Dinghy.reset());
@@ -783,14 +694,9 @@ test.describe("the host page API", () => {
     await expect(page.locator(".state", { hasText: "Sending" })).toHaveCount(0);
     await expect(page.locator(".msg")).toHaveText(["New visitor"]);
     expect(await server.visitorCount()).toBe(before + 1);
-    await context.close();
   });
 
-  test('on("unread") fires while the chat is closed, and reading clears it', async ({
-    browser,
-  }) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
+  test('on("unread") fires while the chat is closed, and reading clears it', async ({ page }) => {
     await page.goto(`${server.hostOrigin}/plain`);
     await sendMessage(page, "Unread test");
     await page.keyboard.press("Escape");
@@ -807,16 +713,16 @@ test.describe("the host page API", () => {
 
     // The read position is stored, so the count stays at 0 after a reload.
     await page.reload();
-    await page.waitForTimeout(300);
+    await expect(page.getByText("One reply", { exact: true })).toBeVisible();
+    await expect
+      .poll(() => page.evaluate(() => (window as unknown as Win).Dinghy.state.unread))
+      .toBe(0);
     await expect(page.getByRole("button", { name: "Open chat (1)" })).toHaveCount(0);
-    await context.close();
   });
 
   test("a page view with the chat closed streams only unread messages, and opening it shows all", async ({
-    browser,
+    page,
   }) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
     await page.goto(`${server.hostOrigin}/plain`);
     await sendMessage(page, "Old history line");
     const read = page.waitForResponse("**/read");
@@ -847,14 +753,11 @@ test.describe("the host page API", () => {
     expect(olderPages.map((url) => new URL(url).searchParams.get("before"))).toEqual([
       `${BigInt(cursor?.split(".")[1] ?? 0) + 1n}`,
     ]);
-    await context.close();
   });
 
   test("a visitor with only a closed conversation sees its unread count with no stream", async ({
-    browser,
+    page,
   }) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
     await page.goto(`${server.hostOrigin}/plain`);
     await sendMessage(page, "Reply then close");
     await page.keyboard.press("Escape");
@@ -864,14 +767,11 @@ test.describe("the host page API", () => {
     await page.reload();
     await expect(page.getByRole("button", { name: "Open chat (1)" })).toBeVisible();
     expect(streams).toEqual([]);
-    await context.close();
   });
 
   test("a reply in a conversation the operator reopened and closed again counts within a minute", async ({
-    browser,
+    page,
   }) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
     await page.goto(`${server.hostOrigin}/plain`);
     await sendMessage(page, "Closed before the page loads");
     await page.keyboard.press("Escape");
@@ -896,14 +796,11 @@ test.describe("the host page API", () => {
     await expect.poll(() => lastUnread(page)).toBe(1);
     await expect(page.getByRole("button", { name: "Open chat (1)" })).toBeVisible();
     expect(streams).toEqual([]);
-    await context.close();
   });
 
   test("a reply after an operator closes and reopens the conversation counts within a minute, and the returning stream never drops it", async ({
-    browser,
+    page,
   }) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
     await page.clock.install();
     await page.goto(`${server.hostOrigin}/plain`);
     await sendMessage(page, "Closed while the page is open");
@@ -926,14 +823,11 @@ test.describe("the host page API", () => {
     await expect.poll(() => lastUnread(page)).toBe(2);
     const counts = await page.evaluate(() => (window as unknown as Win).counts);
     expect(counts.slice(counts.indexOf(1))).toEqual([1, 2]);
-    await context.close();
   });
 
   test("a visitor who never chatted, or whose tab holds a stream, asks /me only once", async ({
-    browser,
+    page,
   }) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
     await page.clock.install();
     await page.goto(`${server.hostOrigin}/plain`);
     const asked = requestsTo(page, "/me");
@@ -950,7 +844,6 @@ test.describe("the host page API", () => {
     await page.clock.runFor(3 * RECHECK_MS);
     await page.waitForTimeout(300);
     expect(asked).toHaveLength(before);
-    await context.close();
   });
 });
 
@@ -989,12 +882,14 @@ test("on a phone, the open chat fills the screen, and on a computer it floats", 
     await launcher(page).click();
     const panel = page.getByRole("region", { name: "Chat with us" });
     await expect(panel).toBeVisible();
-    await expect
-      .poll(async () => {
-        const box = await panel.boundingBox();
-        return box !== null && box.x === 0 && box.y === 0 && box.width === width;
-      })
-      .toBe(full);
+    await expect(async () => {
+      const box = await panel.boundingBox();
+      if (full) expect(box).toEqual({ x: 0, y: 0, width, height });
+      else {
+        expect(box?.width).toBeLessThan(width);
+        expect(box?.height).toBeLessThan(height);
+      }
+    }).toPass({ timeout: 5000 });
     await context.close();
   }
 });
@@ -1008,32 +903,27 @@ test("typing in the chat does not fire the host page's shortcuts", async ({ page
   expect(await page.evaluate(() => (window as { __shortcuts?: number }).__shortcuts)).toBeFalsy();
 });
 
-test("two quick first sends share one visitor", async ({ browser }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
+test("two quick first sends share one visitor", async ({ page }) => {
   // Hold the first response, so the second send happens before it returns.
-  await page.route("**/visitors", async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    await route.continue();
-  });
+  const creating = await holdNext(page, "**/visitors");
   const before = await server.visitorCount();
   await page.goto(`${server.hostOrigin}/plain`);
   await launcher(page).click();
   await input(page).fill("One");
   await input(page).press("Enter");
+  const request = await creating.request;
   await input(page).fill("Two");
   await input(page).press("Enter");
+  await expect(page.locator(".msg.mine")).toHaveText(["One", "Two"]);
+  await request.continue();
   await expect(page.locator(".state", { hasText: "Sending" })).toHaveCount(0);
   expect(await server.visitorCount()).toBe(before + 1);
   await page.reload();
   await expect(input(page)).toBeVisible();
-  await expect(page.locator(".msg")).toHaveCount(2);
-  await context.close();
+  await expect(page.locator(".msg")).toHaveText(["One", "Two"]);
 });
 
-test("a send whose response is lost is not marked as failed", async ({ browser }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
+test("a send whose response is lost is not marked as failed", async ({ page }) => {
   await page.goto(`${server.hostOrigin}/plain`);
   await sendMessage(page, "First");
   // The server stores the message, and the browser never gets the response.
@@ -1046,42 +936,32 @@ test("a send whose response is lost is not marked as failed", async ({ browser }
   await expect(page.locator(".msg", { hasText: "Response lost" })).toHaveCount(1);
   await expect(page.locator(".state", { hasText: "Sending" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Not sent" })).toHaveCount(0);
-  await context.close();
 });
 
-test("a message sent while history loads stays in commit order", async ({ browser }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
+test("a message sent while history loads stays in commit order", async ({ page }) => {
   await page.goto(`${server.hostOrigin}/plain`);
   await sendMessage(page, "Older");
   // Hold the stream on the next visit, so the new send returns before the history arrives.
-  await page.route("**/stream*", async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    await route.continue();
-  });
+  const history = await holdNext(page, "**/stream*");
   await page.reload();
-  await input(page).fill("Newer");
-  await input(page).press("Enter");
+  const stream = await history.request;
+  const sent = page.waitForResponse("**/messages");
+  await sendInOpenChat(page, "Newer");
+  expect((await sent).ok()).toBe(true);
+  await stream.continue();
   await expect(page.locator(".msg")).toHaveText(["Older", "Newer"]);
-  await context.close();
 });
 
-test("a failed bundle load does not disable the launcher", async ({ browser }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  let failed = false;
-  await page.route(/\/widget\/widget\.js/, async (route) => {
-    if (failed) return route.continue();
-    failed = true;
-    return route.abort();
-  });
+test("a failed bundle load does not disable the launcher", async ({ page }) => {
+  await page.route("**/widget/widget.js*", (route) => route.abort(), { times: 1 });
+  const failure = page.waitForEvent("requestfailed", (request) =>
+    request.url().includes("/widget/widget.js"),
+  );
   await page.goto(`${server.hostOrigin}/plain`);
   await launcher(page).click();
-  await expect.poll(() => failed).toBe(true);
-  await page.waitForTimeout(100);
+  await failure;
   await launcher(page).click();
   await expect(input(page)).toBeVisible();
-  await context.close();
 });
 
 test("a loader from before a release still opens the chat, with the page's state", async ({
@@ -1089,10 +969,7 @@ test("a loader from before a release still opens the chat, with the page's state
 }) => {
   type Win = Window & {
     __dinghy: { version?: number };
-    Dinghy: {
-      open(options: { message: string }): void;
-      on(event: "open", callback: () => void): void;
-    };
+    Dinghy: DinghyApi;
     opened: number;
   };
   const loaders: string[] = [];
@@ -1140,9 +1017,13 @@ for (const [name, init] of [
   });
 }
 
-test("a reopened chat shows its newest message", async ({ page }) => {
+async function startScrollableChat(page: Page) {
   await page.goto(`${server.hostOrigin}/plain`);
   await sendMessage(page, Array.from({ length: 60 }, (_, i) => `Step ${i + 1}`).join("\n"));
+}
+
+test("a reopened chat shows its newest message", async ({ page }) => {
+  await startScrollableChat(page);
   await server.reply("The last word");
   await expect(page.getByText("The last word", { exact: true })).toBeInViewport();
   await page.keyboard.press("Escape");
@@ -1179,10 +1060,9 @@ test("a second message goes without a preflight before it", async ({ page, brows
   await sendMessage(page, "First");
   const sent = () => preflights.filter((path) => path.endsWith("/messages")).length;
   expect(sent()).toBe(1);
-  await input(page).fill("Second");
-  await input(page).press("Enter");
-  await expect(page.locator(".msg.mine", { hasText: "Second" })).toBeVisible();
-  await expect(page.locator(".state", { hasText: "Sending" })).toHaveCount(0);
+  const second = page.waitForResponse("**/messages");
+  await sendInOpenChat(page, "Second");
+  expect((await second).ok()).toBe(true);
   expect(sent()).toBe(1);
 });
 
@@ -1233,7 +1113,6 @@ test("a long chat opens with its newest messages, and a scroll up loads the rest
   ]);
 
   await scrollToTop(page);
-  await expect(messages).toHaveCount(120);
   await expect(messages).toHaveText(["Note 1", ...LONG_CHAT]);
   await expect(older(page)).toHaveCount(0);
   await expect(page.locator(".entry .email-slot")).toHaveCount(1);
@@ -1309,23 +1188,23 @@ test("a server from before older pages gives the chat its whole history", async 
   await page.route("**/stream?*", (route) =>
     route.continue({ url: route.request().url().replace("newest=true", "newest=false") }),
   );
+  const cursor = page.waitForRequest(
+    (request) =>
+      request.url().includes("/stream?") && new URL(request.url()).searchParams.has("after"),
+  );
   await page.reload();
-  // The stream starts at the read position while the chat is closed, so opening it asks for a page.
-  await expect
-    .poll(() => page.evaluate(() => document.querySelector("dinghy-chat") !== null))
-    .toBe(true);
+  await cursor;
+  const olderPage = page.waitForResponse("**/messages/older*");
   await launcher(page).click();
+  expect((await olderPage).status()).toBe(404);
   await expect(page.locator(".msg")).toHaveText(["Note 1", ...LONG_CHAT]);
   await expect(older(page)).toHaveCount(0);
 });
 
 test("reading earlier replies keeps the scroll position and unread receipt", async ({ page }) => {
-  await page.goto(`${server.hostOrigin}/plain`);
-  await sendMessage(page, Array.from({ length: 60 }, (_, i) => `Step ${i + 1}`).join("\n"));
+  await startScrollableChat(page);
   const log = page.getByRole("log");
-  await log.evaluate((element) => {
-    element.scrollTop = 0;
-  });
+  await scrollToTop(page);
   const reads: bigint[] = [];
   page.on("request", (request) => {
     if (request.url().endsWith("/read")) reads.push(BigInt(request.postDataJSON().seq));
@@ -1339,9 +1218,7 @@ test("reading earlier replies keeps the scroll position and unread receipt", asy
   await expect(page.getByText("The next step", { exact: true })).toBeInViewport();
   await expect.poll(() => reads.some((seq) => seq >= sequence)).toBe(true);
   await expect(jump).toHaveCount(0);
-  await log.evaluate((element) => {
-    element.scrollTop = 0;
-  });
+  await scrollToTop(page);
   await expect.poll(() => log.evaluate((element) => element.scrollTop)).toBe(0);
   await input(page).fill("My next step");
   await input(page).press("Enter");
@@ -1351,8 +1228,7 @@ test("reading earlier replies keeps the scroll position and unread receipt", asy
 test("a scroll up just as a reply arrives keeps its place and shows the new reply button", async ({
   page,
 }) => {
-  await page.goto(`${server.hostOrigin}/plain`);
-  await sendMessage(page, Array.from({ length: 60 }, (_, i) => `Line ${i + 1}`).join("\n"));
+  await startScrollableChat(page);
   const log = page.getByRole("log");
   await expect.poll(() => log.evaluate((element) => element.scrollTop)).toBeGreaterThan(16);
   // The reply's handler runs before the chat draws it, so the scroll event comes after the reply.
@@ -1368,8 +1244,7 @@ test("a scroll up just as a reply arrives keeps its place and shows the new repl
 });
 
 test("a small scroll just as a reply arrives still follows to the reply", async ({ page }) => {
-  await page.goto(`${server.hostOrigin}/plain`);
-  await sendMessage(page, Array.from({ length: 60 }, (_, i) => `Row ${i + 1}`).join("\n"));
+  await startScrollableChat(page);
   const log = page.getByRole("log");
   await expect.poll(() => log.evaluate((element) => element.scrollTop)).toBeGreaterThan(16);
   // Less than the 16 px that stop following, so the chat still follows.
@@ -1387,8 +1262,7 @@ test("a small scroll just as a reply arrives still follows to the reply", async 
 test("a scroll that leaves the bottom in two steps, the second just as a reply arrives, stops following", async ({
   page,
 }) => {
-  await page.goto(`${server.hostOrigin}/plain`);
-  await sendMessage(page, Array.from({ length: 60 }, (_, i) => `Item ${i + 1}`).join("\n"));
+  await startScrollableChat(page);
   const log = page.getByRole("log");
   // The log settles once the cards under the message stop growing.
   let bottom = -1;
@@ -1423,8 +1297,7 @@ test("a scroll that leaves the bottom in two steps, the second just as a reply a
 test("a scroll back near a bottom that moved while paused follows the next reply", async ({
   page,
 }) => {
-  await page.goto(`${server.hostOrigin}/plain`);
-  await sendMessage(page, Array.from({ length: 60 }, (_, i) => `Note ${i + 1}`).join("\n"));
+  await startScrollableChat(page);
   const log = page.getByRole("log");
   await expect(page.getByRole("form", { name: "Get replies by email" })).toBeVisible();
   const frames = () =>
@@ -1439,9 +1312,7 @@ test("a scroll back near a bottom that moved while paused follows the next reply
     element.firstElementChild?.append(spacer);
   });
   await frames();
-  await log.evaluate((element) => {
-    element.scrollTop = 0;
-  });
+  await scrollToTop(page);
   await frames();
   // The content goes, so the bottom moves up, and the visitor scrolls back near it.
   await log.evaluate((element) => {
@@ -1500,7 +1371,11 @@ test("reconnecting retries a network failure once and leaves a refusal alone", a
   }
   await expect(page.locator("body")).toHaveAttribute("data-last-sent", "Try after reconnect");
   await expect(notice).toBeVisible();
+  const reconnected = page.waitForResponse("**/stream?*");
   await page.evaluate(() => dispatchEvent(new Event("online")));
+  expect((await reconnected).ok()).toBe(true);
+  await server.reply("Back online");
+  await expect(page.getByText("Back online", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Not sent" })).toBeVisible();
   expect(ids).toHaveLength(3);
 });
@@ -1509,8 +1384,9 @@ test("phone controls stay inside a narrow viewport and leave room for typing", a
   browser,
   browserName,
 }) => {
+  const viewport = { width: 360, height: 640 };
   const context = await browser.newContext({
-    viewport: { width: 360, height: 640 },
+    viewport,
     isMobile: browserName !== "firefox",
     hasTouch: true,
   });
@@ -1519,9 +1395,16 @@ test("phone controls stay inside a narrow viewport and leave room for typing", a
   await launcher(page).click();
   await input(page).tap();
   for (const selector of [".box .tool:first-child", ".send", ".head .x"]) {
-    const rect = await page.locator(selector).boundingBox();
-    expect(rect?.height).toBeGreaterThanOrEqual(44);
-    expect(rect?.width).toBeGreaterThanOrEqual(44);
+    const control = page.locator(selector);
+    await expect(control).toBeInViewport({ ratio: 1 });
+    const rect = await control.boundingBox();
+    if (!rect) throw new Error(`Missing phone control ${selector}`);
+    expect(rect.height).toBeGreaterThanOrEqual(44);
+    expect(rect.width).toBeGreaterThanOrEqual(44);
+    expect(rect.x).toBeGreaterThanOrEqual(0);
+    expect(rect.y).toBeGreaterThanOrEqual(0);
+    expect(rect.x + rect.width).toBeLessThanOrEqual(viewport.width);
+    expect(rect.y + rect.height).toBeLessThanOrEqual(viewport.height);
   }
   await expect(page.getByRole("button", { name: "Add an emoji" })).toHaveCount(0);
   await input(page).fill("On a phone");

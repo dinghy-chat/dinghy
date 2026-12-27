@@ -1,5 +1,6 @@
 /** @jsxImportSource react */
 import { useId, useState } from "react";
+import { isComposing } from "../../../packages/widget/src/compose.ts";
 import { LABEL_NAME_MAX } from "../../../packages/widget/src/shared.ts";
 import type { Label, LabelColor } from "./api.ts";
 import { Icon } from "./icons.tsx";
@@ -38,9 +39,6 @@ export function LabelPills({ labelIds, labels }: { labelIds: string[]; labels: L
   );
 }
 
-const sameName = (one: string, other: string) => one.toLowerCase() === other.toLowerCase();
-
-/** The team's labels, and what putting one on a conversation, taking it off or adding one does. */
 export interface LabelPicks {
   all: Label[];
   onChange(labelId: string, added: boolean): void;
@@ -56,8 +54,9 @@ export function LabelPicker({ picks, labelIds }: { picks: LabelPicks; labelIds: 
   const [typed, setTyped] = useState("");
   const fieldId = useId();
   const name = typed.trim();
-  const matches = labels.filter((one) => one.name.toLowerCase().includes(name.toLowerCase()));
-  const exact = labels.find((one) => sameName(one.name, name));
+  const term = name.toLowerCase();
+  const matches = labels.filter((one) => one.name.toLowerCase().includes(term));
+  const exact = matches.find((one) => one.name.toLowerCase() === term);
   const toggle = (labelId: string) => onChange(labelId, !labelIds.includes(labelId));
   const create = () => {
     onCreate(name);
@@ -77,14 +76,13 @@ export function LabelPicker({ picks, labelIds }: { picks: LabelPicks; labelIds: 
       <input
         id={fieldId}
         type="text"
-        className="label-find"
         placeholder={t("labelFind")}
         maxLength={LABEL_NAME_MAX}
         autoComplete="off"
         value={typed}
         onChange={(event) => setTyped(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key !== "Enter" || name === "") return;
+          if (isComposing(event.nativeEvent) || event.key !== "Enter" || name === "") return;
           event.preventDefault();
           if (exact === undefined) create();
           else toggle(exact.id);

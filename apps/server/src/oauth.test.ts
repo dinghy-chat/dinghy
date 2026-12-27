@@ -12,6 +12,7 @@ import { type App, createApp } from "./app.ts";
 import { type Auth, createAuth } from "./auth.ts";
 import { apiKey, apiKeyCredential, workspace, workspaceMember } from "./db/schema.ts";
 import type { Database } from "./db/tenant.ts";
+import { sha256Hex } from "./identity.ts";
 import { oauthIssuer } from "./oauth.ts";
 import { resolveAuthorizeRequest } from "./oauth-authorize.ts";
 import {
@@ -21,7 +22,6 @@ import {
   type OAuthClient,
   redirectMatches,
 } from "./oauth-client.ts";
-import { GRANT_LIMIT } from "./oauth-consent.ts";
 import { pruneOAuth } from "./oauth-grants.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
@@ -50,7 +50,7 @@ const fetchDocument = async (url: string) => {
   return documents.get(url) ?? null;
 };
 
-const inWorkspace = (id: string, path = "") => `/v1/operator/workspaces/${id}${path}`;
+const inWorkspace = (id: string, path: string) => `/v1/operator/workspaces/${id}${path}`;
 
 function pkce() {
   const verifier = randomBytes(32).toString("base64url");
@@ -83,7 +83,6 @@ interface Authorize {
   clientId: string;
   redirectUri?: string;
   challenge: string;
-  state?: string;
   scope?: string;
   resource?: string;
 }
@@ -95,7 +94,7 @@ const authorizeQuery = (request: Authorize) =>
     redirect_uri: request.redirectUri ?? CALLBACK,
     code_challenge: request.challenge,
     code_challenge_method: "S256",
-    state: request.state ?? "the-state",
+    state: "the-state",
     ...(request.scope === undefined ? {} : { scope: request.scope }),
     ...(request.resource === undefined ? {} : { resource: request.resource }),
   }).toString();
@@ -126,8 +125,16 @@ async function codeOf(response: Response) {
   return url.searchParams.get("code") ?? "";
 }
 
-const token = (form: Record<string, string>, server = app) =>
-  server.request("/v1/oauth/token", {
+const codeForm = (code: string, verifier: string, clientId: string, redirectUri = CALLBACK) => ({
+  grant_type: "authorization_code",
+  code,
+  code_verifier: verifier,
+  client_id: clientId,
+  redirect_uri: redirectUri,
+});
+
+const token = (form: Record<string, string>) =>
+  app.request("/v1/oauth/token", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(form).toString(),
@@ -164,14 +171,7 @@ async function connect(
       { level: options.level ?? "conversations" },
     ),
   );
-  const answer = await token({
-    grant_type: "authorization_code",
-    code,
-    code_verifier: verifier,
-    client_id: clientId,
-    redirect_uri: CALLBACK,
-    resource: MCP_URL,
-  });
+  const answer = await token({ ...codeForm(code, verifier, clientId), resource: MCP_URL });
   expect(answer.status).toBe(200);
   return { ...((await answer.json()) as Tokens), clientId };
 }
@@ -188,9 +188,16 @@ const errorOf = async (response: Response) => ((await response.json()) as { erro
 const conversationsOf = (access: string) =>
   withKey(app, access, "GET", inWorkspace(a.id, "/conversations"));
 
+async function ownedWorkspace(name: string) {
+  const space = await createWorkspace(db, name, [SITE]);
+  await owner
+    .insert(workspaceMember)
+    .values({ workspaceId: space.id, operatorId: boss.id, role: "owner" });
+  return space;
+}
+
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   owner = database.connect("migrator").db;
   auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
@@ -203,14 +210,11 @@ beforeAll(async () => {
   });
   a = await createWorkspace(db, "Acme", [SITE]);
   b = await createWorkspace(db, "Beta", [SITE]);
-  const person = async (workspaceId: string, name: string, role: "owner" | "admin" | "member") => {
-    const made = await signedInOperator({ app, auth, owner, name, workspaceId, role });
-    return { id: made.id, cookie: made.cookie };
-  };
-  boss = await person(a.id, "Olivia", "owner");
-  admin = await person(a.id, "Ada", "admin");
-  agent = await person(a.id, "Abel", "member");
-  await person(b.id, "Bea", "owner");
+  const person = (name: string, role: "owner" | "admin" | "member") =>
+    signedInOperator({ app, auth, owner, name, workspaceId: a.id, role });
+  boss = await person("Olivia", "owner");
+  admin = await person("Ada", "admin");
+  agent = await person("Abel", "member");
   // Olivia is a plain member of Beta, so she may not connect apps there.
   await owner
     .insert(workspaceMember)
@@ -343,16 +347,26 @@ describe("registration", () => {
     expect(await errorOf(response)).toBe("invalid_redirect_uri");
   });
 
-  test("it refuses redirect URIs that are not encoded ASCII, and those too long together", async () => {
-    for (const uris of [
-      [`https://example.com/${"é".repeat(10)}`],
-      ["https://example.com/a b"],
-      Array.from({ length: 5 }, (_, index) => `https://example.com/${"%C3%A9".repeat(80)}${index}`),
-    ]) {
+  test("it refuses redirect URIs that are not encoded ASCII", async () => {
+    for (const uris of [[`https://example.com/${"é".repeat(10)}`], ["https://example.com/a b"]]) {
       const response = await register({ redirect_uris: uris });
       expect(response.status).toBe(400);
       expect(await errorOf(response)).toBe("invalid_redirect_uri");
     }
+  });
+
+  test("it refuses valid redirect URIs whose combined client ID exceeds 4096 characters", async () => {
+    const uris = Array.from(
+      { length: 5 },
+      (_, i) => `https://example.com/${i}?q=${'"'.repeat(350)}`,
+    );
+    expect(uris.every(isValidRedirectUri)).toBe(true);
+    const response = await register({ redirect_uris: uris });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({
+      error: "invalid_redirect_uri",
+      error_description: "The redirect URIs are too long.",
+    });
   });
 
   test("the longest client Dinghy accepts can still be approved", async () => {
@@ -528,7 +542,7 @@ describe("an authorization request", () => {
     const params = new URLSearchParams(base);
     params.append("state", "s2");
     const result = resolveAuthorizeRequest(params, client, ORIGIN);
-    expect(result.kind).toBe("refused");
+    expect(refusedWith(result)).toBe("invalid_request");
   });
 
   test("scopes are read leniently, and both resource values name the MCP endpoint", () => {
@@ -582,13 +596,7 @@ describe("client ID metadata documents", () => {
       workspaces: [{ id: a.id, name: "Acme" }],
     });
     const code = await codeOf(await approve(boss.cookie, a.id, query));
-    const answer = await token({
-      grant_type: "authorization_code",
-      code,
-      code_verifier: verifier,
-      client_id: CLAUDE_CODE,
-      redirect_uri: CALLBACK,
-    });
+    const answer = await token(codeForm(code, verifier, CLAUDE_CODE));
     expect(answer.status).toBe(200);
   });
 
@@ -638,32 +646,40 @@ describe("client ID metadata documents", () => {
 
   test("Valkey keeps a document for an hour, and an operator gets 20 fetches a minute", async () => {
     const valkey = new Redis(VALKEY_URL, { lazyConnect: true });
-    // The documents cached by an earlier run. The fetch limit is per operator, new in each run.
-    await valkey.del(...(await valkey.keys("dinghy:oauth-client:*")), "none");
-    const cached = createApp({
-      db,
-      logger,
-      auth,
-      valkey,
-      checks: { postgres: ok, valkey: ok },
-      fetchClientDocument: fetchDocument,
-    });
-    const { challenge } = pkce();
-    for (let index = 0; index < 3; index++) {
-      const info = await authorizeInfo(
-        boss.cookie,
-        authorizeQuery({ clientId: CLAUDE_CODE, challenge }),
-        cached,
-      );
-      expect(info.status).toBe(200);
+    const clientId = `https://client.example/${randomUUID()}`;
+    const cacheKey = `dinghy:oauth-client:${sha256Hex(clientId)}`;
+    documents.set(clientId, { client_id: clientId, redirect_uris: [CALLBACK] });
+    try {
+      const cached = createApp({
+        db,
+        logger,
+        auth,
+        valkey,
+        checks: { postgres: ok, valkey: ok },
+        fetchClientDocument: fetchDocument,
+      });
+      const { challenge } = pkce();
+      for (let index = 0; index < 3; index++) {
+        const info = await authorizeInfo(
+          boss.cookie,
+          authorizeQuery({ clientId, challenge }),
+          cached,
+        );
+        expect(info.status).toBe(200);
+      }
+      expect(fetched).toEqual([clientId]);
+      const ttl = await valkey.ttl(cacheKey);
+      expect(ttl).toBeGreaterThan(3590);
+      expect(ttl).toBeLessThanOrEqual(3600);
+      const unknown = authorizeQuery({ clientId: "https://unknown.example/meta", challenge });
+      for (let index = 0; index < 19; index++) {
+        expect((await authorizeInfo(boss.cookie, unknown, cached)).status).toBe(400);
+      }
+      expect((await authorizeInfo(boss.cookie, unknown, cached)).status).toBe(429);
+    } finally {
+      await valkey.del(cacheKey);
+      valkey.disconnect();
     }
-    expect(fetched).toEqual([CLAUDE_CODE]);
-    const unknown = authorizeQuery({ clientId: "https://unknown.example/meta", challenge });
-    for (let index = 0; index < 19; index++) {
-      expect((await authorizeInfo(boss.cookie, unknown, cached)).status).toBe(400);
-    }
-    expect((await authorizeInfo(boss.cookie, unknown, cached)).status).toBe(429);
-    valkey.disconnect();
   });
 
   test("the real fetch refuses http and private addresses before it connects", async () => {
@@ -771,10 +787,7 @@ describe("consent", () => {
   test("approval needs the session and this server's Origin, never a key", async () => {
     const clientId = await registered();
     const { challenge } = pkce();
-    const body = JSON.stringify({
-      request: authorizeQuery({ clientId, challenge }),
-      level: "setup",
-    });
+    const body = { request: authorizeQuery({ clientId, challenge }), level: "setup" };
     const path = inWorkspace(a.id, "/oauth/grants");
     const elsewhere = await app.request(path, {
       method: "POST",
@@ -783,11 +796,11 @@ describe("consent", () => {
         origin: "https://evil.example",
         "content-type": "application/json",
       },
-      body,
+      body: JSON.stringify(body),
     });
     expect(elsewhere.status).toBe(403);
     const grant = await connect({ level: "setup" });
-    const withGrant = await withKey(app, grant.access_token, "POST", path, JSON.parse(body));
+    const withGrant = await withKey(app, grant.access_token, "POST", path, body);
     expect(withGrant.status).toBe(403);
     const info = await withKey(app, grant.access_token, "GET", "/v1/operator/oauth/authorize-info");
     expect(info.status).toBe(403);
@@ -826,22 +839,16 @@ describe("consent", () => {
       tokenHash: null,
     });
     await codeOf(await approve(boss.cookie, a.id, query));
-    const rows = await owner
-      .select()
-      .from(apiKey)
-      .where(and(eq(apiKey.clientId, clientId)));
+    const rows = await owner.select().from(apiKey).where(eq(apiKey.clientId, clientId));
     expect(rows.find((one) => one.revokedAt === null)?.replyMode).toBe("draft");
   });
 
   test("a workspace keeps at most 50 live grants", async () => {
-    const space = await createWorkspace(db, "Crowded", [SITE]);
-    await owner
-      .insert(workspaceMember)
-      .values({ workspaceId: space.id, operatorId: boss.id, role: "owner" });
+    const space = await ownedWorkspace("Crowded");
     const rows = await owner
       .insert(apiKey)
       .values(
-        Array.from({ length: GRANT_LIMIT }, (_, index) => ({
+        Array.from({ length: 50 }, (_, index) => ({
           workspaceId: space.id,
           name: `App ${index}`,
           source: "oauth" as const,
@@ -901,13 +908,7 @@ describe("the token endpoint", () => {
       await approve(boss.cookie, a.id, authorizeQuery({ clientId, challenge })),
     );
     expect(code).toMatch(new RegExp(`^dkc_${a.id}\\.[A-Za-z0-9_-]{43}$`));
-    const answer = await token({
-      grant_type: "authorization_code",
-      code,
-      code_verifier: verifier,
-      client_id: clientId,
-      redirect_uri: CALLBACK,
-    });
+    const answer = await token(codeForm(code, verifier, clientId));
     expect(answer.status).toBe(200);
     expect(answer.headers.get("cache-control")).toBe("no-store");
     const body = (await answer.json()) as Tokens;
@@ -936,13 +937,7 @@ describe("the token endpoint", () => {
     const code = await codeOf(
       await approve(boss.cookie, a.id, authorizeQuery({ clientId, redirectUri, challenge })),
     );
-    const form = {
-      grant_type: "authorization_code",
-      code,
-      code_verifier: verifier,
-      client_id: clientId,
-      redirect_uri: redirectUri,
-    };
+    const form = codeForm(code, verifier, clientId, redirectUri);
     return { form, clientId };
   }
 
@@ -998,11 +993,24 @@ describe("the token endpoint", () => {
   });
 
   test("a code expires after a minute", async () => {
+    const before = Date.now();
     const { form } = await freshCode();
+    const after = Date.now();
+    const issued = and(
+      eq(apiKeyCredential.workspaceId, a.id),
+      eq(apiKeyCredential.kind, "code"),
+      eq(apiKeyCredential.tokenHash, sha256Hex(form.code)),
+    );
+    const [code] = await owner
+      .select({ expiresAt: apiKeyCredential.expiresAt })
+      .from(apiKeyCredential)
+      .where(issued);
+    expect(code?.expiresAt?.getTime()).toBeGreaterThanOrEqual(before + 60_000);
+    expect(code?.expiresAt?.getTime()).toBeLessThanOrEqual(after + 60_000);
     await owner
       .update(apiKeyCredential)
       .set({ expiresAt: new Date(Date.now() - 1000) })
-      .where(eq(apiKeyCredential.kind, "code"));
+      .where(issued);
     expect(await errorOf(await token(form))).toBe("invalid_grant");
   });
 
@@ -1025,15 +1033,19 @@ describe("the token endpoint", () => {
 });
 
 describe("refresh tokens", () => {
-  const familyOf = async (refreshToken: string) =>
-    (
-      await owner
-        .select({ familyId: apiKeyCredential.familyId, apiKeyId: apiKeyCredential.apiKeyId })
-        .from(apiKeyCredential)
-        .where(
-          eq(apiKeyCredential.tokenHash, createHash("sha256").update(refreshToken).digest("hex")),
-        )
-    )[0];
+  const familyOf = async (refreshToken: string) => {
+    const [row] = await owner
+      .select({ familyId: apiKeyCredential.familyId })
+      .from(apiKeyCredential)
+      .where(
+        and(
+          eq(apiKeyCredential.workspaceId, a.id),
+          eq(apiKeyCredential.tokenHash, sha256Hex(refreshToken)),
+        ),
+      );
+    if (row?.familyId == null) throw new Error("The refresh token has no family");
+    return row.familyId;
+  };
 
   test("a refresh rotates the pair, and the new one works", async () => {
     const first = await connect();
@@ -1044,9 +1056,7 @@ describe("refresh tokens", () => {
     expect(second.refresh_token).not.toBe(first.refresh_token);
     expect((await conversationsOf(second.access_token)).status).toBe(200);
     expect((await refresh(second.refresh_token)).status).toBe(200);
-    expect((await familyOf(second.refresh_token))?.familyId).toBe(
-      (await familyOf(first.refresh_token))?.familyId,
-    );
+    expect(await familyOf(second.refresh_token)).toBe(await familyOf(first.refresh_token));
   });
 
   test("a refresh used again within 60 seconds gets another pair in the same family", async () => {
@@ -1056,9 +1066,7 @@ describe("refresh tokens", () => {
     expect(retried.status).toBe(200);
     const two = (await retried.json()) as Tokens;
     expect(two.refresh_token).not.toBe(one.refresh_token);
-    expect((await familyOf(two.refresh_token))?.familyId).toBe(
-      (await familyOf(one.refresh_token))?.familyId,
-    );
+    expect(await familyOf(two.refresh_token)).toBe(await familyOf(one.refresh_token));
     expect((await conversationsOf(one.access_token)).status).toBe(200);
     expect((await conversationsOf(two.access_token)).status).toBe(200);
   });
@@ -1066,7 +1074,7 @@ describe("refresh tokens", () => {
   test("a refresh used again after 60 seconds ends the grant", async () => {
     const first = await connect();
     const next = (await (await refresh(first.refresh_token)).json()) as Tokens;
-    const hash = createHash("sha256").update(first.refresh_token).digest("hex");
+    const hash = sha256Hex(first.refresh_token);
     await owner
       .update(apiKeyCredential)
       .set({ usedAt: new Date(Date.now() - 2 * 60_000) })
@@ -1083,10 +1091,7 @@ describe("refresh tokens", () => {
   });
 
   test("a deleted workspace's grant cannot refresh, a suspended one's can", async () => {
-    const space = await createWorkspace(db, "Leaving", [SITE]);
-    await owner
-      .insert(workspaceMember)
-      .values({ workspaceId: space.id, operatorId: boss.id, role: "owner" });
+    const space = await ownedWorkspace("Leaving");
     const grant = await connect({ workspaceId: space.id });
     await owner
       .update(workspace)
@@ -1111,18 +1116,13 @@ describe("refresh tokens", () => {
     await owner
       .update(apiKeyCredential)
       .set({ expiresAt: new Date(Date.now() - 1000) })
-      .where(
-        eq(
-          apiKeyCredential.tokenHash,
-          createHash("sha256").update(grant.access_token).digest("hex"),
-        ),
-      );
+      .where(eq(apiKeyCredential.tokenHash, sha256Hex(grant.access_token)));
     expect((await conversationsOf(grant.access_token)).status).toBe(401);
   });
 });
 
 describe("an access token as a bearer", () => {
-  test("it works on MCP and on a route that takes a key, with the grant's name and level", async () => {
+  test("it works on MCP and on a route that takes a key, with the grant's level", async () => {
     const grant = await connect();
     const listed = await withKey(app, grant.access_token, "POST", "/v1/mcp", {
       jsonrpc: "2.0",
@@ -1248,10 +1248,7 @@ describe("the approver", () => {
   });
 
   test("deleting their account ends their grants", async () => {
-    const space = await createWorkspace(db, "Deleting", [SITE]);
-    await owner
-      .insert(workspaceMember)
-      .values({ workspaceId: space.id, operatorId: boss.id, role: "owner" });
+    const space = await ownedWorkspace("Deleting");
     const leaving = await signedInOperator({
       app,
       auth,
@@ -1282,9 +1279,16 @@ describe("the approver", () => {
       name: "Script",
     });
     const { token: key } = (await made.json()) as { token: string };
-    await asOperator(app, boss.cookie, "PATCH", inWorkspace(space.id, `/members/${admin.id}`), {
-      role: "member",
-    });
+    const demoted = await asOperator(
+      app,
+      boss.cookie,
+      "PATCH",
+      inWorkspace(space.id, `/members/${admin.id}`),
+      {
+        role: "member",
+      },
+    );
+    expect(demoted.status).toBe(200);
     expect((await withKey(app, key, "GET", inWorkspace(space.id, "/conversations"))).status).toBe(
       200,
     );
@@ -1293,7 +1297,6 @@ describe("the approver", () => {
 
 describe("Settings", () => {
   type Listed = {
-    id: string;
     name: string;
     source: string;
     replyMode: string;
@@ -1315,13 +1318,7 @@ describe("Settings", () => {
     const query = authorizeQuery({ clientId, redirectUri: "https://agent.example/cb", challenge });
     const code = await codeOf(await approve(boss.cookie, a.id, query));
     expect((await listed()).some((key) => key.name === "Agent app")).toBe(false);
-    await token({
-      grant_type: "authorization_code",
-      code,
-      code_verifier: verifier,
-      client_id: clientId,
-      redirect_uri: "https://agent.example/cb",
-    });
+    await token(codeForm(code, verifier, clientId, "https://agent.example/cb"));
     expect((await listed()).find((key) => key.name === "Agent app")).toMatchObject({
       source: "oauth",
       replyMode: "draft",
@@ -1394,11 +1391,7 @@ describe("the worker's prune", () => {
 
 describe("from start to end", () => {
   test("register, approve, trade the code and list the tools over MCP 2026-07-28", async () => {
-    const registration = await register({
-      client_name: "Claude Code",
-      redirect_uris: ["http://localhost/callback"],
-    });
-    const { client_id: clientId } = (await registration.json()) as { client_id: string };
+    const clientId = await registered([CALLBACK], "Claude Code");
     const { verifier, challenge } = pkce();
     const query = authorizeQuery({
       clientId,
@@ -1411,11 +1404,7 @@ describe("from start to end", () => {
     expect(info.kind).toBe("consent");
     const code = await codeOf(await approve(boss.cookie, a.id, query));
     const exchanged = await token({
-      grant_type: "authorization_code",
-      code,
-      code_verifier: verifier,
-      client_id: clientId,
-      redirect_uri: "http://localhost:59123/callback",
+      ...codeForm(code, verifier, clientId, "http://localhost:59123/callback"),
       resource: MCP_URL,
     });
     const { access_token: access } = (await exchanged.json()) as Tokens;

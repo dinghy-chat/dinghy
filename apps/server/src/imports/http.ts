@@ -31,6 +31,7 @@ export interface WireAnswer {
   location: string | undefined;
   retryAfter: string | undefined;
   /** The body up to `maxBytes`, or null when it is longer. */
+  discard?(): void;
   read(maxBytes: number): Promise<Uint8Array | null>;
 }
 
@@ -57,7 +58,7 @@ async function readUpTo(response: IncomingMessage, maxBytes: number) {
       if (size > maxBytes) return null;
       parts.push(part);
     }
-    return new Uint8Array(Buffer.concat(parts));
+    return Buffer.concat(parts);
   } finally {
     response.destroy();
   }
@@ -66,7 +67,7 @@ async function readUpTo(response: IncomingMessage, maxBytes: number) {
 const header = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
 
 /** Node's client, with every address the name resolves to checked as a webhook's are. */
-export const nodeTransport: Transport = (url, headers, signal, payload) => {
+const nodeTransport: Transport = (url, headers, signal, payload) => {
   const send = url.protocol === "https:" ? httpsRequest : httpRequest;
   const payloadHeaders = payload === undefined ? {} : { "content-type": payload.type };
   return new Promise((resolve, reject) => {
@@ -90,6 +91,7 @@ export const nodeTransport: Transport = (url, headers, signal, payload) => {
           status: response.statusCode ?? 0,
           location: header(response.headers.location),
           retryAfter: header(response.headers["retry-after"]),
+          discard: () => response.destroy(),
           read: (maxBytes) => readUpTo(response, maxBytes),
         }),
     )
@@ -145,7 +147,6 @@ interface HttpOptions {
  * over https, so a file on another host, or a redirect away, never gets it. A 429 or a Retry-After
  * throws RetryLater. A POST follows no redirect. A form, which carries a secret of its own, goes only
  * over https and never gets the stored credential.
- * redirect.
  */
 export function createImportHttp({
   api,
@@ -174,18 +175,29 @@ export function createImportHttp({
       if (needsCredential && credential === null) {
         throw new SourceError(`The key goes only to ${api?.origin ?? "the tool"} over https.`);
       }
+      const failed = (error: unknown): never => {
+        if (error instanceof SourceError || error instanceof RetryLater) throw error;
+        if (error instanceof Error && "code" in error && error.code === "EPRIVATE") {
+          throw new SourceError("Dinghy cannot connect to a private address.");
+        }
+        throw new SourceError(
+          `Dinghy could not reach ${url.host}. Check the address and try again.`,
+        );
+      };
       const answer = await transport(
         url,
         credential ?? {},
         AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         payload,
-      );
+      ).catch(failed);
       if (WAIT_STATUSES.has(answer.status)) {
         if (answer.status !== 503 || answer.retryAfter !== undefined) {
+          answer.discard?.();
           throw new RetryLater(retryTime(answer.retryAfter, now()));
         }
       }
       if (answer.status >= 300 && answer.status < 400 && answer.location !== undefined) {
+        answer.discard?.();
         if (
           payload !== undefined ||
           redirects === MAX_REDIRECTS ||
@@ -197,10 +209,13 @@ export function createImportHttp({
         continue;
       }
       if (answer.status < 200 || answer.status >= 300) {
-        const said = toolMessage(await answer.read(ERROR_MAX_BYTES));
-        throw new SourceError(`${url.host} answered ${answer.status}${said ? `: ${said}` : "."}`);
+        const said = toolMessage(await answer.read(ERROR_MAX_BYTES).catch(failed));
+        throw new SourceError(
+          `${url.host} answered ${answer.status}${said ? `: ${said}` : "."}`,
+          answer.status,
+        );
       }
-      const body = await answer.read(maxBytes);
+      const body = await answer.read(maxBytes).catch(failed);
       if (body === null) throw new SourceError(`${url.host} sent more than Dinghy reads.`);
       return body;
     }

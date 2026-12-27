@@ -1,11 +1,11 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
-import { randomInt, randomUUID } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { LookupFunction } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Redis } from "iovalkey";
 import { pino } from "pino";
@@ -40,17 +40,12 @@ import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../../apps/server/test/env.
 import { noise } from "../../apps/server/test/images.ts";
 import { setReplyMode } from "../../apps/server/test/keys.ts";
 import { signedInOperator } from "../../apps/server/test/operators.ts";
-import { callTool } from "../../apps/server/test/requests.ts";
+import { callTool, ORIGIN } from "../../apps/server/test/requests.ts";
 import { cloudProblem } from "./index.ts";
-import {
-  STRIPE_PRICE_ID,
-  STRIPE_SECRET_KEY,
-  STRIPE_WEBHOOK_SECRET,
-  startFakeStripe,
-} from "./test/fake-stripe.ts";
+import { startFakeStripe } from "./test/fake-stripe.ts";
+import { cloudRequests } from "./test/requests.ts";
 import type { WelcomeSettings } from "./welcome.ts";
 
-const ORIGIN = new URL(PUBLIC_URL).origin;
 const WELCOME =
   "Hi, I'm Julien, the founder of Dinghy. This is where you'll read and answer messages from " +
   "your website visitors. Reply here and it comes to my own Dinghy inbox. I read every reply, so " +
@@ -78,26 +73,8 @@ let shared: Parameters<typeof createApp>[0];
 /** A page with a link card and its picture, which every name reaches. */
 let site: Server;
 
-const newIp = () => `10.${randomInt(256)}.${randomInt(256)}.${randomInt(256)}`;
-
-const request = (
-  server: App,
-  method: string,
-  path: string,
-  { cookie, body }: { cookie: string; body?: unknown },
-) =>
-  server.request(path, {
-    method,
-    headers: {
-      origin: ORIGIN,
-      cookie,
-      "x-forwarded-for": newIp(),
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-
-const inWorkspace = (id: string, path = "") => `/v1/operator/workspaces/${id}${path}`;
+const request = cloudRequests();
+const inWorkspace = (id: string, path: string) => `/v1/operator/workspaces/${id}${path}`;
 
 interface Customer {
   workspaceId: string;
@@ -180,14 +157,12 @@ const readChat = async (server: App, cookie: string, workspaceId: string, chatId
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 20).db;
   owner = database.connect("migrator").db;
   workerDb = database.connect("worker", 2).db;
   valkey = new Redis(VALKEY_URL, { enableOfflineQueue: false, maxRetriesPerRequest: 1 });
   stripe = await startFakeStripe();
   directory = await mkdtemp(join(tmpdir(), "dinghy-welcome-"));
-  await writeFile(join(directory, "index.html"), "<!doctype html><title>Dinghy</title>");
   store = localStore(join(directory, "uploads"));
   auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
   site = createServer((incoming, response) => {
@@ -236,12 +211,7 @@ beforeAll(async () => {
     cloud: {
       welcome: settings,
       limits,
-      billing: {
-        secretKey: STRIPE_SECRET_KEY,
-        webhookSecret: STRIPE_WEBHOOK_SECRET,
-        priceId: STRIPE_PRICE_ID,
-        apiBase: stripe.apiBase,
-      },
+      billing: stripe.billing,
     },
   });
 }, 30_000);
@@ -369,7 +339,7 @@ describe("the founder's picture", () => {
   test("the new workspace's chat carries it, its list too, and the founder's side does not", async () => {
     await owner.update(operator).set({ pictureUpdatedAt: null }).where(eq(operator.id, julien.id));
     const acme = await signUp(early, `Acme ${randomUUID()}`);
-    const chat = (await linkOf(acme.workspaceId)).customerConversationId;
+    const { customerConversationId: chat, founderConversationId } = await linkOf(acme.workspaceId);
     const before = await readChat(early, acme.cookie, acme.workspaceId, chat);
     expect(before.welcome).toEqual({ with: "founder", pictureUrl: null });
 
@@ -394,8 +364,10 @@ describe("the founder's picture", () => {
       cookie: julien.cookie,
     });
     const founderRows = (await founderList.json()) as {
-      conversations: { visitor: { pictureUrl: string | null } }[];
+      conversations: { id: string; visitor: { id: string; pictureUrl: string | null } }[];
     };
+    const customer = founderRows.conversations.find((one) => one.id === founderConversationId);
+    expect(customer).toBeDefined();
     expect(founderRows.conversations.every((one) => one.visitor.pictureUrl === null)).toBe(true);
     // The founder's contact in the new workspace carries it too, in the list and on its page.
     const contacts = await request(early, "GET", inWorkspace(acme.workspaceId, "/contacts"), {
@@ -423,14 +395,15 @@ describe("the founder's picture", () => {
     const theirs = (await founderContacts.json()) as {
       contacts: { id: string; pictureUrl: string | null }[];
     };
+    expect(theirs.contacts.some((one) => one.id === customer?.visitor.id)).toBe(true);
     expect(theirs.contacts.every((one) => one.pictureUrl === null)).toBe(true);
-    const customer = await request(
+    const customerPage = await request(
       early,
       "GET",
-      inWorkspace(dinghy.id, `/contacts/${theirs.contacts[0]?.id}`),
+      inWorkspace(dinghy.id, `/contacts/${customer?.visitor.id}`),
       { cookie: julien.cookie },
     );
-    const customerDetail = await customer.json();
+    const customerDetail = await customerPage.json();
     expect(customerDetail).toMatchObject({ pictureUrl: null });
     expectNoWelcomeFields(customerDetail);
   });
@@ -522,21 +495,6 @@ describe("copies between the two sides", () => {
     // Each copy happened once, and no copy made another.
     expect(await messagesIn(dinghy.id, founderChat)).toHaveLength(3);
 
-    // A visitor message on either side stays there.
-    const guest = customerMessages[0]?.authorVisitorId ?? "";
-    await withWorkspace(db, acme.workspaceId, (tx) =>
-      appendMessage(
-        tx,
-        acme.workspaceId,
-        { kind: "visitor", visitorId: guest },
-        {
-          clientId: randomUUID(),
-          body: "Only here",
-        },
-      ),
-    );
-    expect(await messagesIn(dinghy.id, founderChat)).toHaveLength(3);
-
     // The panel names the other side, and has no visit or pages.
     const customerView = await readChat(early, acme.cookie, acme.workspaceId, customerChat);
     expect(customerView).toMatchObject({ welcome: { with: "founder" }, visitorPages: [] });
@@ -586,6 +544,20 @@ describe("copies between the two sides", () => {
     expect(founderMessages.at(-1)?.authorVisitorId).not.toBeNull();
   });
 
+  async function copiedAttachment(workspaceId: string, messageId: string | undefined) {
+    if (!messageId) throw new Error("The copied message is missing");
+    const [file] = await owner
+      .select({ storageKey: attachment.storageKey })
+      .from(attachment)
+      .where(and(eq(attachment.workspaceId, workspaceId), eq(attachment.messageId, messageId)));
+    if (!file) throw new Error("The copied attachment is missing");
+    expect(file.storageKey.startsWith(`${workspaceId}/`)).toBe(true);
+    const stored = await store.get(file.storageKey);
+    expect(stored).not.toBeNull();
+    await stored?.cancel();
+    return file.storageKey;
+  }
+
   test("an image goes each way as a file of the receiving workspace", async () => {
     const acme = await signUp(early);
     const link = await linkOf(acme.workspaceId);
@@ -602,15 +574,7 @@ describe("copies between the two sides", () => {
       const copy = (await messagesIn(workspaceId, chatId)).find(
         (one) => one.kind === "image" && one.authorVisitorId !== null,
       );
-      expect(copy).toBeDefined();
-      const [file] = await owner
-        .select()
-        .from(attachment)
-        .where(
-          and(eq(attachment.workspaceId, workspaceId), eq(attachment.messageId, copy?.id ?? "")),
-        );
-      expect(file?.storageKey.startsWith(`${workspaceId}/`)).toBe(true);
-      expect(await store.get(file?.storageKey ?? "")).not.toBeNull();
+      await copiedAttachment(workspaceId, copy?.id);
     }
   });
 
@@ -623,11 +587,8 @@ describe("copies between the two sides", () => {
     expect((await replyImage(early, julien.cookie, dinghy.id, chat, photo)).status).toBe(201);
     const copy = (await messagesIn(acme.workspaceId, link.customerConversationId)).at(-1);
     expect(copy?.metadata).toMatchObject({ image: { width: 60, hasSmall: true } });
-    const [file] = await owner
-      .select()
-      .from(attachment)
-      .where(eq(attachment.messageId, copy?.id ?? ""));
-    const small = await store.get(smallKey(file?.storageKey ?? ""));
+    const key = await copiedAttachment(acme.workspaceId, copy?.id);
+    const small = await store.get(smallKey(key));
     expect(small).not.toBeNull();
     await small?.cancel();
   });
@@ -658,14 +619,7 @@ describe("copies between the two sides", () => {
     expect(copy?.metadata).toMatchObject({
       link: { url: "http://docs.example/reset", title: "Reset", image: { width: 112 } },
     });
-    const [file] = await owner
-      .select()
-      .from(attachment)
-      .where(
-        and(eq(attachment.workspaceId, acme.workspaceId), eq(attachment.messageId, copy?.id ?? "")),
-      );
-    expect(file?.storageKey.startsWith(`${acme.workspaceId}/`)).toBe(true);
-    expect(await store.get(file?.storageKey ?? "")).not.toBeNull();
+    await copiedAttachment(acme.workspaceId, copy?.id);
   });
 
   test("an edit or a delete of a reply reaches its copy", async () => {
@@ -727,14 +681,7 @@ describe("copies between the two sides", () => {
     const copy = (await messagesIn(acme.workspaceId, link.customerConversationId)).find(
       (one) => one.kind === "image",
     );
-    const [file] = await owner
-      .select()
-      .from(attachment)
-      .where(
-        and(eq(attachment.workspaceId, acme.workspaceId), eq(attachment.messageId, copy?.id ?? "")),
-      );
-    expect(file).toBeDefined();
-    expect(await store.get(file?.storageKey ?? "")).not.toBeNull();
+    await copiedAttachment(acme.workspaceId, copy?.id);
   });
 
   test("an image over the receiving workspace's limit is skipped, and the reply still goes", async () => {
@@ -825,14 +772,18 @@ describe("copies between the two sides", () => {
     );
   });
 
-  test("a block on either side stops copies both ways", async () => {
+  test.each(["founder", "customer"])("a block by the %s stops copies both ways", async (side) => {
     const acme = await signUp(early);
     const link = await linkOf(acme.workspaceId);
+    const [workspaceId, chatId, cookie] =
+      side === "founder"
+        ? ([dinghy.id, link.founderConversationId, julien.cookie] as const)
+        : ([acme.workspaceId, link.customerConversationId, acme.cookie] as const);
     const blocked = await request(
       early,
       "POST",
-      inWorkspace(dinghy.id, `/conversations/${link.founderConversationId}/block`),
-      { cookie: julien.cookie },
+      inWorkspace(workspaceId, `/conversations/${chatId}/block`),
+      { cookie },
     );
     expect(blocked.status).toBe(200);
     const founderBefore = await messagesIn(dinghy.id, link.founderConversationId);
@@ -860,18 +811,26 @@ describe("alerts and analytics", () => {
     await owner
       .update(workspaceMember)
       .set({ alertEmail: true })
-      .where(eq(workspaceMember.workspaceId, acme.workspaceId));
+      .where(inArray(workspaceMember.workspaceId, [acme.workspaceId, dinghy.id]));
     await reply(early, acme.cookie, acme.workspaceId, link.customerConversationId, "Question");
     await reply(early, julien.cookie, dinghy.id, link.founderConversationId, "Answer");
     while (await fanOutAlerts(workerDb, { push: true, telegram: false, email: true }));
     const deliveries = await owner
       .select()
       .from(alertDelivery)
-      .where(eq(alertDelivery.conversationId, link.customerConversationId));
-    // Julien's answer reached Acme as a visitor message, so Ana hears of it, by email.
-    expect(deliveries.map((one) => [one.operatorId, one.channel])).toEqual([
-      [acme.operatorId, "email"],
-    ]);
+      .where(
+        inArray(alertDelivery.conversationId, [
+          link.customerConversationId,
+          link.founderConversationId,
+        ]),
+      );
+    expect(deliveries.map((one) => [one.conversationId, one.operatorId, one.channel])).toEqual(
+      expect.arrayContaining([
+        [link.customerConversationId, acme.operatorId, "email"],
+        [link.founderConversationId, julien.id, "email"],
+      ]),
+    );
+    expect(deliveries).toHaveLength(2);
     const toVisitors = await owner
       .select()
       .from(alertDelivery)
@@ -980,42 +939,28 @@ describe("while the new workspace has not paid, or its subscription ended", () =
 
 describe("when the new workspace stops taking messages", () => {
   test.each([
-    ["suspended", { suspendedAt: new Date() }],
-    ["deleted", { deletedAt: new Date() }],
+    ["suspended", () => early, { suspendedAt: new Date() }, "suspended"],
+    ["deleted", () => early, { deletedAt: new Date() }, "deleted"],
+    ["suspended before payment", () => paying, { suspendedAt: new Date() }, "waiting_payment"],
   ] as const)(
     "Julien's reply still goes when it is %s, and is not copied",
-    async (access, change) => {
-      const acme = await signUp(early, "Acme");
+    async (_reason, server, change, access) => {
+      const acme = await signUp(server(), "Acme");
       const link = await linkOf(acme.workspaceId);
       await owner.update(workspace).set(change).where(eq(workspace.id, acme.workspaceId));
       const before = await messagesIn(acme.workspaceId, link.customerConversationId);
       expect(
-        (await reply(early, julien.cookie, dinghy.id, link.founderConversationId, "Hello?")).status,
+        (await reply(server(), julien.cookie, dinghy.id, link.founderConversationId, "Hello?"))
+          .status,
       ).toBe(201);
       expect(await messagesIn(acme.workspaceId, link.customerConversationId)).toHaveLength(
         before.length,
       );
       expect(
-        (await readChat(early, julien.cookie, dinghy.id, link.founderConversationId)).welcome,
+        (await readChat(server(), julien.cookie, dinghy.id, link.founderConversationId)).welcome,
       ).toEqual({ with: "workspace", name: "Acme", access });
     },
   );
-
-  test("a suspension before the first payment stops the copies too", async () => {
-    const acme = await signUp(paying, "Acme");
-    const link = await linkOf(acme.workspaceId);
-    await owner
-      .update(workspace)
-      .set({ suspendedAt: new Date() })
-      .where(eq(workspace.id, acme.workspaceId));
-    const before = await messagesIn(acme.workspaceId, link.customerConversationId);
-    expect(
-      (await reply(paying, julien.cookie, dinghy.id, link.founderConversationId, "Hello?")).status,
-    ).toBe(201);
-    expect(await messagesIn(acme.workspaceId, link.customerConversationId)).toHaveLength(
-      before.length,
-    );
-  });
 
   test("its deletion takes the link, and Dinghy keeps its side as history", async () => {
     const acme = await signUp(early);

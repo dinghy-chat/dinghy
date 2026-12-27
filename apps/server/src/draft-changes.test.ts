@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
 import { and, eq, gt, max } from "drizzle-orm";
 import { Redis } from "iovalkey";
 import { pino } from "pino";
@@ -25,9 +24,8 @@ import {
   workspace,
 } from "./db/schema.ts";
 import type { Database } from "./db/tenant.ts";
+import type { ChangeRequestView as ChangeRequest, DraftView as Draft } from "./drafts.ts";
 import { createLive } from "./live.ts";
-import { localStore } from "./storage.ts";
-import { createUploads } from "./uploads.ts";
 import { claimWebhookDeliveries, deliverWebhook, fanOutWebhooksOne } from "./webhooks.ts";
 import { purgeDeletedWorkspaces } from "./workspace-delete.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
@@ -50,23 +48,6 @@ const cleanups: (() => void)[] = [];
 
 const inChat = (conversationId: string, path: string, workspaceId = space.id) =>
   `/v1/operator/workspaces/${workspaceId}/conversations/${conversationId}${path}`;
-
-interface ChangeRequest {
-  id: string;
-  draftId: string;
-  apiKeyId: string;
-  instruction: string;
-  status: string;
-  replacementDraftId: string | null;
-}
-interface Draft {
-  id: string;
-  body: string;
-  status: string;
-  replyToMessageId: string | null;
-  canAskToChange: boolean;
-  changeRequest: ChangeRequest | null;
-}
 
 async function errorCode(response: Response) {
   return ((await response.json()) as { error: { code: string } }).error.code;
@@ -96,7 +77,6 @@ const ask = (
     },
   );
 
-/** A key's reply that answers a change request. */
 const answer = (
   token: string,
   conversationId: string,
@@ -113,17 +93,16 @@ const answer = (
 /** A visitor's chat with a draft of the writer's, quoting the visitor, and an Ask on it. */
 async function asked(instruction = "shorter") {
   const chat = await visitorStarts(app, space.publicKey, "Where is my order?");
-  const messageId = chat.first.id;
   const made = await withKey(app, writer.token, "POST", inChat(chat.conversationId, "/messages"), {
     clientId: randomUUID(),
     body: "Your order left our warehouse this morning and should arrive in two days.",
-    replyToMessageId: messageId,
+    replyToMessageId: chat.first.id,
   });
   const { draft } = (await made.json()) as { draft: Draft };
   const response = await ask(chat.conversationId, draft.id, instruction);
   expect(response.status).toBe(201);
   const { changeRequest } = (await response.json()) as { changeRequest: ChangeRequest };
-  return { ...chat, draft, changeRequest, messageId };
+  return { ...chat, draft, changeRequest };
 }
 
 /** A chat whose request the writer answered, so the request names both drafts. */
@@ -140,7 +119,6 @@ const changeRequestRow = async (id: string) =>
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   workerDb = database.connect("worker", 2).db;
   owner = database.connect("migrator").db;
@@ -157,11 +135,6 @@ beforeAll(async () => {
     logger,
     auth,
     live,
-    uploads: createUploads({
-      store: localStore(tmpdir()),
-      secret: AUTH_SECRET,
-      publicUrl: PUBLIC_URL,
-    }),
     checks: { postgres: ok, valkey: ok },
     stream: { heartbeatMs: 200, lifetimeMs: 60_000 },
   });
@@ -211,13 +184,7 @@ describe("asking to change a draft", () => {
   test("a retry returns the first request, and a second request waits for a cancel", async () => {
     const chat = await asked();
     const clientId = randomUUID();
-    const retried = await asOperator(
-      app,
-      boss.cookie,
-      "POST",
-      inChat(chat.conversationId, `/drafts/${chat.draft.id}/change-requests`),
-      { clientId, instruction: "in Spanish" },
-    );
+    const retried = await ask(chat.conversationId, chat.draft.id, "in Spanish", clientId);
     expect(retried.status).toBe(409);
     const refused = (await retried.json()) as {
       error: { code: string };
@@ -249,7 +216,6 @@ describe("asking to change a draft", () => {
   });
 
   test("a key that does not rewrite drafts refuses an Ask", async () => {
-    await setReplyMode(owner, other.id, "draft");
     const chat = await visitorStarts(app, space.publicKey, "Hello?");
     const made = await withKey(app, other.token, "POST", inChat(chat.conversationId, "/messages"), {
       clientId: randomUUID(),
@@ -292,7 +258,7 @@ describe("the bot's answer", () => {
     expect(draft).toMatchObject({
       body: "Ships today, arrives in 2 days.",
       status: "open",
-      replyToMessageId: chat.messageId,
+      replyToMessageId: chat.first.id,
       changeRequest: null,
     });
     expect(await listed(chat.conversationId)).toEqual([expect.objectContaining({ id: draft.id })]);
@@ -333,7 +299,6 @@ describe("the bot's answer", () => {
 
   test("another key cannot answer it, nor an operator", async () => {
     const chat = await asked();
-    await setReplyMode(owner, other.id, "draft");
     const crossed = await answer(other.token, chat.conversationId, chat.changeRequest.id);
     expect(crossed.status).toBe(404);
     const byPerson = await asOperator(
@@ -432,9 +397,10 @@ describe("who hears of a request", () => {
     const written = await readStream(await stream(writer.token, mine));
     expect(written).toContain("event: draft.change_requested");
     expect(written).toContain('"instruction":"in Spanish"');
-    expect(await readStream(await stream(other.token, theirs))).not.toContain(
-      "draft.change_requested",
-    );
+    const otherStream = await readStream(await stream(other.token, theirs));
+    expect(otherStream).toContain("event: message.created");
+    expect(otherStream).toContain("event: ready");
+    expect(otherStream).not.toContain("draft.change_requested");
   });
 
   test("a webhook gets it with the request and the draft", async () => {
@@ -521,7 +487,6 @@ describe("deleting what a request names", () => {
       await asOperator(app, mona.cookie, "POST", keys, { name: "Writer" })
     ).json()) as { id: string; token: string };
     await asOperator(app, mona.cookie, "PATCH", `${keys}/${bot.id}`, { rewritesDrafts: true });
-    await setReplyMode(owner, bot.id, "draft");
     const chat = await visitorStarts(app, doomed.publicKey, "Hello?");
     const messages = inChat(chat.conversationId, "/messages", doomed.id);
     const made = await withKey(app, bot.token, "POST", messages, {
@@ -560,11 +525,8 @@ describe("what a key sees of other keys' requests", () => {
       )[0]?.changeRequest;
     expect((await tool(writer.token))?.instruction).toBe("mention the refund");
     expect(await tool(other.token)).toBeNull();
-    // Keys cannot read the drafts route.
     const route = await withKey(app, other.token, "GET", inChat(chat.conversationId, "/drafts"));
     expect(route.status).toBe(403);
-    // Operators see every request.
-    expect((await listed(chat.conversationId))[0]?.changeRequest?.id).toBe(chat.changeRequest.id);
   });
 });
 

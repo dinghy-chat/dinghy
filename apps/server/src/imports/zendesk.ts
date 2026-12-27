@@ -1,8 +1,8 @@
 import { z } from "@hono/zod-openapi";
 import { htmlText } from "../inbound-email.ts";
-import { basicAuth, nextStage, readAs, shortcutOf, subdomainOf } from "./read.ts";
+import { basicAuth, nextStage, readAs, roster, shortcutOf, subdomainOf } from "./read.ts";
 import type { Imported, ImportHttp, ImportSource, SourcePage } from "./source.ts";
-import type { ImportKind, SourceCursor } from "./types.ts";
+import type { SourceCursor } from "./types.ts";
 
 const PAGE_SIZE = 100;
 const SAMPLE_IDS = 3;
@@ -20,7 +20,6 @@ const User = z.object({
   id: z.number(),
   name: z.string().nullish(),
   email: z.string().nullish(),
-  role: z.string().nullish(),
   external_id: z.string().nullish(),
   created_at: z.string().nullish(),
 });
@@ -39,12 +38,15 @@ const Ticket = z.object({
   updated_at: z.string().nullish(),
 });
 
-const Attachment = z.object({
-  id: z.number(),
-  file_name: z.string(),
-  content_url: z.string(),
-  deleted: z.boolean().nullish(),
-});
+const Attachment = z.union([
+  z.object({ id: z.number(), deleted: z.literal(true) }),
+  z.object({
+    id: z.number(),
+    file_name: z.string(),
+    content_url: z.string(),
+    deleted: z.literal(false).nullish(),
+  }),
+]);
 const Event = z.object({
   id: z.string(),
   type: z.string(),
@@ -159,13 +161,17 @@ function messageItem(ticketId: string, event: Event, hidden: ReadonlySet<string>
     body: eventBody(event),
     note: !isPublic(event, hidden),
     createdAt,
-    files: (event.attachments ?? [])
-      .filter((file) => !file.deleted)
-      .map((file) => ({
-        sourceId: `${sourceId}/${file.id}`,
-        name: file.file_name,
-        url: file.content_url,
-      })),
+    files: (event.attachments ?? []).flatMap((file) =>
+      file.deleted
+        ? []
+        : [
+            {
+              sourceId: `${sourceId}/${file.id}`,
+              name: file.file_name,
+              url: file.content_url,
+            },
+          ],
+    ),
   };
 }
 
@@ -263,7 +269,15 @@ async function ticketsPage(http: ImportHttp, base: string, at: TicketsAt): Promi
     ),
   ]);
   const hiddenSet = new Set(hidden);
-  const items = log.events.flatMap((event) => messageItem(ticketId, event, hiddenSet) ?? []);
+  const items: Imported[] = [];
+  for (const event of log.events) {
+    const message = messageItem(ticketId, event, hiddenSet);
+    if (message) items.push(message);
+    for (const file of event.attachments ?? []) {
+      if (file.deleted)
+        items.push({ kind: "removedFile", sourceId: `${ticketId}/${event.id}/${file.id}` });
+    }
+  }
   if (log.meta.has_more && log.meta.after_cursor) {
     return { items, next: { ...at, log: log.meta.after_cursor, hidden } };
   }
@@ -275,9 +289,12 @@ async function ticketsPage(http: ImportHttp, base: string, at: TicketsAt): Promi
 }
 
 /** A list read with Zendesk's cursor paging, such as users or macros. */
-const Users = z
-  .object({ users: z.array(User), meta: CursorMeta })
-  .transform(({ users, meta }) => ({ rows: users, meta }));
+const UsersPage = z.object({ users: z.array(User), meta: CursorMeta });
+const Users = UsersPage.transform(({ users, meta }) => ({ rows: users, meta }));
+const Agents = UsersPage.extend({ meta: CursorMeta.optional() }).transform(({ users, meta }) => ({
+  rows: users,
+  meta: meta ?? { has_more: false },
+}));
 const Macros = z
   .object({ macros: z.array(Macro), meta: CursorMeta })
   .transform(({ macros, meta }) => ({ rows: macros, meta }));
@@ -313,7 +330,7 @@ async function stagePage(
     const page = await cursorPage(http, `${base}/api/v2/macros?active=true`, Macros, cursor);
     return { items: page.rows.flatMap((macro) => savedReplyItem(macro) ?? []), after: page.next };
   }
-  // The most used tags come first, and a workspace holds fewer labels than one page.
+  // The most used tags come first.
   const tags = await read(
     http,
     `${base}/api/v2/tags?page[size]=${PAGE_SIZE}`,
@@ -337,11 +354,15 @@ export const zendeskSource: ImportSource<ZendeskCredential> = {
   }),
   async check(credential, http) {
     const base = origin(credential);
-    const agents = await read(
-      http,
-      `${base}/api/v2/users?role[]=agent&role[]=admin&page[size]=${PAGE_SIZE}`,
-      z.object({ users: z.array(User) }),
-    );
+    const agents = await roster(async (cursor: string | null) => {
+      const { rows, next } = await cursorPage(
+        http,
+        `${base}/api/v2/users?role[]=agent&role[]=admin`,
+        Agents,
+        cursor,
+      );
+      return { items: rows, next };
+    });
     const endUsers = await read(
       http,
       `${base}/api/v2/users?role=end-user&page[size]=${PAGE_SIZE}`,
@@ -354,7 +375,7 @@ export const zendeskSource: ImportSource<ZendeskCredential> = {
       sampleAppUserIds: endUsers.users
         .flatMap((user) => user.external_id ?? [])
         .slice(0, SAMPLE_IDS),
-      teammates: agents.users.map((user) => ({
+      teammates: agents.map((user) => ({
         sourceId: String(user.id),
         name: user.name || (user.email ?? ""),
         email: user.email ?? null,
@@ -363,7 +384,7 @@ export const zendeskSource: ImportSource<ZendeskCredential> = {
   },
   async page({ cursor, credential, bring, http }) {
     const base = origin(credential);
-    const wants = (stage: Stage) => bring.has(stage satisfies ImportKind);
+    const wants = (stage: Stage) => bring.has(stage);
     const stage = cursor === null ? nextStage(STAGES, null, wants) : StageOf.parse(cursor.stage);
     if (stage === null) return { items: [], next: null };
     if (stage === "conversations") {

@@ -3,9 +3,9 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { and, eq, gt, inArray, isNotNull, isNull, lte, type SQL, sql } from "drizzle-orm";
 import type { Logger } from "pino";
 import {
-  TWO_FACTOR_REMOVAL_BLOCK_DAYS,
-  TWO_FACTOR_REMOVAL_FRESH_MINUTES,
-  TWO_FACTOR_REMOVAL_WAIT_HOURS,
+  TWO_FACTOR_REMOVAL_BLOCK_DAYS as BLOCK_DAYS,
+  TWO_FACTOR_REMOVAL_FRESH_MINUTES as FRESH_MINUTES,
+  TWO_FACTOR_REMOVAL_WAIT_HOURS as WAIT_HOURS,
 } from "../../../packages/widget/src/shared.ts";
 import { sendToOperator } from "./alerts.ts";
 import { SESSION } from "./api-security.ts";
@@ -53,10 +53,7 @@ import { DAY_MS, HOUR_MS, MINUTE_MS } from "./time.ts";
 
 // The policy of a removal request. The operator app names the shared ones, and the emails get
 // the numbers from here.
-const WAIT_HOURS = TWO_FACTOR_REMOVAL_WAIT_HOURS;
 const REMINDER_HOURS = 24;
-const BLOCK_DAYS = TWO_FACTOR_REMOVAL_BLOCK_DAYS;
-const FRESH_MINUTES = TWO_FACTOR_REMOVAL_FRESH_MINUTES;
 const WAIT_MS = WAIT_HOURS * HOUR_MS;
 const REMINDER_MS = REMINDER_HOURS * HOUR_MS;
 const BLOCK_MS = BLOCK_DAYS * DAY_MS;
@@ -124,9 +121,9 @@ const cancelToken = (key: Buffer, requestId: string) =>
   createHmac("sha256", key).update(requestId).digest("base64url");
 
 /** The owners and admins of the account's workspaces, but the account itself. */
-async function managersOf(db: Database | Transaction, operatorId: string) {
-  const result = await db.execute<{ email: string; name: string }>(
-    sql`select email, name from operator_managers(${operatorId})`,
+async function managersOf(db: Database, operatorId: string) {
+  const result = await db.execute<{ email: string }>(
+    sql`select email from operator_managers(${operatorId})`,
   );
   return result.rows;
 }
@@ -349,6 +346,7 @@ const cancelByLinkRoute = createRoute({
   summary: `Cancel a waiting removal request with the token from its email's link, from the button on the page the link opens. Sessions that never passed the check end, and no new request can start for ${BLOCK_DAYS} days`,
   request: { body: jsonBody(z.strictObject({ token: z.string().min(1).max(200) })) },
   responses: {
+    413: errorAnswer("too_large: the body is over 8 KiB"),
     200: { description: "The request is cancelled", content: okContent },
     400: errorAnswer(
       "invalid_request: the request is not valid. link_invalid: the request already ended, or the link is wrong",

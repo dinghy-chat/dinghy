@@ -40,7 +40,6 @@ const OWNER = "nora";
 /** An odd number, so 2 IDs never start the same. */
 const ID_STEP = 2_654_435_761;
 let ids = 1;
-/** A UUID that no other row has. */
 export function newId(): string {
   ids += 1;
   // The inbox names an anonymous visitor after the start of the ID, so the start differs for each.

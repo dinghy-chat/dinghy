@@ -1,7 +1,8 @@
 import { deflateRawSync } from "node:zlib";
 import { describe, expect, test } from "vitest";
+import { fakeTool, messagesOf, readAllPages } from "../../test/import-tool.ts";
 import { createImportHttp } from "./http.ts";
-import { type Imported, PAGE_MESSAGES_MAX, RetryLater, SourceError } from "./source.ts";
+import { PAGE_MESSAGES_MAX, RetryLater, SourceError } from "./source.ts";
 import { tawktoSource } from "./tawkto.ts";
 import type { ImportKind, SourceCursor } from "./types.ts";
 import { unzip } from "./zip.ts";
@@ -137,14 +138,14 @@ const quietChat = chat("chat-2", {
 const http = createImportHttp({ api: null });
 
 async function drain(credential: { exports: string }, bring: ImportKind[]) {
-  const pages: Imported[][] = [];
-  let cursor: SourceCursor | null = null;
-  do {
-    const page = await tawktoSource.page({ cursor, credential, bring: new Set(bring), http });
-    pages.push(page.items);
-    cursor = page.next;
-  } while (cursor !== null);
-  return pages;
+  return (await readAllPages(tawktoSource, credential, bring, fakeTool(new Map()))).pages;
+}
+
+function longExport(id: string, length: number) {
+  const long = chat(id, {
+    messages: Array.from({ length }, (_, index) => message({ msg: `Line ${index}` })),
+  });
+  return exportsOf(zipOf({ "a.json": JSON.stringify([long]) }));
 }
 
 describe("tawk.to", () => {
@@ -205,7 +206,7 @@ describe("tawk.to", () => {
       expect.objectContaining({ kind: "conversation", sourceId: "chat-2", endedAt: null }),
       { kind: "label", name: "sales" },
     ]);
-    const messages = items.flatMap((item) => (item.kind === "message" ? [item] : []));
+    const messages = messagesOf(items);
     expect(
       messages.map(({ sourceId, side, authorName, teammateSourceId, body, note, files }) => ({
         sourceId,
@@ -290,36 +291,19 @@ describe("tawk.to", () => {
   });
 
   test("an import's pages read the export once", async () => {
-    const long = chat("chat-long", {
-      messages: Array.from({ length: 250 }, (_, index) => message({ msg: `Line ${index}` })),
-    });
     let readers = 0;
     const count = () => {
       readers += 1;
     };
     process.on("worker", count);
-    const pages = await drain(exportsOf(zipOf({ "a.json": JSON.stringify([long]) })), [
-      "conversations",
-    ]);
+    const pages = await drain(longExport("chat-long", 250), ["conversations"]);
     process.off("worker", count);
     expect(pages).toHaveLength(3);
     expect(readers).toBe(1);
   });
 
-  test("a second import waits for the first one's export, so neither reads its own again", async () => {
-    const long = (id: string) =>
-      exportsOf(
-        zipOf({
-          "a.json": JSON.stringify([
-            chat(id, {
-              messages: Array.from({ length: 250 }, (_, index) =>
-                message({ msg: `Line ${index}` }),
-              ),
-            }),
-          ]),
-        }),
-      );
-    const [first, second] = [long("chat-first"), long("chat-second")];
+  test("a second import waits, but Check interrupts and the first import reads its export again", async () => {
+    const [first, second] = [longExport("chat-first", 250), longExport("chat-second", 250)];
     const page = (credential: { exports: string }, cursor: SourceCursor | null) =>
       tawktoSource.page({ cursor, credential, bring: new Set(["conversations"]), http });
     let readers = 0;
@@ -339,19 +323,7 @@ describe("tawk.to", () => {
   });
 
   test("a check of an import's own export does not keep the thread from an import that waits", async () => {
-    const pages = (id: string) =>
-      exportsOf(
-        zipOf({
-          "a.json": JSON.stringify([
-            chat(id, {
-              messages: Array.from({ length: 150 }, (_, index) =>
-                message({ msg: `Line ${index}` }),
-              ),
-            }),
-          ]),
-        }),
-      );
-    const [stopped, waiting] = [pages("chat-stopped"), pages("chat-waiting")];
+    const [stopped, waiting] = [longExport("chat-stopped", 150), longExport("chat-waiting", 150)];
     // An import that was cancelled after its first page asks no more, and its thread still waits.
     const first = await tawktoSource.page({
       cursor: null,
@@ -383,6 +355,16 @@ describe("tawk.to", () => {
     const conversations = pages.flat().filter((item) => item.kind === "conversation");
     expect(conversations).toHaveLength(1);
     expect(pages.flat().filter((item) => item.kind === "message")).toHaveLength(5);
+  });
+
+  test("Check reports broken chats alongside valid chats", async () => {
+    const broken = [
+      quietChat,
+      { ...refundChat, messages: [{ type: "msg" }] },
+      { ...refundChat, messages: null },
+    ];
+    const mixed = exportsOf(zipOf({ "mixed.json": JSON.stringify(broken) }));
+    await expect(tawktoSource.check(mixed, http)).rejects.toThrow("could not read 2 of the chats");
   });
 
   test("refuses files that are not a tawk.to export", async () => {

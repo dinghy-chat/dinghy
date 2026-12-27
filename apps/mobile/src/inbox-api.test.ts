@@ -24,14 +24,13 @@ beforeEach(() => {
   mockedFetch.mockReset();
 });
 
-test("a phone keeps loaded filters and saved reply names within one workspace", async () => {
+test("loaded conversations are shared across filters only in the same workspace", async () => {
   const lists = inboxLists(api);
   mockedFetch.mockResolvedValueOnce(answer({ conversations: [conversation], hasMore: false }));
   const page = await lists.all.read({ changesAfter: "0" });
   lists.all.page = { ...page, checkOlderAt: 0 };
   expect(lists.mine.page).toBeNull();
   expect(lists.find("mine", conversation.id)?.id).toBe(conversation.id);
-  expect(lists.all.page.conversations).toEqual(page.conversations);
   expect(inboxLists(api).find("all", conversation.id)).toBeUndefined();
 });
 

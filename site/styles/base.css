@@ -1,6 +1,4 @@
-/* Dinghy landing page. One light look by choice.
-   Order: fonts, tokens, base, shared parts, header, hero, water, features, install, pricing,
-   questions, footer, small pages, motion settings. */
+/* Dinghy landing page. One light look by choice. */
 
 @font-face {
   font-family: "Gabarito";
@@ -29,8 +27,6 @@
   --line: #dfe5ea;
   --text: #44546a;
   --mute: #5f6e80;
-  --green: #0f8a5f;
-  --green-text: #08734e;
   --tile-blue: #e4f0ff;
   --tile-peach: #ffe9e2;
   --tile-yellow: #fff3cc;
@@ -377,10 +373,8 @@ main {
   text-underline-offset: 6px;
 }
 
-/* Phosphor duotone icons. The light layer takes a brand color from its place. */
 .duo {
-  fill: var(--duo, var(--yellow));
-  opacity: var(--duo-opacity, 1);
+  fill: var(--yellow);
 }
 
 #main-nav {

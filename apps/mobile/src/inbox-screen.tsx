@@ -128,7 +128,7 @@ const ConversationRow = memo(function ConversationRow({
   onLongPress?: ((conversation: Conversation) => void) | undefined;
   onPress(conversation: Conversation, match: RowMatch | null): void;
 }) {
-  const name = visitorName(conversation);
+  const name = visitorName(conversation.visitor);
   const preview = inboxPreview(conversation.lastMessage);
   const marked =
     match === null ? null : { words: match.words, style: { backgroundColor: palette.mark } };
@@ -265,7 +265,6 @@ function WorkspaceHeader({
   onWorkspace,
   palette,
   session,
-  topInset,
   waiting,
   waitingBy,
   longestSince,
@@ -276,7 +275,6 @@ function WorkspaceHeader({
   onWorkspace(workspaceId: string): void;
   palette: Palette;
   session: Session;
-  topInset: number;
   waiting: number;
   waitingBy: Record<string, number>;
   /** When the longest wait began, if the phone knows it. */
@@ -327,8 +325,8 @@ function WorkspaceHeader({
     </>
   );
   return (
-    <View style={[screen.inboxCover, { paddingTop: topInset, backgroundColor: palette.cover }]}>
-      <View pointerEvents="none" style={[screen.harborArt, { top: topInset }]}>
+    <View style={[screen.inboxCover, { backgroundColor: palette.cover }]}>
+      <View pointerEvents="none" style={screen.harborArt}>
         <Harbor night={palette === night} shore={palette.paper} moving />
       </View>
       <View style={screen.workspaceLine}>
@@ -562,7 +560,6 @@ export function InboxScreen({
   query,
   onClearSearch,
   session,
-  topInset,
   waiting,
   waitingBy,
   onAccount,
@@ -599,7 +596,6 @@ export function InboxScreen({
   query: string;
   onClearSearch(): void;
   session: Session;
-  topInset: number;
   waiting: number;
   /** Each workspace's waiting count, for the switcher. */
   waitingBy: Record<string, number>;
@@ -659,7 +655,7 @@ export function InboxScreen({
     return conversations
       .filter((conversation) => {
         const fields = [
-          visitorName(conversation),
+          visitorName(conversation.visitor),
           conversation.visitor.email,
           conversation.subject,
           inboxPreview(conversation.lastMessage),
@@ -768,7 +764,9 @@ export function InboxScreen({
                 <Icon name="clock" size={17} color={palette.amber} />
                 <View style={screen.savedCopy}>
                   <Text numberOfLines={1} style={[screen.savedName, { color: palette.ink }]}>
-                    {conversation ? visitorName(conversation) : t("mobileSavedReplyConversation")}
+                    {conversation
+                      ? visitorName(conversation.visitor)
+                      : t("mobileSavedReplyConversation")}
                   </Text>
                   <Text numberOfLines={1} style={[screen.savedBody, { color: palette.sub }]}>
                     {reply.body}
@@ -831,7 +829,6 @@ export function InboxScreen({
           onWorkspace={onWorkspace}
           palette={palette}
           session={session}
-          topInset={topInset}
           waiting={waiting}
           waitingBy={waitingBy}
         />

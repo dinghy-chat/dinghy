@@ -10,12 +10,13 @@ test("t fills each {name} in the text", () => {
 
 test("t shows a value as it is, even with $ patterns or a placeholder in it", () => {
   expect(t("isReplying", { names: "R$$D" })).toBe("R$$D has this conversation open");
-  expect(t("isReplying", { names: "{names}" })).toBe("{names} has this conversation open");
+  expect(t("mobileChartDay", { day: "{chats}", chats: "3" })).toBe("{chats} · 3");
 });
 
 test("both apps name every type a file may have when they refuse one", () => {
   for (const extension of FILE_EXTENSIONS) {
-    expect(t("fileWrongType")).toContain(extension.toUpperCase());
-    expect(widgetText("fileWrongType")).toContain(extension.toUpperCase());
+    const word = new RegExp(`\\b${extension.toUpperCase()}\\b`);
+    expect(t("fileWrongType")).toMatch(word);
+    expect(widgetText("fileWrongType")).toMatch(word);
   }
 });

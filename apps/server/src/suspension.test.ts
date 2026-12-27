@@ -1,19 +1,21 @@
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { and, eq } from "drizzle-orm";
 import { Redis } from "iovalkey";
 import pg from "pg";
 import { pino } from "pino";
-import sharp from "sharp";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
+import { png } from "../test/images.ts";
 import { untilWaiting } from "../test/locks.ts";
 import { addOperator, signedInOperator } from "../test/operators.ts";
+import { asOperator, ORIGIN } from "../test/requests.ts";
+import { runCli } from "../test/run-cli.ts";
+import { openStream } from "../test/sse.ts";
+import { newVisitor, SITE, visitorStarts, widgetHeaders } from "../test/visitors.ts";
 import { type App, createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
 import { event, invite, message, subscription, workspace, workspaceMember } from "./db/schema.ts";
@@ -24,10 +26,8 @@ import { setSuspended } from "./suspension.ts";
 import { createUploads } from "./uploads.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
-const ORIGIN = new URL(PUBLIC_URL).origin;
-const SITE = "https://site.example";
+let appSecrets: string;
 const CLI_TEST_TIMEOUT_MS = 20_000;
-const CLI = fileURLToPath(new URL("./cli.ts", import.meta.url));
 const logger = pino({ level: "silent" });
 const ok = async () => {};
 
@@ -46,38 +46,8 @@ let auth: ReturnType<typeof createAuth>;
  * `chat suspend` or `chat unsuspend`, as the server's admin runs it on the migrate service, which
  * reads the Valkey login from the app's secrets.
  */
-async function chat(...args: string[]): Promise<{ code: number | null; stdout: string }> {
-  const appSecrets = await mkdtemp(join(tmpdir(), "dinghy-app-secrets-"));
-  await writeFile(join(appSecrets, "valkey_url"), `${VALKEY_URL}\n`);
-  return new Promise((resolve) => {
-    const child = spawn(process.execPath, [CLI, ...args], {
-      env: {
-        PATH: process.env.PATH,
-        ADMIN_DATABASE_URL: database.adminUrl(),
-        APP_SECRETS_DIR: appSecrets,
-      },
-    });
-    let stdout = "";
-    child.stdout.on("data", (chunk) => {
-      stdout += chunk;
-    });
-    child.on("close", (code) => resolve({ code, stdout }));
-  });
-}
-
-/** Reads a stream, each call until `wanted` appears in what it has read so far. */
-function streamReader(response: Response) {
-  const reader = response.body?.pipeThrough(new TextDecoderStream()).getReader();
-  let text = "";
-  return async (wanted: string): Promise<string> => {
-    while (reader !== undefined && !text.includes(wanted)) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      text += value;
-    }
-    return text;
-  };
-}
+const chat = (...args: string[]) =>
+  runCli(args, { ADMIN_DATABASE_URL: database.adminUrl(), APP_SECRETS_DIR: appSecrets });
 
 const widget = (path: string, init: { method?: string; token?: string; body?: unknown } = {}) =>
   app.request(`/v1/widget/${space.publicKey}${path}`, {
@@ -91,19 +61,12 @@ const widget = (path: string, init: { method?: string; token?: string; body?: un
   });
 
 const operatorCall = (method: string, path: string, body?: unknown) =>
-  app.request(path, {
-    method,
-    headers: {
-      cookie,
-      origin: ORIGIN,
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+  asOperator(app, cookie, method, path, body);
 
 beforeAll(async () => {
+  appSecrets = await mkdtemp(join(tmpdir(), "dinghy-app-secrets-"));
+  await writeFile(join(appSecrets, "valkey_url"), `${VALKEY_URL}\n`);
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   owner = database.connect("migrator", 1).db;
   publisher = new Redis(VALKEY_URL, { enableOfflineQueue: false, maxRetriesPerRequest: 1 });
@@ -129,6 +92,7 @@ beforeAll(async () => {
 }, 30_000);
 
 afterAll(async () => {
+  await rm(appSecrets, { recursive: true, force: true });
   live.stop();
   publisher.disconnect();
   await database.drop();
@@ -138,25 +102,19 @@ describe("suspending a workspace", () => {
   test("it cannot send, its widget stream closes, and its operators see why", {
     timeout: CLI_TEST_TIMEOUT_MS,
   }, async () => {
-    const created = await widget("/visitors", { method: "POST" });
-    const { token } = (await created.json()) as { token: string };
-    const first = await widget("/messages", {
-      method: "POST",
-      token,
-      body: { clientId: "one", body: "Hello" },
+    const { token, conversationId } = await visitorStarts(app, space.publicKey, "Hello", {
+      clientId: "one",
     });
-    expect(first.status).toBe(201);
-    const { conversationId } = (await first.json()) as { conversationId: string };
     const stream = await widget("/stream", { token });
     expect(stream.status).toBe(200);
-    const readUntil = streamReader(stream);
-    expect(await readUntil("event: ready")).toContain("event: ready");
+    await using feed = openStream(stream);
+    await feed.until("event: ready");
 
     const suspended = await chat("suspend", space.id, "Spam", "reports");
     expect(suspended.code).toBe(0);
     expect(suspended.stdout).toContain("Suspended");
     // The open stream closes at once, through Valkey.
-    expect(await readUntil("event: close")).toContain('"reason":"revoked"');
+    expect(await feed.until("event: close")).toContain('"reason":"revoked"');
 
     const [row] = await owner
       .select({ at: workspace.suspendedAt, reason: workspace.suspendedReason })
@@ -245,28 +203,19 @@ describe("suspending a workspace", () => {
 
   test("a stream whose signal was lost ends on its next read", async () => {
     const other = await createWorkspace(db, "Quiet", [SITE]);
-    const created = await app.request(`/v1/widget/${other.publicKey}/visitors`, {
-      method: "POST",
-      headers: { origin: SITE },
-    });
-    const { token } = (await created.json()) as { token: string };
+    const { token, visitorId } = await newVisitor(app, other.publicKey);
     const stream = await app.request(`/v1/widget/${other.publicKey}/stream`, {
       headers: { origin: SITE, authorization: `Bearer ${token}` },
     });
-    const readUntil = streamReader(stream);
-    expect(await readUntil("event: ready")).toContain("event: ready");
+    await using feed = openStream(stream);
+    await feed.until("event: ready");
     // Straight in the database, with no signal at all.
     await owner
       .update(workspace)
       .set({ suspendedAt: new Date() })
       .where(eq(workspace.id, other.id));
-    const [{ id: visitorId } = { id: "" }] = (
-      await owner.execute<{ id: string }>(
-        `select id from visitor where workspace_id = '${other.id}'`,
-      )
-    ).rows;
     live.wake(other.id, visitorId);
-    expect(await readUntil("event: close")).toContain('"reason":"unauthorized"');
+    expect(await feed.until("event: close")).toContain('"reason":"unauthorized"');
   });
 
   test("an unknown workspace is an error", { timeout: CLI_TEST_TIMEOUT_MS }, async () => {
@@ -320,21 +269,9 @@ describe("a suspension that lands while a message is on its way", () => {
     await owner
       .insert(workspaceMember)
       .values({ workspaceId: created.id, operatorId, role: "owner" });
-    const visitor = await withUploads.request(`/v1/widget/${created.publicKey}/visitors`, {
-      method: "POST",
-      headers: { origin: SITE },
+    const { token, conversationId } = await visitorStarts(withUploads, created.publicKey, "Hello", {
+      clientId: "first",
     });
-    const { token } = (await visitor.json()) as { token: string };
-    const first = await withUploads.request(`/v1/widget/${created.publicKey}/messages`, {
-      method: "POST",
-      headers: {
-        origin: SITE,
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ clientId: "first", body: "Hello" }),
-    });
-    const { conversationId } = (await first.json()) as { conversationId: string };
     return { created, token, conversationId };
   }
 
@@ -358,20 +295,10 @@ describe("a suspension that lands while a message is on its way", () => {
 
   /** An image body that sends its first half, then waits for `finish` before the rest. */
   async function gatedImage() {
-    const bytes = await sharp({
-      create: { width: 40, height: 20, channels: 3, background: "#123456" },
-    })
-      .png()
-      .toBuffer();
+    const bytes = await png();
     const half = Math.floor(bytes.length / 2);
-    let finish = () => {};
-    const released = new Promise<void>((resolve) => {
-      finish = resolve;
-    });
-    let reading = () => {};
-    const started = new Promise<void>((resolve) => {
-      reading = resolve;
-    });
+    const { promise: released, resolve: finish } = Promise.withResolvers<void>();
+    const { promise: started, resolve: reading } = Promise.withResolvers<void>();
     let sent = 0;
     const body = new ReadableStream<Uint8Array>(
       {
@@ -472,20 +399,15 @@ describe("a suspension that lands while a message is on its way", () => {
           sender === "visitor"
             ? withUploads.request(`/v1/widget/${created.publicKey}/messages`, {
                 method: "POST",
-                headers: {
-                  origin: SITE,
-                  authorization: `Bearer ${token}`,
-                  "content-type": "application/json",
-                },
+                headers: widgetHeaders(SITE, token),
                 body: JSON.stringify({ clientId: "racing", body: "Hi" }),
               })
-            : withUploads.request(
+            : asOperator(
+                withUploads,
+                cookie,
+                "POST",
                 `/v1/operator/workspaces/${created.id}/conversations/${conversationId}/messages`,
-                {
-                  method: "POST",
-                  headers: { origin: ORIGIN, cookie, "content-type": "application/json" },
-                  body: JSON.stringify({ clientId: "racing", body: "Reply" }),
-                },
+                { clientId: "racing", body: "Reply" },
               );
         // Past the check at the door, the send waits for the suspension's row lock.
         await untilWaiting(owner);
@@ -510,13 +432,12 @@ describe("a suspension that lands while a message is on its way", () => {
         "INSERT INTO subscription (workspace_id, stripe_customer_id, read_only_at) VALUES ($1, 'cus_test', now())",
         [created.id],
       );
-      const response = withUploads.request(
+      const response = asOperator(
+        withUploads,
+        cookie,
+        "POST",
         `/v1/operator/workspaces/${created.id}/conversations/${conversationId}/messages`,
-        {
-          method: "POST",
-          headers: { origin: ORIGIN, cookie, "content-type": "application/json" },
-          body: JSON.stringify({ clientId: "racing", body: "Reply" }),
-        },
+        { clientId: "racing", body: "Reply" },
       );
       await untilWaiting(owner);
       await client.query("COMMIT");
@@ -532,7 +453,6 @@ describe("a suspension that lands while a message is on its way", () => {
     async (state) => {
       const { created } = await setUp();
       const { id: agentId } = await addOperator({
-        auth,
         owner,
         name: "Gone",
         workspaceId: created.id,
@@ -550,6 +470,7 @@ describe("a suspension that lands while a message is on its way", () => {
           expiresAt: new Date(Date.now() + 60_000),
         })
         .returning({ id: invite.id });
+      if (!pending) throw new Error("Missing invite");
       if (state === "suspended") {
         await admin((client) => setSuspended(client, created.id, true, "Spam"));
       } else {
@@ -561,16 +482,17 @@ describe("a suspension that lands while a message is on its way", () => {
       }
       const inSpace = `/v1/operator/workspaces/${created.id}`;
       const call = (method: string, path: string, body?: unknown) =>
-        app.request(`${inSpace}${path}`, {
-          method,
-          headers: { origin: ORIGIN, cookie, "content-type": "application/json" },
-          ...(body !== undefined && { body: JSON.stringify(body) }),
-        });
+        operatorCall(method, `${inSpace}${path}`, body);
       const refused = state === "suspended" ? 403 : 402;
       expect((await call("PATCH", `/members/${agentId}`, { role: "admin" })).status).toBe(refused);
       expect((await call("POST", "/invites", { role: "member" })).status).toBe(refused);
-      expect((await call("DELETE", `/invites/${pending?.id}`)).status).toBe(200);
+      expect((await call("DELETE", `/invites/${pending.id}`)).status).toBe(200);
       expect((await call("DELETE", `/members/${agentId}`)).status).toBe(200);
+      const [revoked] = await owner
+        .select({ revokedAt: invite.revokedAt })
+        .from(invite)
+        .where(and(eq(invite.workspaceId, created.id), eq(invite.id, pending.id)));
+      expect(revoked?.revokedAt).toBeInstanceOf(Date);
       const [left] = await owner
         .select({ removedAt: workspaceMember.removedAt })
         .from(workspaceMember)

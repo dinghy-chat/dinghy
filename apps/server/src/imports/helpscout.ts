@@ -1,7 +1,6 @@
 import { z } from "@hono/zod-openapi";
 import { htmlText } from "../inbound-email.ts";
-import { shortcutOf } from "./csv.ts";
-import { readAs } from "./read.ts";
+import { nextStage, readAs, roster, shortcutOf } from "./read.ts";
 import {
   type Imported,
   type ImportHttp,
@@ -13,7 +12,6 @@ import type { ImportKind } from "./types.ts";
 
 const API = "https://api.helpscout.net";
 const REPLIES_PER_PAGE = 10;
-const LIST_PAGES_MAX = 20;
 
 const HelpScoutCredential = z.object({
   appId: z.string().trim().min(1).max(200),
@@ -61,7 +59,6 @@ const Conversations = halList(
   z.object({
     id: z.number(),
     subject: z.string().nullish(),
-    status: z.string().nullish(),
     createdAt: z.string(),
     closedAt: z.string().nullish(),
     primaryCustomer: Person.nullish(),
@@ -184,7 +181,14 @@ function conversationItems(conversation: Conversation, bring: ReadonlySet<Import
 
 const FIRST = {
   labels: { stage: "labels", url: "/v2/tags" },
-  savedReplies: { stage: "savedReplies", mailboxes: [], mailbox: 0, replies: [], reply: 0 },
+  savedReplies: {
+    stage: "savedReplies",
+    url: "/v2/mailboxes",
+    mailboxes: [],
+    mailbox: 0,
+    replies: [],
+    reply: 0,
+  },
   contacts: { stage: "contacts", url: "/v3/customers" },
   conversations: {
     stage: "conversations",
@@ -201,6 +205,7 @@ const LabelsAt = z.object({ stage: z.literal("labels"), url: z.string() });
 const ContactsAt = z.object({ stage: z.literal("contacts"), url: z.string() });
 const RepliesAt = z.object({
   stage: z.literal("savedReplies"),
+  url: z.string().nullable().default(null),
   mailboxes: z.array(z.string()),
   mailbox: z.number().int().min(0),
   replies: z.array(z.string()),
@@ -226,18 +231,20 @@ function stageAfter(
   stage: (typeof ORDER)[number] | null,
   bring: ReadonlySet<ImportKind>,
 ): At | null {
-  const later = ORDER.slice(stage === null ? 0 : ORDER.indexOf(stage) + 1);
-  const found = later.find((one) => bring.has(one));
-  return found === undefined ? null : (structuredClone(FIRST[found]) as At);
+  const found = nextStage(ORDER, stage, (one) => bring.has(one));
+  return found === null ? null : (structuredClone(FIRST[found]) as At);
 }
 
 async function repliesPage(http: ImportHttp, at: RepliesAt, bring: ReadonlySet<ImportKind>) {
   if (at.mailboxes.length === 0) {
-    const mailboxes = await read(http, "/v2/mailboxes", Mailboxes);
+    const mailboxes = await read(http, at.url ?? "/v2/mailboxes", Mailboxes);
     const ids = mailboxes.items.map((one) => String(one.id));
     return {
       items: [],
-      next: ids.length === 0 ? stageAfter("savedReplies", bring) : { ...at, mailboxes: ids },
+      next:
+        ids.length === 0 && mailboxes.next === null
+          ? stageAfter("savedReplies", bring)
+          : { ...at, url: mailboxes.next, mailboxes: ids },
     };
   }
   const mailbox = at.mailboxes[at.mailbox] ?? "";
@@ -266,6 +273,8 @@ async function repliesPage(http: ImportHttp, at: RepliesAt, bring: ReadonlySet<I
   if (at.mailbox + 1 < at.mailboxes.length) {
     return { items, next: { ...at, mailbox: at.mailbox + 1, replies: [], reply: 0 } };
   }
+  if (at.url !== null)
+    return { items, next: { ...at, mailboxes: [], mailbox: 0, replies: [], reply: 0 } };
   return { items, next: stageAfter("savedReplies", bring) };
 }
 
@@ -275,7 +284,7 @@ async function conversationsPage(
   bring: ReadonlySet<ImportKind>,
 ) {
   if (at.ids.length === 0) {
-    if (at.url === null) return { items: [], next: stageAfter("conversations", bring) };
+    if (at.url === null) return { items: [], next: null };
     const list = await read(http, at.url, Conversations);
     const ids = list.items.map((one) => String(one.id));
     const items = list.items.flatMap((one) => conversationItems(one, bring));
@@ -293,18 +302,10 @@ async function conversationsPage(
   if (at.index + 1 < at.ids.length) {
     return { items, next: { ...at, index: at.index + 1, threads: null, skip: 0 } };
   }
-  return { items, next: { ...at, ids: [], index: 0, threads: null, skip: 0 } };
-}
-
-async function allUsers(http: ImportHttp) {
-  const users: z.infer<typeof Users>["items"] = [];
-  let url: string | null = "/v2/users";
-  for (let pages = 0; url !== null && pages < LIST_PAGES_MAX; pages += 1) {
-    const page: z.infer<typeof Users> = await read(http, url, Users);
-    users.push(...page.items);
-    url = page.next;
-  }
-  return users;
+  return {
+    items,
+    next: at.url === null ? null : { ...at, ids: [], index: 0, threads: null, skip: 0 },
+  };
 }
 
 /**
@@ -328,7 +329,7 @@ export const helpScoutSource: ImportSource<HelpScoutCredential> = {
     return { origin: API, headers: { authorization: `Bearer ${token.data.access_token}` } };
   },
   async check(_credential, http) {
-    const users = await allUsers(http);
+    const users = await roster((url: string | null) => read(http, url ?? "/v2/users", Users));
     const conversations = await read(http, "/v2/conversations?status=all", Conversations);
     const tags = await read(http, "/v2/tags", Tags);
     return {

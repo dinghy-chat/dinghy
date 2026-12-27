@@ -65,6 +65,7 @@ const RECHECK_DELAY_MS = 60_000;
 const PREFETCH_PX = 400;
 
 const noop = () => {};
+const increment = (current: number) => current + 1;
 
 interface TypingNotice {
   kind: "typing";
@@ -136,12 +137,8 @@ export function merge(lines: Line[], messages: ChatMessage[], oldest: bigint): L
   const place = ({ seq }: Line) => Number(seq ?? Infinity);
   return [...byId.values()]
     .filter((line) => place(line) >= oldest)
-    .sort((a, b) => place(a) - place(b) || 0);
+    .sort((a, b) => place(a) - place(b));
 }
-
-/** The page's data attribute when it has one, as data-mascot="false", or else the saved setting. */
-const pageOr = (attribute: string | undefined, saved: boolean) =>
-  attribute === undefined ? saved : attribute !== "false";
 
 interface ChatProps {
   context: WidgetContext;
@@ -217,10 +214,19 @@ function Chat({
   const [meAnswers, setMeAnswers] = useState(0);
   const [meRechecks, setMeRechecks] = useState(0);
   const renewDelay = useRef(0);
-  const sends = useRef(0);
+  // An HTTP answer and the stream can arrive in either order. Only the newest status wins.
+  const statusSeq = useRef(0n);
+  const updateConversation = (seq: bigint, open: boolean) => {
+    if (seq <= statusSeq.current) return;
+    statusSeq.current = seq;
+    setOpenConversation(open);
+  };
+  // An explicit open or close can cancel a restore without asking for the visitor again.
+  const shouldRestore = useRef(restoring);
+  shouldRestore.current = restoring;
   // The newest message this chat sent. A reply after it is new even inside a stream's first replay,
   // which can hold an answer to the message that started the conversation.
-  const lastSent = useRef<bigint | null>(null);
+  const lastSent = useRef(0n);
   // The highest position the stream has sent, so a message sent again for an edit is not news.
   const highest = useRef(0n);
   // The chat opens with its newest messages. The lines hold every message from this position on, and
@@ -252,6 +258,7 @@ function Chat({
   const [viewing, setViewing] = useState<string | null>(null);
   const viewer = useRef<HTMLDialogElement>(null);
   const lastRefresh = useRef(0);
+  const savingEmail = useRef(false);
   const [emailDraft, setEmailDraft] = useState("");
   // Or why the last save failed.
   const [emailState, setEmailState] = useState<"idle" | "saved" | "emailInvalid" | "emailFailed">(
@@ -274,7 +281,7 @@ function Chat({
   wantsChime.current = saved?.sound === true && (!open || !visible || helping);
   const creatingVisitor = useRef<Promise<string> | null>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     alive.current = true;
     const onVisibility = () => setVisible(document.visibilityState === "visible");
     document.addEventListener("visibilitychange", onVisibility);
@@ -315,12 +322,12 @@ function Chat({
         const next = await identity();
         if (stopped) return;
         setToken(next);
-        setTokenEpoch((current) => current + 1);
+        setTokenEpoch(increment);
         setRenewing(false);
       } catch {
         if (stopped) return;
         setLost(true);
-        setRenewAttempt((current) => current + 1);
+        setRenewAttempt(increment);
       }
     }, renewDelay.current);
     renewDelay.current = Math.min(Math.max(1000, renewDelay.current * 2), RETRY_LIMIT_MS);
@@ -337,11 +344,11 @@ function Chat({
   }, [fullPage, open, publicKey, restoring, token]);
 
   // The panel waits for the saved look, so its words never change after it shows.
-  const shown = open && saved !== undefined;
-  const held = usePanelMotion(panel, shown, fullPage);
-  const { log, following, seen, follow } = useReading(shown, delivered);
   // The chat's language is set before the saved look arrives.
   const hasLanguage = saved !== undefined;
+  const shown = open && hasLanguage;
+  const held = usePanelMotion(panel, shown, fullPage);
+  const { log, following, seen, follow } = useReading(shown, delivered);
 
   useEffect(() => {
     const viewport = window.visualViewport;
@@ -422,11 +429,13 @@ function Chat({
 
   const outbound = useOutbound(context, client, token, {
     open,
+    hasLanguage,
+    alive,
     seeing: shown && visible && following && !helping,
     reveal,
     beat,
   });
-  const { serverSaid, unread, lastRead, resetRead } = useUnread(
+  const { serverSaid, unread, isUnread, lastRead, resetRead } = useUnread(
     context,
     client,
     token,
@@ -447,7 +456,7 @@ function Chat({
     if (token === null || !visible) return;
     // A newer request replaces this one, so a late 401 cannot erase a replacement token.
     let replaced = false;
-    const sendsAtStart = sends.current;
+    const statusAtStart = statusSeq.current;
     // A visitor who chatted signed out, then signed in on this browser, keeps that history. The
     // chat page's token is a link's, which never merges.
     const browserToken = identity !== null && !fullPage ? readToken(publicKey) : null;
@@ -461,29 +470,28 @@ function Chat({
         renewDelay.current = 0;
         knowVisitor(context, me.visitorId);
         setOwner(me.visitorId);
-        // A send during this request leaves a conversation open that this response may not show.
-        const hasOpenConversation = me.openConversation || sends.current !== sendsAtStart;
-        setOpenConversation(hasOpenConversation);
+        // A send or a status line during this request can be newer than its answer.
+        if (statusAtStart === statusSeq.current) setOpenConversation(me.openConversation);
         // Lines from an earlier stream miss what came since, so the server's count stands until a
         // new stream is ready. Set with this answer, so no render counts the old lines meanwhile.
         if (!streaming.current) setLoaded(false);
         // Only closed conversations keep the chat closed, so a closed one does not pop up again.
-        if (restoring) restored(hasOpenConversation || !me.chatted);
+        if (shouldRestore.current) restored(me.openConversation || !me.chatted);
         setChatted((current) => current || me.chatted);
         setHasEmail(me.hasEmail);
         serverSaid(me.unread, BigInt(me.lastReadSeq));
         readCursor.current = me.readCursor;
-        setMeAnswers((current) => current + 1);
+        setMeAnswers(increment);
       })
       .catch((error: unknown) => {
         if (replaced) return;
         // A refused token gets no next check: a plain string cannot renew, and a renewal or a
         // cleared token asks again by itself.
         if (!(error instanceof ApiError) || error.status !== 401) {
-          setMeAnswers((current) => current + 1);
+          setMeAnswers(increment);
           // With no answer, the widget asks for an email rather than wait for it forever.
           setHasEmail((current) => current ?? false);
-          if (restoring) restored(false);
+          if (shouldRestore.current) restored(false);
           return;
         }
         if (identity === null) {
@@ -504,7 +512,6 @@ function Chat({
     publicKey,
     meRechecks,
     restored,
-    restoring,
     token,
     tokenEpoch,
     visible,
@@ -519,10 +526,10 @@ function Chat({
   const wantsStream = token !== null && visible && (open || openConversation) && hasLanguage;
   // biome-ignore lint/correctness/useExhaustiveDependencies: tokenEpoch asks for a new stream.
   useEffect(() => {
-    if (!wantsStream || token === null) return;
+    if (!wantsStream) return;
     streaming.current = true;
     let stopped = false;
-    let attempt = new AbortController();
+    let attempt: AbortController;
     let retryMs = 1000;
     let waitToRetry = noop;
     // The network is back, so the wait starts short again. A try that started on the dead network may
@@ -551,11 +558,11 @@ function Chat({
           composerDraft.confirmed(message.clientId);
         }
         const fresh =
-          isNew && (replayed.current || (lastSent.current !== null && seq > lastSent.current));
+          isNew && (replayed.current || (lastSent.current > 0n && seq > lastSent.current));
         const { kind } = message;
         // A close ends the conversation, and a reopen brings it back, with no notice.
         if (fresh && (kind === "closed" || kind === "reopened")) {
-          setOpenConversation(kind === "reopened");
+          updateConversation(seq, kind === "reopened");
         } else if (fresh && !message.fromVisitor && !message.deleted) {
           setBotTyping(null);
           // Only a reply that arrives now, as history replays before ready.
@@ -592,7 +599,7 @@ function Chat({
         let isReplay = true;
         try {
           const reason = await client.stream(token, cursor.current, attempt.signal, {
-            message(message, next) {
+            data(message, next) {
               if (stopped) return;
               if (isReplay) {
                 held.push(message);
@@ -625,8 +632,9 @@ function Chat({
               isReplay = true;
               oldest.current = 0n;
               highest.current = 0n;
+              statusSeq.current = 0n;
               replayed.current = false;
-              lastSent.current = null;
+              lastSent.current = 0n;
               setDelivered(0n);
               resetRead();
               setLoaded(false);
@@ -679,7 +687,7 @@ function Chat({
   // biome-ignore lint/correctness/useExhaustiveDependencies: each answer starts the next wait.
   useEffect(() => {
     if (!wantsRecheck) return;
-    const timer = setTimeout(() => setMeRechecks((current) => current + 1), RECHECK_DELAY_MS);
+    const timer = setTimeout(() => setMeRechecks(increment), RECHECK_DELAY_MS);
     return () => clearTimeout(timer);
   }, [meAnswers, wantsRecheck]);
 
@@ -750,14 +758,13 @@ function Chat({
       });
       if (!alive.current) return;
       composerDraft.confirmed(lineId);
-      sends.current += 1;
       if (file === undefined) outbound.answered(answer);
       const seq = BigInt(sent.seq);
-      lastSent.current = lastSent.current === null ? seq : larger(lastSent.current, seq);
+      lastSent.current = larger(lastSent.current, seq);
       emit(context, "message:sent", { body: file === undefined ? body : null });
       // The server's answer, because a stream copy or a close from the inbox can race the send.
       if (sent.conversationStarted) emit(context, "conversation:started", undefined);
-      setOpenConversation(true);
+      updateConversation(seq, true);
       setChatted(true);
       permissionResult(null);
       setLines((current) => merge(current, [sent], oldest.current));
@@ -831,7 +838,7 @@ function Chat({
       if (!(error instanceof ApiError && error.status === 404) || refreshedLately()) return;
       cursor.current = null;
       oldest.current = 0n;
-      setTokenEpoch((current) => current + 1);
+      setTokenEpoch(increment);
     });
     const element = log.current;
     // A replay can leave a gap between this page and the lines.
@@ -948,15 +955,20 @@ function Chat({
 
   const saveEmail = async (event: Event) => {
     event.preventDefault();
+    if (savingEmail.current) return;
+    savingEmail.current = true;
+    const email = emailDraft.trim();
     try {
       const form = event.currentTarget as HTMLFormElement;
-      await client.saveEmail(await ensureToken(), emailDraft.trim());
+      await client.saveEmail(await ensureToken(), email);
+      setEmailDraft(email);
       // Once the focused form is replaced, keep keyboard navigation in the conversation.
       if (form.contains(context.shadow.activeElement)) {
         panel.current?.focus({ preventScroll: true });
       }
       setEmailState("saved");
     } catch (error) {
+      savingEmail.current = false;
       // The server checked the address, so only a 400 means it is wrong.
       setEmailState(
         error instanceof ApiError && error.status === 400 ? "emailInvalid" : "emailFailed",
@@ -976,9 +988,9 @@ function Chat({
     }
   };
 
-  if (saved === undefined || (!shown && !held)) {
-    // A card waits for the settings too, for its theme and words, and none shows over the chat.
-    if (open || saved === undefined) return null;
+  // A card waits for the settings too, for its theme and words, and none shows over the chat.
+  if (saved === undefined) return null;
+  if (!open && !held) {
     // The page's card goes first, as the page asked for it at this moment. Its text is plain, so
     // a link in it cannot open a page as well as the chat. Closing it alone keeps the pulse of a
     // waiting outbound message.
@@ -1027,7 +1039,7 @@ function Chat({
         ? "empty"
         : "waiting";
   const say = sayer(saved, emailReplies);
-  const mascot = pageOr(context.attribute("mascot"), saved.mascot);
+  const mascot = (context.attribute("mascot") ?? String(saved.mascot)) !== "false";
   // Only a visitor the host site did not sign in, only when this server sends email, and never
   // again once the server holds an email. A failed save keeps the form and its error, even when
   // it made the visitor, so its result is known without the server.
@@ -1060,7 +1072,7 @@ function Chat({
       view={emailState === "saved" ? "saved" : email.form && email.composer ? "ask" : "empty"}
     >
       {emailState === "saved" ? (
-        <EmailSaved email={emailDraft.trim()} emailReplies={emailReplies} />
+        <EmailSaved email={emailDraft} emailReplies={emailReplies} />
       ) : (
         email.form && email.composer && emailCard
       )}
@@ -1191,9 +1203,9 @@ function Chat({
               <ChatLine
                 line={line}
                 showAuthor={startsRun(line, waiting[index - 1]?.line ?? lines.at(-1))}
-                onView={() => {}}
+                onView={noop}
                 onUploadError={refreshUploads}
-                onRetry={() => {}}
+                onRetry={noop}
               />
               <Choices one={one} onPress={(choice) => choose(one, choice)} />
             </Fragment>
@@ -1210,14 +1222,7 @@ function Chat({
           onClick={() => {
             const element = log.current;
             if (!element) return;
-            const next = lines.find(
-              (line) =>
-                !line.fromVisitor &&
-                !line.read &&
-                !line.note &&
-                line.seq !== null &&
-                line.seq > lastRead,
-            );
+            const next = lines.find(isUnread);
             const entry = next && element.querySelector(`[data-seq="${next.seq}"]`);
             element.focus({ preventScroll: true });
             element.scrollTop += entry
@@ -1297,7 +1302,7 @@ function Chat({
   );
 }
 
-function Root({ context }: { context: WidgetContext }) {
+export function Root({ context }: { context: WidgetContext }) {
   const { publicKey } = context;
   // A visitor with a token who had the chat open in this tab finds it open after a reload, once the
   // server says it holds an open conversation. It starts closed, so it never flashes open and shut.
@@ -1380,10 +1385,10 @@ function Root({ context }: { context: WidgetContext }) {
         // ID: the new session's visitor is known once the server answers. Only the chat sets it.
         if (context.identity === null) setPrefill(null);
         knowVisitor(context, null);
-        setSession((current) => current + 1);
+        setSession(increment);
       },
-      context: () => setContextVersion((current) => current + 1),
-      outbound: () => setBeat((current) => current + 1),
+      context: () => setContextVersion(increment),
+      outbound: () => setBeat(increment),
       card: () => setNudgeCard(context.nudgeCard),
     };
     context.chat = handlers;
@@ -1397,7 +1402,6 @@ function Root({ context }: { context: WidgetContext }) {
   useEffect(() => {
     if (open === shown.current) return;
     shown.current = open;
-    context.state.open = open;
     const launcher = context.shadow.querySelector<HTMLElement>(".launcher");
     launcher?.classList.toggle("opened", open);
     // The focused element is gone after a close, so a keyboard user returns to the launcher.

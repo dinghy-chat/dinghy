@@ -3,11 +3,11 @@ import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
 import { signedIn, signInOn } from "./links.ts";
 import { picture } from "./screenshots.ts";
 import { openSettings, settingsList } from "./settings.ts";
+import { launcher } from "./widget.ts";
 
-const tag = (attributes = "") =>
-  `<script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" ${attributes} async></script>`;
 const page = (attributes = "") => ({
-  html: `<!doctype html><title>Host</title><h1>Host</h1>${tag(attributes)}`,
+  html: `<!doctype html><title>Host</title><h1>Host</h1>
+<script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" ${attributes} async></script>`,
 });
 
 // What a new workspace saves, so each test starts from it.
@@ -34,6 +34,7 @@ test.beforeAll(async () => {
   server = await startE2EServer(
     {
       "/plain": page(),
+      "/accent": page('data-accent="#ff0000"'),
       "/tagged": page('data-accent="#ff0000" data-position="right" data-launcher="boat"'),
       "/spanish": page('data-locale="es"'),
     },
@@ -74,7 +75,6 @@ async function visit(browser: Browser, path = "/plain", options = {}): Promise<P
   return visitor;
 }
 
-const launcher = (visitor: Page) => visitor.getByRole("button", { name: "Open chat" });
 const hostStyle = (visitor: Page, name: string) =>
   visitor.locator("dinghy-chat").evaluate((host, property) => {
     return (host as HTMLElement).style.getPropertyValue(property);
@@ -89,7 +89,6 @@ const paper = (visitor: Page) =>
 
 test("the loader draws the launcher with the saved look", async ({ browser }) => {
   await server.setWidgetSettings({
-    launcher: "bubble",
     accent: "#1f6bff",
     position: "left",
     radius: 4,
@@ -129,7 +128,7 @@ test("the loader draws a square with the saved corners, and a label with the cha
 });
 
 test("the tag's attributes win over the saved look", async ({ browser }) => {
-  await server.setWidgetSettings({ launcher: "bubble", accent: "#1f6bff", position: "left" });
+  await server.setWidgetSettings({ accent: "#1f6bff", position: "left" });
   const visitor = await visit(browser, "/tagged");
   await expect(launcher(visitor)).toHaveClass("launcher boat");
   expect(await hostStyle(visitor, "--d-accent")).toBe("#ff0000");
@@ -138,12 +137,12 @@ test("the tag's attributes win over the saved look", async ({ browser }) => {
 });
 
 test("with no answer, the launcher draws from the tag and the defaults", async ({ browser }) => {
-  await server.setWidgetSettings({ launcher: "bubble" });
   const context = await browser.newContext();
   const visitor = await context.newPage();
   await visitor.route("**/appearance", (route) => route.abort());
-  await visitor.goto(`${server.hostOrigin}/plain`);
+  await visitor.goto(`${server.hostOrigin}/accent`);
   await expect(launcher(visitor)).toHaveClass("launcher bubble");
+  expect(await hostStyle(visitor, "--d-accent")).toBe("#ff0000");
   await launcher(visitor).click();
   await expect(visitor.locator(".head b")).toHaveText("Chat with us");
   await context.close();
@@ -197,7 +196,6 @@ test.describe("the theme", () => {
 test("the optional email prompt lets a visitor keep typing their next message", async ({
   browser,
 }) => {
-  await server.setWidgetSettings({ emailAsk: "after_first" });
   const page = await visit(browser);
   await launcher(page).click();
   const input = page.getByRole("textbox", { name: "Your message" });
@@ -596,10 +594,7 @@ test("before the first message, a visitor with a token waits for the server, and
 
   // On the next page, the server's answer about the email is held back.
   await visitor.unroute("**/me");
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
   await visitor.route("**/me", async (route) => {
     await held;
     await route.abort();
@@ -630,10 +625,7 @@ test("a returning visitor's unread count shows on the launcher, even before the 
   await server.reply("We are here.");
 
   // The look waits until the chat knows the count.
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: held, resolve: release } = Promise.withResolvers<void>();
   await visitor.route("**/appearance", async (route) => {
     const response = await route.fetch();
     await held;
@@ -707,9 +699,8 @@ test("Appearance keeps the chat button in view and previews colors before saving
 
 test("an owner changes the color, theme and launcher in Appearance, and the site shows them", async ({
   browser,
+  page: owner,
 }) => {
-  const context = await browser.newContext();
-  const owner = await context.newPage();
   await signInOn(owner, server, "owner@example.com");
   await openSettings(owner, "Appearance");
   const form = owner.locator(".widget-form");
@@ -742,14 +733,12 @@ test("an owner changes the color, theme and launcher in Appearance, and the site
   await launcher(visitor).click();
   await expect(visitor.locator("dinghy-chat")).toHaveAttribute("data-theme", "dark");
   await visitor.context().close();
-  await context.close();
 });
 
 test("an owner sets the widget's language in Appearance, and the preview and the site follow", async ({
   browser,
+  page: owner,
 }) => {
-  const context = await browser.newContext();
-  const owner = await context.newPage();
   await signInOn(owner, server, "owner@example.com");
   await openSettings(owner, "Appearance");
   await owner.getByRole("button", { name: "Language Visitor's language" }).click();
@@ -765,7 +754,6 @@ test("an owner sets the widget's language in Appearance, and the preview and the
   await launcher(visitor).click();
   await expect(visitor.getByRole("textbox", { name: "Tu mensaje" })).toBeVisible();
   await visitor.context().close();
-  await context.close();
 });
 
 test("Back with unsaved Appearance changes asks first, and Stay keeps them and the address", async ({
@@ -793,9 +781,9 @@ test("Back with unsaved Appearance changes asks first, and Stay keeps them and t
   await owner.context().close();
 });
 
-test("Appearance asks before another page or view drops unsaved changes", async ({ browser }) => {
-  const context = await browser.newContext();
-  const owner = await context.newPage();
+test("Appearance asks before another page or view drops unsaved changes", async ({
+  page: owner,
+}) => {
   await signInOn(owner, server, "owner@example.com");
   await openSettings(owner, "Appearance");
   const list = settingsList(owner);
@@ -823,7 +811,6 @@ test("Appearance asks before another page or view drops unsaved changes", async 
   await list.getByRole("link", { name: "Team" }).click();
   await expect(list.getByRole("link", { name: "Team" })).toHaveAttribute("aria-current", "page");
   await expect(dialog).toHaveCount(0);
-  await context.close();
 });
 
 /** Counts the chime's notes: a stand-in for Web Audio, so a test hears nothing and can count. */
@@ -908,10 +895,9 @@ test("with the sound off, a reply makes no chime", async ({ browser }) => {
 
 test("the owner picks the header's faces in Appearance, and the widget follows", async ({
   browser,
+  page: owner,
 }) => {
   test.setTimeout(60_000);
-  const context = await browser.newContext();
-  const owner = await context.newPage();
   await signInOn(owner, server, "owner@example.com");
   await openSettings(owner, "Appearance");
   const form = owner.locator(".widget-form");
@@ -970,5 +956,4 @@ test("the owner picks the header's faces in Appearance, and the widget follows",
   await expect(visitor.getByText("Online", { exact: true })).toBeVisible();
   await expect(visitor.locator(".faces")).toHaveCount(0);
   await visitor.context().close();
-  await context.close();
 });

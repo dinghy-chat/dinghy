@@ -35,14 +35,16 @@
     box-shadow: none;
   }
 
-  .doc.legal-doc tr {
+  .doc.legal-doc tr,
+  .story-doc tr {
     padding: 16px 18px;
     border-radius: 16px;
     background: #fff;
     box-shadow: inset 0 0 0 1.5px var(--line);
   }
 
-  .doc.legal-doc tr + tr {
+  .doc.legal-doc tr + tr,
+  .story-doc tr + tr {
     margin-top: 10px;
     border-top: 0;
   }
@@ -61,10 +63,6 @@
 }
 
 @media (max-width: 820px) {
-  .footer-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .footer-links {
     grid-template-columns: repeat(2, auto);
   }
@@ -103,12 +101,7 @@
     min-height: 44px;
   }
 
-  .fine-print summary {
-    display: flex;
-    align-items: center;
-    min-height: 44px;
-  }
-
+  .fine-print summary,
   .footer-links a {
     display: flex;
     align-items: center;

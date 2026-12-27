@@ -33,8 +33,8 @@ export const ChangeRequestSchema = z
     apiKeyId: z.string(),
     instruction: z.string(),
     // `pending` waits for the key's new draft. `fulfilled` got it, which `replacementDraftId` names.
-    // `cancelled` ended without it: an operator cancelled it, or sent or discarded the draft, or the
-    // visitor wrote again.
+    // `cancelled` ended without it. An operator cancelled it, sent or discarded the draft,
+    // or a visitor message or public operator reply made the draft stale.
     status: z.enum(CHANGE_REQUEST_STATUSES),
     createdAt: z.string(),
     resolvedAt: z.string().nullable(),
@@ -54,9 +54,9 @@ export const DraftSchema = z
     clientId: z.string(),
     body: z.string(),
     replyToMessageId: z.string().nullable(),
-    // `open` waits for an operator. `stale` waits too, but the visitor wrote after it. `sent` and
-    // `discarded` are an operator's decision. `replaced`: its key wrote a new draft for it, which an
-    // operator asked for.
+    // `open` waits for an operator. `stale` waits too, but the visitor wrote or an operator
+    // replied publicly after it. `sent` and `discarded` are an operator's decision. `replaced`
+    // means its key rewrote it at an operator's request.
     status: z.enum(DRAFT_STATUSES),
     createdAt: z.string(),
     staleAt: z.string().nullable(),

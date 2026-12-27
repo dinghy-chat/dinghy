@@ -16,6 +16,8 @@ on:
       - "compose.yaml"
       - "tests/site.test.ts"
       - "vitest.site.config.ts"
+      - ".github/actions/setup/**"
+      - ".github/workflows/site.yml"
   push:
     branches: [main]
     paths:
@@ -31,7 +33,7 @@ permissions:
 
 concurrency:
   group: site-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   site:
@@ -39,11 +41,7 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: 24
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - run: bun run docs:build
       - run: bun x vitest run --config vitest.site.config.ts
 
@@ -58,11 +56,7 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version: 24
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - run: bun run docs:build
       # The token may edit only the dinghy-site Worker. A version upload and deploy leave the
       # dinghy.chat custom domain as it is, which a plain `wrangler deploy` would need more rights for.
@@ -97,7 +91,7 @@ jobs:
                 -e 's#^site/content/(.+/)?index\.md$#/\1#p' \
                 -e 's#^site/content/(.+)\.md$#/\1#p' \
                 -e 's#^site/home/[^/]+\.html$#/#p' \
-                -e 's#^site/public/([^/]+)\.html$#/\1#p' \
+                -e 's#^site/static/([^/]+)\.html$#/\1#p' \
                 -e 's#^apps/operator/src/updates\.ts$#/changelog/#p' \
             | sed 's#^#https://dinghy.chat#' \
             | grep -Fx -f <(grep -o '<loc>[^<]*</loc>' site/public/sitemap.xml | sed 's/<[^>]*>//g') \

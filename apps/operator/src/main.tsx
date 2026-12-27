@@ -13,7 +13,7 @@ import { followNotificationClicks } from "./notifications.tsx";
 import { DeleteAccount } from "./profile.tsx";
 import { clearSavedSends } from "./saved-sends.ts";
 import { AuthPage, Scene, SceneLoading, ShellLoading, setLogoLinksHome } from "./scene.tsx";
-import { currentOperator, signOut } from "./session.ts";
+import { accountReads, signOut } from "./session.ts";
 import { readStored, store } from "./stored.ts";
 import { t } from "./text.ts";
 import { applyTheme, savedTheme } from "./theme.ts";
@@ -56,40 +56,39 @@ function App() {
   // The address this render shows. It changes with the account, in one render, so a screen never
   // shows for a moment with the account from before the move.
   const [at, setAt] = useState(here);
-  const load = useCallback(() => {
-    void currentOperator().then(setMe);
-  }, []);
-  useEffect(load, [load]);
+  const [accountDeleted, setAccountDeleted] = useState(false);
+  const [{ load, move, cancel }] = useState(() =>
+    accountReads((account, next) => {
+      setMe(account);
+      if (next === null) return;
+      // The screen still on show may have written its own address meanwhile.
+      if (here() !== next) replaceAddress(next);
+      setAccountDeleted(false);
+      // A new address can name a workspace, which wins over the last one picked.
+      setPicked(null);
+      setAt(next);
+    }),
+  );
   useEffect(() => {
-    let moves = 0;
-    const moved = () => {
-      moves += 1;
-      const move = moves;
-      const next = here();
-      const show = (account: Me | null) => {
-        // A later move has its own answer coming. This one must not overwrite it.
-        if (move !== moves) return;
-        // The screen still on show may have written its own address meanwhile.
-        if (here() !== next) replaceAddress(next);
-        setMe(account);
-        setAccountDeleted(false);
-        // A new address can name a workspace, which wins over the last one picked.
-        setPicked(null);
-        setAt(next);
-      };
-      void currentOperator().then(show);
-    };
+    load();
+    const moved = () => move(here());
     addEventListener(NAVIGATE_EVENT, moved);
-    return () => removeEventListener(NAVIGATE_EVENT, moved);
-  }, []);
-  const signedOut = useCallback(() => setMe(null), []);
+    return () => {
+      cancel();
+      removeEventListener(NAVIGATE_EVENT, moved);
+    };
+  }, [load, move, cancel]);
+  const signedOut = useCallback(() => {
+    cancel();
+    setMe(null);
+  }, [cancel]);
   // The workspace this operator just deleted, for a note in the next one.
   const [deletedName, setDeletedName] = useState<string | null>(null);
-  const [accountDeleted, setAccountDeleted] = useState(false);
   const accountGone = useCallback(() => {
+    cancel();
     void clearSavedSends();
     setAccountDeleted(true);
-  }, []);
+  }, [cancel]);
   const workspaceDeleted = useCallback((name: string) => {
     setDeletedName(name);
     navigate("/");

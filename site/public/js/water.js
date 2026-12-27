@@ -99,7 +99,6 @@ export class Water {
 
   drawWavelets(context, index, t) {
     const nextLevel = this.layers[index + 1]?.level ?? 1;
-    context.strokeStyle = this.layers[index].crest;
     context.lineWidth = 2;
     context.lineCap = "round";
     context.globalAlpha = 0.6;

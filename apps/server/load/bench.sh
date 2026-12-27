@@ -26,9 +26,6 @@ SECONDS_PER_STEP=${BENCH_SECONDS:-20}
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"; "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 || true' EXIT
 
-valkey_commands() {
-  "${COMPOSE[@]}" exec -T valkey valkey-cli INFO stats | tr -d '\r' | sed -n 's/^total_commands_processed://p'
-}
 sql() { psql -qtAX "$PG" -c "$1"; }
 
 (cd "$REPO" && node -e "
@@ -52,7 +49,7 @@ KEY=$(sed -n 1p <<<"$KEYS")
 NOISY_KEY=$(sed -n 2p <<<"$KEYS")
 sql "CREATE EXTENSION IF NOT EXISTS pg_stat_statements" >/dev/null
 "${COMPOSE[@]}" up -d --wait web >/dev/null 2>&1
-until curl -sf "$BASE/readyz" >/dev/null; do sleep 0.2; done
+bash "$HERE/apps/server/load/wait-ready.sh" "$BASE" "${COMPOSE[@]}"
 
 # Transfer size of each file a browser loads, with the encodings a browser accepts.
 assets() {
@@ -78,13 +75,23 @@ assets() {
 ASSETS=$(assets)
 
 # Idle streams, then a steady rate: Valkey commands while idle and SQL statements per message.
-AFTER_OPEN="echo \$(${COMPOSE[*]} exec -T valkey valkey-cli INFO stats | tr -d '\r' | sed -n 's/^total_commands_processed://p') > $WORK/v1"
-BEFORE_SEND="echo \$(${COMPOSE[*]} exec -T valkey valkey-cli INFO stats | tr -d '\r' | sed -n 's/^total_commands_processed://p') > $WORK/v2; psql -qtAX $PG -c 'SELECT pg_stat_statements_reset()' >/dev/null"
+printf -v WORK_PATH '%q' "$WORK"
+printf -v RESET '%q ' psql -qtAX "$PG" -c 'SELECT pg_stat_statements_reset()'
+printf -v VALKEY '%q ' "${COMPOSE[@]}" exec -T valkey valkey-cli INFO stats
+COUNTER="${VALKEY} | tr -d '\r' | sed -n 's/^total_commands_processed://p'"
+AFTER_OPEN="$COUNTER > $WORK_PATH/v1"
+BEFORE_SEND="$COUNTER > $WORK_PATH/v2; $RESET >/dev/null"
 STEADY=$(taskset -c "$LOAD_CPUS" node "$RUN" "$BASE" "$KEY" "$ORIGIN" "$STREAMS" "$RATE" "$SECONDS_PER_STEP" \
   --idle "$IDLE" --after-open "$AFTER_OPEN" --before-send "$BEFORE_SEND")
 STATEMENTS=$(sql "SELECT coalesce(sum(calls), 0) FROM pg_stat_statements WHERE query NOT LIKE '%pg_stat_statements%'")
 TOP=$(sql "SELECT coalesce(json_agg(t), '[]') FROM (SELECT left(regexp_replace(query, '\s+', ' ', 'g'), 120) AS query, calls FROM pg_stat_statements WHERE query NOT LIKE '%pg_stat_statements%' ORDER BY calls DESC LIMIT 12) t")
-IDLE_COMMANDS=$(( $(cat "$WORK/v2") - $(cat "$WORK/v1") ))
+V1=$(<"$WORK/v1")
+V2=$(<"$WORK/v2")
+if ! [[ "$V1" =~ ^[0-9]+$ && "$V2" =~ ^[0-9]+$ ]]; then
+  echo "Missing Valkey command count" >&2
+  exit 1
+fi
+IDLE_COMMANDS=$((V2 - V1))
 
 # Saturation: as fast as one workspace takes messages.
 SATURATED=$(taskset -c "$LOAD_CPUS" node "$RUN" "$BASE" "$KEY" "$ORIGIN" 1000 "$SATURATE" "$SECONDS_PER_STEP")
@@ -92,18 +99,20 @@ SATURATED=$(taskset -c "$LOAD_CPUS" node "$RUN" "$BASE" "$KEY" "$ORIGIN" 1000 "$
 FANOUT=null
 QUIET=null
 NOISY=null
-if [ -n "$NOISY_KEY" ]; then
+if [ -f "$WORK/operators.json" ]; then
 # Operator fan-out: every operator of the workspace has the app open while visitors write.
 FANOUT=$(taskset -c "$LOAD_CPUS" node "$RUN" "$BASE" "$KEY" "$ORIGIN" "$QUIET_STREAMS" "$RATE" "$SECONDS_PER_STEP" \
   --operator-streams "$WORK/operators.json")
+fi
 
+if [ -n "$NOISY_KEY" ]; then
 # Noisy neighbour: one workspace sends as fast as it can while the other sends at the steady rate.
 # Both open their streams, and each waits for the other. The quiet workspace then sends 10 s less.
 (taskset -c "$LOAD_CPUS" node "$RUN" "$BASE" "$NOISY_KEY" "$ORIGIN" 1000 "$SATURATE" $((SECONDS_PER_STEP + 10)) \
-  --before-send "until [ -e $WORK/quiet-ready ]; do kill -0 $$ 2>/dev/null || exit 1; sleep 0.2; done; touch $WORK/noisy-sending") >"$WORK/noisy" &
+  --before-send "until [ -e $WORK_PATH/quiet-ready ]; do kill -0 $$ 2>/dev/null || exit 1; sleep 0.2; done; touch $WORK_PATH/noisy-sending") >"$WORK/noisy" &
 NOISY_PID=$!
 QUIET=$(taskset -c "$LOAD_CPUS" node "$RUN" "$BASE" "$KEY" "$ORIGIN" "$QUIET_STREAMS" "$RATE" "$SECONDS_PER_STEP" \
-  --before-send "touch $WORK/quiet-ready; until [ -e $WORK/noisy-sending ]; do kill -0 $NOISY_PID 2>/dev/null || exit 1; sleep 0.2; done")
+  --before-send "touch $WORK_PATH/quiet-ready; until [ -e $WORK_PATH/noisy-sending ]; do kill -0 $NOISY_PID 2>/dev/null || exit 1; sleep 0.2; done")
 wait "$NOISY_PID"
 NOISY=$(cat "$WORK/noisy")
 fi
@@ -119,17 +128,17 @@ const line = {
   assets: JSON.parse(assets),
   idle: { streams: s.streamsOpen, seconds: Number(idle), streamsOpenMs: s.streamsMs,
     valkeyCommandsPerSecond: Math.round(Number(idleCommands) / Number(idle)) },
-  steady: { rate: s.rate, sent: s.sent, failed: s.failed, delivered: s.delivered, deliveryMs: s.deliveryMs,
+  steady: { rate: s.rate, sent: s.sent, failed: s.failed, unfinished: s.unfinished, delivered: s.delivered, deliveryMs: s.deliveryMs,
     sendMs: s.sendMs, sqlStatementsPerMessage: +(Number(statements) / Math.max(1, s.sent)).toFixed(1),
     topStatements: JSON.parse(top) },
-  saturated: (({ rate, seconds, sent, failed, delivered, deliveryMs, sendMs, errors }) =>
-    ({ rate, sentPerSecond: Math.round(sent / seconds), failed, delivered, deliveryMs, sendMs, errors }))(JSON.parse(saturated)),
-  operatorFanout: fanout === "null" ? null : (({ rate, sent, failed, streamsOpen, delivered, operatorStreamsOpen, operatorDeliveries, operatorConversationsLeftOut, operatorDeliveryMs, deliveryMs, errors }) =>
-    ({ rate, sent, failed, streamsOpen, delivered, operators: operatorStreamsOpen, operatorDeliveries, operatorConversationsLeftOut, operatorDeliveryMs, visitorDeliveryMs: deliveryMs, errors }))(JSON.parse(fanout)),
+  saturated: (({ rate, seconds, sent, failed, unfinished, delivered, deliveryMs, sendMs, errors }) =>
+    ({ rate, sentPerSecond: Math.round(sent / seconds), failed, unfinished, delivered, deliveryMs, sendMs, errors }))(JSON.parse(saturated)),
+  operatorFanout: fanout === "null" ? null : (({ rate, sent, failed, unfinished, streamsOpen, delivered, operatorStreamsOpen, operatorDeliveries, operatorConversationsLeftOut, operatorDeliveryMs, deliveryMs, errors }) =>
+    ({ rate, sent, failed, unfinished, streamsOpen, delivered, operators: operatorStreamsOpen, operatorDeliveries, operatorConversationsLeftOut, operatorDeliveryMs, visitorDeliveryMs: deliveryMs, errors }))(JSON.parse(fanout)),
   noisyNeighbour: quiet === "null" ? null : (({ q, n }) => ({
-    quiet: { rate: q.rate, streamsOpen: q.streamsOpen, sent: q.sent, failed: q.failed, delivered: q.delivered,
+    quiet: { rate: q.rate, streamsOpen: q.streamsOpen, sent: q.sent, failed: q.failed, unfinished: q.unfinished, delivered: q.delivered,
       deliveryMs: q.deliveryMs, sendMs: q.sendMs, errors: q.errors },
-    noisy: { rate: n.rate, streamsOpen: n.streamsOpen, sentPerSecond: Math.round(n.sent / n.seconds), failed: n.failed,
+    noisy: { rate: n.rate, streamsOpen: n.streamsOpen, sentPerSecond: Math.round(n.sent / n.seconds), failed: n.failed, unfinished: n.unfinished,
       delivered: n.delivered, deliveryMs: n.deliveryMs, errors: n.errors },
   }))({ q: JSON.parse(quiet), n: JSON.parse(noisy) }),
 };

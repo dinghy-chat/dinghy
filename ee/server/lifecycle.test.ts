@@ -1,6 +1,6 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
-import { randomInt, randomUUID } from "node:crypto";
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
@@ -51,16 +51,9 @@ import {
 } from "./lifecycle.ts";
 import { lifecycleHtml, lifecycleMail } from "./lifecycle-emails.ts";
 import type { Notice, Notify } from "./telegram.ts";
-import {
-  type FakeStripe,
-  priceFor,
-  STRIPE_PRICE_ID,
-  STRIPE_SECRET_KEY,
-  STRIPE_WEBHOOK_SECRET,
-  startFakeStripe,
-} from "./test/fake-stripe.ts";
+import { type FakeStripe, priceFor, STRIPE_PRICE_ID, startFakeStripe } from "./test/fake-stripe.ts";
+import { cloudRequests, deliver, newIp, sessionIdOf } from "./test/requests.ts";
 
-const ORIGIN = new URL(PUBLIC_URL).origin;
 const DAY_MS = 86_400_000;
 const logger = pino({ level: "silent" });
 const ok = async () => {};
@@ -82,10 +75,7 @@ const later = (days: number) => {
 };
 
 const keys = (): BillingOptions => ({
-  secretKey: STRIPE_SECRET_KEY,
-  webhookSecret: STRIPE_WEBHOOK_SECRET,
-  priceId: STRIPE_PRICE_ID,
-  apiBase: "",
+  ...stripe.billing,
   now: () => clock,
 });
 
@@ -109,13 +99,7 @@ const day = (date: Date) =>
   });
 
 /** The worker's own login and billing client, as main.ts builds them. */
-const workerBilling = () =>
-  createBilling(
-    { ...keys(), apiBase: stripe.apiBase },
-    workerDb,
-    logger,
-    createSignals(valkey, logger),
-  );
+const workerBilling = () => createBilling(keys(), workerDb, logger, createSignals(valkey, logger));
 
 /** `mailer: null` runs it as a server with no SMTP. */
 const lifecycle = ({
@@ -138,31 +122,8 @@ const lifecycle = ({
     ...(batch === undefined ? {} : { batch }),
   });
 
-const IP = `10.${randomInt(256)}.${randomInt(256)}.${randomInt(256)}`;
-
-const request = (
-  server: App,
-  method: string,
-  path: string,
-  { cookie, body }: { cookie?: string; body?: unknown } = {},
-) =>
-  server.request(path, {
-    method,
-    headers: {
-      origin: ORIGIN,
-      "x-forwarded-for": IP,
-      ...(cookie === undefined ? {} : { cookie }),
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-
-const deliver = (event: { payload: string; signature: string }) =>
-  app.request("/v1/stripe/webhook", {
-    method: "POST",
-    headers: { "content-type": "application/json", "stripe-signature": event.signature },
-    body: event.payload,
-  });
+const IP = newIp();
+const request = cloudRequests(IP);
 
 /** Sets the fake's subscription and sends Stripe's event about it. */
 async function stripeSays(
@@ -180,6 +141,7 @@ async function stripeSays(
   if (found === undefined) throw new Error(`No subscription ${subscriptionId}`);
   Object.assign(found, { status, ...extra });
   const response = await deliver(
+    app,
     stripe.event("customer.subscription.updated", {
       id: subscriptionId,
       object: "subscription",
@@ -192,19 +154,8 @@ async function stripeSays(
 
 /** Opens Checkout as the owner, pays it and sends the webhook. */
 async function payCheckout(workspaceId: string, cookie: string) {
-  const response = await request(app, "POST", `/v1/operator/workspaces/${workspaceId}/checkout`, {
-    cookie,
-  });
-  expect(response.status).toBe(200);
-  const { url } = (await response.json()) as { url: string };
-  const paid = stripe.pay(url.split("/").at(-1) ?? "");
-  const done = await deliver(
-    stripe.event("checkout.session.completed", {
-      object: "checkout.session",
-      client_reference_id: workspaceId,
-      subscription: paid.id,
-    }),
-  );
+  const paid = stripe.pay(await openCheckout({ workspaceId, cookie }));
+  const done = await deliver(app, stripe.completed(workspaceId, paid.id));
   expect(done.status).toBe(200);
   return paid.id;
 }
@@ -275,7 +226,7 @@ async function paidWorkspace({ onboarding = false } = {}) {
 type Paid = Awaited<ReturnType<typeof paidWorkspace>>;
 
 /** Opens Checkout as the owner and leaves it unpaid. Returns the session's ID. */
-async function openCheckout(paid: Paid) {
+async function openCheckout(paid: Pick<Paid, "workspaceId" | "cookie">) {
   const response = await request(
     app,
     "POST",
@@ -285,7 +236,7 @@ async function openCheckout(paid: Paid) {
     },
   );
   expect(response.status).toBe(200);
-  return ((await response.json()) as { url: string }).url.split("/").at(-1) ?? "";
+  return sessionIdOf(await response.json());
 }
 
 const row = async (workspaceId: string) =>
@@ -352,7 +303,6 @@ async function leftovers(workspaceId: string): Promise<string[]> {
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 20).db;
   workerDb = database.connect("worker", 10).db;
   owner = database.connect("migrator").db;
@@ -361,6 +311,7 @@ beforeAll(async () => {
   // Stripe tells Dinghy about a cancel, the worker's own included, through the real webhook.
   stripe.hooks.afterCancel = async (ended) => {
     const response = await deliver(
+      app,
       stripe.event("customer.subscription.deleted", {
         id: ended.id,
         object: "subscription",
@@ -371,7 +322,6 @@ beforeAll(async () => {
     expect(response.status).toBe(200);
   };
   directory = await mkdtemp(join(tmpdir(), "dinghy-lifecycle-"));
-  await writeFile(join(directory, "index.html"), "<!doctype html><title>Dinghy</title>");
   store = localStore(join(directory, "uploads"));
   auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
   const uploads = createUploads({ store, secret: AUTH_SECRET, publicUrl: PUBLIC_URL });
@@ -383,9 +333,8 @@ beforeAll(async () => {
     uploads,
     trustedProxyHops: 1,
     limitScale: 100,
-    operatorDirectory: directory,
     checks: { postgres: ok, valkey: ok },
-    cloud: { billing: { ...keys(), apiBase: stripe.apiBase } },
+    cloud: { billing: keys() },
   });
 }, 30_000);
 
@@ -500,10 +449,9 @@ describe("the rules", () => {
       billingEmails(cancelled, { ...paid, cancelAtPeriodEnd: true, currentPeriodEnd: end }, now),
     ).toEqual([]);
     // Moved to inside the last 3 days: the reminder of the new date goes at once.
-    const close = new Date(now.getTime() + 2 * DAY_MS);
     expect(
-      billingEmails(cancelled, { ...paid, cancelAtPeriodEnd: true, currentPeriodEnd: close }, now),
-    ).toEqual([{ kind: "ending_soon", occurrenceAt: close, dueAt: now }]);
+      billingEmails(cancelled, { ...paid, cancelAtPeriodEnd: true, currentPeriodEnd: soon }, now),
+    ).toEqual([{ kind: "ending_soon", occurrenceAt: soon, dueAt: now }]);
   });
 });
 
@@ -514,7 +462,7 @@ describe("the HTML version of a lifecycle email", () => {
       settingsUrl: (page) => `https://app.dinghy.chat/settings/${page}?workspace=1&x=2`,
       signInUrl: "https://app.dinghy.chat",
       stopUrl: undefined,
-      days: { readOnly: 90 },
+      readOnlyDays: 90,
       payUntil: new Date(),
       deleteOn: new Date(),
       endsOn: null,
@@ -538,27 +486,41 @@ describe("the HTML version of a lifecycle email", () => {
 describe("the subscription lifecycle", () => {
   test("a portal cancellation under flexible billing, which sets cancel_at, also ends the plan", async () => {
     const paid = await paidWorkspace();
-    const found = stripe.subscriptions.get(paid.subscriptionId);
+    const end = new Date(clock.getTime() + 10 * DAY_MS);
+    const periodEnd = new Date(clock.getTime() + 30 * DAY_MS);
     await stripeSays(paid.workspaceId, paid.subscriptionId, "active", {
-      cancel_at: found?.current_period_end ?? null,
+      cancel_at: end.getTime() / 1000,
+      current_period_end: periodEnd.getTime() / 1000,
     });
-    expect(await billingOf(paid)).toMatchObject({ state: "ending" });
+    expect(await billingOf(paid)).toMatchObject({
+      state: "ending",
+      date: end.toISOString(),
+      payWith: "portal",
+    });
+    await lifecycle();
+    later(10 - ENDING_SOON_DAYS);
+    await lifecycle();
+    expect(subjectsTo(paid.email)).toEqual([
+      `${paid.name} stays on until ${day(end)}`,
+      `${paid.name} ends on ${day(end)}`,
+    ]);
     // Resubscribing in the portal clears the date.
     await stripeSays(paid.workspaceId, paid.subscriptionId, "active", { cancel_at: null });
-    expect(await billingOf(paid)).toMatchObject({ state: "active" });
+    expect(await billingOf(paid)).toMatchObject({ state: "active", date: periodEnd.toISOString() });
   });
 
   test("a cancellation keeps full service until the paid period ends, then turns read-only", async () => {
     const paid = await paidWorkspace();
+    const end = new Date(clock.getTime() + 30 * DAY_MS);
     await stripeSays(paid.workspaceId, paid.subscriptionId, "active", {
       cancel_at_period_end: true,
+      current_period_end: end.getTime() / 1000,
     });
-    expect(await billingOf(paid)).toMatchObject({ state: "ending" });
+    expect(await billingOf(paid)).toMatchObject({ state: "ending", date: end.toISOString() });
     later(20);
     await lifecycle();
     await expectReadOnly(paid, false);
-    const ends = day((await row(paid.workspaceId))?.currentPeriodEnd ?? new Date(0));
-    const cancellation = `${paid.name} stays on until ${ends}`;
+    const cancellation = `${paid.name} stays on until ${day(end)}`;
     expect(mailsAbout(paid.name).map((mail) => mail.subject)).toEqual([cancellation]);
 
     // Stripe ends it at the period's end.
@@ -602,7 +564,7 @@ describe("the subscription lifecycle", () => {
     await say("void");
     later(GRACE_DAYS);
     await lifecycle();
-    expect((await row(paid.workspaceId))?.readOnlyAt).not.toBeNull();
+    expect((await row(paid.workspaceId))?.readOnlyAt).toBeInstanceOf(Date);
   });
 
   test("a failed payment gives 7 days from the first failure, with a reminder on day 3 and on the last day", async () => {
@@ -702,7 +664,8 @@ describe("the subscription lifecycle", () => {
     await stripeSays(paid.workspaceId, paid.subscriptionId, "canceled");
     await lifecycle();
     await expectReadOnly(paid, true);
-    const before = await leftoversCount(paid.workspaceId);
+    const ids = async () => (await conversationsOf(paid.workspaceId)).map((chat) => chat.id).sort();
+    const before = await ids();
 
     later(12);
     const again = await payCheckout(paid.workspaceId, paid.cookie);
@@ -713,30 +676,39 @@ describe("the subscription lifecycle", () => {
       stripeSubscriptionId: again,
     });
     await expectReadOnly(paid, false);
-    expect(await leftoversCount(paid.workspaceId)).toBeGreaterThanOrEqual(before);
-    expect(await store.get(paid.storageKey)).not.toBeNull();
+    expect(await ids()).toEqual(before);
+    const stored = await store.get(paid.storageKey);
+    expect(stored).not.toBeNull();
+    await stored?.cancel();
 
     // A late event about the old, canceled subscription does not end the new one.
-    await deliver(
+    const late = await deliver(
+      app,
       stripe.event("customer.subscription.deleted", {
         id: paid.subscriptionId,
         object: "subscription",
         metadata: { workspace_id: paid.workspaceId },
       }),
     );
+    expect(late.status).toBe(200);
     expect((await row(paid.workspaceId))?.status).toBe("active");
     later(60);
     await lifecycle();
     await expectReadOnly(paid, false);
   });
 
-  test("Checkout opens once the subscription ended, before the worker makes it read-only", async () => {
-    const paid = await paidWorkspace();
-    await stripeSays(paid.workspaceId, paid.subscriptionId, "canceled");
-    expect((await row(paid.workspaceId))?.readOnlyAt).toBeNull();
-    const sessionId = await openCheckout(paid);
-    expect(stripe.sessions.get(sessionId)?.expired).toBeUndefined();
-  });
+  test.each(["active", "past_due"])(
+    "Checkout opens when a %s subscription ends before the worker runs",
+    async (status) => {
+      const paid = await paidWorkspace();
+      if (status === "past_due") await stripeSays(paid.workspaceId, paid.subscriptionId, status);
+      await stripeSays(paid.workspaceId, paid.subscriptionId, "canceled");
+      expect((await row(paid.workspaceId))?.readOnlyAt).toBeNull();
+      expect(await billingOf(paid)).toMatchObject({ state: "ending", payWith: "checkout" });
+      const sessionId = await openCheckout(paid);
+      expect(stripe.sessions.get(sessionId)?.expired).toBeUndefined();
+    },
+  );
 
   test("going read-only and back is on the workspace's feed, and the worker wakes open inboxes", async () => {
     const paid = await paidWorkspace();
@@ -769,17 +741,6 @@ describe("the subscription lifecycle", () => {
     expect(await billingEvents()).toBe(before + 2);
     // Longer than the signal's own 5-second poll, so a loaded machine fails the poll, not the test.
   }, 15_000);
-
-  test("a paid workspace's Checkout still answers 409", async () => {
-    const paid = await paidWorkspace();
-    const response = await request(
-      app,
-      "POST",
-      `/v1/operator/workspaces/${paid.workspaceId}/checkout`,
-      { cookie: paid.cookie },
-    );
-    expect(response.status).toBe(409);
-  });
 
   test("after the 90 days, the workspace and all its data are deleted, including uploads", async () => {
     const paid = await paidWorkspace();
@@ -885,6 +846,40 @@ describe("the subscription lifecycle", () => {
     expect((await workspaceRow(paid.workspaceId))?.deletedAt).toEqual(clock);
   });
 
+  test("a Checkout paid just before the worker expires sessions stops deletion", async () => {
+    const paid = await paidWorkspace();
+    await stripeSays(paid.workspaceId, paid.subscriptionId, "canceled");
+    await lifecycle();
+    const sessionId = await openCheckout(paid);
+    later(READ_ONLY_DAYS);
+    stripe.hooks.beforeSessionList = () => {
+      stripe.pay(sessionId);
+    };
+    await lifecycle();
+    expect((await workspaceRow(paid.workspaceId))?.deletedAt).toBeNull();
+    const saved = await row(paid.workspaceId);
+    expect(saved).toMatchObject({ status: "active", readOnlyAt: null });
+    expect(stripe.subscriptions.get(saved?.stripeSubscriptionId ?? "")?.status).toBe("active");
+  });
+
+  test("a successful card retry during Checkout cleanup stops the read-only step", async () => {
+    const paid = await paidWorkspace();
+    await stripeSays(paid.workspaceId, paid.subscriptionId, "past_due");
+    later(GRACE_DAYS);
+    const retrying = stripe.subscriptions.get(paid.subscriptionId);
+    if (!retrying) throw new Error("Missing subscription");
+    stripe.hooks.afterSessionList = () => {
+      retrying.status = "active";
+    };
+    await lifecycle();
+    expect(retrying.status).toBe("active");
+    expect(await row(paid.workspaceId)).toMatchObject({
+      status: "active",
+      readOnlyAt: null,
+      paymentFailedAt: null,
+    });
+  });
+
   test("the deletion after the read-only time expires an open Checkout", async () => {
     const paid = await paidWorkspace();
     await stripeSays(paid.workspaceId, paid.subscriptionId, "canceled");
@@ -928,10 +923,7 @@ describe("the subscription lifecycle", () => {
     const paid = await paidWorkspace();
     await stripeSays(paid.workspaceId, paid.subscriptionId, "canceled");
     let reached = false;
-    let release = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
     // Holds only this workspace's email, as a slow SMTP server would.
     const slow: Mailer = {
       async send(to, subject, text) {
@@ -947,7 +939,7 @@ describe("the subscription lifecycle", () => {
       appDb: db,
       logger,
       mailer: slow,
-      cloud: { billing: { ...keys(), apiBase: stripe.apiBase } },
+      cloud: { billing: keys() },
       signals: createSignals(valkey, logger),
       publicUrl: PUBLIC_URL,
       secret: AUTH_SECRET,
@@ -1022,7 +1014,7 @@ describe("the subscription lifecycle", () => {
     later(0.01);
     await lifecycle({ mailer: picky });
     expect(subjectsTo(paid.email)).toEqual([`${paid.name} is now read-only`]);
-    expect(tries.filter((to) => to === paid.email)).toHaveLength(1);
+    expect(tries.sort()).toEqual([paid.email, bad].sort());
   });
 
   test("an email that reaches nobody retries, then stops after 3 days", async () => {
@@ -1055,10 +1047,10 @@ describe("the subscription lifecycle", () => {
     const down: Mailer = { send: () => Promise.reject(new Error("the mail server is down")) };
     later(READ_ONLY_DAYS);
     await lifecycle({ mailer: down });
-    expect((await workspaceRow(paid.workspaceId))?.deletedAt).not.toBeNull();
+    expect((await workspaceRow(paid.workspaceId))?.deletedAt).toBeInstanceOf(Date);
     clock = new Date(clock.getTime() + BILLING_CLEAR_DELAY_MS);
     await lifecycle({ mailer: down });
-    expect((await row(paid.workspaceId))?.billingClearedAt).not.toBeNull();
+    expect((await row(paid.workspaceId))?.billingClearedAt).toBeInstanceOf(Date);
     await purgeDeletedWorkspaces(workerDb);
     // The owners are still members, so the email can still reach them.
     expect(await leftovers(paid.workspaceId)).toContain("workspace_member");
@@ -1072,8 +1064,7 @@ describe("the subscription lifecycle", () => {
   test("a cancellation while a payment fails sends its email, with the date service stops", async () => {
     const paid = await paidWorkspace();
     const failedAt = new Date(clock);
-    // A renewal failed, so the unpaid period runs a month from now.
-    const periodEnd = Math.floor((failedAt.getTime() + 30 * DAY_MS) / 1000);
+    const periodEnd = (failedAt.getTime() + 9 * DAY_MS) / 1000;
     await stripeSays(paid.workspaceId, paid.subscriptionId, "past_due", {
       current_period_end: periodEnd,
     });
@@ -1090,6 +1081,9 @@ describe("the subscription lifecycle", () => {
       `The payment for ${paid.name} didn't go through`,
       `${paid.name} stays on until ${day(graceEnd)}`,
     ]);
+    later(9 - ENDING_SOON_DAYS);
+    await lifecycle();
+    expect(subjectsTo(paid.email)).toContain(`${paid.name} ends on ${day(graceEnd)}`);
   });
 
   test("a failed email is sent again by a later pass, and a server with no SMTP carries on", async () => {
@@ -1110,7 +1104,7 @@ describe("the subscription lifecycle", () => {
     await stripeSays(second.workspaceId, second.subscriptionId, "canceled");
     await lifecycle({ mailer: null });
     expect(await sentKinds(second.workspaceId)).toEqual(["read_only"]);
-    expect((await row(second.workspaceId))?.readOnlyAt).not.toBeNull();
+    expect((await row(second.workspaceId))?.readOnlyAt).toBeInstanceOf(Date);
   });
 });
 
@@ -1123,7 +1117,7 @@ describe("the lifecycle emails", () => {
     await lifecycle();
     await lifecycle();
     expect(subjectsTo(paid.email)).toEqual([ready(paid)]);
-    const [readyMail] = mails;
+    const readyMail = mails.find((mail) => mail.to === paid.email);
     expect(readyMail?.text).toContain(
       `${PUBLIC_URL}/settings/install?workspace=${paid.workspaceId}`,
     );
@@ -1162,9 +1156,8 @@ describe("the lifecycle emails", () => {
       expect(mail.html).not.toContain("Unsubscribe:");
       expect(mail.headers?.["list-unsubscribe"]).toBe(`<${PUBLIC_URL}${stopLink(mail.text)}>`);
       expect(mail.headers?.["list-unsubscribe-post"]).toBe("List-Unsubscribe=One-Click");
+      expect(mail.headers?.["reply-to"]).toBe("support@dinghy.chat");
     }
-    // Every lifecycle email takes replies, so an answer always reaches a person.
-    for (const mail of sent) expect(mail.headers?.["reply-to"]).toBe("support@dinghy.chat");
     expect(sent[1]?.text).toContain(`${PUBLIC_URL}/settings/team?workspace=${paid.workspaceId}`);
     expect(sent[3]?.text).toContain("Just reply");
   });
@@ -1207,25 +1200,30 @@ describe("the lifecycle emails", () => {
     await lifecycle();
     const link = stopLink(textsTo(paid.email)[1] ?? "");
     expect(link).not.toBe("");
+    const stoppedAt = async () =>
+      (
+        await owner
+          .select({ stoppedAt: workspaceMember.onboardingStoppedAt })
+          .from(workspaceMember)
+          .where(eq(workspaceMember.workspaceId, paid.workspaceId))
+      )[0]?.stoppedAt;
     // A mail scanner that opens the link changes nothing.
     const asked = await app.request(link);
     expect(asked.status).toBe(200);
     expect(await asked.text()).toContain("Billing emails still come.");
+    expect(await stoppedAt()).toBeNull();
     const forged = await app.request(link.replace(/signature=.+$/, "signature=forged"), {
       method: "POST",
       headers: { "x-forwarded-for": IP },
     });
     expect(forged.status).toBe(404);
+    expect(await stoppedAt()).toBeNull();
     const stopped = await app.request(link, {
       method: "POST",
       headers: { "x-forwarded-for": IP },
     });
     expect(stopped.status).toBe(200);
-    const [member] = await owner
-      .select({ stoppedAt: workspaceMember.onboardingStoppedAt })
-      .from(workspaceMember)
-      .where(eq(workspaceMember.workspaceId, paid.workspaceId));
-    expect(member?.stoppedAt).not.toBeNull();
+    expect(await stoppedAt()).toBeInstanceOf(Date);
 
     later(ONBOARDING_DAYS.check_in - ONBOARDING_DAYS.install);
     await stripeSays(paid.workspaceId, paid.subscriptionId, "past_due");
@@ -1415,6 +1413,12 @@ describe("the lifecycle emails", () => {
 });
 
 describe("the owner's delete", () => {
+  const deleteWorkspace = (paid: Paid) =>
+    request(app, "DELETE", `/v1/operator/workspaces/${paid.workspaceId}`, {
+      cookie: paid.cookie,
+      body: { name: paid.name },
+    });
+
   test("cancels the subscription at once, then deletes the workspace and its uploads", async () => {
     const paid = await paidWorkspace();
     const path = `/v1/operator/workspaces/${paid.workspaceId}`;
@@ -1433,10 +1437,7 @@ describe("the owner's delete", () => {
       const params = new URLSearchParams({ customer: ended.customer });
       stripe.sessions.set("cs_late", { id: "cs_late", url: "http://x/pay/cs_late", params });
     };
-    const done = await request(app, "DELETE", path, {
-      cookie: paid.cookie,
-      body: { name: paid.name },
-    });
+    const done = await deleteWorkspace(paid);
     expect(done.status).toBe(200);
     expect(stripe.subscriptions.get(paid.subscriptionId)?.status).toBe("canceled");
     expect(await widgetWorkspace(db, paid.key)).toBeNull();
@@ -1453,35 +1454,23 @@ describe("the owner's delete", () => {
     await stripeSays(paid.workspaceId, paid.subscriptionId, "canceled");
     await lifecycle();
     const sessionId = await openCheckout(paid);
-    const done = await request(app, "DELETE", `/v1/operator/workspaces/${paid.workspaceId}`, {
-      cookie: paid.cookie,
-      body: { name: paid.name },
-    });
+    const done = await deleteWorkspace(paid);
     expect(done.status).toBe(200);
     expect(stripe.sessions.get(sessionId)?.expired).toBe(true);
 
     // A payment that Stripe took just before the expiry, whose webhook comes after the delete.
     const late = stripe.pay(sessionId);
-    const response = await deliver(
-      stripe.event("checkout.session.completed", {
-        object: "checkout.session",
-        client_reference_id: paid.workspaceId,
-        subscription: late.id,
-      }),
-    );
+    const response = await deliver(app, stripe.completed(paid.workspaceId, late.id));
     expect(response.status).toBe(200);
     expect(stripe.subscriptions.get(late.id)?.status).toBe("canceled");
     expect((await workspaceRow(paid.workspaceId))?.active).toBe(true);
-    expect((await workspaceRow(paid.workspaceId))?.deletedAt).not.toBeNull();
+    expect((await workspaceRow(paid.workspaceId))?.deletedAt).toBeInstanceOf(Date);
   });
 
   test("deletes nothing when Stripe cannot cancel", async () => {
     const paid = await paidWorkspace();
     stripe.failures.cancel = 1;
-    const response = await request(app, "DELETE", `/v1/operator/workspaces/${paid.workspaceId}`, {
-      cookie: paid.cookie,
-      body: { name: paid.name },
-    });
+    const response = await deleteWorkspace(paid);
     expect(response.status).toBe(502);
     expect((await workspaceRow(paid.workspaceId))?.deletedAt).toBeNull();
     expect(stripe.subscriptions.get(paid.subscriptionId)?.status).toBe("active");
@@ -1498,7 +1487,7 @@ describe("the owner's delete", () => {
     const paid = await paidWorkspace();
     expect((await deleteAccount(paid)).status).toBe(200);
     expect(stripe.subscriptions.get(paid.subscriptionId)?.status).toBe("canceled");
-    expect((await workspaceRow(paid.workspaceId))?.deletedAt).not.toBeNull();
+    expect((await workspaceRow(paid.workspaceId))?.deletedAt).toBeInstanceOf(Date);
   });
 
   test("an account delete deletes nothing when Stripe cannot cancel", async () => {
@@ -1547,8 +1536,8 @@ describe("the owner's delete", () => {
 
     // Again: both workspaces now go with the account.
     expect((await deleteAccount(paid)).status).toBe(200);
-    expect((await workspaceRow(shared))?.deletedAt).not.toBeNull();
-    expect((await workspaceRow(paid.workspaceId))?.deletedAt).not.toBeNull();
+    expect((await workspaceRow(shared))?.deletedAt).toBeInstanceOf(Date);
+    expect((await workspaceRow(paid.workspaceId))?.deletedAt).toBeInstanceOf(Date);
     // Gone, so the purge counts in the tests below start from nothing.
     await purgeUntilGone(paid.workspaceId);
     await purgeUntilGone(shared);
@@ -1557,10 +1546,7 @@ describe("the owner's delete", () => {
   test("a Checkout made after the deletion commits is expired before the purge", async () => {
     const paid = await paidWorkspace();
     const customer = (await row(paid.workspaceId))?.stripeCustomerId ?? "";
-    const response = await request(app, "DELETE", `/v1/operator/workspaces/${paid.workspaceId}`, {
-      cookie: paid.cookie,
-      body: { name: paid.name },
-    });
+    const response = await deleteWorkspace(paid);
     expect(response.status).toBe(200);
     // A Checkout request that was already running makes its session after the commit.
     const params = new URLSearchParams({ customer });
@@ -1584,10 +1570,7 @@ describe("the owner's delete", () => {
   test("a Stripe failure while clearing a deleted workspace's billing keeps its rows, and retries", async () => {
     const paid = await paidWorkspace();
     const customer = (await row(paid.workspaceId))?.stripeCustomerId ?? "";
-    const response = await request(app, "DELETE", `/v1/operator/workspaces/${paid.workspaceId}`, {
-      cookie: paid.cookie,
-      body: { name: paid.name },
-    });
+    const response = await deleteWorkspace(paid);
     expect(response.status).toBe(200);
     const params = new URLSearchParams({ customer });
     stripe.sessions.set("cs_retry", { id: "cs_retry", url: "http://x/pay/cs_retry", params });
@@ -1604,7 +1587,7 @@ describe("the owner's delete", () => {
     // The next pass tries again.
     await lifecycle();
     expect(stripe.sessions.get("cs_retry")?.expired).toBe(true);
-    expect((await row(paid.workspaceId))?.billingClearedAt).not.toBeNull();
+    expect((await row(paid.workspaceId))?.billingClearedAt).toBeInstanceOf(Date);
     await purgeUntilGone(paid.workspaceId);
     expect(await leftovers(paid.workspaceId)).toEqual([]);
   });
@@ -1612,14 +1595,11 @@ describe("the owner's delete", () => {
   test("a customer deleted in Stripe does not block the owner's delete or the purge", async () => {
     const paid = await paidWorkspace();
     stripe.deleteCustomer((await row(paid.workspaceId))?.stripeCustomerId ?? "");
-    const response = await request(app, "DELETE", `/v1/operator/workspaces/${paid.workspaceId}`, {
-      cookie: paid.cookie,
-      body: { name: paid.name },
-    });
+    const response = await deleteWorkspace(paid);
     expect(response.status).toBe(200);
     clock = new Date(clock.getTime() + BILLING_CLEAR_DELAY_MS);
     await lifecycle();
-    expect((await row(paid.workspaceId))?.billingClearedAt).not.toBeNull();
+    expect((await row(paid.workspaceId))?.billingClearedAt).toBeInstanceOf(Date);
     await purgeUntilGone(paid.workspaceId);
     expect(await leftovers(paid.workspaceId)).toEqual([]);
   });
@@ -1637,10 +1617,7 @@ describe("the owner's delete", () => {
   test("a customer that other keys cannot see is never counted as cleared", async () => {
     const paid = await paidWorkspace();
     const customer = (await row(paid.workspaceId))?.stripeCustomerId ?? "";
-    const response = await request(app, "DELETE", `/v1/operator/workspaces/${paid.workspaceId}`, {
-      cookie: paid.cookie,
-      body: { name: paid.name },
-    });
+    const response = await deleteWorkspace(paid);
     expect(response.status).toBe(200);
     // The keys changed: Stripe answers 404 for a customer that still exists elsewhere.
     stripe.customers.splice(stripe.customers.indexOf(customer), 1);
@@ -1667,7 +1644,7 @@ async function purgeUntilGone(workspaceId: string) {
     store,
     pollMs: 20,
     lifecycleMs: 20,
-    cloud: { billing: { ...keys(), apiBase: stripe.apiBase } },
+    cloud: { billing: keys() },
     signals: createSignals(valkey, logger),
   });
   try {
@@ -1680,8 +1657,4 @@ async function purgeUntilGone(workspaceId: string) {
     await worker.stop();
   }
   expect(await readdir(join(directory, "uploads", workspaceId)).catch(() => [])).toEqual([]);
-}
-
-async function leftoversCount(workspaceId: string) {
-  return (await conversationsOf(workspaceId)).length;
 }

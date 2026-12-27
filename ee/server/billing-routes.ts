@@ -156,10 +156,8 @@ export function registerBillingRoutes(
       const newest = stripeList.parse(
         await stripe("GET", `/v1/checkout/sessions?customer=${customer}&limit=1`),
       ).data[0];
-      const subscriptions = stripeList.parse(
-        await stripe("GET", `/v1/subscriptions?customer=${customer}&limit=10`),
-      );
-      if (subscriptions.data.some((one) => !ENDED.has(one.status ?? ""))) {
+      const subscriptions = await client.listSubscriptions(current.customerId);
+      if (subscriptions.some((one) => !ENDED.has(one.status ?? ""))) {
         return c.json(PAYMENT_PENDING, 409);
       }
       if (stored.failedAt !== null) {

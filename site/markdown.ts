@@ -158,7 +158,8 @@ export function render(page: Page): Rendered {
       },
       table(token: Tokens.Table) {
         const inline = (item: Tokens.TableCell) => this.parser.parseInline(item.tokens);
-        const labels = token.header.map((item) => escape(plain(inline(item))));
+        const headers = token.header.map(inline);
+        const labels = headers.map((html) => escape(plain(html)));
         // A column or a row about Dinghy stands out, and a cell that starts with a price reads as one.
         const ours = (text: string) => /^Dinghy\b/.test(text);
         const column = labels.findIndex((label, index) => index > 0 && ours(label));
@@ -166,20 +167,21 @@ export function render(page: Page): Rendered {
           const list = names.filter(Boolean).join(" ");
           return list ? ` class="${list}"` : "";
         };
-        const head = token.header
+        const head = headers
           .map(
-            (item, index) =>
-              `<th scope="col"${cls(index === column && "is-us", (labels[index] ?? "").length <= 12 && "nowrap")}>${inline(item) || "Feature"}</th>`,
+            (html, index) =>
+              `<th scope="col"${cls(index === column && "is-us", (labels[index] ?? "").length <= 12 && "nowrap")}>${html || "Feature"}</th>`,
           )
           .join("");
         // On a phone, each row stacks, and each cell after the first shows its column's name.
         const rows = token.rows
           .map((row) => {
-            const mine = column < 0 && ours(plain(inline(row[0] as Tokens.TableCell)));
+            let mine = false;
             const cells = row
               .map((item, index) => {
                 const html = inline(item);
                 const text = plain(html);
+                if (index === 0 && column < 0) mine = ours(text);
                 const price = index > 0 && /^\$\d/.test(text) && text.length <= 45 && !text.includes(". ");
                 const short = price && text.length <= 14;
                 return `<td${cls(index === column && "is-us", price && "cell-price", short && "nowrap")} data-label="${labels[index]}">${html}</td>`;
@@ -209,14 +211,12 @@ export function render(page: Page): Rendered {
   return { title, lede: typeof lede === "string" ? lede : "", html, sections, images, faqs: faqsOf(body) };
 }
 
-/** The headings that start a page's FAQ section. */
 const FAQ_HEADINGS = new Set(["FAQ", "Questions", "Questions people ask"]);
 
 /** A renderer with no page state, for the structured data: the page's own one numbers code blocks and
  * collects sections and images. */
 const PLAIN_MARKED = new Marked({ gfm: true });
 
-/** The FAQ section's questions, each from its heading or summary and the text under it. */
 function faqsOf(tokens: Token[]): Rendered["faqs"] {
   const start = tokens.findIndex(
     (token) => token.type === "heading" && token.depth === 2 && FAQ_HEADINGS.has(token.text),

@@ -67,7 +67,7 @@ async function answerFrom(
   credential: TawkCredential,
   question: ExportQuestion,
 ): Promise<ExportAnswer> {
-  if (question.kind === "check" || reader?.exports !== credential.exports) {
+  if (question.kind === "check" || reader === null || reader.exports !== credential.exports) {
     if (reader !== null && question.kind === "page") {
       throw new RetryLater(new Date(Date.now() + BUSY_RETRY_MS));
     }
@@ -86,7 +86,6 @@ async function answerFrom(
     reader = { exports: credential.exports, worker };
   }
   const held = reader;
-  if (held === null) throw new Error("The export has no reader");
   clearTimeout(held.idle);
   try {
     const answer = await ask(held.worker, question);

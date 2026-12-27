@@ -39,7 +39,6 @@ type Answer<Name extends keyof WorkspaceApi> = WorkspaceApi[Name] extends (
 ) => Promise<infer Value>
   ? Value
   : never;
-/** What a request brings: the parts of its path, its query and its JSON. */
 interface Asked {
   id: string;
   other: string;
@@ -62,14 +61,7 @@ const ANSWERS = [
   "Ok, that works for me. Thanks!",
 ];
 
-class Refused extends Error {
-  readonly status: number;
-  constructor(status: number) {
-    super(`Refused with ${status}`);
-    this.status = status;
-  }
-}
-const notFound = () => new Refused(404);
+class NotFound extends Error {}
 
 const encoder = new TextEncoder();
 const streams = new Set<ReadableStreamDefaultController<Uint8Array<ArrayBuffer>>>();
@@ -108,12 +100,12 @@ function openStream(signal: AbortSignal | null | undefined): Response {
 
 function threadOf(id: string): Thread {
   const found = threads.find((one) => one.row.id === id);
-  if (found === undefined) throw notFound();
+  if (found === undefined) throw new NotFound();
   return found;
 }
 function personOf(id: string): Person {
   const found = people.find((one) => one.visitor.id === id);
-  if (found === undefined) throw notFound();
+  if (found === undefined) throw new NotFound();
   return found;
 }
 
@@ -123,11 +115,17 @@ const waits = (one: Thread) =>
 const isMineOrFree = ({ row }: Thread) =>
   row.assigneeOperatorId === null || row.assigneeOperatorId === me.id;
 
+const waitsForMe = (one: Thread) => waits(one) && isMineOrFree(one);
+
+// Match the server's rising queue cursor. Later activity sorts earlier, after all real waits.
+const AFTER_WAITS_MS = 253_000_000_000_000;
+const UNTIL_REPLY = "9999-12-31T23:59:59.000Z";
+
 function listed(query: URLSearchParams): Answer<"list"> {
   const queue = query.get("queue");
   const assignee = query.get("assignee");
   const label = query.get("label");
-  const rises = queue !== null || query.get("sort") === "wait";
+  const rises = queue !== null || (query.get("status") === "open" && query.get("sort") === "wait");
   const found = threads.filter((one) => {
     const { row } = one;
     if (row.status !== query.get("status")) return false;
@@ -137,33 +135,39 @@ function listed(query: URLSearchParams): Answer<"list"> {
     if (query.get("startedBy") === "team" && row.startedBy !== "team") return false;
     if (queue === "snoozed") return isSnoozed(one);
     if (queue === "waiting") return waits(one);
-    if (queue === "personal") return waits(one) && isMineOrFree(one);
+    if (queue === "personal") return waitsForMe(one);
     return true;
   });
-  const rows = found.map(({ row }) =>
-    rises
-      ? {
-          ...row,
-          queueAt: (queue === "snoozed" ? row.snooze?.until : row.waitingSince) ?? row.updatedAt,
-        }
-      : { ...row },
-  );
-  rows.sort((a, b) =>
-    "queueAt" in a && "queueAt" in b
-      ? String(a.queueAt).localeCompare(String(b.queueAt))
-      : b.updatedAt.localeCompare(a.updatedAt),
-  );
+  const rows = found.map((one) => {
+    const row = { ...one.row };
+    if (!waits(one)) delete row.waitingSince;
+    if (rises) {
+      row.queueAt =
+        queue === "snoozed"
+          ? (row.snooze?.until ?? UNTIL_REPLY)
+          : (row.waitingSince ?? iso(AFTER_WAITS_MS - Date.parse(row.updatedAt)));
+    }
+    return row;
+  });
+  rows.sort((a, b) => {
+    const byTime = (a.queueAt ?? a.updatedAt).localeCompare(b.queueAt ?? b.updatedAt);
+    return (byTime || a.id.localeCompare(b.id)) * (rises ? 1 : -1);
+  });
   const open = threads.filter(({ row }) => row.status === "open");
+  let nextWake = Infinity;
+  for (const { row } of open) {
+    if (row.snooze?.until) nextWake = Math.min(nextWake, Date.parse(row.snooze.until));
+  }
   return {
     conversations: rows,
     hasMore: false,
-    waiting: open.filter(waits).length,
+    waiting: open.filter(waitsForMe).length,
     openBy: {
       all: open.length,
       mine: open.filter(({ row }) => row.assigneeOperatorId === me.id).length,
       unassigned: open.filter(({ row }) => row.assigneeOperatorId === null).length,
     },
-    snoozeEndsInMs: null,
+    snoozeEndsInMs: nextWake === Infinity ? null : Math.max(0, nextWake - Date.now()),
   };
 }
 
@@ -192,7 +196,7 @@ const draftsOf = (conversationId: string) =>
   settings.drafts.filter((one) => one.conversationId === conversationId && one.status === "open");
 function draftOf({ other }: Asked) {
   const found = settings.drafts.find((one) => one.id === other);
-  if (found === undefined) throw notFound();
+  if (found === undefined) throw new NotFound();
   return found;
 }
 function sendDraft(asked: Asked): Answer<"sendDraft"> {
@@ -218,6 +222,7 @@ function answerSoon(thread: Thread) {
   const typedAt = (letters: number) => TYPING_AFTER_MS + letters * LETTER_MS;
   for (let letters = 1; letters <= body.length; letters++)
     setTimeout(() => {
+      if (!threads.includes(thread)) return;
       send("notice", {
         kind: "typing",
         conversationId: row.id,
@@ -226,6 +231,9 @@ function answerSoon(thread: Thread) {
       });
     }, typedAt(letters));
   setTimeout(() => {
+    if (!threads.includes(thread)) return;
+    row.status = "open";
+    row.snooze = null;
     addMessage(thread, null, { kind: "text", body }, Date.now());
     row.unread = true;
     // A draft that the visitor has written after no longer fits, as on the server.
@@ -261,7 +269,7 @@ function reply({ id, body }: Asked): Answer<"reply"> {
   );
   thread.row.unread = false;
   if (!isNote) {
-    thread.row.assigneeOperatorId ??= me.id;
+    if (thread.row.assigneeOperatorId === null) setHandler(thread, me.id);
     thread.row.snooze = null;
     // A person who answers takes the chat from the bot.
     if (thread.row.handler?.kind === "bot") thread.row.handler = null;
@@ -278,6 +286,14 @@ function setStatus(thread: Thread, status: "open" | "closed") {
   if (status === "closed") {
     thread.row.unread = false;
     delete thread.row.waitingSince;
+  } else {
+    // Restore the start of the unanswered run, skipping notes and status changes.
+    for (let i = thread.messages.length - 1; i >= 0; i--) {
+      const message = thread.messages[i];
+      if (message?.kind !== "text") continue;
+      if (!message.fromVisitor) break;
+      thread.row.waitingSince = message.createdAt;
+    }
   }
   addMessage(
     thread,
@@ -298,8 +314,17 @@ function change({ id, body }: Asked): Answer<"setStatus"> {
   return { ok: true };
 }
 
+function setHandler(thread: Thread, operatorId: unknown) {
+  const member = [...members.values()].find((one) => one.id === operatorId);
+  const since = iso(Date.now());
+  thread.row.assigneeOperatorId = member?.id ?? null;
+  thread.row.handler = member
+    ? { kind: "person", name: member.name, operatorId: member.id, since }
+    : { kind: "team", since };
+}
+
 function assign(thread: Thread, operatorId: unknown) {
-  thread.row.assigneeOperatorId = typeof operatorId === "string" ? operatorId : null;
+  setHandler(thread, operatorId);
   changed("conversation.assigned", thread.row.id);
 }
 
@@ -354,33 +379,60 @@ function found({ query }: Asked): Answer<"search"> {
 
 function contacts({ query }: Asked): Answer<"contacts"> {
   const words = (query.get("q") ?? "").toLowerCase();
-  const all = people
-    .filter((one) => one.visitor.userId !== null)
-    .map(contactOf)
-    .filter((one) =>
-      [one.name, one.email, one.company].some((text) => text?.toLowerCase().includes(words)),
-    );
+  const everyone = query.get("hasChatted") === "false";
+  // contactFilters only asks for attribute matches. The demo has no tracked events.
+  const filter = query.get("filter");
+  const rules: { field: string; op: string; value?: string }[] = filter
+    ? JSON.parse(filter).all
+    : [];
+  const contacts = people.map(contactOf);
+  const all = contacts.filter((one, index) => {
+    if (!one.conversationCount && !(everyone && one.userId !== null)) return false;
+    if (
+      words &&
+      ![one.name, one.email, one.company, one.userId].some((text) =>
+        text?.toLowerCase().includes(words),
+      )
+    )
+      return false;
+    const attributes = people[index]?.visitor.attributes;
+    return rules.every(({ field, op, value }) => {
+      if (!field.startsWith("attributes.")) return false;
+      const actual = attributes?.[field.slice("attributes.".length)];
+      if (op === "exists") return actual != null;
+      return (
+        op === "contains" &&
+        typeof actual === "string" &&
+        typeof value === "string" &&
+        actual.toLowerCase().includes(value.toLowerCase())
+      );
+    });
+  });
   const by = query.get("sort") === "firstSeen" ? "createdAt" : "lastSeenAt";
   all.sort((a, b) => String(b[by]).localeCompare(String(a[by])));
   return {
     contacts: all,
     next: null,
     total: all.length,
-    chattedTotal: all.filter((one) => one.conversationCount > 0).length,
+    chattedTotal: contacts.filter((one) => one.conversationCount > 0).length,
   };
 }
 
 const opened = Date.now();
+// The story indexes the original threads, before any deletions.
+const chatting = harbor.LIVE.chatting.map(({ conversation, title }) => ({
+  thread: threads[conversation],
+  title,
+}));
 function liveVisitors(): Answer<"liveVisitors"> {
-  const { chatting, known, anonymous } = harbor.LIVE;
+  const { known, anonymous } = harbor.LIVE;
   const tab = (index: number, fields: Omit<LiveVisitor, "tab" | "startedAt">): LiveVisitor => ({
     tab: `demo-${index}`,
     startedAt: iso(opened - (index * 97 + 40) * 1000),
     ...fields,
   });
-  const chats = chatting.flatMap(({ conversation, title }, index) => {
-    const thread = threads[conversation];
-    if (thread === undefined) return [];
+  const chats = chatting.flatMap(({ thread, title }, index) => {
+    if (!thread || !threads.includes(thread)) return [];
     const { visitor } = thread.person;
     const waitingSince = thread.row.waitingSince ?? null;
     const row = tab(index, {
@@ -471,8 +523,35 @@ function visitorStats({ query }: Asked): Answer<"visitorStats"> {
 function quantile(sorted: number[], part: number): number | null {
   return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * part))] ?? null;
 }
-const startedIn = (from: number, to: number) =>
-  threads.filter((one) => one.createdAt > from && one.createdAt <= to);
+// Read calendar fields in the requested zone. UTC arithmetic on those fields keeps days
+// consecutive even when the clocks change.
+function calendar(timeZone: string) {
+  const format = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+    hour: "numeric",
+    hourCycle: "h23",
+    minute: "numeric",
+    second: "numeric",
+    fractionalSecondDigits: 3,
+  });
+  return (at: number) => {
+    const parts = Object.fromEntries(
+      format.formatToParts(at).map(({ type, value }) => [type, value]),
+    );
+    return Date.UTC(
+      Number(parts.year),
+      Number(parts.month) - 1,
+      Number(parts.day),
+      Number(parts.hour),
+      Number(parts.minute),
+      Number(parts.second),
+      Number(parts.fractionalSecond),
+    );
+  };
+}
 const repliesIn = (list: Thread[]) =>
   list
     .map(firstReplySeconds)
@@ -484,22 +563,30 @@ const BEFORE_SHARE = 0.86;
 const SLOWER_BEFORE = 0.62;
 const before = (count: number) => Math.round(count * BEFORE_SHARE);
 
-function analytics({ query }: Asked): Analytics {
+function reportPeriod(query: URLSearchParams) {
   const days = Number(query.get("days"));
   const now = Date.now();
-  const started = startedIn(now - days * DAY_MS, now);
+  const timeZone = query.get("tz") ?? "UTC";
+  const local = calendar(timeZone);
+  const first = Math.floor(local(now) / DAY_MS) * DAY_MS - (days - 1) * DAY_MS;
+  const started = threads.filter((one) => one.createdAt <= now && local(one.createdAt) >= first);
+  return { days, now, timeZone, local, first, started };
+}
+
+function analytics({ query }: Asked): Analytics {
+  const { days, now, timeZone, local, first, started } = reportPeriod(query);
   const replies = repliesIn(started);
   const fast = (list: number[]) => list.filter((one) => one <= FAST_REPLY_SECONDS).length;
   const hours = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => 0));
-  const perDay = Array.from({ length: days }, (_, index) => {
-    const at = new Date(now - (days - 1 - index) * DAY_MS);
-    return { date: at.toLocaleDateString("en-CA"), conversations: 0 };
-  });
+  const perDay = Array.from({ length: days }, (_, index) => ({
+    date: iso(first + index * DAY_MS).slice(0, 10),
+    conversations: 0,
+  }));
   for (const one of started) {
-    const at = new Date(one.createdAt);
-    const row = hours[(at.getDay() + 6) % 7];
-    if (row) row[at.getHours()] = (row[at.getHours()] ?? 0) + 1;
-    const day = perDay.find(({ date }) => date === at.toLocaleDateString("en-CA"));
+    const at = new Date(local(one.createdAt));
+    const row = hours[(at.getUTCDay() + 6) % 7];
+    if (row) row[at.getUTCHours()] = (row[at.getUTCHours()] ?? 0) + 1;
+    const day = perDay[Math.floor((at.getTime() - first) / DAY_MS)];
     if (day) day.conversations += 1;
   }
   const firstReply = (one: Thread) =>
@@ -510,7 +597,7 @@ function analytics({ query }: Asked): Analytics {
   return {
     asOf: iso(now),
     days,
-    timeZone: query.get("tz") ?? "UTC",
+    timeZone,
     withVisitor: started.length,
     noReplyClosed: 0,
     automated: started.filter((one) => firstReply(one)?.authorApiKeyId != null).length,
@@ -563,8 +650,7 @@ function analytics({ query }: Asked): Analytics {
 
 /** The conversations behind a number of Analytics, or behind a campaign's replies. */
 function report({ query }: Asked): Answer<"reportConversations"> {
-  const days = Number(query.get("days"));
-  const started = startedIn(opened - days * DAY_MS, Date.now());
+  const { started } = reportPeriod(query);
   const answeredIn = (one: Thread) => firstReplySeconds(one) ?? Number.POSITIVE_INFINITY;
   const group = query.get("group");
   const rows =
@@ -601,7 +687,7 @@ function importedConversation({ id }: Asked): Answer<"importedConversation"> {
   const chat = settings.importedPeople
     .flatMap((one) => one.conversations)
     .find((one) => one.conversation.id === id);
-  if (chat === undefined) throw notFound();
+  if (chat === undefined) throw new NotFound();
   return { ...chat, next: null };
 }
 function importedContacts({ query }: Asked): Answer<"importedContacts"> {
@@ -634,7 +720,7 @@ function contactFields(): Answer<"contactFields"> {
 
 function one<Row extends { id: string }>(rows: Row[], id: string): Row {
   const row = rows.find((candidate) => candidate.id === id);
-  if (row === undefined) throw notFound();
+  if (row === undefined) throw new NotFound();
   return row;
 }
 
@@ -681,7 +767,6 @@ const account = (): Me => ({
   asksTwoFactorAgain: false,
 });
 
-/** The answer of a route that only changes something. */
 const done = (run: (asked: Asked) => void) => (asked: Asked) => {
   run(asked);
   return { ok: true };
@@ -707,7 +792,9 @@ const ROUTES: Route[] = [
   [
     "GET",
     /^\/v1\/operator\/waiting$/,
-    () => ({ workspaces: [{ workspaceId: WORKSPACE_ID, waiting: threads.filter(waits).length }] }),
+    () => ({
+      workspaces: [{ workspaceId: WORKSPACE_ID, waiting: threads.filter(waitsForMe).length }],
+    }),
   ],
   ["GET", /^\/v1\/operator\/telegram$/, () => ({ chat: { name: me.name } })],
   ["GET", at("/conversations"), ({ query }) => listed(query)],
@@ -779,6 +866,8 @@ const ROUTES: Route[] = [
     ({ id, body }) => {
       const person = personOf(id);
       if (typeof body.note === "string" || body.note === null) person.note = body.note;
+      if (typeof body.name === "string" || body.name === null) person.visitor.name = body.name;
+      if (typeof body.email === "string" || body.email === null) person.visitor.email = body.email;
       return contactDetail(person);
     },
   ],
@@ -827,7 +916,7 @@ const ROUTES: Route[] = [
     at("/campaigns/:id/results"),
     ({ id }): Answer<"campaignResults"> => {
       const results = campaignResults(id);
-      if (results === undefined) throw notFound();
+      if (results === undefined) throw new NotFound();
       return results;
     },
   ],
@@ -937,6 +1026,10 @@ async function savedFile(path: string): Promise<Response> {
 }
 
 function answer(method: string, url: URL, body: unknown): Response {
+  const now = Date.now();
+  for (const { row } of threads) {
+    if (row.snooze?.until && Date.parse(row.snooze.until) <= now) row.snooze = null;
+  }
   for (const [one, path, run] of ROUTES) {
     const match = one === method ? path.exec(url.pathname) : null;
     if (match === null) continue;
@@ -945,7 +1038,7 @@ function answer(method: string, url: URL, body: unknown): Response {
       const json = typeof body === "string" ? JSON.parse(body) : {};
       return Response.json(run({ id, other, query: url.searchParams, body: json }));
     } catch (error) {
-      if (error instanceof Refused) return new Response(null, { status: error.status });
+      if (error instanceof NotFound) return new Response(null, { status: 404 });
       throw error;
     }
   }

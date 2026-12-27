@@ -26,7 +26,6 @@ export async function markReviewDeleted(tx: Transaction, email: string): Promise
   });
 }
 
-/** True while the review account's deleted time runs. */
 export async function reviewLooksDeleted(db: Database, email: string): Promise<boolean> {
   const [found] = await db
     .select({ id: verification.id })

@@ -1,7 +1,8 @@
 import { gzipSync } from "node:zlib";
-import { type Browser, expect, type Page, test } from "@playwright/test";
+import { type Browser, expect, type Locator, type Page, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
-import { openLink } from "./links.ts";
+import { answer } from "./chat.ts";
+import { openLink, signedIn } from "./links.ts";
 
 const tag = (attributes = "") =>
   `<script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" ${attributes} async></script>`;
@@ -61,10 +62,7 @@ test.describe("chat availability and the empty scene", () => {
 
   test("sending", async ({ browser }) => {
     const page = await openWidget(browser);
-    let release = () => {};
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
     await page.route("**/messages", async (route) => {
       await held;
       await route.continue().catch(() => {});
@@ -91,27 +89,21 @@ test.describe("chat availability and the empty scene", () => {
   });
 
   test("the team stays online when a reply arrives", async ({ browser }) => {
-    const operatorContext = await browser.newContext();
-    const operator = await operatorContext.newPage();
-    await openLink(operator, await server.signInLink("anna@example.com"));
-    await expect(operator.getByRole("button", { name: "Your account" })).toBeVisible();
+    const operator = await signedIn(browser, server, "anna@example.com");
 
     const page = await openWidget(browser, "/plain2");
     await expect(page.locator(".scene.waiting")).toContainText("Online");
     await sendMessage(page, "Is anyone there?");
     await operator.locator(".row", { hasText: "Is anyone there?" }).click();
-    await operator.getByRole("textbox", { name: "Your reply" }).fill("Yes, I am here.");
-    await operator.getByRole("textbox", { name: "Your reply" }).press("Enter");
+    await answer(operator, "Yes, I am here.");
     await expect(page.locator(".msg", { hasText: "Yes, I am here." })).toBeVisible();
     await expect(page.locator(".scene.waiting")).toContainText("Online");
     await page.context().close();
-    await operatorContext.close();
+    await operator.context().close();
     await server.closeConversations();
   });
 
-  test("an empty inbox in the operator app", async ({ browser }) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
+  test("an empty inbox in the operator app", async ({ page }) => {
     await openLink(page, await server.signInLink("anna@example.com"));
     // The list's buoy, and the gull in the pane beside it, each with words that say the same.
     const empty = page.locator(".list-empty");
@@ -120,7 +112,6 @@ test.describe("chat availability and the empty scene", () => {
     const pane = page.locator(".gull-pane");
     await expect(pane.getByRole("img", { name: /^A gull/ })).toBeVisible();
     await expect(pane.getByRole("heading", { level: 3 })).not.toBeEmpty();
-    await context.close();
   });
 });
 
@@ -190,6 +181,14 @@ test.describe("animations that rest", () => {
 });
 
 test.describe("reduced motion", () => {
+  const isDrawn = (scene: Locator) =>
+    scene.evaluate((canvas) => {
+      const drawn = canvas as HTMLCanvasElement;
+      const blank = document.createElement("canvas");
+      blank.width = drawn.width;
+      blank.height = drawn.height;
+      return drawn.toDataURL() !== blank.toDataURL();
+    });
   const widgetFrame = (page: Page) =>
     page
       .locator(".pond canvas")
@@ -251,7 +250,7 @@ test.describe("reduced motion", () => {
   test("reduced motion keeps the empty chat still", async ({ browser }) => {
     const page = await openWidget(browser, "/plain", { reducedMotion: "reduce" });
     await expect(page.locator(".pond")).toBeVisible();
-    await page.waitForTimeout(100);
+    await expect.poll(() => isDrawn(page.locator(".pond canvas").first())).toBe(true);
     const still = await widgetFrame(page);
     await page.waitForTimeout(400);
     expect(await widgetFrame(page)).toBe(still);
@@ -261,15 +260,13 @@ test.describe("reduced motion", () => {
     await page.context().close();
   });
 
-  test("an unavailable illustration leaves the chat usable", async ({ browser }) => {
-    const page = await browser.newPage();
+  test("an unavailable illustration leaves the chat usable", async ({ page }) => {
     await page.route("**/gull.js", (route) => route.abort());
     await page.goto(`${server.hostOrigin}/plain`);
     await page.getByRole("button", { name: "Open chat" }).click();
     await expect(page.getByText("Send us a message. We will reply here.")).toBeVisible();
     await sendMessage(page, "Still here");
     await expect(page.locator(".msg.mine")).toHaveText("Still here");
-    await page.close();
   });
 
   // The gull's scene is a canvas, so a frame of it is its pixels.
@@ -278,22 +275,10 @@ test.describe("reduced motion", () => {
       return (canvas as HTMLCanvasElement).toDataURL();
     });
 
-  const isDrawn = (page: Page) =>
-    page.getByRole("img", { name: /^A gull/ }).evaluate((canvas) => {
-      const drawn = canvas as HTMLCanvasElement;
-      const blank = document.createElement("canvas");
-      blank.width = drawn.width;
-      blank.height = drawn.height;
-      return drawn.toDataURL() !== blank.toDataURL();
-    });
-
-  test("the operator app's gull moves by default", async ({ browser }) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
+  test("the operator app's gull moves by default", async ({ page }) => {
     await openLink(page, await server.signInLink("anna@example.com"));
     const first = await gullFrame(page);
     await expect.poll(() => gullFrame(page)).not.toBe(first);
-    await context.close();
   });
 
   test("the operator app's gull keeps still too, and still squawks when clicked", async ({
@@ -307,12 +292,12 @@ test.describe("reduced motion", () => {
     const page = await context.newPage();
     await openLink(page, await server.signInLink("anna@example.com"));
     // The canvas shows before its first frame is drawn.
-    await expect.poll(() => isDrawn(page)).toBe(true);
+    const gull = page.getByRole("img", { name: /^A gull/ });
+    await expect.poll(() => isDrawn(gull)).toBe(true);
     const still = await gullFrame(page);
     await page.waitForTimeout(400);
     expect(await gullFrame(page)).toBe(still);
     // The gull stands in the middle of its 110 art pixels, its head 32 from the top.
-    const gull = page.getByRole("img", { name: /^A gull/ });
     const pixel = ((await gull.boundingBox())?.width ?? 0) / 110;
     await gull.click({ position: { x: 55 * pixel, y: 32 * pixel } });
     await expect.poll(() => gullFrame(page)).not.toBe(still);
@@ -348,46 +333,26 @@ test.describe("the host's options", () => {
     await page.context().close();
   });
 
-  test("theme colors reach the header and the launcher", async ({ browser }) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
+  test("theme colors reach the header and the launcher", async ({ page }) => {
     await page.route("**/presence", (route) => route.abort());
     await page.goto(`${server.hostOrigin}/themed`);
     await page.getByRole("button", { name: "Open chat" }).click();
     await expect(page.locator(".scene.empty-state")).toBeVisible();
-    const background = (selector: string) =>
-      page
-        .locator(selector)
-        .first()
-        .evaluate((element) => getComputedStyle(element).backgroundColor);
-    expect(await background(".head")).toBe("rgb(17, 34, 51)");
-    const color = await page
-      .locator(".head")
-      .evaluate((element) => getComputedStyle(element).color);
-    expect(color).toBe("rgb(255, 255, 255)");
-    const launcherSail = await page
-      .locator(".launcher path.s")
-      .evaluate((element) => getComputedStyle(element).fill);
-    expect(launcherSail).toBe("rgb(240, 224, 0)");
-    await page.context().close();
+    await expect(page.locator(".head")).toHaveCSS("background-color", "rgb(17, 34, 51)");
+    await expect(page.locator(".head")).toHaveCSS("color", "rgb(255, 255, 255)");
+    await expect(page.locator(".launcher path.s")).toHaveCSS("fill", "rgb(240, 224, 0)");
   });
 
-  test("the bubble launcher has no boat", async ({ browser }) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
+  test("the bubble launcher has no boat", async ({ page }) => {
     await page.goto(`${server.hostOrigin}/bubble`);
     const launcher = page.getByRole("button", { name: "Open chat" });
     await expect(launcher.locator("svg")).toBeVisible();
     await expect(launcher.locator("path.s")).toHaveCount(0);
-    await context.close();
   });
 
   test("a color in another format is ignored", async ({ browser }) => {
     const page = await openWidget(browser, "/bad-theme");
-    const background = await page
-      .locator(".head")
-      .evaluate((element) => getComputedStyle(element).backgroundColor);
-    expect(background).toBe("rgb(11, 34, 57)");
+    await expect(page.locator(".head")).toHaveCSS("background-color", "rgb(11, 34, 57)");
     await expect(page.locator(".panel")).toBeVisible();
     await page.context().close();
   });
@@ -399,9 +364,7 @@ test.describe("the host's options", () => {
     expect(gzipSync(await asset.body()).length).toBeLessThanOrEqual(6150);
   });
 
-  test("the interactive gull draws under a strict CSP with no violation", async ({ browser }) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
+  test("the interactive gull draws under a strict CSP with no violation", async ({ page }) => {
     const violations: string[] = [];
     page.on("console", (message) => {
       if (
@@ -415,6 +378,5 @@ test.describe("the host's options", () => {
     await page.getByRole("button", { name: "Open chat" }).click();
     await expect(page.getByRole("button", { name: "Play with the gull" })).toBeVisible();
     expect(violations).toEqual([]);
-    await context.close();
   });
 });

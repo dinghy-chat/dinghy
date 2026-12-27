@@ -176,6 +176,8 @@ export async function runDump({ url, file, command = "pg_dump" }: DumpOptions): 
   });
 }
 
+const POSTGRES_IDENTIFIER_BYTES = 63;
+
 interface RestoreDatabaseOptions {
   adminUrl: string;
   dumpFile: string;
@@ -227,7 +229,12 @@ export async function restoreDatabase({
   commit,
 }: RestoreDatabaseOptions): Promise<void> {
   const target = databaseOf(adminUrl);
-  const temporary = `${target}_restore_${randomBytes(4).toString("hex")}`;
+  // PostgreSQL truncates long identifiers, which could make a temporary name equal the target.
+  const suffix = `_restore_${randomBytes(4).toString("hex")}`;
+  const prefix =
+    Buffer.byteLength(target + suffix) <= POSTGRES_IDENTIFIER_BYTES ? target : "dinghy";
+  const temporary = prefix + suffix;
+  const retired = `${prefix}_old_${randomBytes(4).toString("hex")}`;
   const admin = new pg.Client({
     connectionString: urlOfDatabase(adminUrl, "postgres").toString(),
   });
@@ -289,7 +296,6 @@ export async function restoreDatabase({
 
       await prepare?.(restoredUrl);
       await waitForNoSessions(admin, [target, temporary]);
-      const retired = `${target}_old_${randomBytes(4).toString("hex")}`;
       await admin.query("BEGIN");
       try {
         await admin.query(`ALTER DATABASE ${quote(target)} RENAME TO ${quote(retired)}`);
@@ -300,13 +306,20 @@ export async function restoreDatabase({
         await admin.query("ROLLBACK").catch(() => undefined);
         throw error;
       }
-      await admin.query(`DROP DATABASE ${quote(retired)}`);
     } catch (error) {
       await admin.query(`DROP DATABASE IF EXISTS ${quote(temporary)}`).catch(() => undefined);
       throw error;
     }
+    // After COMMIT the caller must keep the staged files, even if cleanup fails.
+    await admin.query(`DROP DATABASE ${quote(retired)}`).catch(() => {
+      console.warn(
+        `Restore succeeded. Could not remove the old database ${quote(retired)}. Remove it manually.`,
+      );
+    });
   } finally {
-    await admin.end();
+    await admin.end().catch(() => {
+      console.warn("Could not close the restore connection.");
+    });
   }
 }
 

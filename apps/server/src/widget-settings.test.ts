@@ -9,6 +9,7 @@ import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { setReplyMode } from "../test/keys.ts";
 import { sendOperatorMessage } from "../test/messages.ts";
 import { addOperator, signedInOperator } from "../test/operators.ts";
+import { asOperator, ORIGIN, withKey } from "../test/requests.ts";
 import { SITE, visitorStarts } from "../test/visitors.ts";
 import { FORMER_MEMBER_NAME } from "./account-delete.ts";
 import { type App, createApp } from "./app.ts";
@@ -24,7 +25,6 @@ import { type Database, withWorkspace } from "./db/tenant.ts";
 import { visitorAuthorId } from "./identity.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
-const ORIGIN = new URL(PUBLIC_URL).origin;
 const logger = pino({ level: "silent" });
 
 // What the form saves: the widget's defaults without the logo and the faces, with no chosen member.
@@ -72,7 +72,6 @@ const ok = async () => {};
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   owner = database.connect("migrator").db;
   auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
@@ -98,12 +97,13 @@ async function workspaceWithOwner(name = "Acme") {
 
 const settingsPath = (space: NewWorkspace) => `/v1/operator/workspaces/${space.id}/widget`;
 
+const addMembers = (space: NewWorkspace, names: string[]) =>
+  Promise.all(
+    names.map((name) => addOperator({ owner, name, workspaceId: space.id, role: "member" })),
+  );
+
 const saveSettings = (space: NewWorkspace, cookie: string, body: unknown) =>
-  app.request(settingsPath(space), {
-    method: "PUT",
-    headers: { cookie, origin: ORIGIN, "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
+  asOperator(app, cookie, "PUT", settingsPath(space), body);
 
 const appearance = (space: NewWorkspace, headers: Record<string, string> = {}) =>
   app.request(`/v1/widget/${space.publicKey}/appearance`, {
@@ -174,13 +174,13 @@ describe("the widget's settings", () => {
     ["a chosen member that is not an ID", { headerMembers: ["maya"] }],
   ])("%s is refused, and nothing changes", async (_name, change) => {
     const { space, boss } = await workspaceWithOwner();
-    const response = await saveSettings(space, boss.cookie, { ...DEFAULTS, ...change });
+    const settings = () =>
+      owner.select().from(widgetSettings).where(eq(widgetSettings.workspaceId, space.id));
+    const before = await settings();
+    expect(before).toHaveLength(1);
+    const response = await saveSettings(space, boss.cookie, { ...CHANGED, ...change });
     expect(response.status).toBe(400);
-    const [row] = await owner
-      .select({ radius: widgetSettings.radius })
-      .from(widgetSettings)
-      .where(eq(widgetSettings.workspaceId, space.id));
-    expect(row?.radius).toBe(16);
+    expect(await settings()).toEqual(before);
   });
 
   test("a member cannot change them, nor the logo", async () => {
@@ -205,21 +205,18 @@ describe("the widget's settings", () => {
     expect(await read.json()).toMatchObject(DEFAULTS);
   });
 
-  test("an API key can neither read nor change them", async () => {
+  test("a Conversations API key can neither read nor change them", async () => {
     const { space, boss } = await workspaceWithOwner();
-    const made = await app.request(`/v1/operator/workspaces/${space.id}/api-keys`, {
-      method: "POST",
-      headers: { cookie: boss.cookie, origin: ORIGIN, "content-type": "application/json" },
-      body: JSON.stringify({ name: "Bot" }),
-    });
+    const made = await asOperator(
+      app,
+      boss.cookie,
+      "POST",
+      `/v1/operator/workspaces/${space.id}/api-keys`,
+      { name: "Bot" },
+    );
     const { token } = (await made.json()) as { token: string };
-    const bearer = { authorization: `Bearer ${token}`, "content-type": "application/json" };
-    expect((await app.request(settingsPath(space), { headers: bearer })).status).toBe(403);
-    const put = await app.request(settingsPath(space), {
-      method: "PUT",
-      headers: bearer,
-      body: JSON.stringify(CHANGED),
-    });
+    expect((await withKey(app, token, "GET", settingsPath(space))).status).toBe(403);
+    const put = await withKey(app, token, "PUT", settingsPath(space), CHANGED);
     expect(put.status).toBe(403);
   });
 
@@ -301,11 +298,7 @@ describe("the widget's appearance", () => {
   test("the team is the members who replied last, by first name, never an email", async () => {
     const { space } = await workspaceWithOwner();
     const names = ["Maya Chen", "Sam Diaz", "Ana Ruiz", "Lee Park"];
-    const team = await Promise.all(
-      names.map((name) =>
-        addOperator({ auth, owner, name, workspaceId: space.id, role: "member" }),
-      ),
-    );
+    const team = await addMembers(space, names);
     const [maya, sam, ana, lee] = team;
     if (maya === undefined || sam === undefined || ana === undefined || lee === undefined) {
       throw new Error("The team is missing");
@@ -340,11 +333,7 @@ describe("the header's faces", () => {
   /** Maya and Sam replied, Sam last. Ana never did. */
   async function teamOfThree() {
     const { space, boss } = await workspaceWithOwner();
-    const [maya, sam, ana] = await Promise.all(
-      ["Maya Chen", "Sam Diaz", "Ana Ruiz"].map((name) =>
-        addOperator({ auth, owner, name, workspaceId: space.id, role: "member" }),
-      ),
-    );
+    const [maya, sam, ana] = await addMembers(space, ["Maya Chen", "Sam Diaz", "Ana Ruiz"]);
     if (maya === undefined || sam === undefined || ana === undefined) {
       throw new Error("The team is missing");
     }
@@ -383,11 +372,7 @@ describe("the header's faces", () => {
 
   test("Online now offers a member who never replied, past the first five", async () => {
     const { space } = await teamOfThree();
-    const added = await Promise.all(
-      ["Kim", "Lou", "Max"].map((name) =>
-        addOperator({ auth, owner, name, workspaceId: space.id, role: "member" }),
-      ),
-    );
+    const added = await addMembers(space, ["Kim", "Lou", "Max"]);
     const faces = ids((await (await appearance(space)).json()).faces);
     expect(faces).toHaveLength(7);
     for (const one of added) expect(faces).toContain(visitorAuthorId(one.id));
@@ -424,10 +409,10 @@ describe("the header's faces", () => {
         ).replySeconds;
       await saveSettings(space, boss.cookie, { ...DEFAULTS, headerStatus: "reply_time" });
       expect(await replySeconds()).toBeNull();
-      await live.request(`/v1/operator/workspaces/${space.id}/presence`, {
-        method: "PUT",
-        headers: { cookie: boss.cookie, origin: ORIGIN, "content-type": "application/json" },
-        body: JSON.stringify({ viewing: null, left: null, hidden: false }),
+      await asOperator(live, boss.cookie, "PUT", `/v1/operator/workspaces/${space.id}/presence`, {
+        viewing: null,
+        left: null,
+        hidden: false,
       });
       const seconds = await replySeconds();
       expect(seconds).toBeGreaterThanOrEqual(120);
@@ -449,7 +434,7 @@ describe("the header's faces", () => {
 describe("a reply in the widget", () => {
   test("names its operator by first name and picture, and a key's reply is a bot's", async () => {
     const { space, boss } = await workspaceWithOwner();
-    const maya = await addOperator({ auth, owner, name: "Maya Chen", workspaceId: space.id });
+    const maya = await addOperator({ owner, name: "Maya Chen", workspaceId: space.id });
     await owner.insert(operatorPicture).values({ operatorId: maya.id, data: Buffer.from("x") });
     await owner
       .update(operator)
@@ -457,20 +442,21 @@ describe("a reply in the widget", () => {
       .where(eq(operator.id, maya.id));
     const { token, conversationId } = await visitorStarts(app, space.publicKey, "Hello?");
     await reply(space, maya.id, conversationId);
-    const made = await app.request(`/v1/operator/workspaces/${space.id}/api-keys`, {
-      method: "POST",
-      headers: { cookie: boss.cookie, origin: ORIGIN, "content-type": "application/json" },
-      body: JSON.stringify({ name: "Helper bot" }),
-    });
+    const made = await asOperator(
+      app,
+      boss.cookie,
+      "POST",
+      `/v1/operator/workspaces/${space.id}/api-keys`,
+      { name: "Helper bot" },
+    );
     const key = (await made.json()) as { id: string; token: string };
     await setReplyMode(owner, key.id, "send");
-    await app.request(
+    await withKey(
+      app,
+      key.token,
+      "POST",
       `/v1/operator/workspaces/${space.id}/conversations/${conversationId}/messages`,
-      {
-        method: "POST",
-        headers: { authorization: `Bearer ${key.token}`, "content-type": "application/json" },
-        body: JSON.stringify({ clientId: "bot-1", body: "From the bot" }),
-      },
+      { clientId: "bot-1", body: "From the bot" },
     );
 
     const response = await app.request(`/v1/widget/${space.publicKey}/messages`, {
@@ -502,7 +488,7 @@ describe("a reply in the widget", () => {
 
   test("from a deleted account names a former team member in full, with no picture", async () => {
     const { space } = await workspaceWithOwner();
-    const maya = await addOperator({ auth, owner, name: "Maya Chen", workspaceId: space.id });
+    const maya = await addOperator({ owner, name: "Maya Chen", workspaceId: space.id });
     const { token, conversationId } = await visitorStarts(app, space.publicKey, "Hello?");
     await reply(space, maya.id, conversationId);
     // What deleting the account leaves of the operator's row.

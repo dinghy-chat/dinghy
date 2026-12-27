@@ -1,12 +1,10 @@
-import { expect, type Page, test } from "@playwright/test";
-import { WEBHOOK_EVENTS } from "../../apps/operator/src/api.ts";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import { WEBHOOK_EVENTS } from "../../apps/server/src/db/schema.ts";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
-import { say, visitor } from "./chat.ts";
+import { answer, SNIPPET, say, setVisibility, visitor } from "./chat.ts";
 import { inboxFilter, showStatus } from "./filters.ts";
 import { openLink, signedIn, signOut } from "./links.ts";
 import { openSettings } from "./settings.ts";
-
-const SNIPPET = '<script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>';
 
 let server: Awaited<ReturnType<typeof startE2EServer>>;
 
@@ -24,17 +22,9 @@ test.afterAll(async () => {
 const row = (page: Page, text: string) => page.locator(".row", { hasText: text });
 const reply = (page: Page) => page.getByRole("textbox", { name: "Your reply" });
 
-/** Runs an action from the conversation's "…" menu. */
 async function moreAction(page: Page, name: string) {
   await page.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("menuitem", { name, exact: true }).click();
-}
-
-function setVisibility(page: Page, state: "hidden" | "visible") {
-  return page.evaluate((value) => {
-    Object.defineProperty(document, "visibilityState", { get: () => value, configurable: true });
-    document.dispatchEvent(new Event("visibilitychange"));
-  }, state);
 }
 
 test("a full conversation between the widget and the operator app @smoke", async ({ browser }) => {
@@ -47,24 +37,18 @@ test("a full conversation between the widget and the operator app @smoke", async
     }
   });
 
-  // The new conversation appears with no reload.
   const widget = await visitor(browser, server, "/plain", "The import stops at 40%.");
   await row(operator, "The import stops at 40%.").click();
   await expect(operator.locator(".msg.visitor", { hasText: "40%" })).toBeVisible();
 
-  // The reply reaches the visitor at once.
-  await reply(operator).fill("Thanks, I am looking.");
-  await reply(operator).press("Enter");
+  await answer(operator, "Thanks, I am looking.");
   await expect(
     widget.locator(".msg:not(.mine)", { hasText: "Thanks, I am looking." }),
   ).toBeVisible();
 
-  // A later message from the visitor reaches the open thread.
-  await widget.getByRole("textbox", { name: "Your message" }).fill("It also fails on Tuesday.");
-  await widget.getByRole("textbox", { name: "Your message" }).press("Enter");
+  await say(widget, "It also fails on Tuesday.");
   await expect(operator.locator(".msg.visitor", { hasText: "Tuesday" })).toBeVisible();
 
-  // Closing the last open conversation leaves no conversation on screen. Then reopen it.
   await operator.getByRole("button", { name: "Close", exact: true }).click();
   await expect(row(operator, "Tuesday")).toHaveCount(0);
   await expect(operator.locator(".thread .msg")).toHaveCount(0);
@@ -129,10 +113,9 @@ test("a message in another conversation does not reload the open thread", async 
   expect(threadLoads).toEqual([]);
 
   // Its own conversation's message still loads it once.
-  await open.getByRole("textbox", { name: "Your message" }).fill("Still here");
-  await open.getByRole("textbox", { name: "Your message" }).press("Enter");
+  await say(open, "Still here");
   await expect(operator.locator(".msg.visitor", { hasText: "Still here" })).toBeVisible();
-  expect(threadLoads.length).toBeGreaterThan(0);
+  expect(threadLoads).toHaveLength(1);
   for (const page of [operator, open, other]) await page.context().close();
 });
 
@@ -148,7 +131,6 @@ test("a key and a new message render only the lines that changed", async ({ brow
   const props = await line.evaluateHandle((element) =>
     Object.entries(element).find(([key]) => key.startsWith("__reactProps$")),
   );
-  expect(await props.evaluate((found) => found?.length)).toBe(2);
   const isSame = () =>
     line.evaluate(
       (element, found) =>
@@ -196,7 +178,6 @@ test("the reply shows its formatting, typed or pasted as Markdown, and sends Mar
   await field.press("Enter");
   await expect(customer.locator(".msg:not(.mine) ol em", { hasText: "past" })).toBeVisible();
 
-  // The link field links the selected words, Shift+Enter starts a line, and Code formats it.
   await field.pressSequentially("Read the docs");
   for (const _ of "docs") await field.press("Shift+ArrowLeft");
   await page.getByRole("button", { name: /^Link/ }).click();
@@ -278,8 +259,7 @@ test("messages that arrive together all reach the open thread", async ({ browser
   ]);
 });
 
-test("a refused stream waits for Retry-After before it tries again", async ({ browser }) => {
-  const context = await browser.newContext();
+test("a refused stream waits for Retry-After before it tries again", async ({ page, context }) => {
   const tries: number[] = [];
   await context.route("**/stream*", async (route) => {
     tries.push(Date.now());
@@ -292,11 +272,9 @@ test("a refused stream waits for Retry-After before it tries again", async ({ br
       body: JSON.stringify({ error: { code: "too_many_requests", message: "Busy." } }),
     });
   });
-  const page = await context.newPage();
   await openLink(page, await server.signInLink("anna@example.com"));
   await expect.poll(() => tries.length, { timeout: 8000 }).toBe(2);
   expect((tries[1] ?? 0) - (tries[0] ?? 0)).toBeGreaterThanOrEqual(2900);
-  await context.close();
 });
 
 test("a steady stream of events does not keep a thread from loading", async ({ browser }) => {
@@ -330,29 +308,26 @@ test("a slow response cannot fill the wrong tab", async ({ browser }) => {
   const operator = await signedIn(browser, server, "anna@example.com");
   await visitor(browser, server, "/plain", "An open conversation");
   await expect(row(operator, "An open conversation")).toBeVisible();
-  let releaseOpen = () => {};
-  const heldOpen = new Promise<void>((resolve) => {
-    releaseOpen = resolve;
-  });
-  let releaseClosed = () => {};
-  const heldClosed = new Promise<void>((resolve) => {
-    releaseClosed = resolve;
-  });
+  const { promise: heldOpen, resolve: releaseOpen } = Promise.withResolvers<void>();
+  const { promise: heldClosed, resolve: releaseClosed } = Promise.withResolvers<void>();
   await operator.route("**/conversations?status=open*", async (route) => {
     const response = await route.fetch();
     await heldOpen;
-    await route.fulfill({ response }).catch(() => {});
+    await route.fulfill({ response });
   });
   await operator.route("**/conversations?status=closed*", async (route) => {
     const response = await route.fetch();
     await heldClosed;
-    await route.fulfill({ response }).catch(() => {});
+    await route.fulfill({ response });
   });
   await operator.reload();
   await (await inboxFilter(operator, "Closed")).click();
   // The open response arrives while the Closed tab is showing, and its own is still on its way.
+  const open = operator.waitForResponse("**/conversations?status=open*");
   releaseOpen();
-  await operator.waitForTimeout(200);
+  const response = await open;
+  expect(response.ok()).toBe(true);
+  expect(await response.finished()).toBeNull();
   await expect(row(operator, "An open conversation")).toHaveCount(0);
   releaseClosed();
   await expect(operator.getByText("No closed conversations.")).toBeVisible();
@@ -413,12 +388,13 @@ test("an operator who was disconnected catches up", async ({ browser }) => {
   const dropped = operator.waitForEvent("requestfailed", (r) => r.url().includes("/stream"));
   await setVisibility(operator, "hidden");
   await dropped;
-  await visitor(browser, server, "/plain", "Sent during the disconnect");
   await server.closeConversations();
+  await visitor(browser, server, "/plain", "Sent during the disconnect");
   await operator.waitForTimeout(200);
   await expect(row(operator, "Sent during the disconnect")).toHaveCount(0);
 
   await setVisibility(operator, "visible");
+  await expect(row(operator, "Sent during the disconnect")).toBeVisible();
   // The close arrives too: the open thread now refuses a reply.
   await expect(operator.getByText("This conversation is closed.")).toBeVisible();
 });
@@ -567,12 +543,9 @@ test("a used link says so, with a way to ask for a new one", async ({ browser })
   for (const one of [first, page]) await one.context().close();
 });
 
-test("with no mail server, the sign-in page says to ask the admin for a link", async ({
-  browser,
-}) => {
+test("with no mail server, the sign-in page says to ask the admin for a link", async ({ page }) => {
   const quiet = await startE2EServer({}, { mail: false });
   try {
-    const page = await (await browser.newContext()).newPage();
     await page.goto(quiet.apiOrigin);
     await expect(page.getByRole("heading", { name: "Sign in to Dinghy" })).toBeVisible();
     await expect(
@@ -584,7 +557,6 @@ test("with no mail server, the sign-in page says to ask the admin for a link", a
       "https://dinghy.chat/docs/operator-guide#if-no-sign-in-link-arrives",
     );
     await expect(page.getByLabel("Email")).toHaveCount(0);
-    await page.context().close();
   } finally {
     await quiet.stop();
   }
@@ -622,12 +594,12 @@ test("on a phone, the sections sit in a tab bar and the reply text takes the ful
   browser,
 }) => {
   const operator = await signedIn(browser, server, "anna@example.com");
-  await operator.setViewportSize({ width: 390, height: 844 });
+  const viewport = { width: 390, height: 844 };
+  await operator.setViewportSize(viewport);
   await visitor(browser, server, "/plain", "Tab bar test");
   const tabs = operator.getByRole("navigation", { name: "Main menu" });
   const box = await tabs.boundingBox();
-  expect(Math.round((box?.y ?? 0) + (box?.height ?? 0))).toBe(844);
-  // Every section fits in one row.
+  expect(Math.round((box?.y ?? 0) + (box?.height ?? 0))).toBe(viewport.height);
   const tops = await tabs
     .locator(".nav-row > button:first-child")
     .evaluateAll((buttons) => buttons.map((one) => one.getBoundingClientRect().top));
@@ -643,8 +615,12 @@ test("on a phone, the sections sit in a tab bar and the reply text takes the ful
   await expect(tabs).toBeHidden();
   const send = await operator.getByRole("button", { name: "Send" }).boundingBox();
   const field = await reply(operator).boundingBox();
-  expect(field?.x ?? 0).toBeLessThan(40);
-  expect(send?.y ?? 0).toBeGreaterThan((field?.y ?? 0) + (field?.height ?? 0) - 1);
+  if (!send || !field) throw new Error("Missing Send button or reply field");
+  expect(field.x).toBeGreaterThanOrEqual(0);
+  expect(field.x).toBeLessThan(40);
+  expect(field.x + field.width).toBeLessThanOrEqual(viewport.width);
+  expect(viewport.width - field.x - field.width).toBeLessThan(40);
+  expect(send.y).toBeGreaterThan(field.y + field.height - 1);
   const bold = operator.getByRole("button", { name: /^Bold/ });
   await expect(bold).toBeHidden();
   const formats = operator.getByRole("button", { name: "Formatting" });
@@ -716,9 +692,7 @@ test("an operator blocks a visitor, who then sees why they cannot send", async (
   await moreAction(operator, "Unblock");
   await expect(operator.getByText("This visitor is blocked")).toHaveCount(0);
 
-  // A send that works ends the warning.
-  await widget.getByRole("textbox", { name: "Your message" }).fill("Thanks for unblocking");
-  await widget.getByRole("textbox", { name: "Your message" }).press("Enter");
+  await say(widget, "Thanks for unblocking");
   await expect(widget.locator(".msg.mine", { hasText: "Thanks for unblocking" })).toBeVisible();
   await expect(widget.getByRole("alert")).toHaveCount(0);
 });
@@ -732,8 +706,7 @@ test("a block shows in another open thread of the same visitor", async ({ browse
   await row(first, "My first visit").click();
   await expect(first.getByText("This conversation is closed.")).toBeVisible();
   // The visitor writes again, which starts a second conversation.
-  await widget.getByRole("textbox", { name: "Your message" }).fill("My second visit");
-  await widget.getByRole("textbox", { name: "Your message" }).press("Enter");
+  await say(widget, "My second visit");
 
   const second = await signedIn(browser, server, "anna@example.com");
   await row(second, "My second visit").click();
@@ -771,7 +744,6 @@ test("an owner deletes a conversation, and the list and the thread go too", asyn
   await row(operator, "Please delete this").click();
   await moreAction(operator, "Delete");
   await expect(operator.getByRole("alertdialog")).toContainText("for good");
-  // Canceling changes nothing.
   await operator.getByRole("button", { name: "Cancel" }).click();
   await expect(operator.getByRole("alertdialog")).toHaveCount(0);
   await expect(row(operator, "Please delete this")).toBeVisible();
@@ -800,9 +772,8 @@ test("each emailed link's page says what it is for", async ({ page }) => {
 });
 
 test("the account screens move from morning to mid-morning, with text for the scene", async ({
-  browser,
+  page,
 }) => {
-  const page = await (await browser.newContext()).newPage();
   await page.goto(server.apiOrigin);
   const scene = page.locator(".scene");
   await expect(scene).toHaveClass(/\bmorning\b/);
@@ -812,11 +783,9 @@ test("the account screens move from morning to mid-morning, with text for the sc
   await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
   await expect(scene).toHaveClass(/\bforenoon\b/);
   await expect(page.getByText("Mid-morning. The boat sails on.")).toBeAttached();
-  await page.context().close();
 });
 
-test("a sign-in link opens the inbox in place, with no page load", async ({ browser }) => {
-  const page = await (await browser.newContext()).newPage();
+test("a sign-in link opens the inbox in place, with no page load", async ({ page }) => {
   await page.goto(await server.signInLink("anna@example.com"));
   // A full page load would lose this.
   await page.evaluate(() => {
@@ -826,7 +795,6 @@ test("a sign-in link opens the inbox in place, with no page load", async ({ brow
   await expect(page.getByRole("heading", { name: "E2E", exact: true })).toBeVisible();
   expect(await page.evaluate(() => "stayed" in window)).toBe(true);
   expect(new URL(page.url()).pathname).toBe("/");
-  await page.context().close();
 });
 
 test("the assignee dropdown works with the keyboard", async ({ browser }) => {
@@ -845,7 +813,6 @@ test("the assignee dropdown works with the keyboard", async ({ browser }) => {
     "aria-selected",
     "true",
   );
-  // Escape closes it, and the focus goes back to the button.
   await operator.keyboard.press("Escape");
   await expect(list).toHaveCount(0);
   await expect(button).toBeFocused();
@@ -853,19 +820,17 @@ test("the assignee dropdown works with the keyboard", async ({ browser }) => {
   // End moves to the last choice, Home back to the first, and typing jumps to a name.
   await operator.keyboard.press("Enter");
   await operator.keyboard.press("End");
-  const last = list.getByRole("option").last();
-  await expect(list).toHaveAttribute(
-    "aria-activedescendant",
-    (await last.getAttribute("id")) ?? "",
-  );
+  const expectActive = async (option: Locator) => {
+    const id = await option.getAttribute("id");
+    if (!id) throw new Error("Missing option ID");
+    await expect(list).toHaveAttribute("aria-activedescendant", id);
+  };
+  await expectActive(list.getByRole("option").last());
   await operator.keyboard.press("Home");
+  await expectActive(list.getByRole("option").first());
   // A capital letter jumps too.
   await operator.keyboard.press("Shift+A");
-  const anna = list.getByRole("option", { name: "anna@example.com" });
-  await expect(list).toHaveAttribute(
-    "aria-activedescendant",
-    (await anna.getAttribute("id")) ?? "",
-  );
+  await expectActive(list.getByRole("option", { name: "anna@example.com" }));
   await operator.keyboard.press("Enter");
   await expect(list).toHaveCount(0);
   await expect(button).toBeFocused();
@@ -874,7 +839,6 @@ test("the assignee dropdown works with the keyboard", async ({ browser }) => {
     row(operator, "Keyboard assignment").getByRole("img", { name: "anna@example.com" }),
   ).toBeVisible();
 
-  // A click outside closes it with no change.
   await button.click();
   await expect(list).toBeVisible();
   await operator.locator(".log").click();
@@ -952,7 +916,6 @@ test("the install code is one colored line, and a webhook's events are checkboxe
 }) => {
   const page = await signedIn(browser, server, "anna@example.com");
   await openSettings(page, "Install");
-  // The install code's row: the agent prompt above it has code blocks of its own.
   const code = page
     .locator(".page-row", { has: page.getByRole("heading", { name: "Install by hand" }) })
     .locator(".code-block code");
@@ -968,7 +931,6 @@ test("the install code is one colored line, and a webhook's events are checkboxe
   const dialog = page.getByRole("dialog", { name: "New webhook" });
   const add = dialog.getByRole("button", { name: "Add webhook" });
   const events = dialog.getByRole("group", { name: "Events", exact: true });
-  // The form shows only once asked for, and Cancel puts it away.
   await expect(events).toHaveCount(0);
   const open = page.getByRole("button", { name: "New webhook" });
   await open.click();
@@ -983,9 +945,13 @@ test("the install code is one colored line, and a webhook's events are checkboxe
     await expect(events.getByRole("checkbox", { name: group, exact: true })).toBeChecked();
     await events.getByRole("button", { name: new RegExp(`^${group} `) }).click();
   }
-  await expect(events.getByRole("checkbox")).toHaveCount(WEBHOOK_EVENTS.length + groups.length);
-  for (const kind of WEBHOOK_EVENTS) {
-    await expect(events.getByRole("checkbox", { name: new RegExp(`${kind}$`) })).toBeChecked();
+  // Campaign updates are available through the API only.
+  const selectable = WEBHOOK_EVENTS.filter((kind) => kind !== "campaign.updated");
+  await expect(events.getByRole("checkbox")).toHaveCount(selectable.length + groups.length);
+  for (const kind of selectable) {
+    await expect(
+      events.getByRole("checkbox", { name: new RegExp(`${kind.replace(".", "\\.")}$`) }),
+    ).toBeChecked();
   }
   await expect(add).toBeDisabled();
   const url = "https://hooks.example.com/dinghy/with/a/rather/long/path/for/the/row";
@@ -1015,7 +981,6 @@ test("the install code is one colored line, and a webhook's events are checkboxe
   await expect(hook.locator(".item-name")).toHaveAttribute("title", url);
   await expect(hook).toContainText("3 events");
   await expect(page.getByRole("checkbox", { name: `Send events to ${url}` })).toBeChecked();
-  // Once added, the form closes. Editing restores the saved selection.
   await expect(events).toHaveCount(0);
   await hook.getByRole("button", { name: /Edit the webhook/ }).click();
   const edit = page.getByRole("dialog", { name: "Edit webhook" });

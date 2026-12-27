@@ -5,22 +5,34 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
-import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { loadConfig, nativePushFromConfig } from "./config.ts";
 import { operator, workspace, workspaceMember } from "./db/schema.ts";
+import type { Database } from "./db/tenant.ts";
 import { runInit, widgetSnippet } from "./install.ts";
 
 const CLI = fileURLToPath(new URL("./cli.ts", import.meta.url));
 
-const newRoot = () => mkdtemp(join(tmpdir(), "dinghy-init-"));
+async function newRoot() {
+  const root = await mkdtemp(join(tmpdir(), "dinghy-init-"));
+  onTestFinished(() => rm(root, { recursive: true, force: true }));
+  return root;
+}
+
+async function initializedRoot() {
+  const root = await newRoot();
+  await runInit(root);
+  return root;
+}
+
 const read = (root: string, ...path: string[]) => readFile(join(root, ...path), "utf8");
 
 async function snapshot(root: string): Promise<Record<string, string>> {
   const files: Record<string, string> = {};
   for (const folder of ["postgres", "migrate", "app", "valkey"]) {
-    for (const name of await readdir(join(root, folder)).catch(() => [])) {
+    for (const name of await readdir(join(root, folder))) {
       files[`${folder}/${name}`] = await read(root, folder, name);
     }
   }
@@ -30,8 +42,7 @@ async function snapshot(root: string): Promise<Record<string, string>> {
 describe("chat init", () => {
   test("each service gets only the secrets it needs", async () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
-    const root = await newRoot();
-    await runInit(root);
+    const root = await initializedRoot();
     expect((await readdir(join(root, "postgres"))).sort()).toEqual(["password"]);
     expect((await readdir(join(root, "app"))).sort()).toEqual([
       "auth_secret",
@@ -49,7 +60,6 @@ describe("chat init", () => {
       "valkey",
       "worker",
     ]);
-    // The app's files hold no other login.
     const app = await read(root, "app", "database_url");
     expect(app).toContain("dinghy_app:");
     expect(app).not.toContain(await read(root, "migrate", "admin_password"));
@@ -57,8 +67,7 @@ describe("chat init", () => {
   });
 
   test("the logins agree with each other, and every secret is different and long", async () => {
-    const root = await newRoot();
-    await runInit(root);
+    const root = await initializedRoot();
     const admin = await read(root, "migrate", "admin_password");
     expect(await read(root, "postgres", "password")).toBe(admin);
     expect(await read(root, "migrate", "admin_database_url")).toContain(`postgres:${admin}@`);
@@ -80,31 +89,34 @@ describe("chat init", () => {
   });
 
   test("a second run changes nothing, and two installs share nothing", async () => {
-    const root = await newRoot();
-    await runInit(root);
+    const root = await initializedRoot();
     const first = await snapshot(root);
     await runInit(root);
     expect(await snapshot(root)).toEqual(first);
-    const other = await newRoot();
-    await runInit(other);
-    expect(await read(other, "app", "auth_secret")).not.toBe(first["app/auth_secret"]);
+    const other = await initializedRoot();
+    const second = await snapshot(other);
+    for (const [file, value] of Object.entries(first)) {
+      expect(second[file]).toBeDefined();
+      expect(second[file]).not.toBe(value);
+    }
   });
 
   test("a run after a crash fills in only what is missing", async () => {
-    const root = await newRoot();
-    await runInit(root);
+    const root = await initializedRoot();
     const first = await snapshot(root);
     await rm(join(root, "app", "auth_secret"), { force: true });
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
     await runInit(root);
+    expect(log).toHaveBeenLastCalledWith("The secrets are ready.");
     const second = await snapshot(root);
-    expect(second["migrate/admin_password"]).toBe(first["migrate/admin_password"]);
-    expect(second["app/database_url"]).toBe(first["app/database_url"]);
-    expect(second["app/auth_secret"]).not.toBe(first["app/auth_secret"]);
+    const secret = second["app/auth_secret"];
+    expect(secret).toMatch(/^[a-f0-9]{64}$/);
+    expect(secret).not.toBe(first["app/auth_secret"]);
+    expect(second).toEqual({ ...first, "app/auth_secret": secret });
   });
 
   test("Valkey's copies follow its password, even if only some volumes were lost", async () => {
-    const root = await newRoot();
-    await runInit(root);
+    const root = await initializedRoot();
     await rm(join(root, "migrate"), { recursive: true });
     await runInit(root);
     const password = await read(root, "migrate", "valkey");
@@ -113,8 +125,7 @@ describe("chat init", () => {
   });
 
   test("only the owner can read a secret", async () => {
-    const root = await newRoot();
-    await runInit(root);
+    const root = await initializedRoot();
     expect((await stat(join(root, "app", "auth_secret"))).mode & 0o077).toBe(0);
     expect((await stat(join(root, "migrate"))).mode & 0o077).toBe(0);
   });
@@ -179,7 +190,7 @@ describe("the settings", () => {
   });
 
   test("secrets come from files, and a value in the environment wins", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "dinghy-secrets-"));
+    const directory = await newRoot();
     await writeFile(join(directory, "database_url"), "postgres://file@db/x\n");
     await writeFile(join(directory, "auth_secret"), "b".repeat(40));
     await writeFile(join(directory, "valkey_url"), "redis://:pw@valkey:6379\n");
@@ -236,9 +247,10 @@ describe("the settings", () => {
 
 describe("chat setup", () => {
   let database: TestDatabase;
+  let owner: Database;
   beforeAll(async () => {
     database = await createTestDatabase();
-    await database.migrate();
+    owner = database.connect("migrator").db;
   }, 30_000);
   afterAll(async () => {
     await database.drop();
@@ -249,7 +261,7 @@ describe("chat setup", () => {
       encoding: "utf8",
       input: "",
       env: {
-        ...process.env,
+        PATH: process.env.PATH,
         DATABASE_URL: database.url("app"),
         VALKEY_URL,
         AUTH_SECRET,
@@ -269,7 +281,6 @@ describe("chat setup", () => {
   ];
 
   test("with no terminal, a missing answer stops it, and nothing is created", async () => {
-    const owner = database.connect("migrator").db;
     const result = run(["--email", "owner@example.com"]);
     expect(result.status).toBe(2);
     expect(result.stderr).toContain("--name");
@@ -280,7 +291,6 @@ describe("chat setup", () => {
     ["a flag with no value", ["--name", "--email", "owner@example.com"]],
     ["an unknown flag", ["--orgin", "https://www.example.com"]],
   ])("%s stops it with a reason, and nothing is created", async (_what, args) => {
-    const owner = database.connect("migrator").db;
     const result = run(args);
     expect(result.status).toBe(2);
     expect(result.stderr).toMatch(/--name|--orgin/);
@@ -291,7 +301,6 @@ describe("chat setup", () => {
     ["an email", "not-an-email", "https://www.example.com"],
     ["a website address", "owner@example.com", "not a site"],
   ])("a bad value for %s stops it, and nothing is created", async (_what, email, origin) => {
-    const owner = database.connect("migrator").db;
     const result = run(flags(email, origin));
     expect(result.status).toBe(2);
     expect(result.stderr).toContain("Nothing was created");
@@ -300,12 +309,10 @@ describe("chat setup", () => {
   });
 
   test("it creates an owner and a workspace, with the push keys, and runs once", async () => {
-    const owner = database.connect("migrator").db;
-    const secrets = await mkdtemp(join(tmpdir(), "dinghy-setup-"));
+    const secrets = await newRoot();
     const email = `Owner-${randomUUID()}@Example.com`;
     const result = run(flags(email), { DINGHY_SECRETS_DIR: secrets });
     expect(result.status).toBe(0);
-    // A sign-in link, not a password, and the command that makes another.
     expect(result.stdout).not.toMatch(/password/i);
     expect(result.stdout).toContain(`${new URL(PUBLIC_URL).origin}/link?for=sign-in&token=`);
     expect(result.stdout).toContain("It works once, for the next 15 minutes");

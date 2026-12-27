@@ -1,6 +1,6 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createRoute, z } from "@hono/zod-openapi";
-import { and, eq, gt, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, sql } from "drizzle-orm";
 import type { Context } from "hono";
 import PostalMime, { type Address, type Attachment, type Email } from "postal-mime";
 import { type Locale, MESSAGE_MAX } from "../../../packages/widget/src/shared.ts";
@@ -16,19 +16,14 @@ import {
   workspaceAccess,
   writable,
 } from "./db/tenant.ts";
-import { errorAnswer, failure, NOT_FOUND } from "./errors.ts";
+import { errorAnswer, failure, NOT_FOUND, okContent } from "./errors.ts";
 import { decodeEntities } from "./html-entities.ts";
 import { emailIdentity, sha256Hex } from "./identity.ts";
 import { VisitorEmail, VisitorName } from "./inputs.ts";
 import type { Limits } from "./limits.ts";
 import { type Signals, wakeConversation } from "./live.ts";
 import { closedFailure } from "./member.ts";
-import {
-  catchClosed,
-  type MessageSource,
-  type NewAttachment,
-  WorkspaceClosedError,
-} from "./messages.ts";
+import { type MessageSource, type NewAttachment, WorkspaceClosedError } from "./messages.ts";
 import { type RateLimit, TOO_MANY_REQUESTS } from "./rate-limit.ts";
 import { SIGNATURE_TOLERANCE_MINUTES, SIGNATURE_TOLERANCE_SECONDS } from "./setup-code.ts";
 import type { ShipmailInbound } from "./shipmail-inbound.ts";
@@ -59,10 +54,7 @@ const ATTACHMENTS_MAX = 5;
 const INLINE_IMAGE_MIN_BYTES = 16 * 1024;
 /** The text goes in as at most this many messages, so one email cannot fill a conversation. */
 const TEXT_PARTS_MAX = 10;
-/**
- * How much of an email's text is read for the visitor's reply. The rest is the quote below it, or
- * makes the reply longer than TEXT_PARTS_MAX messages, which refuses it.
- */
+/** Beyond this much text, accept only a reply whose complete quote marker we already saw. */
 const TEXT_READ_MAX = 4 * TEXT_PARTS_MAX * MESSAGE_MAX;
 /** How far back from a part's end a paragraph or line break may be to end the part there. */
 const BREAK_SEARCH_CHARS = 1000;
@@ -184,7 +176,7 @@ function attributionStart(lines: string[], end: number): number | null {
   // A wrapped "wrote:" line has no blank line in it, so the visitor's text starts above one.
   for (let at = end - 1; at >= Math.max(0, end - WROTE_LINES_MAX); at -= 1) {
     const line = lines[at] ?? "";
-    if (line.trim() === "") break;
+    if (line === "") break;
     const wrote = lines.slice(at, end);
     const joined = wrote.join(" ");
     if (joined.length > WROTE_LENGTH_MAX) break;
@@ -212,15 +204,18 @@ function attributionStart(lines: string[], end: number): number | null {
  * What the visitor wrote: the text above the quote of Dinghy's email. The quote starts at the
  * marker, as a whole line once quote marks go, and the lines just above it go too when they name
  * the quote. Without the marker the whole text stays. Signatures stay too, because no
- * rule finds them without sometimes cutting what people wrote.
+ * rule finds them without sometimes cutting what people wrote. Null means the read limit
+ * stopped us before a complete marker or the end of the email.
  */
-export function replyText(text: string): string {
-  const original = text.replace(/\r\n?/g, "\n").split("\n");
+export function replyText(text: string, limit = Infinity): string | null {
+  const original = text.slice(0, limit).replace(/\r\n?/g, "\n").split("\n");
+  // A partial line can look like the marker even when the visitor's sentence continues.
+  if (text.length > limit) original.pop();
   const lines = original.map(unquoted);
-  const marker = lines.findIndex((line) => REPLY_MARKERS.includes(line.trim()));
-  if (marker === -1) return text.trim();
+  const marker = lines.findIndex((line) => REPLY_MARKERS.includes(line));
+  if (marker === -1) return text.length > limit ? null : text.trim();
   let cut = marker;
-  while (cut > 0 && lines[cut - 1]?.trim() === "") cut -= 1;
+  while (cut > 0 && lines[cut - 1] === "") cut -= 1;
   return original
     .slice(0, attributionStart(lines, cut) ?? cut)
     .join("\n")
@@ -237,18 +232,29 @@ const LINE_TAGS = /^(br|\/(p|div|li|tr|table|blockquote|h[1-6]))$/;
  * tag that never closes can take quadratic time.
  */
 export function htmlText(html: string): string {
-  const lower = html.toLowerCase();
   let text = "";
   let at = 0;
   while (at < html.length) {
     const open = html.indexOf("<", at);
     text += html.slice(at, open === -1 ? html.length : open).replace(/\s+/g, " ");
-    const close = open === -1 ? -1 : html.indexOf(">", open);
+    if (open === -1) break;
+    if (!/[a-z!?/]/i.test(html[open + 1] ?? "")) {
+      text += "<";
+      at = open + 1;
+      continue;
+    }
+    const close = html.indexOf(">", open);
     if (close === -1) break;
-    const name = /^\/?[a-z0-9]*/.exec(lower.slice(open + 1, Math.min(close, open + 12)))?.[0] ?? "";
+    // Lowercasing the whole email can move tag offsets, for example after a Turkish İ.
+    const tag = html.slice(open + 1, Math.min(close, open + 12));
+    const name = /^\/?[a-z0-9]*/i.exec(tag)?.[0].toLowerCase() ?? "";
     if (LINE_TAGS.test(name)) text += "\n";
-    const end = HIDDEN_TAGS.has(name) ? lower.indexOf(`</${name}`, close) : close + 1;
-    at = end === -1 ? html.length : end;
+    at = close + 1;
+    if (HIDDEN_TAGS.has(name)) {
+      const end = new RegExp(`</${name}`, "ig");
+      end.lastIndex = at;
+      at = end.exec(html)?.index ?? html.length;
+    }
   }
   return decodeEntities(text)
     .replace(/ ?\n ?/g, "\n")
@@ -282,17 +288,21 @@ export function parseReplyAddress(recipient: string, domain: string) {
   return { workspaceId: asUuid(match[1]), token: match[2] };
 }
 
-/** The workspace and token of the first recipient at the reply domain, or null. */
-function replyTarget(email: Email, domain: string) {
+/** Keep recipient order and look up adjacent addresses in the same workspace together. */
+function replyTargets(email: Email, domain: string) {
   const forwardedTo = email.headers
     .filter((one) => DELIVERY_HEADERS.has(one.key))
     .flatMap((one) => one.value.match(ADDRESS_IN_HEADER) ?? []);
   const recipients = [...addresses(email.to), ...addresses(email.cc), ...forwardedTo];
-  for (const recipient of recipients) {
+  const groups: { workspaceId: string; tokens: string[] }[] = [];
+  for (const recipient of new Set(recipients)) {
     const target = parseReplyAddress(recipient, domain);
-    if (target !== null) return target;
+    if (target === null) continue;
+    const last = groups.at(-1);
+    if (last?.workspaceId === target.workspaceId) last.tokens.push(target.token);
+    else groups.push({ workspaceId: target.workspaceId, tokens: [target.token] });
   }
-  return null;
+  return groups;
 }
 
 interface Signed {
@@ -314,11 +324,13 @@ function parseSignature(header: string | undefined): Signed | null {
 const signatureMatches = (secret: string, signed: Signed, body: Uint8Array) =>
   timingSafeEqual(signatureDigest(secret, signed.time, body), signed.digest);
 
-/** The reply address, if current, with what the message needs to know about its visitor. */
-async function findAddress(tx: Transaction, workspaceId: string, token: string) {
-  const [found] = await tx
+/** Only the first current address receives the message and renews its expiry. */
+async function findAddress(tx: Transaction, workspaceId: string, tokens: string[]) {
+  const hashes = tokens.map(sha256Hex);
+  const rows = await tx
     .select({
       id: replyAddress.id,
+      tokenHash: replyAddress.tokenHash,
       visitorId: replyAddress.visitorId,
       conversationId: replyAddress.conversationId,
       email: visitor.email,
@@ -347,10 +359,17 @@ async function findAddress(tx: Transaction, workspaceId: string, token: string) 
     .where(
       and(
         eq(replyAddress.workspaceId, workspaceId),
-        eq(replyAddress.tokenHash, sha256Hex(token)),
+        inArray(replyAddress.tokenHash, hashes),
         gt(replyAddress.lastUsedAt, sql`now() - make_interval(days => ${REPLY_ADDRESS_DAYS})`),
       ),
     );
+  const byHash = new Map(rows.map((row) => [row.tokenHash, row]));
+  const ordered = hashes.map((hash) => byHash.get(hash));
+  const first = ordered.findIndex((row) => row !== undefined);
+  const earlier = first === -1 ? tokens : tokens.slice(0, first);
+  if (earlier.length > 0 && (await includesInbox(tx, workspaceId, earlier)))
+    return "inbox" as const;
+  const found = ordered[first];
   if (found === undefined) return null;
   await tx
     .update(replyAddress)
@@ -369,23 +388,20 @@ interface Writer {
   filesAllowed: boolean;
 }
 
-/** Whether the token is the one of the address that starts this workspace's chats. */
-async function isInboxToken(tx: Transaction, workspaceId: string, token: string) {
+/** Whether any recipient is the address that starts this workspace's chats. */
+async function includesInbox(tx: Transaction, workspaceId: string, tokens: string[]) {
   const [row] = await tx
     .select({ id: workspace.id })
     .from(workspace)
-    .where(and(eq(workspace.id, workspaceId), eq(workspace.emailInboxToken, token)));
+    .where(and(eq(workspace.id, workspaceId), inArray(workspace.emailInboxToken, tokens)));
   return row !== undefined;
 }
 
 /**
  * The person who writes from this address, new or known. They are a contact of their own, never a
- * visitor with the same email, because anyone can write any address in From. The workspace's
- * access is read first, so a closed workspace gets no contact without a chat.
+ * visitor with the same email, because anyone can write any address in From.
  */
 async function emailWriter(tx: Transaction, workspaceId: string, from: Sender): Promise<Writer> {
-  const access = await workspaceAccess(tx, workspaceId);
-  if (!writable(access)) throw new WorkspaceClosedError(access);
   const [settings] = await tx
     .select({ filesAllowed: widgetSettings.visitorFiles })
     .from(widgetSettings)
@@ -443,7 +459,7 @@ const inboundEmailRoute = createRoute({
   responses: {
     200: {
       description: "Taken, or dropped as an automatic answer or an email with no sender",
-      content: { "application/json": { schema: z.object({ ok: z.literal(true) }) } },
+      content: okContent,
     },
     401: errorAnswer(
       `bad_signature: the signature is missing, more than ${SIGNATURE_TOLERANCE_MINUTES} minutes old, or wrong`,
@@ -562,23 +578,23 @@ const refused = (retryAfterSeconds: number): Received => ({
 async function receive(options: IntakeOptions, body: Buffer): Promise<Received> {
   const { db, domain } = options;
   const email = await PostalMime.parse(body);
-  const target = replyTarget(email, domain);
   const address = email.from?.address?.toLowerCase();
   const isConfirmation = address === FORWARDING_CONFIRMATION;
   // An email with no sender is malformed or junk, and a message must not pass as the visitor's.
   if (!address || (isAutoReply(email) && !isConfirmation)) return { status: 200 };
-  if (target === null) return { status: 404, body: NOT_FOUND };
-  const { workspaceId, token } = target;
-  const reply = await withWorkspace(db, workspaceId, (tx) => findAddress(tx, workspaceId, token));
-  if (reply !== null) return receiveReply(options, workspaceId, reply, email, body);
-  if (!(await withWorkspace(db, workspaceId, (tx) => isInboxToken(tx, workspaceId, token)))) {
-    return { status: 404, body: NOT_FOUND };
+  for (const { workspaceId, tokens } of replyTargets(email, domain)) {
+    const reply = await withWorkspace(db, workspaceId, (tx) =>
+      findAddress(tx, workspaceId, tokens),
+    );
+    if (reply === null) continue;
+    if (reply !== "inbox") return receiveReply(options, workspaceId, reply, email, body);
+    // An alert that goes to the team's own mailbox comes back here, and would make a chat of itself.
+    if (address === options.ownAddress) return { status: 200 };
+    // Nobody could answer an address that is not one, and people who share it would share a chat.
+    if (!VisitorEmail.safeParse(address).success) return { status: 200 };
+    return receiveNew(options, workspaceId, { address, name: email.from?.name ?? "" }, email, body);
   }
-  // An alert that goes to the team's own mailbox comes back here, and would make a chat of itself.
-  if (address === options.ownAddress) return { status: 200 };
-  // Nobody could answer an address that is not one, and people who share it would share a chat.
-  if (!VisitorEmail.safeParse(address).success) return { status: 200 };
-  return receiveNew(options, workspaceId, { address, name: email.from?.name ?? "" }, email, body);
+  return { status: 404, body: NOT_FOUND };
 }
 
 /** An answer to one of Dinghy's emails, for the conversation the email was about. */
@@ -597,7 +613,7 @@ async function receiveReply(
     HOUR_SECONDS,
   );
   if (wait !== null) return refused(wait);
-  return add(options, workspaceId, async () => reply, email, body);
+  return add(options, workspaceId, reply, email, body);
 }
 
 /** An email to the workspace's own address, from anyone. */
@@ -608,7 +624,7 @@ async function receiveNew(
   email: Email,
   body: Buffer,
 ): Promise<Received> {
-  const { db, rateLimit } = options;
+  const { rateLimit } = options;
   const wait =
     (await rateLimit.hit(
       "email-inbox-sender",
@@ -619,69 +635,75 @@ async function receiveNew(
   if (wait !== null) return refused(wait);
   // An email that answers another one has its subject in the chat already, or in its quote.
   const subject = email.inReplyTo === undefined ? (email.subject?.trim() ?? "") : "";
-  return add(
-    options,
-    workspaceId,
-    () => withWorkspace(db, workspaceId, (tx) => emailWriter(tx, workspaceId, from)),
-    email,
-    body,
-    subject,
-  );
+  return add(options, workspaceId, from, email, body, subject);
 }
 
 async function add(
   options: IntakeOptions,
   workspaceId: string,
-  writerOf: () => Promise<Writer>,
+  from: Writer | Sender,
   email: Email,
   body: Buffer,
   subject = "",
 ): Promise<Received> {
-  const outcome = await catchClosed(
-    writerOf().then(async (writer) =>
-      writer.blocked
-        ? ("blocked" as const)
-        : {
-            writer,
-            added: await addMessages(options, workspaceId, writer, email, body, subject),
-          },
-    ),
-  );
-  if (outcome instanceof WorkspaceClosedError) {
+  const written = replyText(email.text ?? htmlText(email.html ?? ""), TEXT_READ_MAX);
+  const parts =
+    written === null
+      ? null
+      : textParts([subject, written].filter(Boolean).join("\n\n").replaceAll("\0", ""));
+  try {
+    const writer =
+      "visitorId" in from
+        ? from
+        : await withWorkspace(options.db, workspaceId, async (tx) => {
+            // A closed workspace still refuses delivery first. Rejected mail must not create a contact.
+            const access = await workspaceAccess(tx, workspaceId);
+            if (!writable(access)) throw new WorkspaceClosedError(access);
+            return parts === null ? null : emailWriter(tx, workspaceId, from);
+          });
+    if (parts === null || writer === null) return { status: 413, body: TOO_LARGE };
+    if (writer.blocked) return { status: 403, body: BLOCKED };
+    const added = await addMessages(options, workspaceId, writer, email, body, parts);
+    if (added === "busy") return BUSY_NOW;
+    if (added.created) wakeConversation(options.live, workspaceId, writer.visitorId);
+    return { status: 200 };
+  } catch (error) {
+    if (!(error instanceof WorkspaceClosedError)) throw error;
     // A deleted workspace never opens again, so its address is as gone as an unknown one.
-    if (outcome.access === "deleted") return { status: 404, body: NOT_FOUND };
-    return { ...closedFailure(outcome.access), isWorkspaceClosed: true };
+    if (error.access === "deleted") return { status: 404, body: NOT_FOUND };
+    return { ...closedFailure(error.access), isWorkspaceClosed: true };
   }
-  if (outcome === "blocked") return { status: 403, body: BLOCKED };
-  const { writer, added } = outcome;
-  if (added === "too_long") return { status: 413, body: TOO_LARGE };
-  if (added === "busy") return BUSY_NOW;
-  if (added.created) wakeConversation(options.live, workspaceId, writer.visitorId);
-  return { status: 200 };
 }
 
 /**
  * The end of the part that starts at `start`: a paragraph break near the limit, else a line break,
  * else the limit. Lengths count UTF-16 units, so a part is within MESSAGE_MAX characters too.
  */
-function partEnd(text: string, start: number): number {
+function partEnd(text: string, start: number, preferBreaks: boolean): number {
   const limit = start + MESSAGE_MAX;
   if (limit >= text.length) return text.length;
-  const earliest = limit - BREAK_SEARCH_CHARS;
-  const paragraph = text.lastIndexOf("\n\n", limit - 2);
-  if (paragraph > earliest) return paragraph;
-  const line = text.lastIndexOf("\n", limit - 1);
-  if (line > earliest) return line;
+  if (preferBreaks) {
+    const earliest = limit - BREAK_SEARCH_CHARS;
+    const paragraph = text.lastIndexOf("\n\n", limit - 2);
+    if (paragraph > earliest) return paragraph;
+    const line = text.lastIndexOf("\n", limit - 1);
+    if (line > earliest) return line;
+  }
   // A cut between the halves of a surrogate pair would break the character on both sides.
   return /[\uD800-\uDBFF]/.test(text[limit - 1] ?? "") ? limit - 1 : limit;
 }
 
 /** The text as consecutive messages, or null when it needs more than TEXT_PARTS_MAX of them. */
 export function textParts(text: string): string[] | null {
+  // A preferred break can waste enough room to require an eleventh message.
+  return splitText(text, true) ?? splitText(text, false);
+}
+
+function splitText(text: string, preferBreaks: boolean): string[] | null {
   const parts: string[] = [];
   for (let at = 0; at < text.length; ) {
     if (parts.length === TEXT_PARTS_MAX) return null;
-    const end = partEnd(text, at);
+    const end = partEnd(text, at, preferBreaks);
     const part = text.slice(at, end).trim();
     if (part !== "") parts.push(part);
     at = end;
@@ -699,7 +721,7 @@ const withNote = (parts: string[], note: string) => {
 };
 
 /**
- * Adds the email's attachments, then its text under `subject`, as the visitor's messages. The text
+ * Adds the email's attachments, then its text, as the visitor's messages. The text
  * comes last, so it can say which attachments were left out.
  */
 async function addMessages(
@@ -708,13 +730,8 @@ async function addMessages(
   address: Writer,
   email: Email,
   body: Buffer,
-  subject: string,
-): Promise<{ created: boolean } | "busy" | "too_long"> {
-  const whole = email.text ?? htmlText(email.html ?? "");
-  const written = replyText(whole.slice(0, TEXT_READ_MAX));
-  const text = [subject, written].filter(Boolean).join("\n\n").replaceAll("\0", "");
-  const parts = textParts(text);
-  if (parts === null) return "too_long";
+  parts: string[],
+): Promise<{ created: boolean } | "busy"> {
   const sender = email.from?.address?.toLowerCase() ?? "";
   const source: MessageSource = {
     via: "email",
@@ -812,8 +829,7 @@ async function addAttachments(
       address.filesAllowed ? (filename ?? "") : null,
     );
     if ("result" in kept && kept.result.isOverBudget !== true) created ||= kept.result.created;
-    else if ("result" in kept) leftOut += 1;
-    else if (kept.refused === "busy") return "busy";
+    else if ("refused" in kept && kept.refused === "busy") return "busy";
     else leftOut += 1;
   }
   return { created, leftOut };

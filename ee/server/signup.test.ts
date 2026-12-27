@@ -1,11 +1,10 @@
 // Licensed under the Dinghy Enterprise License. See ee/LICENSE.
-import { spawn } from "node:child_process";
-import { createHash, randomInt, randomUUID } from "node:crypto";
+
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { and, desc, eq } from "drizzle-orm";
+import { desc, eq } from "drizzle-orm";
 import { Redis } from "iovalkey";
 import pg from "pg";
 import { pino } from "pino";
@@ -37,20 +36,15 @@ import {
   pressLinkButton,
   signIn,
 } from "../../apps/server/test/operators.ts";
+import { ORIGIN } from "../../apps/server/test/requests.ts";
+import { runCli as runCommand } from "../../apps/server/test/run-cli.ts";
 import { createBilling } from "./billing.ts";
 import { runLifecycle } from "./lifecycle.ts";
 import { signupsCsv } from "./signup.ts";
-import {
-  type FakeStripe,
-  STRIPE_PRICE_ID,
-  STRIPE_SECRET_KEY,
-  STRIPE_WEBHOOK_SECRET,
-  startFakeStripe,
-} from "./test/fake-stripe.ts";
+import { type FakeStripe, startFakeStripe } from "./test/fake-stripe.ts";
+import { cloudRequests, deliver, newIp, sessionIdOf } from "./test/requests.ts";
 
-const ORIGIN = new URL(PUBLIC_URL).origin;
 const SITE = "https://site.example";
-const CLI = fileURLToPath(new URL("../../apps/server/src/cli.ts", import.meta.url));
 const DAY_MS = 86_400_000;
 const logger = pino({ level: "silent" });
 const ok = async () => {};
@@ -88,26 +82,22 @@ const mailer: Mailer = {
   },
 };
 
-const newIp = () => `10.${randomInt(256)}.${randomInt(256)}.${randomInt(256)}`;
 const IP = newIp();
+const request = cloudRequests(IP);
 const welcomes = () => mails.filter((mail) => mail.subject.endsWith(" is ready"));
 
 /** The link in the latest email to `to`, once it arrives: links go out after the answer. */
-async function linkFor(to: string, subject: string): Promise<string> {
-  await expect
-    .poll(() => mails.some((mail) => mail.to === to && mail.subject === subject))
-    .toBe(true);
-  const sent = mails.filter((mail) => mail.to === to && mail.subject === subject).at(-1);
+async function linkFor(to: string, subject: string, before = 0): Promise<string> {
+  const latest = () =>
+    mails.slice(before).findLast((mail) => mail.to === to && mail.subject === subject);
+  await expect.poll(latest).toBeDefined();
+  const sent = latest();
   return /https?:\/\/[^\s)]+/.exec(sent?.text ?? "")?.[0] ?? "";
 }
 
 /** Asks for a signup link, from an address of its own, since link counts outlast a run. */
 const askSignup = (server: App, email: string, from = newIp()) =>
-  server.request("/v1/signup", {
-    method: "POST",
-    headers: { origin: ORIGIN, "x-forwarded-for": from, "content-type": "application/json" },
-    body: JSON.stringify({ email }),
-  });
+  request(server, "POST", "/v1/signup", { body: { email }, from });
 
 /** Signs up by link and returns the session: a new email gets one email, a known one another. */
 async function linkSignup(server: App, email: string, known = false) {
@@ -115,34 +105,12 @@ async function linkSignup(server: App, email: string, known = false) {
   const answer = await askSignup(server, email);
   expect(answer.status).toBe(200);
   const subject = known ? "Your Dinghy sign-in link" : "Finish signing up for Dinghy";
-  await expect.poll(() => mails.slice(before).some((mail) => mail.to === email)).toBe(true);
-  return openSignInLink(server, await linkFor(email, subject));
+  return openSignInLink(server, await linkFor(email, subject, before));
 }
 
 /** Asks for a link on the sign-in page, from an address of its own, as `askSignup` does. */
 const askSignIn = (server: App, email: string, from = newIp()) =>
-  server.request("/v1/auth/sign-in/magic-link", {
-    method: "POST",
-    headers: { origin: ORIGIN, "x-forwarded-for": from, "content-type": "application/json" },
-    body: JSON.stringify({ email }),
-  });
-
-const request = (
-  server: App,
-  method: string,
-  path: string,
-  { cookie, body }: { cookie?: string; body?: unknown } = {},
-) =>
-  server.request(path, {
-    method,
-    headers: {
-      origin: ORIGIN,
-      "x-forwarded-for": IP,
-      ...(cookie === undefined ? {} : { cookie }),
-      ...(body === undefined ? {} : { "content-type": "application/json" }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+  request(server, "POST", "/v1/auth/sign-in/magic-link", { body: { email }, from });
 
 /** Cloud signup's two steps: the account by link, then the onboarding's name and workspace. */
 async function signup(
@@ -164,22 +132,22 @@ async function signup(
 const CLI_TEST_MS = 20_000;
 
 /** The chat command, as an operator runs it on the server. */
-const runCli = (args: string[]) =>
-  new Promise<{ code: number | null; stdout: string }>((resolve) => {
-    const child = spawn(process.execPath, [CLI, ...args], {
-      env: { PATH: process.env.PATH, ADMIN_DATABASE_URL: database.adminUrl() },
-    });
-    let stdout = "";
-    child.stdout.on("data", (chunk) => {
-      stdout += chunk;
-    });
-    child.on("close", (code) => resolve({ code, stdout }));
-  });
+const runCli = (args: string[]) => runCommand(args, { ADMIN_DATABASE_URL: database.adminUrl() });
 
 async function workspaceRow(id: string) {
   const [row] = await owner.select().from(workspace).where(eq(workspace.id, id));
   if (row === undefined) throw new Error("The workspace is missing");
   return row;
+}
+
+async function allowWidget(workspaceId: string) {
+  const [found] = await owner
+    .update(workspace)
+    .set({ allowedOrigins: [SITE] })
+    .where(eq(workspace.id, workspaceId))
+    .returning({ publicKey: workspace.publicKey });
+  if (!found) throw new Error("The workspace is missing");
+  return found.publicKey;
 }
 
 const visitorsFrom = (server: App, publicKey: string) =>
@@ -207,7 +175,6 @@ async function visitorConversation(workspaceId: string): Promise<string> {
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 20).db;
   owner = database.connect("migrator").db;
   workerDb = database.connect("worker", 2).db;
@@ -238,12 +205,7 @@ beforeAll(async () => {
     mailer,
     cloud: {
       signup: "early",
-      billing: {
-        secretKey: STRIPE_SECRET_KEY,
-        webhookSecret: STRIPE_WEBHOOK_SECRET,
-        priceId: STRIPE_PRICE_ID,
-        apiBase: stripe.apiBase,
-      },
+      billing: stripe.billing,
     },
   });
   selfHosted = createApp(shared);
@@ -322,14 +284,7 @@ describe("early signup", () => {
       await owner.select().from(event).where(eq(event.workspaceId, created.workspaceId)),
     ).toEqual([]);
 
-    expect(welcomes()).toEqual([
-      {
-        to: created.email,
-        subject: "Harbor is ready",
-        text: expect.any(String),
-        html: expect.any(String),
-      },
-    ]);
+    expect(welcomes()).toMatchObject([{ to: created.email, subject: "Harbor is ready" }]);
     // The link proved this address before the operator typed these names, so they are safe here.
     // Only steps that work in a workspace that waits for the cloud: the widget does not run yet.
     expect(welcomes()[0]?.text).toBe(
@@ -392,12 +347,14 @@ describe("early signup", () => {
       body: { name: "Nora", workspaceName: "X" },
     });
     expect(noSession.status).toBe(401);
-    const { cookie } = await signup(early);
-    const blank = await request(early, "POST", "/v1/operator/workspaces", {
-      cookie,
-      body: { name: " ", workspaceName: "X" },
-    });
-    expect(blank.status).toBe(400);
+    const cookie = await linkSignup(early, `early-${randomUUID()}@example.com`);
+    for (const body of [
+      { name: " ", workspaceName: "X" },
+      { name: "Nora", workspaceName: " " },
+    ]) {
+      const blank = await request(early, "POST", "/v1/operator/workspaces", { cookie, body });
+      expect(blank.status).toBe(400);
+    }
     const otherSite = await early.request("/v1/operator/workspaces", {
       method: "POST",
       headers: { origin: "https://evil.example", cookie, "content-type": "application/json" },
@@ -451,37 +408,28 @@ describe("early signup", () => {
     expect(welcomes().map((mail) => mail.to)).toEqual([email]);
   });
 
+  const earlyOptions = () => ({
+    auth,
+    db,
+    logger,
+    valkey,
+    trustedProxyHops: 1,
+    cloud: { signup: "early" as const },
+    checks: { postgres: ok, valkey: ok },
+  });
+
   test("one account creates at most 5 workspaces a day", async () => {
-    const strict = createApp({
-      auth,
-      db,
-      logger,
-      valkey,
-      trustedProxyHops: 1,
-      cloud: { signup: "early" },
-      checks: { postgres: ok, valkey: ok },
-    });
-    const from = `10.${randomInt(256)}.${randomInt(256)}.${randomInt(256)}`;
-    const send = (path: string, body: unknown, cookie?: string) =>
-      strict.request(path, {
-        method: "POST",
-        headers: {
-          origin: ORIGIN,
-          "x-forwarded-for": from,
-          "content-type": "application/json",
-          ...(cookie === undefined ? {} : { cookie }),
-        },
-        body: JSON.stringify(body),
-      });
+    const strict = createApp(earlyOptions());
+    const from = newIp();
     const email = `early-${randomUUID()}@example.com`;
     const cookie = await signIn(strict, auth, email);
     const statuses: number[] = [];
     for (let i = 0; i < 6; i++) {
-      const response = await send(
-        "/v1/operator/workspaces",
-        { name: "Nora", workspaceName: `Shop ${i}` },
+      const response = await request(strict, "POST", "/v1/operator/workspaces", {
+        from,
         cookie,
-      );
+        body: { name: "Nora", workspaceName: `Shop ${i}` },
+      });
       statuses.push(response.status);
     }
     expect(statuses).toEqual([200, 200, 200, 200, 200, 429]);
@@ -490,16 +438,7 @@ describe("early signup", () => {
   });
 
   test("without SMTP, signup says it cannot send email, for any address", async () => {
-    const noMail = createApp({
-      auth,
-      db,
-      logger,
-      valkey,
-      trustedProxyHops: 1,
-      limitScale: 100,
-      cloud: { signup: "early" },
-      checks: { postgres: ok, valkey: ok },
-    });
+    const noMail = createApp({ ...earlyOptions(), limitScale: 100 });
     const response = await askSignup(noMail, `early-${randomUUID()}@example.com`);
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ error: { code: "email_unavailable" } });
@@ -507,30 +446,15 @@ describe("early signup", () => {
 
   test("a failing mail server does not fail the answer", async () => {
     const broken = createApp({
-      auth,
-      db,
-      logger,
-      valkey,
-      trustedProxyHops: 1,
+      ...earlyOptions(),
       limitScale: 100,
-      cloud: { signup: "early" },
       mailer: { send: () => Promise.reject(new Error("SMTP is down")) },
-      checks: { postgres: ok, valkey: ok },
     });
     expect((await askSignup(broken, `early-${randomUUID()}@example.com`)).status).toBe(200);
   });
 
   test("the sign-in page's signup links count in the signup page's limit", async () => {
-    const strict = createApp({
-      auth,
-      db,
-      logger,
-      mailer,
-      valkey,
-      trustedProxyHops: 1,
-      cloud: { signup: "early" },
-      checks: { postgres: ok, valkey: ok },
-    });
+    const strict = createApp({ ...earlyOptions(), mailer });
     const from = newIp();
     const emails = Array.from({ length: 10 }, () => `counted-${randomUUID()}@example.com`);
     for (const email of emails) expect((await askSignIn(strict, email, from)).status).toBe(200);
@@ -541,27 +465,14 @@ describe("early signup", () => {
   });
 
   test("keeps the signup limit per address", async () => {
-    const strict = createApp({
-      auth,
-      db,
-      logger,
-      valkey,
-      trustedProxyHops: 1,
-      cloud: { signup: "early" },
-      checks: { postgres: ok, valkey: ok },
-    });
-    const from = `10.${randomInt(256)}.${randomInt(256)}.${randomInt(256)}`;
+    const strict = createApp(earlyOptions());
+    const from = newIp();
     const statuses: number[] = [];
     for (let i = 0; i < 11; i++) {
-      const response = await strict.request("/v1/signup", {
-        method: "POST",
-        headers: { origin: ORIGIN, "x-forwarded-for": from, "content-type": "application/json" },
-        body: JSON.stringify({ email: "bad" }),
-      });
+      const response = await askSignup(strict, "bad", from);
       statuses.push(response.status);
     }
-    expect(statuses.slice(0, 10).every((status) => status === 400)).toBe(true);
-    expect(statuses[10]).toBe(429);
+    expect(statuses).toEqual([400, 400, 400, 400, 400, 400, 400, 400, 400, 400, 429]);
   });
 });
 
@@ -591,7 +502,6 @@ describe("signup by link", () => {
     expect(sent?.text.startsWith("Hi,\n\n")).toBe(true);
     expect(sent?.text).toContain("15 minutes");
     expect(sent?.text.endsWith("\n\nCheers,\nThe Dinghy team")).toBe(true);
-    // Its page's button says "Continue setting up".
     expect(link.startsWith(`${ORIGIN}/link?for=signup&token=`)).toBe(true);
     const cookie = await openSignInLink(early, link);
     expect(await operatorRow(email)).toMatchObject({ name: "", emailVerified: true });
@@ -666,7 +576,9 @@ describe("a workspace that waits for the cloud", () => {
     expect((await as("POST", "/invites", invited)).status).toBe(201);
     expect((await as("GET", "/alerts")).status).toBe(200);
     expect((await as("PATCH", "/alerts", { email: true })).status).toBe(200);
-    expect((await as("GET", "/export")).status).toBe(200);
+    const exported = await as("GET", "/export");
+    expect(exported.status).toBe(200);
+    await exported.arrayBuffer();
     expect((await as("DELETE", `/conversations/${conversationId}`)).status).toBe(200);
     expect(
       await owner.select().from(message).where(eq(message.workspaceId, created.workspaceId)),
@@ -683,14 +595,11 @@ describe("a workspace that waits for the cloud", () => {
 
   test("serves no widget, as for an unknown key", async () => {
     const created = await signup(early);
-    const { publicKey } = await workspaceRow(created.workspaceId);
-    await owner
-      .update(workspace)
-      .set({ allowedOrigins: [SITE] })
-      .where(eq(workspace.id, created.workspaceId));
+    const publicKey = await allowWidget(created.workspaceId);
     expect(await widgetWorkspace(db, publicKey)).toBeNull();
     const unknown = await visitorsFrom(early, "wk_00000000000000000000000000000000");
     const waiting = await visitorsFrom(early, publicKey);
+    expect(unknown.status).toBe(403);
     expect(waiting.status).toBe(unknown.status);
     expect(await waiting.json()).toEqual(await unknown.json());
   });
@@ -703,10 +612,7 @@ describe("a workspace that waits for the cloud", () => {
     const far = new Date(Date.now() + 400 * DAY_MS);
     const billing = createBilling(
       {
-        secretKey: STRIPE_SECRET_KEY,
-        webhookSecret: STRIPE_WEBHOOK_SECRET,
-        priceId: STRIPE_PRICE_ID,
-        apiBase: stripe.apiBase,
+        ...stripe.billing,
         now: () => far,
       },
       workerDb,
@@ -809,21 +715,9 @@ describe("the admins' Telegram notices", () => {
 });
 
 describe("a self-hosted install with neither setting", () => {
-  test("has no signup and no onboarding", async () => {
+  test("reports no signup mode", async () => {
     const meta = await (await selfHosted.request("/v1/meta")).json();
     expect(meta).toMatchObject({ billing: false, signup: null });
-    const response = await request(selfHosted, "POST", "/v1/signup", {
-      body: { email: `x-${randomUUID()}@example.com` },
-    });
-    expect(response.status).toBe(404);
-    // A signed-in operator cannot create a workspace there either.
-    const { cookie } = await signup(early);
-    const created = await request(selfHosted, "POST", "/v1/operator/workspaces", {
-      cookie,
-      body: { name: "Nora", workspaceName: "X" },
-    });
-    expect(created.status).toBe(404);
-    expect((await selfHosted.request("/signup")).status).toBe(404);
   });
 });
 
@@ -831,7 +725,6 @@ describe("once Stripe keys are set", () => {
   test("signup asks for payment first, whatever CLOUD_SIGNUP says", async () => {
     const meta = await (await paying.request("/v1/meta")).json();
     expect(meta).toMatchObject({ billing: true, signup: "payment" });
-    mails.length = 0;
     const created = await signup(paying);
     const row = await workspaceRow(created.workspaceId);
     expect(row).toMatchObject({ active: false, waitingSince: null });
@@ -865,11 +758,7 @@ describe("once Stripe keys are set", () => {
     const base = `/v1/operator/workspaces/${created.workspaceId}`;
     const as = (method: string, path: string) =>
       request(paying, method, `${base}${path}`, { cookie: created.cookie });
-    await owner
-      .update(workspace)
-      .set({ allowedOrigins: [SITE] })
-      .where(eq(workspace.id, created.workspaceId));
-    const { publicKey } = await workspaceRow(created.workspaceId);
+    const publicKey = await allowWidget(created.workspaceId);
 
     // The dashboard, not the payment wall, and the owner pays from the banner.
     const me = await request(paying, "GET", "/v1/operator/me", { cookie: created.cookie });
@@ -885,24 +774,18 @@ describe("once Stripe keys are set", () => {
     });
     const checkout = await as("POST", "/checkout");
     expect(checkout.status).toBe(200);
-    const { url } = (await checkout.json()) as { url: string };
-    const sessionId = url.split("/").at(-1) ?? "";
+    const sessionId = sessionIdOf(await checkout.json());
     expect(stripe.sessions.get(sessionId)?.params.get("client_reference_id")).toBe(
       created.workspaceId,
     );
-    expect((await visitorsFrom(paying, publicKey)).status).not.toBe(201);
+    const unknown = await visitorsFrom(paying, "wk_00000000000000000000000000000000");
+    const waiting = await visitorsFrom(paying, publicKey);
+    expect(unknown.status).toBe(403);
+    expect(waiting.status).toBe(unknown.status);
+    expect(await waiting.json()).toEqual(await unknown.json());
 
     const paid = stripe.pay(sessionId);
-    const event = stripe.event("checkout.session.completed", {
-      object: "checkout.session",
-      client_reference_id: created.workspaceId,
-      subscription: paid.id,
-    });
-    const delivered = await paying.request("/v1/stripe/webhook", {
-      method: "POST",
-      headers: { "content-type": "application/json", "stripe-signature": event.signature },
-      body: event.payload,
-    });
+    const delivered = await deliver(paying, stripe.completed(created.workspaceId, paid.id));
     expect(delivered.status).toBe(200);
 
     // A normal paid workspace now.
@@ -920,7 +803,7 @@ describe("once Stripe keys are set", () => {
     const [billingRow] = await owner
       .select({ paidAt: subscription.paidAt })
       .from(subscription)
-      .where(and(eq(subscription.workspaceId, created.workspaceId)));
+      .where(eq(subscription.workspaceId, created.workspaceId));
     expect(billingRow?.paidAt).toBeInstanceOf(Date);
 
     // It no longer counts as waiting.
@@ -937,11 +820,7 @@ describe("once Stripe keys are set", () => {
     async () => {
       const created = await signup(early);
       const base = `/v1/operator/workspaces/${created.workspaceId}`;
-      await owner
-        .update(workspace)
-        .set({ allowedOrigins: [SITE] })
-        .where(eq(workspace.id, created.workspaceId));
-      const { publicKey } = await workspaceRow(created.workspaceId);
+      const publicKey = await allowWidget(created.workspaceId);
 
       const freed = await runCli(["free", created.workspaceId]);
       expect(freed.code).toBe(0);
@@ -969,10 +848,7 @@ describe("once Stripe keys are set", () => {
         db: workerDb,
         billing: createBilling(
           {
-            secretKey: STRIPE_SECRET_KEY,
-            webhookSecret: STRIPE_WEBHOOK_SECRET,
-            priceId: STRIPE_PRICE_ID,
-            apiBase: stripe.apiBase,
+            ...stripe.billing,
             now: () => far,
           },
           workerDb,

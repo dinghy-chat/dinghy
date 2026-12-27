@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { ARTICLES_MAX } from "../../../packages/widget/src/shared.ts";
@@ -10,7 +10,7 @@ import { asOperator, callTool, withKey } from "../test/requests.ts";
 import { SITE } from "../test/visitors.ts";
 import { type App, createApp } from "./app.ts";
 import { type Auth, createAuth } from "./auth.ts";
-import { article } from "./db/schema.ts";
+import { article, event } from "./db/schema.ts";
 import type { Database } from "./db/tenant.ts";
 import { createWorkspace } from "./workspaces.ts";
 
@@ -26,11 +26,11 @@ interface Article {
   title: string;
   body: string;
   publishedAt: string | null;
+  updatedAt: string;
 }
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   const db = database.connect("app", 10).db;
   owner = database.connect("migrator").db;
   auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
@@ -40,16 +40,10 @@ beforeAll(async () => {
 
 afterAll(() => database.drop());
 
-/** A workspace of its own, with an owner, a member, a key and the calls of each. */
 async function team() {
   const space = await createWorkspace(owner, "Acme", [SITE]);
   const base = `/v1/operator/workspaces/${space.id}`;
-  const person = (role: "owner" | "member") =>
-    signedInOperator({ app, auth, owner, workspaceId: space.id, role });
-  const boss = await person("owner");
-  const member = await person("member");
-  const made = await asOperator(app, boss.cookie, "POST", `${base}/api-keys`, { name: "Bot" });
-  const { token } = (await made.json()) as { token: string };
+  const boss = await signedInOperator({ app, auth, owner, workspaceId: space.id });
   const add = async (title: string, body: string, isPublished = true) => {
     const response = await asOperator(app, boss.cookie, "POST", `${base}/articles`, {
       title,
@@ -67,7 +61,7 @@ async function team() {
     expect(answer.status).toBe(200);
     return ((await answer.json()) as { articles: Article[] }).articles.map((one) => one.title);
   };
-  return { space, base, boss, member, token, add, widget, titles };
+  return { space, base, boss, add, widget, titles };
 }
 
 describe("writing", () => {
@@ -96,8 +90,40 @@ describe("writing", () => {
     expect((await widget(`articles/${draft.id}`)).status).toBe(404);
   });
 
+  test("an empty or misspelled patch leaves the article and workspace unchanged", async () => {
+    const { space, base, boss, add } = await team();
+    const draft = await add("Soon", "Not yet.", false);
+    const changes = () =>
+      owner.$count(
+        event,
+        and(eq(event.workspaceId, space.id), eq(event.kind, "workspace.changed")),
+      );
+    const before = await changes();
+    for (const body of [{}, { titel: "Typo" }]) {
+      const answer = await asOperator(
+        app,
+        boss.cookie,
+        "PATCH",
+        `${base}/articles/${draft.id}`,
+        body,
+      );
+      expect(answer.status).toBe(400);
+      expect(await answer.json()).toMatchObject({ error: { code: "invalid_request" } });
+    }
+    const [row] = await owner.select().from(article).where(eq(article.workspaceId, space.id));
+    expect(row?.updatedAt.toISOString()).toBe(draft.updatedAt);
+    expect(await changes()).toBe(before);
+  });
+
   test("a member reads the drafts and changes nothing", async () => {
-    const { space, base, member, add, titles } = await team();
+    const { space, base, add, titles } = await team();
+    const member = await signedInOperator({
+      app,
+      auth,
+      owner,
+      workspaceId: space.id,
+      role: "member",
+    });
     const draft = await add("Soon", "Not yet.", false);
     expect(await titles(asOperator(app, member.cookie, "GET", `${base}/articles`))).toEqual([
       "Soon",
@@ -168,7 +194,10 @@ describe("reading", () => {
   });
 
   test("a bot searches and reads the published ones only", async () => {
-    const { base, token, add, titles } = await team();
+    const { base, boss, add, titles } = await team();
+    const made = await asOperator(app, boss.cookie, "POST", `${base}/api-keys`, { name: "Bot" });
+    expect(made.status).toBe(201);
+    const { token } = (await made.json()) as { token: string };
     const live = await add("Refunds", "Open Billing.");
     const draft = await add("Refund drafts", "Secret.", false);
     expect(await titles(withKey(app, token, "GET", `${base}/articles?q=refund`))).toEqual([

@@ -124,8 +124,13 @@ describe("retries", () => {
 
   test("stop after 3 tries and throw the last error", async () => {
     const busy = json(503, { error: { code: "busy", message: "Busy" } }, { "retry-after": "0" });
-    const { fetch, sent } = fakeFetch([busy, busy, busy]);
-    await expect(client(fetch).labels.list()).rejects.toMatchObject({ status: 503, code: "busy" });
+    const last = json(503, { error: { code: "busy", message: "Still busy" } });
+    const { fetch, sent } = fakeFetch([busy, busy, last]);
+    await expect(client(fetch).labels.list()).rejects.toMatchObject({
+      status: 503,
+      code: "busy",
+      message: "Still busy",
+    });
     expect(sent).toHaveLength(3);
   });
 
@@ -228,12 +233,15 @@ describe("identity.sign", () => {
     expect(Number(claims.exp) - Number(claims.iat)).toBe(3600);
   });
 
-  test("refuses a token that lives longer than 24 hours", async () => {
-    const dinghy = client(fakeFetch([]).fetch, options);
-    await expect(dinghy.identity.sign({ userId: "42", expiresInSeconds: 86_401 })).rejects.toThrow(
-      RangeError,
-    );
-  });
+  test.each([Number.NaN, 0, 86_401])(
+    "refuses an invalid lifetime of %s seconds",
+    async (expiresInSeconds) => {
+      const dinghy = client(fakeFetch([]).fetch, options);
+      await expect(dinghy.identity.sign({ userId: "42", expiresInSeconds })).rejects.toThrow(
+        RangeError,
+      );
+    },
+  );
 
   test("needs the signing secret", async () => {
     await expect(client(fakeFetch([]).fetch).identity.sign({ userId: "42" })).rejects.toThrow(
@@ -252,8 +260,8 @@ describe("webhooks.verify", () => {
     data: { outboundMessage: { id: "om_1" } },
   });
   // As the server signs: the hex HMAC-SHA256 of "time.body".
-  const signed = (time: number, text = body) =>
-    `t=${time},v1=${createHmac("sha256", secret).update(`${time}.${text}`).digest("hex")}`;
+  const signed = (time: number) =>
+    `t=${time},v1=${createHmac("sha256", secret).update(`${time}.${body}`).digest("hex")}`;
   const now = () => Math.floor(Date.now() / 1000);
   const dinghy = client(fakeFetch([]).fetch, { webhookSecret: secret });
 
@@ -338,6 +346,53 @@ describe("events.stream", () => {
     expect(sent[0]?.url).toBe(`${URL_BASE}/v1/events?types=message.created%2Cconversation.closed`);
     expect(sent[0]?.headers["last-event-id"]).toBeUndefined();
     expect(sent[1]?.headers["last-event-id"]).toBe("1.5.0");
+  });
+
+  test("resumes a quiet stream from ready without yielding it", async () => {
+    const { fetch, sent } = fakeFetch([
+      sse('event: ready\ndata: {"cursor":"1.7"}\n\nevent: close\ndata: {"reason":"lifetime"}\n\n'),
+      sse(`event: conversation.closed\nid: 1.8\ndata: ${eventData("conversation.closed", {})}\n\n`),
+    ]);
+    const stream = client(fetch).events.stream();
+    expect((await stream.next()).value).toEqual({
+      id: "1.8",
+      type: "conversation.closed",
+      data: {},
+    });
+    expect(sent[1]?.headers["last-event-id"]).toBe("1.7");
+    await stream.return(undefined);
+  });
+
+  test("a split line ending and a dropped response preserve the ready cursor", async () => {
+    const chunks = ["event: ready\r", '\ndata: {"cursor":"1.9"}\r\n\r\n'];
+    const broken = new ReadableStream({
+      pull(controller) {
+        const next = chunks.shift();
+        if (!next) throw new TypeError("disconnected");
+        controller.enqueue(new TextEncoder().encode(next));
+      },
+    });
+    const { fetch, sent } = fakeFetch([
+      () => new Response(broken),
+      sse('event: resync\ndata: {"cursor":"2.0"}\n\n'),
+    ]);
+    const stream = client(fetch).events.stream();
+    expect((await stream.next()).value).toEqual({ id: "2.0", type: "resync", data: {} });
+    expect(sent[1]?.headers["last-event-id"]).toBe("1.9");
+    await stream.return(undefined);
+  });
+
+  test.each(["{", "{}"])("rejects malformed event data %s without reconnecting", async (data) => {
+    const { fetch, sent } = fakeFetch([sse(`event: message.created\nid: 1.1\ndata: ${data}\n\n`)]);
+    await expect(client(fetch).events.stream().next()).rejects.toThrow(SyntaxError);
+    expect(sent).toHaveLength(1);
+  });
+
+  test("rejects a malformed server URL before fetching", async () => {
+    const { fetch, sent } = fakeFetch([]);
+    const stream = client(fetch, { url: "chat.example.com" }).events.stream();
+    await expect(stream.next()).rejects.toThrow(TypeError);
+    expect(sent).toHaveLength(0);
   });
 
   test("throws when the key is no longer valid", async () => {

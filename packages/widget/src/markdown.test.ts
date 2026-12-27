@@ -14,6 +14,14 @@ test("three stars make bold around italic, and bold next to italic stays apart",
   expect(markdownHtml("**bold***italic*")).toBe("<p><strong>bold</strong><em>italic</em></p>");
 });
 
+test("a URL in a link label keeps the outer destination, even inside emphasis", () => {
+  expect(
+    markdownHtml("[https://a.example **https://b.example** `code`](https://target.example)"),
+  ).toBe(
+    '<p><a target="_blank" rel="noopener noreferrer" href="https://target.example">https://a.example <strong>https://b.example</strong> <code>code</code></a></p>',
+  );
+});
+
 test("a star next to a space stays a star", () => {
   expect(markdownHtml("2 * 3 * 4")).toBe("<p>2 * 3 * 4</p>");
 });

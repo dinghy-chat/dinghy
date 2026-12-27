@@ -15,6 +15,7 @@ import {
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL } from "../test/env.ts";
 import { signedInOperator } from "../test/operators.ts";
+import { seededRandom } from "../test/random.ts";
 import { asOperator } from "../test/requests.ts";
 import { SITE, visitorSays, visitorStarts } from "../test/visitors.ts";
 import { type App, createApp } from "./app.ts";
@@ -23,6 +24,7 @@ import * as schema from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
 import { inboxPage } from "./inbox-page.ts";
 import { appendMessage, listWorkspaceEvents, recordConversationChanges } from "./messages.ts";
+import { HOUR_MS } from "./time.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
 interface Row {
@@ -34,7 +36,6 @@ interface Row {
 
 const PAGE = 10;
 const CONVERSATIONS = 45;
-const HOUR_MS = 60 * 60_000;
 const active = () => false;
 
 let database: TestDatabase;
@@ -47,8 +48,8 @@ let ben: { id: string; cookie: string };
 const visitors: { id: string; token: string }[] = [];
 
 const path = (rest: string) => `/v1/operator/workspaces/${space.id}${rest}`;
-const send = async (method: string, rest: string, body?: unknown, as = ana) => {
-  const response = await asOperator(app, as.cookie, method, path(rest), body);
+const send = async (method: string, rest: string, body?: unknown) => {
+  const response = await asOperator(app, ana.cookie, method, path(rest), body);
   if (!response.ok) throw new Error(`${method} ${rest}: ${response.status}`);
   return response.json();
 };
@@ -57,7 +58,6 @@ const page = async (query: string) =>
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   owner = database.connect("migrator").db;
   const auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
@@ -133,17 +133,6 @@ test("a retry leaves the cursor at the last event until another message arrives"
   expect((await read()).events.map((row) => row.seq)).toEqual([cursor.seq + 2n]);
 });
 
-/** Mulberry32, so a failure repeats with its seed. */
-function randomFrom(seed: number) {
-  let state = seed;
-  return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32;
-  };
-}
-
 test("an empty page still reads all inbox counts in one more query", async () => {
   const own = await createWorkspace(db, "Counts", [SITE]);
   await owner.execute(sql`
@@ -179,7 +168,7 @@ test("an empty page still reads all inbox counts in one more query", async () =>
 
 test("a list kept from its changed rows equals the list read again, after random changes", async () => {
   const seed = Number(process.env.INBOX_REFRESH_SEED ?? 1);
-  const random = randomFrom(seed);
+  const random = seededRandom(seed);
   const below = (count: number) => Math.floor(random() * count);
   const pick = <T>(from: T[]) => from[below(from.length)] as T;
   const { id: labelId } = (await send("POST", "/labels", { name: "Bug", color: "red" })) as {
@@ -279,6 +268,7 @@ test("a list kept from its changed rows equals the list read again, after random
     },
   };
 
+  const choices = Object.entries(actions);
   const answers = { changes: 0, whole: 0 };
   const refresh = async (list: (typeof lists)[number], done: string) => {
     const read = async (position: ListPosition) => {
@@ -312,9 +302,9 @@ test("a list kept from its changed rows equals the list read again, after random
   for (let step = 0; step < 60; step++) {
     const done: string[] = [];
     for (let count = below(4); count >= 0; count--) {
-      const name = pick(Object.keys(actions));
+      const [name, act] = pick(choices);
       done.push(name);
-      await actions[name]?.();
+      await act();
     }
     await Promise.all(lists.map((list) => refresh(list, done.join(", "))));
   }
@@ -325,6 +315,9 @@ test("a list kept from its changed rows equals the list read again, after random
 test("the inbox list is gzipped for the app itself, and never for a request that another site caused", async () => {
   const get = (rest: string, headers: Record<string, string> = {}) =>
     app.request(path(rest), { headers: { cookie: ana.cookie, ...headers } });
+  // A timed snooze from the random changes would give each response a different countdown.
+  await owner.execute(sql`update conversation set snoozed_until = null
+    where workspace_id = ${space.id} and snoozed_until is not null`);
   const list = "/conversations?limit=40";
   const plain = await get(list);
   expect(plain.headers.get("content-encoding")).toBeNull();
@@ -338,6 +331,7 @@ test("the inbox list is gzipped for the app itself, and never for a request that
     expect(zipped.headers.get("content-type")).toBe(plain.headers.get("content-type"));
     expect(zipped.headers.get("cache-control")).toBe("no-store");
     expect(zipped.headers.get("vary")).toContain("Accept-Encoding");
+    expect(zipped.headers.get("vary")).toContain("Sec-Fetch-Site");
     const bytes = Buffer.from(await zipped.arrayBuffer());
     expect(bytes.length).toBeLessThan(text.length / 3);
     expect(gunzipSync(bytes).toString()).toBe(text);

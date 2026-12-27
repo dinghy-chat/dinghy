@@ -3,11 +3,6 @@ import type { Conversation, Snooze, WorkspaceApi } from "./api.ts";
 import type { Act } from "./message-actions.tsx";
 import { toast } from "./toast.tsx";
 
-/**
- * What the operator does to the whole conversation: assign it, label it, close, reopen or snooze
- * it, block its visitor, email its transcript, give it back to the bots, or delete it, which asks
- * first. Each change shows at once.
- */
 export function useConversationActions({
   api,
   conversationId,
@@ -74,7 +69,6 @@ export function useConversationActions({
     if (await act(() => api.setLabel(conversationId, labelId, added))) showLabel(labelId, added);
   };
 
-  /** Adds a label to the team, then puts it on this conversation. */
   const addLabel = (name: string) =>
     act(async () => {
       const made = await api.addLabel({ name });

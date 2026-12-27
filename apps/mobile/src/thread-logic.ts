@@ -72,7 +72,7 @@ function countryName(country: string): string {
 }
 
 /** "9:41 PM" in the given zone, or null for a zone the phone does not know. */
-function clockIn(timeZone: string, now: Date): string | null {
+export function clockIn(timeZone: string, now: Date | number): string | null {
   try {
     return new Intl.DateTimeFormat([], { hour: "numeric", minute: "2-digit", timeZone }).format(
       now,

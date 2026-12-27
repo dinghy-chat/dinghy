@@ -15,14 +15,13 @@ import type { components } from "../../../packages/sdk/src/openapi.ts";
 import { flag } from "../../operator/src/place.ts";
 import { t } from "../../operator/src/text.ts";
 import { AnchoredMenu, type MenuItem } from "./anchored-menu";
-import { Avatar, elapsedLabel, readableError } from "./common";
+import { Avatar, elapsedLabel, readableError, visitorName } from "./common";
 import { countryName } from "./contact-logic";
 import {
   type ContactPage,
   type ContactSort,
   type ContactsApi,
   ContactView,
-  contactName,
   ScreenError,
 } from "./contact-view";
 import { fonts } from "./fonts";
@@ -213,7 +212,7 @@ const ContactRow = memo(function ContactRow({
   onOpen(id: string): void;
   palette: Palette;
 }) {
-  const name = contactName(contact);
+  const name = visitorName(contact);
   const place = contact.country ? `${flag(contact.country)} ${countryName(contact.country)}` : null;
   const chats = t(contact.conversationCount === 1 ? "mobileChatOne" : "mobileChatMany", {
     count: contact.conversationCount,
@@ -267,15 +266,13 @@ const ContactRow = memo(function ContactRow({
 const NO_CONTACTS: Contact[] = [];
 const contactKey = (contact: Contact) => contact.id;
 
-function ContactsList({
+export function ContactsList({
   api,
   keyboardVisible,
   onQuery,
   query: typed,
   onOpen,
   palette,
-  revision,
-  topInset,
 }: {
   keyboardVisible: boolean;
   api: ContactsApi;
@@ -283,8 +280,6 @@ function ContactsList({
   query: string;
   onOpen(id: string): void;
   palette: Palette;
-  revision: number;
-  topInset: number;
 }) {
   const { hasLargeText, hideScene } = usePinnedHeaderLayout();
   const dockInset = useTabBarInset();
@@ -296,6 +291,7 @@ function ContactsList({
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+  const listRequest = useRef(0);
   const [moreBusy, setMoreBusy] = useState(false);
   const [moreError, setMoreError] = useState("");
   useEffect(() => {
@@ -305,50 +301,49 @@ function ContactsList({
 
   useEffect(() => {
     void reload;
-    void revision;
-    let current = true;
+    const request = ++listRequest.current;
+    setMoreBusy(false);
     setLoading(true);
     setError("");
     setMoreError("");
     void api
       .contacts({ q: query, sort, before: null, hasChatted })
       .then((answer) => {
-        if (current) setPage(answer);
+        if (request === listRequest.current) setPage(answer);
       })
       .catch((failure: unknown) => {
-        if (current) {
+        if (request === listRequest.current) {
           setPage(null);
           setError(readableError(failure));
         }
       })
       .finally(() => {
-        if (current) {
+        if (request === listRequest.current) {
           setLoading(false);
           setRefreshing(false);
         }
       });
     return () => {
-      current = false;
+      listRequest.current += 1;
     };
-  }, [api, hasChatted, query, reload, revision, sort]);
+  }, [api, hasChatted, query, reload, sort]);
 
   useRefreshOnReturn(() => setReload((value) => value + 1));
 
   async function loadMore() {
-    if (page?.next === null || page === null || moreBusy) return;
+    if (page?.next === null || page === null || loading || moreBusy) return;
+    const request = listRequest.current;
     setMoreBusy(true);
     setMoreError("");
     try {
       const answer = await api.contacts({ q: query, sort, before: page.next, hasChatted });
-      setPage((current) =>
-        current === null
-          ? answer
-          : { contacts: [...current.contacts, ...answer.contacts], next: answer.next },
-      );
+      if (request === listRequest.current) {
+        setPage({ contacts: [...page.contacts, ...answer.contacts], next: answer.next });
+      }
     } catch (failure) {
-      setMoreError(readableError(failure));
+      if (request === listRequest.current) setMoreError(readableError(failure));
     } finally {
-      setMoreBusy(false);
+      if (request === listRequest.current) setMoreBusy(false);
     }
   }
 
@@ -362,7 +357,7 @@ function ContactsList({
   const subtitle =
     page === null || (empty && !query) ? t("contactsContext") : countLine(page, hasChatted, query);
   return (
-    <View style={[s.screen, { backgroundColor: palette.paper, paddingTop: topInset }]}>
+    <View style={[s.screen, { backgroundColor: palette.paper }]}>
       <View>
         {!hideScene && !keyboardVisible && (
           <SceneHeader
@@ -411,7 +406,7 @@ function ContactsList({
           )
         }
         ListFooterComponent={
-          page === null || error ? undefined : (
+          page === null || error || loading ? undefined : (
             <>
               {page.next !== null && (
                 <Pressable
@@ -465,7 +460,6 @@ export function ContactsScreen({
   api,
   keyboardVisible,
   palette,
-  topInset,
   onDetailChange,
   onOpenConversation,
   onQuery,
@@ -475,10 +469,9 @@ export function ContactsScreen({
   keyboardVisible: boolean;
   api: ContactsApi;
   palette: Palette;
-  topInset: number;
   /** Tells the app when a contact is open, so the footer hides the search field. */
   onDetailChange(open: boolean): void;
-  onOpenConversation(id: string, contactId: string): void;
+  onOpenConversation(id: string): void;
   /** Updates the Contacts list's inline search field. */
   onQuery(value: string): void;
   /** The text in the Contacts list's inline search field. */
@@ -486,7 +479,6 @@ export function ContactsScreen({
   readOnly: boolean;
 }) {
   const [contactId, setContactId] = useState<string | null>(null);
-  const [revision, setRevision] = useState(0);
   useEffect(() => {
     void api;
     setContactId(null);
@@ -503,11 +495,9 @@ export function ContactsScreen({
         api={api}
         contactId={contactId}
         onBack={() => setContactId(null)}
-        onChanged={() => setRevision((value) => value + 1)}
         onOpenConversation={onOpenConversation}
         palette={palette}
         readOnly={readOnly}
-        topInset={topInset}
       />
     );
   }
@@ -519,8 +509,6 @@ export function ContactsScreen({
       query={query}
       onOpen={setContactId}
       palette={palette}
-      revision={revision}
-      topInset={topInset}
     />
   );
 }

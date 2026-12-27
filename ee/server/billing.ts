@@ -145,16 +145,23 @@ export function createBilling(
   }
 
   /**
-   * Expires every open Checkout of the customer, so nobody can pay for a workspace that is gone,
-   * then cancels every subscription that could still charge, at once and with no refund. The
-   * expiry comes first, so a session paid in between leaves a subscription that the list finds.
+   * Expire open Checkouts before the final subscription list, so it includes a payment that
+   * just completed. Only an explicit deletion may cancel a paid subscription. When a plan
+   * already ended, a read-only transition leaves a new Checkout open for the owner.
    */
-  async function cancelAll(customerId: string): Promise<void> {
+  async function settleSubscriptions(
+    customerId: string,
+    action: "check" | "cancel_unpaid" | "cancel_all",
+  ) {
     if (await customerGone(customerId)) return;
-    await expireOpen(customerId);
-    for (const one of await listSubscriptions(customerId)) {
-      if (ENDED.has(one.status ?? "")) continue;
-      await cancelSubscription(one.id);
+    if (action !== "check") await expireOpen(customerId);
+    const subscriptions = await listSubscriptions(customerId);
+    if (action !== "cancel_all") {
+      const paid = subscriptions.find((one) => PAID.has(one.status ?? ""));
+      if (paid || action === "check") return paid?.id;
+    }
+    for (const one of subscriptions) {
+      if (!ENDED.has(one.status ?? "")) await cancelSubscription(one.id);
     }
   }
 
@@ -244,7 +251,10 @@ export function createBilling(
         seen.subscriptionId !== current.id &&
         ENDED.has(current.status);
       await billing.beforeCommit?.();
-      const periodEnd = current.current_period_end ?? current.items?.data[0]?.current_period_end;
+      const periodEnd =
+        current.cancel_at ??
+        current.current_period_end ??
+        current.items?.data[0]?.current_period_end;
       const at = now();
       // A retired price or missing configuration must not demote an existing subscriber.
       const price = current.items?.data[0]?.price.id;
@@ -320,11 +330,7 @@ export function createBilling(
                 )
                 .returning({ revision: subscription.revision });
         if (written.length === 0) tx.rollback();
-        await queueEmails(
-          tx,
-          workspaceId,
-          billingEmails(before, { ...state, status: current.status }, at),
-        );
+        await queueEmails(tx, workspaceId, billingEmails(before, state, at));
         if (PAID.has(current.status)) {
           await tx
             .update(workspace)
@@ -372,8 +378,7 @@ export function createBilling(
     now,
     expireCheckout,
     listSubscriptions,
-    cancelAll,
-    customerGone,
+    settleSubscriptions,
     apply,
     changed,
     latestCharge,

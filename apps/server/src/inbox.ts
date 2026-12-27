@@ -27,6 +27,7 @@ import { answerChangeRequest } from "./draft-changes.ts";
 import { createDraft, DraftSchema, type DraftView } from "./drafts.ts";
 import {
   BOTS_PAUSED,
+  binaryBody,
   CONVERSATION_CLOSED,
   errorAnswer,
   FORBIDDEN,
@@ -39,6 +40,7 @@ import {
   OPERATOR_WRITE_ERRORS,
   okContent,
   ROLE_WRITE_ERRORS,
+  SMALL_BODY_BYTES,
   UPLOAD_ERRORS,
 } from "./errors.ts";
 import { gzipJson } from "./gzip-json.ts";
@@ -55,7 +57,13 @@ import {
 import { Body, ClientId, Filename, Mentions } from "./inputs.ts";
 import { PageContextSchema, StoredPageContextSchema, visitorPages } from "./journey.ts";
 import { type Limits, STREAM_LIMIT, STREAM_RETRY_SECONDS } from "./limits.ts";
-import { LinkSchema, linkView, previewFromToken, SentPreview } from "./link-preview.ts";
+import {
+  LinkSchema,
+  linkView,
+  previewFromToken,
+  SENT_PREVIEW_MAX_BYTES,
+  SentPreview,
+} from "./link-preview.ts";
 import { type Live, OPERATORS, wakeConversation } from "./live.ts";
 import {
   closedFailure,
@@ -195,7 +203,6 @@ export const InboxMessage = z
     fromVisitor: z.boolean(),
     // The operator who sent it, or null for a visitor's message or an API key's.
     authorOperatorId: z.string().nullable(),
-    // The API key that sent it, or null.
     authorApiKeyId: z.string().nullable(),
     // The operator's current name, or the key's name. Null for a visitor.
     authorName: z.string().nullable(),
@@ -203,7 +210,6 @@ export const InboxMessage = z
     body: z.string().nullable(),
     // An `image` or `file` message's upload. A file only downloads.
     attachment: AttachmentSchema.nullable(),
-    // The message this one quotes, or null.
     replyTo: QuoteSchema.nullable(),
     // Only for a signed-in operator: the card of the reply's first link, or null.
     link: LinkSchema.nullable().optional(),
@@ -218,7 +224,6 @@ export const InboxMessage = z
     handoff: z.object({ operatorId: z.string().nullable() }).nullable(),
     // The members a note mentions, by operator ID. Empty for any other message.
     mentions: z.array(z.string()),
-    // The outbound message this one came from, or null.
     outboundId: z.string().nullable(),
     // Who the visitor saw when not the author: a member, or `team` for the workspace's name and
     // logo. Null for any other message.
@@ -312,7 +317,7 @@ const Conversation = z
     // Null when no bot took part.
     bot: z.object({ apiKeyId: z.string(), name: z.string() }).nullable(),
     // What the host page last sent with `Dinghy.setContext()`. Unsigned, so not verified.
-    pageContext: PageContextSchema.nullable(),
+    pageContext: z.union([PageContextSchema, z.null()]),
     visitor: z.object({
       id: z.string(),
       email: z.string().nullable(),
@@ -500,6 +505,7 @@ const listRoute = createRoute({
                   timeZone: "Europe/Lisbon",
                   locale: "es",
                   isTest: false,
+                  pictureUrl: null,
                 },
                 lastMessage: {
                   body: "Do you have a yearly plan?",
@@ -529,7 +535,6 @@ const listRoute = createRoute({
 const WelcomeChat = z
   .discriminatedUnion("with", [
     // A new workspace's chat with Dinghy's founder.
-    // The founder's picture, or null when they have none.
     z.object({ with: z.literal("founder"), pictureUrl: z.string().nullable() }),
     // The founder's side: the workspace, and whether it takes the replies copied to it.
     z.object({
@@ -694,6 +699,9 @@ const replyRoute = createRoute({
       content: { "application/json": { schema: z.object({ draft: DraftSchema }) } },
     },
     ...MEMBER_WRITE_ERRORS,
+    413: errorAnswer(
+      `too_large: the body exceeds ${SMALL_BODY_BYTES + SENT_PREVIEW_MAX_BYTES} bytes`,
+    ),
     ...REPLY_OR_NOTE_ANSWER,
     ...INVALID_REPLY_TO_ANSWER,
   },
@@ -747,6 +755,7 @@ const receiptRoute = createRoute({
   summary: "When the visitor saw a reply: read in the chat, or sent by email",
   request: { params: messageParams },
   responses: {
+    ...INVALID,
     ...KEY_LIMITED,
     200: {
       description: "Each time, or null when it did not happen or is not known",
@@ -771,6 +780,7 @@ const replyUploadRoute = createRoute({
   description:
     "PNG, JPEG and WebP bytes become an `image` message, whatever their name. Any other file becomes a `file` message when its `filename` names an allowed type and its first bytes match, up to 10 MB.",
   request: {
+    body: binaryBody,
     params: conversationParams,
     // Strict, so a `note` here is refused rather than sent to the visitor: a note is text only.
     query: z.strictObject({
@@ -894,7 +904,10 @@ const readRoute = createRoute({
     },
   },
   responses: {
-    200: { description: "The position is at least `seq`", content: okContent },
+    200: {
+      description: "The position is at least `seq`, capped at the newest message",
+      content: okContent,
+    },
     ...MEMBER_ERRORS,
     ...OPERATOR_WRITE_ERRORS,
   },
@@ -978,8 +991,7 @@ const appMessageView = (
 });
 type MessageView = ReturnType<typeof messageView>;
 
-/** The founder's picture's address, or null with none or off Dinghy Cloud. */
-/** The founder's picture on Dinghy Cloud, for a new workspace's welcome chat and contact. */
+/** The founder's picture for a welcome chat and contact, or null if absent or outside Dinghy Cloud. */
 export type FounderPicture = (tx: Transaction) => Promise<string | null>;
 
 /**
@@ -1237,7 +1249,7 @@ interface InboxOptions {
  * The inbox's reads and writes, which the operator routes and the MCP tools share, so an API key and
  * a signed-in operator get the same behavior.
  */
-export function createInbox({
+function createInbox({
   db,
   uploads,
   live,
@@ -1492,7 +1504,6 @@ export function createInbox({
       actor: Actor,
       conversationId: string,
       input: { clientId: string; attachment: NewAttachment; replyToMessageId?: string | undefined },
-      limits: Limits,
       check: (tx: Transaction) => Promise<void>,
     ): Promise<Exclude<ReplyOutcome, { kind: "drafted" }> & { created: boolean }> {
       const outcome = await reply(
@@ -1550,7 +1561,6 @@ export function createInbox({
 }
 export type Inbox = ReturnType<typeof createInbox>;
 
-/** The answer for a reply that did not go in. */
 export function refusedReply(outcome: Exclude<ReplyOutcome, { kind: "sent" | "drafted" }>) {
   if (outcome.kind === "missing") return { body: NOT_FOUND, status: 404 as const };
   if (outcome.kind === "closed") return { body: CONVERSATION_CLOSED, status: 409 as const };
@@ -1754,7 +1764,6 @@ export function registerInboxRoutes(app: App, options: InboxOptions & { imageUrl
               actor,
               conversationId,
               { clientId, attachment, replyToMessageId },
-              limits,
               check,
             ),
           c.get("clientIp"),
@@ -1917,4 +1926,5 @@ export function registerInboxRoutes(app: App, options: InboxOptions & { imageUrl
       },
     });
   });
+  return inbox;
 }

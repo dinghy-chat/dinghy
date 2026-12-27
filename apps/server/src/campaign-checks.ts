@@ -1,5 +1,5 @@
 import { and, desc, eq, gt, isNotNull, ne, or, type SQL, sql } from "drizzle-orm";
-import { type HoursState, hoursState } from "../../../packages/widget/src/hours.ts";
+import { hoursState } from "../../../packages/widget/src/hours.ts";
 import { type BusinessHours, WEEKDAYS } from "../../../packages/widget/src/shared.ts";
 import { readBusinessHours } from "./business-hours.ts";
 import { goalCondition } from "./campaign-parts.ts";
@@ -65,7 +65,6 @@ export type CampaignRow = Awaited<ReturnType<typeof campaignRows>>[number];
 export const campaignRow = async (tx: Transaction, workspaceId: string, which: SQL) =>
   (await campaignRows(tx, workspaceId, which))[0];
 
-/** The campaigns whose trigger is of this type. */
 export const triggerIs = (type: CampaignDefinition["trigger"]["type"]) =>
   sql`${campaign.definition} #>> '{trigger,type}' = ${type}`;
 
@@ -90,9 +89,6 @@ function everyDay(from: string, to: string, timeZone: string): BusinessHours {
   };
 }
 
-const closedUntil = (state: HoursState) =>
-  state.open ? undefined : (state.reopensAt ?? undefined);
-
 /** The team's hours, when the campaign's messages keep to them. */
 const hoursFor = async (
   tx: Transaction,
@@ -109,13 +105,14 @@ function closedIn(
   const now = Date.now();
   if (hours?.enabled === true) {
     const state = hoursState(hours, now);
-    if (!state.open) return { reason: "outside_business_hours", until: closedUntil(state) };
+    if (!state.open)
+      return { reason: "outside_business_hours", until: state.reopensAt ?? undefined };
   }
   if (rules.sendWindow === undefined) return null;
   // A visitor whose clock is not known yet goes by the team's, or by UTC.
   const zone = timeZone ?? hours?.timeZone ?? "UTC";
   const state = hoursState(everyDay(rules.sendWindow.from, rules.sendWindow.to, zone), now);
-  return state.open ? null : { reason: "outside_send_window", until: closedUntil(state) };
+  return state.open ? null : { reason: "outside_send_window", until: state.reopensAt ?? undefined };
 }
 
 /**
@@ -215,7 +212,6 @@ async function reachedGoal(
   );
 }
 
-/** Whether the contact matches the campaign's audience. */
 export async function inAudience(
   tx: Transaction,
   workspaceId: string,
@@ -243,7 +239,6 @@ export async function audiencesMatched(
   return definitions.map((_, index) => row?.matched[index] === true);
 }
 
-/** Whether the contact matches the campaign's exit condition. */
 export async function hasExited(
   tx: Transaction,
   workspaceId: string,
@@ -261,7 +256,7 @@ export async function hasExited(
  * A campaign's message as its checks read it: a row, or a page campaign's card, which has none, for
  * a visitor who may not exist yet. A send from code skips the audience.
  */
-export interface CampaignDraft {
+interface CampaignDraft {
   id: string | null;
   visitorId: string | null;
   campaignId: string;
@@ -341,7 +336,6 @@ export async function batchCheck(tx: Transaction, workspaceId: string, found: Ca
   };
 }
 
-/** The campaign's status, or `paused` while the workspace paused every campaign. */
 const statusNow = (status: CampaignStatus, allPaused: boolean): CampaignStatus =>
   allPaused && status === "live" ? "paused" : status;
 

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import http from "node:http";
 import type { LookupFunction } from "node:net";
@@ -7,7 +8,6 @@ import { join } from "node:path";
 import { serve } from "@hono/node-server";
 import { eq, sql } from "drizzle-orm";
 import { Redis } from "iovalkey";
-import { SignJWT } from "jose";
 import pg from "pg";
 import { pino } from "pino";
 import { generateVAPIDKeys } from "web-push";
@@ -37,7 +37,7 @@ import {
 } from "../src/db/schema.ts";
 import { type Database, withWorkspace } from "../src/db/tenant.ts";
 import { sha256Hex } from "../src/identity.ts";
-import { createLive, createSignals, OPERATORS } from "../src/live.ts";
+import { createLive, OPERATORS } from "../src/live.ts";
 import { createLiveVisitors, type LiveVisitors } from "../src/live-visitors.ts";
 import { appendMessage, setConversationStatus } from "../src/messages.ts";
 import type { FetchClientDocument } from "../src/oauth-client.ts";
@@ -51,11 +51,12 @@ import { createTelegramBot } from "../src/telegram-bot.ts";
 import { HOUR_MS, MINUTE_MS } from "../src/time.ts";
 import { createUploads } from "../src/uploads.ts";
 import { createWorkspace } from "../src/workspaces.ts";
-import { createTestDatabase } from "./database.ts";
+import { createTestDatabase, TEMPLATE_VARIABLE } from "./database.ts";
 import { AUTH_SECRET, DATABASE_URL, VALKEY_URL } from "./env.ts";
+import { hostToken } from "./host-tokens.ts";
 import { clearLimits } from "./limits.ts";
 import { sendOperatorMessage } from "./messages.ts";
-import { captureMail } from "./operators.ts";
+import { addOperator, captureMail } from "./operators.ts";
 
 const OPERATOR = "00000000-0000-4000-8000-0000000000f3";
 
@@ -64,13 +65,12 @@ const toHost = ((_hostname, options, callback) =>
     ? callback(null, [{ address: "127.0.0.1", family: 4 }])
     : callback(null, "127.0.0.1", 4)) as LookupFunction;
 
-const listen = (server: http.Server) =>
-  new Promise<number>((resolve) => {
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      resolve(typeof address === "object" && address !== null ? address.port : 0);
-    });
-  });
+async function closeServer(server: http.Server) {
+  if (!server.listening) return;
+  const closed = new Promise<void>((resolve) => server.close(() => resolve()));
+  server.closeAllConnections();
+  await closed;
+}
 
 /** The real server and a host site on another origin, for browser tests. */
 export async function startE2EServer(
@@ -100,23 +100,32 @@ export async function startE2EServer(
 ) {
   const admin = new pg.Client({ connectionString: DATABASE_URL });
   await admin.connect();
-  await ensureRoles(admin);
-  await admin.end();
+  try {
+    await ensureRoles(admin);
+  } finally {
+    await admin.end();
+  }
 
+  // Setup owns each resource until the finished server takes responsibility for stopping it.
+  await using setup = new AsyncDisposableStack();
   const database = await createTestDatabase();
+  setup.defer(() => database.drop());
   await database.migrate();
   const { db } = database.connect("app", 20);
   const { db: owner } = database.connect("migrator");
   const { db: workerDb } = database.connect("worker", 1);
 
   const directory = await mkdtemp(join(tmpdir(), "dinghy-widget-"));
+  setup.defer(() => rm(directory, { recursive: true, force: true }));
   await buildWidget(directory);
   const operatorBundle = join(directory, "operator");
   await buildOperator(operatorBundle);
 
   const publisher = new Redis(VALKEY_URL, { enableOfflineQueue: false, maxRetriesPerRequest: 1 });
+  setup.defer(() => publisher.disconnect());
   const logger = pino({ level: "silent" });
   const live = createLive(publisher, VALKEY_URL, logger);
+  setup.defer(() => live.stop());
   const ok = async () => {};
   // The app needs its own URL for sign-in, so the port comes first.
   let app: ReturnType<typeof createApp> | undefined;
@@ -128,7 +137,8 @@ export async function startE2EServer(
     port: 0,
     hostname: "127.0.0.1",
   }) as http.Server;
-  await new Promise((resolve) => api.once("listening", resolve));
+  setup.defer(() => closeServer(api));
+  await once(api, "listening");
   const apiAddress = api.address();
   const apiPort = typeof apiAddress === "object" && apiAddress !== null ? apiAddress.port : 0;
   const apiOrigin = `http://127.0.0.1:${apiPort}`;
@@ -136,8 +146,10 @@ export async function startE2EServer(
   // Keeps what it sends, so a test opens a link the way a person would.
   const mailer = captureMail();
   const valkey = new Redis(VALKEY_URL, { enableOfflineQueue: false, maxRetriesPerRequest: 1 });
-  await new Promise((resolve) => valkey.once("ready", resolve));
-  await clearLimits(valkey);
+  setup.defer(() => valkey.disconnect());
+  await once(valkey, "ready");
+  // Vitest already cleared the shared limits before its other tests started.
+  if (process.env[TEMPLATE_VARIABLE] === undefined) await clearLimits(valkey);
   const pushed: string[] = [];
   const push = createPush({ ...generateVAPIDKeys(), subject: "mailto:hello@dinghy.chat" }, (async (
     url: string,
@@ -171,7 +183,11 @@ export async function startE2EServer(
     });
     res.end(fill(page.html));
   });
-  const hostPort = await listen(host);
+  setup.defer(() => closeServer(host));
+  host.listen(0, "127.0.0.1");
+  await once(host, "listening");
+  const hostAddress = host.address();
+  const hostPort = typeof hostAddress === "object" && hostAddress !== null ? hostAddress.port : 0;
   // Moves forward, so every image URL handed out so far has expired.
   let imageClockMs = 0;
   app = createApp({
@@ -220,6 +236,7 @@ export async function startE2EServer(
     return latest;
   };
 
+  const resources = setup.move();
   return {
     pushed,
     /** The alerts the bot sent to Telegram chats. */
@@ -273,7 +290,7 @@ export async function startE2EServer(
     /** For the cloud's helpers in ee/, which run the worker's passes on the same databases. */
     owner,
     workerDb,
-    signals: createSignals(publisher, logger),
+    signals: live,
     async isDeleted(workspaceId: string) {
       const [row] = await owner
         .select({ deletedAt: workspaceTable.deletedAt })
@@ -287,7 +304,7 @@ export async function startE2EServer(
     /** The emails the server sent, newest last. */
     mail: mailer.sent,
     /** The link in email number `index` to `email`, once it arrives. */
-    linkTo: (email: string, index = 0) => mailer.linkTo(email, index),
+    linkTo: mailer.linkTo,
     /** A sign-in link, as `chat sign-in-link` prints it. */
     signInLink: (email: string) => signInLink(auth, email),
     /** An operator in this workspace, an owner unless `role` says otherwise, or in none. */
@@ -295,22 +312,11 @@ export async function startE2EServer(
       email: string,
       { member = true, role = "owner" }: { member?: boolean; role?: "owner" | "member" } = {},
     ) {
-      const [created] = await owner
-        .insert(operator)
-        .values({ name: email, email, emailVerified: true })
-        .returning({ id: operator.id });
-      const id = created?.id ?? "";
-      if (!member) return;
-      await owner
-        .insert(workspaceMember)
-        .values({ workspaceId: workspace.id, operatorId: id, role });
+      await addOperator({ owner, email, role, ...(member && { workspaceId: workspace.id }) });
     },
-    /** Commits several messages in one go and signals once, as a lost signal's next wake does. */
+    /** Commits each message separately and signals once, as the next wake after lost signals does. */
     async visitorBurst(bodies: string[]) {
-      const rows = await withWorkspace(db, workspace.id, (tx) => tx.select().from(conversation));
-      const latest = rows.sort((x, y) => x.createdAt.getTime() - y.createdAt.getTime()).at(-1);
-      if (latest === undefined) throw new Error("No conversation to send to");
-      const { visitorId } = latest;
+      const { visitorId } = await latestConversation();
       for (const body of bodies) {
         await withWorkspace(db, workspace.id, (tx) =>
           appendMessage(
@@ -340,7 +346,6 @@ export async function startE2EServer(
         });
       }
     },
-    workspaceId: () => workspace.id,
     /** Opens tabs of the site as their beats would, each with a new contact when it has a name. */
     async openTabs(
       tabs: (Omit<
@@ -411,10 +416,7 @@ export async function startE2EServer(
      */
     async createSecondWorkspace(name: string, email: string) {
       const created = await createWorkspace(db, name, []);
-      await owner
-        .insert(operator)
-        .values({ name: email, email, emailVerified: true })
-        .onConflictDoNothing();
+      await owner.insert(operator).values({ name: email, email }).onConflictDoNothing();
       const [row] = await owner
         .select({ id: operator.id })
         .from(operator)
@@ -437,7 +439,7 @@ export async function startE2EServer(
       } finally {
         await client.end();
       }
-      signalSuspension(createSignals(publisher, logger), workspace.id, suspend);
+      signalSuspension(live, workspace.id, suspend);
     },
     /**
      * A key that sends directly and may send as a member, as recipe 1's setup line makes. A Full
@@ -465,16 +467,8 @@ export async function startE2EServer(
       await runDueOutbound(workerDb, db, live, 50);
     },
     /** A token the host backend would sign. */
-    hostToken(subject: string, expiresInSeconds = 3600) {
-      const now = Math.floor(Date.now() / 1000);
-      return new SignJWT({})
-        .setProtectedHeader({ alg: "HS256" })
-        .setAudience(workspace.publicKey)
-        .setSubject(subject)
-        .setIssuedAt(now)
-        .setExpirationTime(now + expiresInSeconds)
-        .sign(new TextEncoder().encode(workspace.signingSecret));
-    },
+    hostToken: (subject: string, expiresInSeconds?: number) =>
+      hostToken(workspace, subject, {}, undefined, expiresInSeconds),
     async visitorCount() {
       const rows = await withWorkspace(db, workspace.id, (tx) => tx.select().from(visitor));
       return rows.length;
@@ -518,9 +512,7 @@ export async function startE2EServer(
     },
     /** A reply email's link to the latest conversation, as the worker makes one. */
     async chatLink() {
-      const rows = await withWorkspace(db, workspace.id, (tx) => tx.select().from(conversation));
-      const latest = rows.sort((x, y) => x.createdAt.getTime() - y.createdAt.getTime()).at(-1);
-      if (latest === undefined) throw new Error("No conversation to link to");
+      const latest = await latestConversation();
       const token = await withWorkspace(owner, workspace.id, (tx) =>
         createChatLink(tx, workspace.id, latest.visitorId, latest.id),
       );
@@ -563,18 +555,6 @@ export async function startE2EServer(
           .where(eq(conversation.workspaceId, workspace.id)),
       );
     },
-    async stop() {
-      live.stop();
-      publisher.disconnect();
-      valkey.disconnect();
-      api.closeAllConnections();
-      host.closeAllConnections();
-      await Promise.all([
-        new Promise((resolve) => api.close(resolve)),
-        new Promise((resolve) => host.close(resolve)),
-      ]);
-      await rm(directory, { recursive: true, force: true });
-      await database.drop();
-    },
+    stop: () => resources.disposeAsync(),
   };
 }

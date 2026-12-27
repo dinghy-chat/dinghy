@@ -464,7 +464,6 @@ const ROUTINE: RoutineChat[] = [
   ],
 ];
 
-/** The routine chats of the last 30 days, oldest first: about 42, as the weekdays fall. */
 export const ROUTINE_CONVERSATIONS = routineHistory<TeamKey>({
   chats: ROUTINE,
   places: [NY, TORONTO, LONDON, CHICAGO, SYDNEY, BERLIN, VANCOUVER, DUBLIN, SF, AMSTERDAM],

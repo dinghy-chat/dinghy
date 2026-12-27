@@ -7,7 +7,7 @@ import type { MenuItem } from "./popup.tsx";
 import { type TextId, t } from "./text.ts";
 import { isStatusLine } from "./thread-line.tsx";
 import type { Line } from "./thread-lines.ts";
-import { toast } from "./toast.tsx";
+import { copy } from "./toast.tsx";
 
 /** The quote a reply to this line carries, as the server will show it. */
 export const quoteOf = (line: Line, author: string): Quote => ({
@@ -79,13 +79,6 @@ export function lineMenu(
   return items;
 }
 
-/** Copies text, and says so. A browser that refuses says nothing, as the copy did not happen. */
-const copy = (text: string, done: TextId) =>
-  navigator.clipboard
-    ?.writeText(text)
-    .then(() => toast(done))
-    .catch(() => {});
-
 /**
  * Runs a change, and tells the operator when it fails, so a click never just does nothing. The
  * failure is `fallback` when the server gives no reason, and shows where `report` puts it. True when
@@ -96,7 +89,6 @@ export type Act = (
   options?: { fallback?: TextId; report?: (text: TextId) => void },
 ) => Promise<boolean>;
 
-/** The line being edited, its text, and why its last save failed. */
 interface Editing {
   id: string;
   draft: string;
@@ -125,7 +117,6 @@ export function useMessageActions({
   act: Act;
   keep(message: Message): void;
 }) {
-  // The message the next reply quotes, the reply being edited, and the dialogs about one message.
   const [quoting, setQuoting] = useState<Line | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
   const [info, setInfo] = useState<Line | null>(null);

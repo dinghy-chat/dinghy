@@ -150,7 +150,8 @@ export interface paths {
              *             "country": "PT",
              *             "timeZone": "Europe/Lisbon",
              *             "locale": "es",
-             *             "isTest": false
+             *             "isTest": false,
+             *             "pictureUrl": null
              *           },
              *           "lastMessage": {
              *             "body": "Do you have a yearly plan?",
@@ -476,7 +477,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description too_large: the body is over 64 KB */
+        /** @description too_large: the body exceeds 118391 bytes */
         413: {
           headers: {
             [name: string]: unknown;
@@ -485,6 +486,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        415: components["responses"]["UnsupportedMediaType"];
         /** @description too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after` */
         429: {
           headers: {
@@ -632,7 +634,11 @@ export interface paths {
         };
         cookie?: never;
       };
-      requestBody?: never;
+      requestBody: {
+        content: {
+          "application/octet-stream": string;
+        };
+      };
       responses: {
         /** @description A retry. This is the original message */
         200: {
@@ -787,6 +793,15 @@ export interface paths {
           };
           content: {
             "application/json": components["schemas"]["MessageReceipt"];
+          };
+        };
+        /** @description invalid_request: the request is not valid */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
           };
         };
         /** @description unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet */
@@ -957,6 +972,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        415: components["responses"]["UnsupportedMediaType"];
         /** @description too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after` */
         429: {
           headers: {
@@ -1034,7 +1050,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description forbidden: this role, or a Chats (`conversations`) API key, may not do this */
+        /** @description forbidden: this role or key may not do this */
         403: {
           headers: {
             [name: string]: unknown;
@@ -1180,6 +1196,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        415: components["responses"]["UnsupportedMediaType"];
         /** @description too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after` */
         429: {
           headers: {
@@ -1259,7 +1276,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export */
+        /** @description payment_required: the workspace waits for payment */
         402: {
           headers: {
             [name: string]: unknown;
@@ -1268,7 +1285,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description forbidden: this role may not do this. suspended: the server's admin suspended the workspace. origin_not_allowed: the request did not come from this server's own pages */
+        /** @description forbidden: this role may not do this. origin_not_allowed: the request did not come from this server's own pages */
         403: {
           headers: {
             [name: string]: unknown;
@@ -1422,6 +1439,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        415: components["responses"]["UnsupportedMediaType"];
         /** @description too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after` */
         429: {
           headers: {
@@ -1703,6 +1721,15 @@ export interface paths {
             };
           };
         };
+        /** @description invalid_request: the request is not valid */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
         /** @description unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet */
         401: {
           headers: {
@@ -1721,7 +1748,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description forbidden: this role, or a Chats (`conversations`) API key, may not do this */
+        /** @description forbidden: this role or key may not do this */
         403: {
           headers: {
             [name: string]: unknown;
@@ -1993,6 +2020,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        415: components["responses"]["UnsupportedMediaType"];
         /** @description too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after` */
         429: {
           headers: {
@@ -2126,6 +2154,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        415: components["responses"]["UnsupportedMediaType"];
         /** @description too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after` */
         429: {
           headers: {
@@ -2182,6 +2211,15 @@ export interface paths {
             "application/json": components["schemas"]["InstallSnippet"];
           };
         };
+        /** @description invalid_request: the request is not valid */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
         /** @description unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet */
         401: {
           headers: {
@@ -2200,7 +2238,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description forbidden: this role, or a Chats (`conversations`) API key, may not do this */
+        /** @description forbidden: this role or key may not do this */
         403: {
           headers: {
             [name: string]: unknown;
@@ -2295,7 +2333,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description forbidden: this role, or a Chats (`conversations`) API key, may not do this */
+        /** @description forbidden: this role or key may not do this */
         403: {
           headers: {
             [name: string]: unknown;
@@ -2362,6 +2400,15 @@ export interface paths {
             "application/json": components["schemas"]["IdentitySetup"];
           };
         };
+        /** @description invalid_request: the request is not valid */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
         /** @description unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet */
         401: {
           headers: {
@@ -2380,7 +2427,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description forbidden: this role, or a Chats (`conversations`) API key, may not do this */
+        /** @description forbidden: this role or key may not do this */
         403: {
           headers: {
             [name: string]: unknown;
@@ -2463,7 +2510,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description forbidden: this role, or a Chats (`conversations`) API key, may not do this */
+        /** @description forbidden: this role or key may not do this */
         403: {
           headers: {
             [name: string]: unknown;
@@ -2584,6 +2631,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        415: components["responses"]["UnsupportedMediaType"];
         /** @description too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after` */
         429: {
           headers: {
@@ -2646,7 +2694,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export */
+        /** @description payment_required: the workspace waits for payment */
         402: {
           headers: {
             [name: string]: unknown;
@@ -2655,7 +2703,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description forbidden: this role may not do this. suspended: the server's admin suspended the workspace. origin_not_allowed: the request did not come from this server's own pages */
+        /** @description forbidden: this role may not do this. origin_not_allowed: the request did not come from this server's own pages */
         403: {
           headers: {
             [name: string]: unknown;
@@ -2809,6 +2857,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        415: components["responses"]["UnsupportedMediaType"];
         /** @description too_many_requests: over an API key's 300 requests a minute, or the workspace's 10 test messages a minute. Retry after `retry-after` */
         429: {
           headers: {
@@ -2886,7 +2935,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export */
+        /** @description payment_required: the workspace waits for payment */
         402: {
           headers: {
             [name: string]: unknown;
@@ -2895,7 +2944,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description forbidden: this role may not do this. suspended: the server's admin suspended the workspace. origin_not_allowed: the request did not come from this server's own pages */
+        /** @description forbidden: this role may not do this. origin_not_allowed: the request did not come from this server's own pages */
         403: {
           headers: {
             [name: string]: unknown;
@@ -3006,13 +3055,24 @@ export interface paths {
           };
           content?: never;
         };
-        /** @description A JSON-RPC parse error or invalid request, in JSON-RPC form */
+        /** @description A JSON-RPC parse error or invalid request */
         400: {
           headers: {
             [name: string]: unknown;
           };
           content: {
-            "application/json": components["schemas"]["Error"];
+            "application/json": {
+              /** @enum {string} */
+              jsonrpc: "2.0";
+              id: string | number | null;
+              error: {
+                code: number;
+                message: string;
+                data?: {
+                  [key: string]: unknown;
+                };
+              };
+            };
           };
         };
         /** @description unauthorized: the API key or OAuth access token is not valid, expired or was revoked. With OAuth on, `WWW-Authenticate` names the resource metadata */
@@ -3033,12 +3093,34 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description A 2026-07-28 request for a method that does not exist, in JSON-RPC form */
+        /** @description A 2026-07-28 request for a method that does not exist */
         404: {
           headers: {
             [name: string]: unknown;
           };
-          content?: never;
+          content: {
+            "application/json": {
+              /** @enum {string} */
+              jsonrpc: "2.0";
+              id: string | number | null;
+              error: {
+                code: number;
+                message: string;
+                data?: {
+                  [key: string]: unknown;
+                };
+              };
+            };
+          };
+        };
+        /** @description too_large: the body is over 64 KiB */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
         };
         /** @description too_many_requests: over the rate limit. Retry after `retry-after` */
         429: {
@@ -3583,6 +3665,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        415: components["responses"]["UnsupportedMediaType"];
         /** @description too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after` */
         429: {
           headers: {
@@ -3933,6 +4016,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        415: components["responses"]["UnsupportedMediaType"];
         /** @description too_many_requests: over the key's rate limit. too_many_waiting: the visitor has 5 outbound messages waiting */
         429: {
           headers: {
@@ -3988,6 +4072,15 @@ export interface paths {
             "application/json": {
               outboundMessage: components["schemas"]["OutboundMessage"];
             };
+          };
+        };
+        /** @description invalid_request: the request is not valid */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
           };
         };
         /** @description unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet */
@@ -4047,7 +4140,7 @@ export interface paths {
     put?: never;
     /**
      * Cancel an outbound message
-     * @description A message that the visitor has not read ends as `cancelled`, with `statusReason: cancelled_by_request`, and its `dedupeKey` is free again. A message already read, answered or ended stays as it is: read its `status`.
+     * @description An unread message outside a conversation ends as `cancelled`, with `statusReason: cancelled_by_request`, and its `dedupeKey` is free again. A message already in a conversation, read, answered or ended stays as it is.
      */
     post: {
       parameters: {
@@ -4163,7 +4256,7 @@ export interface paths {
     put?: never;
     /**
      * Cancel the outbound message that a visitor's `dedupeKey` names
-     * @description A message that the visitor has not read ends as `cancelled`, with `statusReason: cancelled_by_request`, and its `dedupeKey` is free again. A message already read, answered or ended stays as it is: read its `status`. With no such message, `outboundMessage` is null.
+     * @description An unread message outside a conversation ends as `cancelled`, with `statusReason: cancelled_by_request`, and its `dedupeKey` is free again. A message already in a conversation, read, answered or ended stays as it is. With no such message, `outboundMessage` is null.
      */
     post: {
       parameters: {
@@ -4190,8 +4283,7 @@ export interface paths {
           };
           content: {
             "application/json": {
-              outboundMessage: components["schemas"]["OutboundMessage"] &
-                (Record<string, never> | null);
+              outboundMessage: components["schemas"]["OutboundMessage"] | null;
             };
           };
         };
@@ -4249,6 +4341,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        415: components["responses"]["UnsupportedMediaType"];
         /** @description too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after` */
         429: {
           headers: {
@@ -4450,6 +4543,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        415: components["responses"]["UnsupportedMediaType"];
         /** @description too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after` */
         429: {
           headers: {
@@ -4579,6 +4673,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        415: components["responses"]["UnsupportedMediaType"];
         /** @description too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after` */
         429: {
           headers: {
@@ -4753,6 +4848,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        415: components["responses"]["UnsupportedMediaType"];
         /** @description too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after` */
         429: {
           headers: {
@@ -4780,14 +4876,85 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  "/v1/operator/workspaces/{workspaceId}/campaigns/by-key/{key}": {
+  "/v1/operator/workspaces/{workspaceId}/campaigns/by-key/{ref}": {
     parameters: {
       query?: never;
       header?: never;
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /** Get one campaign */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          workspaceId: string;
+          /** @description The campaign's key */
+          ref: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description The campaign */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              campaign: components["schemas"]["Campaign"];
+            };
+          };
+        };
+        /** @description invalid_request: the request is not valid */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description payment_required: the workspace waits for payment */
+        402: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description not_found: it does not exist, or this operator is not a member */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after` */
+        429: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
     /**
      * Create or replace the campaign with this key. Owners, admins and Full access keys only
      * @description The body is the whole definition, with this key or none. A new campaign is a draft. A save never changes the status, so a deploy never resumes a campaign that support paused. A live campaign keeps its changes for new messages only.
@@ -4798,14 +4965,14 @@ export interface paths {
         header?: never;
         path: {
           workspaceId: string;
-          /** @description Lowercase letters, digits, - and _, unique in the workspace */
-          key: string;
+          /** @description Lowercase letters, digits, - and _. A key cannot look like a campaign ID. Campaign keys are unique in the workspace. Variant keys are unique within their campaign. */
+          ref: string;
         };
         cookie?: never;
       };
       requestBody: {
         content: {
-          "application/json": components["schemas"]["CampaignDefinition"];
+          "application/json": components["schemas"]["CampaignUpsert"];
         };
       };
       responses: {
@@ -4894,6 +5061,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        415: components["responses"]["UnsupportedMediaType"];
         /** @description too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after` */
         429: {
           headers: {
@@ -4915,10 +5083,236 @@ export interface paths {
       };
     };
     post?: never;
-    delete?: never;
+    /**
+     * Delete a campaign that never sent a message, such as a draft. Owners, admins and Full access keys only
+     * @description Test messages do not count. A campaign that sent keeps its results, so it can only end.
+     */
+    delete: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          workspaceId: string;
+          /** @description The campaign's key */
+          ref: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Deleted */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              /** @enum {boolean} */
+              ok: true;
+            };
+          };
+        };
+        /** @description invalid_request: the request is not valid */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export */
+        402: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description forbidden: this role may not do this. suspended: the server's admin suspended the workspace. origin_not_allowed: the request did not come from this server's own pages */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description not_found: it does not exist, or this operator is not a member */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description campaign_live: pause or end the campaign first. campaign_sent: the campaign sent messages */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description too_large: the body is over 64 KB */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after` */
+        429: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description busy: the workspace is busy. Retry after `retry-after` */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
     options?: never;
     head?: never;
-    patch?: never;
+    /**
+     * Change parts of a campaign. Owners, admins and Full access keys only
+     * @description Each part the body gives, such as `message` or `rules`, replaces that part whole, and the whole definition is checked again. Omit a part to keep it. Send null for `audience` or `variants` to remove it. If supplied, `expectedVersion` and `expectedStatus` must match the saved campaign.
+     */
+    patch: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          workspaceId: string;
+          /** @description The campaign's key */
+          ref: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["CampaignPatch"];
+        };
+      };
+      responses: {
+        /** @description The campaign after the change */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": {
+              campaign: components["schemas"]["Campaign"];
+            };
+          };
+        };
+        /** @description invalid_request: the request is not valid */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export */
+        402: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description forbidden: this role or key may not. send_mode_required, send_as_member_required, send_email_required: this key may not stand behind the campaign's messages */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description not_found: it does not exist, or this operator is not a member */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description campaign_key_taken: another campaign has this key. campaign_ended: an ended campaign does not change. campaign_changed: the version or status changed */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description too_large: the body is over 64 KB */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        415: components["responses"]["UnsupportedMediaType"];
+        /** @description too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after` */
+        429: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description busy: the workspace is busy. Retry after `retry-after` */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
     trace?: never;
   };
   "/v1/operator/workspaces/{workspaceId}/campaigns/{ref}": {
@@ -4953,6 +5347,15 @@ export interface paths {
             };
           };
         };
+        /** @description invalid_request: the request is not valid */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
         /** @description unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet */
         401: {
           headers: {
@@ -5109,7 +5512,7 @@ export interface paths {
     head?: never;
     /**
      * Change parts of a campaign. Owners, admins and Full access keys only
-     * @description Each part the body gives, such as `message` or `rules`, replaces that part whole, and the whole definition is checked again.
+     * @description Each part the body gives, such as `message` or `rules`, replaces that part whole, and the whole definition is checked again. Omit a part to keep it. Send null for `audience` or `variants` to remove it. If supplied, `expectedVersion` and `expectedStatus` must match the saved campaign.
      */
     patch: {
       parameters: {
@@ -5184,7 +5587,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description campaign_key_taken: another campaign has this key. campaign_ended: an ended campaign does not change */
+        /** @description campaign_key_taken: another campaign has this key. campaign_ended: an ended campaign does not change. campaign_changed: the version or status changed */
         409: {
           headers: {
             [name: string]: unknown;
@@ -5202,309 +5605,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after` */
-        429: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-        /** @description busy: the workspace is busy. Retry after `retry-after` */
-        503: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-      };
-    };
-    trace?: never;
-  };
-  "/v1/operator/workspaces/{workspaceId}/campaigns/by-key/{ref}": {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Get one campaign */
-    get: {
-      parameters: {
-        query?: never;
-        header?: never;
-        path: {
-          workspaceId: string;
-          /** @description The campaign's key */
-          ref: string;
-        };
-        cookie?: never;
-      };
-      requestBody?: never;
-      responses: {
-        /** @description The campaign */
-        200: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": {
-              campaign: components["schemas"]["Campaign"];
-            };
-          };
-        };
-        /** @description unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet */
-        401: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-        /** @description payment_required: the workspace waits for payment */
-        402: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-        /** @description not_found: it does not exist, or this operator is not a member */
-        404: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-        /** @description too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after` */
-        429: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-      };
-    };
-    put?: never;
-    post?: never;
-    /**
-     * Delete a campaign that never sent a message, such as a draft. Owners, admins and Full access keys only
-     * @description Test messages do not count. A campaign that sent keeps its results, so it can only end.
-     */
-    delete: {
-      parameters: {
-        query?: never;
-        header?: never;
-        path: {
-          workspaceId: string;
-          /** @description The campaign's key */
-          ref: string;
-        };
-        cookie?: never;
-      };
-      requestBody?: never;
-      responses: {
-        /** @description Deleted */
-        200: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": {
-              /** @enum {boolean} */
-              ok: true;
-            };
-          };
-        };
-        /** @description invalid_request: the request is not valid */
-        400: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-        /** @description unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet */
-        401: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-        /** @description payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export */
-        402: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-        /** @description forbidden: this role may not do this. suspended: the server's admin suspended the workspace. origin_not_allowed: the request did not come from this server's own pages */
-        403: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-        /** @description not_found: it does not exist, or this operator is not a member */
-        404: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-        /** @description campaign_live: pause or end the campaign first. campaign_sent: the campaign sent messages */
-        409: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-        /** @description too_large: the body is over 64 KB */
-        413: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-        /** @description too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after` */
-        429: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-        /** @description busy: the workspace is busy. Retry after `retry-after` */
-        503: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-      };
-    };
-    options?: never;
-    head?: never;
-    /**
-     * Change parts of a campaign. Owners, admins and Full access keys only
-     * @description Each part the body gives, such as `message` or `rules`, replaces that part whole, and the whole definition is checked again.
-     */
-    patch: {
-      parameters: {
-        query?: never;
-        header?: never;
-        path: {
-          workspaceId: string;
-          /** @description The campaign's key */
-          ref: string;
-        };
-        cookie?: never;
-      };
-      requestBody: {
-        content: {
-          "application/json": components["schemas"]["CampaignPatch"];
-        };
-      };
-      responses: {
-        /** @description The campaign after the change */
-        200: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": {
-              campaign: components["schemas"]["Campaign"];
-            };
-          };
-        };
-        /** @description invalid_request: the request is not valid */
-        400: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-        /** @description unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet */
-        401: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-        /** @description payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export */
-        402: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-        /** @description forbidden: this role or key may not. send_mode_required, send_as_member_required, send_email_required: this key may not stand behind the campaign's messages */
-        403: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-        /** @description not_found: it does not exist, or this operator is not a member */
-        404: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-        /** @description campaign_key_taken: another campaign has this key. campaign_ended: an ended campaign does not change */
-        409: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-        /** @description too_large: the body is over 64 KB */
-        413: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
+        415: components["responses"]["UnsupportedMediaType"];
         /** @description too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after` */
         429: {
           headers: {
@@ -6574,6 +6675,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        415: components["responses"]["UnsupportedMediaType"];
         /** @description too_many_requests: over the key's rate limit. too_many_waiting: the visitor has too many outbound messages waiting */
         429: {
           headers: {
@@ -6723,6 +6825,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        415: components["responses"]["UnsupportedMediaType"];
         /** @description too_many_requests: over the key's rate limit. too_many_waiting: the visitor has too many outbound messages waiting */
         429: {
           headers: {
@@ -6858,6 +6961,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        415: components["responses"]["UnsupportedMediaType"];
         /** @description too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after` */
         429: {
           headers: {
@@ -7285,6 +7389,15 @@ export interface paths {
             };
           };
         };
+        /** @description invalid_request: the request is not valid */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
         /** @description unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet */
         401: {
           headers: {
@@ -7358,6 +7471,15 @@ export interface paths {
           };
           content: {
             "application/json": components["schemas"]["Article"];
+          };
+        };
+        /** @description invalid_request: the request is not valid */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
           };
         };
         /** @description unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet */
@@ -7503,6 +7625,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        415: components["responses"]["UnsupportedMediaType"];
         /** @description too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after` */
         429: {
           headers: {
@@ -7569,6 +7692,15 @@ export interface paths {
         };
         /** @description payment_required: the workspace waits for payment */
         402: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description forbidden: this role or key may not do this */
+        403: {
           headers: {
             [name: string]: unknown;
           };
@@ -7675,6 +7807,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        415: components["responses"]["UnsupportedMediaType"];
         /** @description too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after` */
         429: {
           headers: {
@@ -7727,7 +7860,7 @@ export interface paths {
             [name: string]: unknown;
           };
           content: {
-            "application/json": components["schemas"]["BusinessHours"];
+            "application/json": components["schemas"]["BusinessHours"] | null;
           };
         };
         /** @description unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet */
@@ -7741,6 +7874,15 @@ export interface paths {
         };
         /** @description payment_required: the workspace waits for payment */
         402: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description forbidden: this role or key may not do this */
+        403: {
           headers: {
             [name: string]: unknown;
           };
@@ -7790,7 +7932,7 @@ export interface paths {
             [name: string]: unknown;
           };
           content: {
-            "application/json": components["schemas"]["BusinessHours"];
+            "application/json": components["schemas"]["BusinessHours"] | null;
           };
         };
         /** @description invalid_request: the request is not valid */
@@ -7847,6 +7989,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        415: components["responses"]["UnsupportedMediaType"];
         /** @description too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after` */
         429: {
           headers: {
@@ -7901,6 +8044,7 @@ export interface components {
           | "blocked"
           | "bots_paused"
           | "busy"
+          | "campaign_changed"
           | "campaign_ended"
           | "campaign_key_taken"
           | "campaign_live"
@@ -8068,7 +8212,7 @@ export interface components {
     /**
      * @example {
      *       "visitorId": "0b6f1c6e-2f4a-4c1e-9a57-3f1b8f0e6d21",
-     *       "token": "vt_…"
+     *       "token": "dbt_…"
      *     }
      */
     NewVisitor: {
@@ -8155,12 +8299,17 @@ export interface components {
      *       "clientId": "m_4f9a2c",
      *       "body": "Do you have a yearly plan?",
      *       "attachment": null,
+     *       "link": null,
      *       "replyTo": null,
      *       "deleted": false,
      *       "fromBot": false,
      *       "authorName": null,
      *       "authorPictureUrl": null,
      *       "authorId": null,
+     *       "outboundId": null,
+     *       "buttons": [],
+     *       "button": null,
+     *       "rating": null,
      *       "createdAt": "2026-11-08T09:30:00.000Z"
      *     }
      */
@@ -8228,6 +8377,14 @@ export interface components {
       unread: number;
       readCursor: string;
     };
+    WidgetBeat: {
+      tab: string;
+      page: string;
+      title?: string;
+      referrer?: string;
+      timeZone?: string;
+      token?: string | null;
+    };
     /**
      * @example {
      *       "plan": "pro",
@@ -8294,7 +8451,7 @@ export interface components {
         apiKeyId: string;
         name: string;
       } | null;
-      pageContext: components["schemas"]["PageContext"] & (Record<string, never> | null);
+      pageContext: components["schemas"]["PageContext"] | null;
       visitor: {
         id: string;
         email: string | null;
@@ -8775,7 +8932,7 @@ export interface components {
       attributes: {
         [key: string]: unknown;
       } | null;
-      pageContext: components["schemas"]["PageContext"] & (Record<string, never> | null);
+      pageContext: components["schemas"]["PageContext"] | null;
       note: string | null;
       conversations: {
         id: string;
@@ -9153,7 +9310,7 @@ export interface components {
      */
     CampaignDefinition: {
       /**
-       * @description Lowercase letters, digits, - and _, unique in the workspace
+       * @description Lowercase letters, digits, - and _. A key cannot look like a campaign ID. Campaign keys are unique in the workspace. Variant keys are unique within their campaign.
        * @example dns-help
        */
       key: string;
@@ -9215,11 +9372,11 @@ export interface components {
          * @default false
          */
         businessHours?: boolean;
-        /** @description Send only between these times on the visitor's own clock */
+        /** @description Send only between these two different times on the visitor's own clock */
         sendWindow?: {
           /** @example 09:00 */
           from: string;
-          /** @example 09:00 */
+          /** @example 17:00 */
           to: string;
         };
         /**
@@ -9239,11 +9396,11 @@ export interface components {
          */
         goal?: unknown;
       };
-      /** @description A/B variants by weight, each with its own message or the campaign's, and at most one `control: true` group that gets nothing */
+      /** @description A/B variants with distinct keys, by weight, each with its own message or the campaign's, and at most one `control: true` group that gets nothing */
       variants?: (
         | {
             /**
-             * @description Lowercase letters, digits, - and _, unique in the workspace
+             * @description Lowercase letters, digits, - and _. A key cannot look like a campaign ID. Campaign keys are unique in the workspace. Variant keys are unique within their campaign.
              * @example dns-help
              */
             key: string;
@@ -9252,7 +9409,7 @@ export interface components {
           }
         | {
             /**
-             * @description Lowercase letters, digits, - and _, unique in the workspace
+             * @description Lowercase letters, digits, - and _. A key cannot look like a campaign ID. Campaign keys are unique in the workspace. Variant keys are unique within their campaign.
              * @example dns-help
              */
             key: string;
@@ -9406,14 +9563,128 @@ export interface components {
       /** @description The fewest hours between two campaign messages to one visitor. 0 turns it off */
       gapHours: number;
     };
+    CampaignUpsert: {
+      /**
+       * @description Lowercase letters, digits, - and _. A key cannot look like a campaign ID. Campaign keys are unique in the workspace. Variant keys are unique within their campaign.
+       * @example dns-help
+       */
+      key?: string;
+      name: string;
+      audience?: components["schemas"]["Condition"] & unknown;
+      trigger: components["schemas"]["CampaignTrigger"];
+      message: components["schemas"]["CampaignMessage"];
+      presentation: {
+        /** @enum {string} */
+        startConversation: "on_reply" | "now";
+        /** @enum {string} */
+        show: "badge" | "preview" | "chat";
+        /** @enum {string} */
+        ifConversationOpen: "hold" | "join" | "skip";
+      };
+      /**
+       * @default {
+       *       "sendEmail": false
+       *     }
+       */
+      delivery?: {
+        /** @default false */
+        sendEmail?: boolean;
+        assignOnReply?: boolean;
+        /**
+         * @description A number with m, h or d, such as 1h
+         * @example 1h
+         */
+        expiresIn?: string;
+        /**
+         * @description An `on_reply` message still unread after this time goes in a conversation and out by email, to a visitor with an email address
+         * @example 1h
+         */
+        emailIfUnread?: string;
+      };
+      /**
+       * @default {
+       *       "frequency": "once",
+       *       "businessHours": false,
+       *       "endsAt": null
+       *     }
+       */
+      rules?: {
+        /**
+         * @description `"once"` per contact, or `{ "every": "7d" }` at most
+         * @default once
+         */
+        frequency?:
+          | "once"
+          | {
+              /**
+               * @description A number with m, h or d, such as 1h
+               * @example 1h
+               */
+              every: string;
+            };
+        /**
+         * @description Send only during the workspace's business hours
+         * @default false
+         */
+        businessHours?: boolean;
+        /** @description Send only between these two different times on the visitor's own clock */
+        sendWindow?: {
+          /** @example 09:00 */
+          from: string;
+          /** @example 17:00 */
+          to: string;
+        };
+        /**
+         * Format: date-time
+         * @default null
+         */
+        endsAt?: string | null;
+        exitWhen?: components["schemas"]["CampaignCondition"];
+        /**
+         * @description A condition, plus `within`: a contact who matches it within that time after a message reached the goal, which ends the campaign for them and counts in results
+         * @example {
+         *       "field": "attributes.domainVerified",
+         *       "op": "eq",
+         *       "value": true,
+         *       "within": "7d"
+         *     }
+         */
+        goal?: unknown;
+      };
+      /** @description A/B variants with distinct keys, by weight, each with its own message or the campaign's, and at most one `control: true` group that gets nothing */
+      variants?: (
+        | {
+            /**
+             * @description Lowercase letters, digits, - and _. A key cannot look like a campaign ID. Campaign keys are unique in the workspace. Variant keys are unique within their campaign.
+             * @example dns-help
+             */
+            key: string;
+            weight: number;
+            message?: components["schemas"]["CampaignMessage"] & unknown;
+          }
+        | {
+            /**
+             * @description Lowercase letters, digits, - and _. A key cannot look like a campaign ID. Campaign keys are unique in the workspace. Variant keys are unique within their campaign.
+             * @example dns-help
+             */
+            key: string;
+            weight: number;
+            /**
+             * @description The control group: no message, so the goal's results can compare
+             * @enum {boolean}
+             */
+            control: true;
+          }
+      )[];
+    };
     CampaignPatch: {
       /**
-       * @description Lowercase letters, digits, - and _, unique in the workspace
+       * @description Lowercase letters, digits, - and _. A key cannot look like a campaign ID. Campaign keys are unique in the workspace. Variant keys are unique within their campaign.
        * @example dns-help
        */
       key?: string;
       name?: string;
-      audience?: components["schemas"]["Condition"] & unknown;
+      audience?: components["schemas"]["Condition"] | null;
       trigger?: components["schemas"]["CampaignTrigger"];
       message?: components["schemas"]["CampaignMessage"];
       presentation?: {
@@ -9458,11 +9729,11 @@ export interface components {
          * @default false
          */
         businessHours?: boolean;
-        /** @description Send only between these times on the visitor's own clock */
+        /** @description Send only between these two different times on the visitor's own clock */
         sendWindow?: {
           /** @example 09:00 */
           from: string;
-          /** @example 09:00 */
+          /** @example 17:00 */
           to: string;
         };
         /**
@@ -9482,31 +9753,35 @@ export interface components {
          */
         goal?: unknown;
       };
-      /** @description A/B variants by weight, each with its own message or the campaign's, and at most one `control: true` group that gets nothing */
-      variants?: (
-        | {
-            /**
-             * @description Lowercase letters, digits, - and _, unique in the workspace
-             * @example dns-help
-             */
-            key: string;
-            weight: number;
-            message?: components["schemas"]["CampaignMessage"] & unknown;
-          }
-        | {
-            /**
-             * @description Lowercase letters, digits, - and _, unique in the workspace
-             * @example dns-help
-             */
-            key: string;
-            weight: number;
-            /**
-             * @description The control group: no message, so the goal's results can compare
-             * @enum {boolean}
-             */
-            control: true;
-          }
-      )[];
+      variants?:
+        | (
+            | {
+                /**
+                 * @description Lowercase letters, digits, - and _. A key cannot look like a campaign ID. Campaign keys are unique in the workspace. Variant keys are unique within their campaign.
+                 * @example dns-help
+                 */
+                key: string;
+                weight: number;
+                message?: components["schemas"]["CampaignMessage"] & unknown;
+              }
+            | {
+                /**
+                 * @description Lowercase letters, digits, - and _. A key cannot look like a campaign ID. Campaign keys are unique in the workspace. Variant keys are unique within their campaign.
+                 * @example dns-help
+                 */
+                key: string;
+                weight: number;
+                /**
+                 * @description The control group: no message, so the goal's results can compare
+                 * @enum {boolean}
+                 */
+                control: true;
+              }
+          )[]
+        | null;
+      expectedVersion?: number;
+      /** @enum {string} */
+      expectedStatus?: "draft" | "live" | "paused" | "ended";
     };
     CampaignResults: {
       waitingNow: number;
@@ -9706,10 +9981,7 @@ export interface components {
     Automations: {
       /** @description Online members take turns getting new conversations. Existing assignments stay in place. If nobody is online, Dinghy skips assignment */
       assignInTurn: boolean;
-      /**
-       * @description Alert the team when a visitor waits this many minutes for a reply. Null turns it off
-       * @enum {number|null}
-       */
+      /** @description Alert the team when a visitor waits this many minutes for a reply. Null turns it off */
       waitAlertMinutes: 5 | null;
       /** @description The labels a new chat gets, by the page it starts on */
       pageLabels: {
@@ -9901,7 +10173,7 @@ export interface components {
       week: components["schemas"]["BusinessWeek"];
       /** @description Dates closed all day in the workspace time zone, overriding the weekly hours. */
       holidays?: string[];
-    } | null;
+    };
     AlertSettings: {
       email: boolean;
       /**
@@ -9927,7 +10199,17 @@ export interface components {
       } | null;
     };
   };
-  responses: never;
+  responses: {
+    /** @description unsupported_media_type: send a content type listed for this operation */
+    UnsupportedMediaType: {
+      headers: {
+        [name: string]: unknown;
+      };
+      content: {
+        "application/json": components["schemas"]["Error"];
+      };
+    };
+  };
   parameters: never;
   requestBodies: never;
   headers: never;

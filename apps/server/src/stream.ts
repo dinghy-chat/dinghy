@@ -64,12 +64,7 @@ interface LiveStream {
   stillAllowed?: () => Promise<boolean>;
   /** Frees this stream's place in the plan's count when it ends. */
   release?: (() => void) | undefined;
-  /**
-   * Checks that this client may still read, before each page. It must read current data, not a
-   * cached answer. A stream that checks inside its read leaves this out.
-   */
-  authorized?: () => Promise<boolean>;
-  /** A page, or null when the client may no longer read. */
+  /** Check current access on every page and return null when the client may no longer read. */
   read(after: Cursor | undefined): Promise<FeedPage | null>;
 }
 
@@ -79,7 +74,7 @@ interface LiveStream {
  * holds a transaction between wakes, so an open stream uses no database connection.
  */
 export function openLiveStream(c: Context, stream: LiveStream): Response {
-  const { live, logger, options, workspaceId, subscriber } = stream;
+  const { live, logger, options, workspaceId, subscriber, notices } = stream;
   c.header("cache-control", "no-store");
   // nginx and some other proxies hold a response until it ends, unless this says not to.
   c.header("x-accel-buffering", "no");
@@ -110,11 +105,7 @@ export function openLiveStream(c: Context, stream: LiveStream): Response {
 
     const readOnce = async () => {
       for (let more = true; more && !closed; ) {
-        // Before each page, because a long replay can outlast a session or a membership.
-        const page =
-          stream.authorized === undefined || (await stream.authorized())
-            ? await stream.read(cursor)
-            : null;
+        const page = await stream.read(cursor);
         if (page === null) {
           await close("unauthorized");
           return;
@@ -175,9 +166,9 @@ export function openLiveStream(c: Context, stream: LiveStream): Response {
     const session: Session = {
       wake: () => void wake(),
       close: (reason) => void close(reason),
-      ...(stream.notices !== undefined && {
+      ...(notices !== undefined && {
         tell: (notice) => {
-          const data = closed ? null : (stream.notices?.(notice) ?? null);
+          const data = closed ? null : notices(notice);
           // A notice that cannot be written is lost, which a notice may be.
           if (data !== null) sse.writeSSE({ event: "notice", data }).catch(() => undefined);
         },

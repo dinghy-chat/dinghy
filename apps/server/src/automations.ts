@@ -8,7 +8,7 @@ import { createCache } from "./cache.ts";
 import { PagePattern } from "./campaign-schemas.ts";
 import { automation, conversation, label, type PageLabel, workspaceMember } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
-import { FORBIDDEN, jsonAnswer, jsonBody, MEMBER_ERRORS, ROLE_WRITE_ERRORS } from "./errors.ts";
+import { FORBIDDEN, jsonAnswer, jsonBody, RESTRICTED_READ, ROLE_WRITE_ERRORS } from "./errors.ts";
 import { setLabel } from "./labels.ts";
 import { WORKSPACE_PREFIX, workspaceParams } from "./member.ts";
 import { assignConversation } from "./messages.ts";
@@ -24,7 +24,7 @@ export const AutomationsSchema = z
       description:
         "Online members take turns getting new conversations. Existing assignments stay in place. If nobody is online, Dinghy skips assignment",
     }),
-    waitAlertMinutes: z.literal(WAIT_ALERT_MINUTES).nullable().openapi({
+    waitAlertMinutes: z.union([z.literal(WAIT_ALERT_MINUTES), z.null()]).openapi({
       description:
         "Alert the team when a visitor waits this many minutes for a reply. Null turns it off",
     }),
@@ -46,8 +46,7 @@ const getRoute = createRoute({
   request: { params: workspaceParams },
   responses: {
     200: jsonAnswer("The automations", AutomationsSchema),
-    ...MEMBER_ERRORS,
-    403: ROLE_WRITE_ERRORS[403],
+    ...RESTRICTED_READ,
   },
 });
 

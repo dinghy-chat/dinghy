@@ -6,8 +6,6 @@ export const SCOPES = API_KEY_LEVELS;
 const CODE_CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
 const AUTHORIZE_PARAMS = [
   "response_type",
-  "client_id",
-  "redirect_uri",
   "code_challenge",
   "code_challenge_method",
   "state",

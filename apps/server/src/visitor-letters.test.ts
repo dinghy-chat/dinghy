@@ -120,21 +120,21 @@ test("a reply email shows a file by its name, linked to the chat", () => {
   expect(letter.text).not.toContain("image");
 });
 
-describe("the transcript", () => {
-  const at = new Date("2026-11-11T20:20:00Z");
-  const line = {
-    body: "Hello",
-    filename: null,
-    kind: "text" as const,
-    hasUpload: false,
-    authorVisitorId: null,
-    authorOperatorId: null,
-    authorApiKeyId: null,
-    replyTo: null,
-    createdAt: at,
-  };
-  const whole = { sinceLastSent: false, leftOut: 0 };
+const at = new Date("2026-11-11T20:20:00Z");
+const line = {
+  body: "Hello",
+  filename: null,
+  kind: "text" as const,
+  hasUpload: false,
+  authorVisitorId: null,
+  authorOperatorId: null,
+  authorApiKeyId: null,
+  replyTo: null,
+  createdAt: at,
+};
+const whole = { sinceLastSent: false, leftOut: 0 };
 
+describe("the transcript", () => {
   test("names each author as the visitor knows them, with the time in UTC", () => {
     const authors = new Map([
       ["op", { name: "Anna Smith", pictureUpdatedAt: null, isDeleted: false }],
@@ -222,18 +222,25 @@ describe("the transcript", () => {
       body: `${"ж".repeat(1_000)} <a&b> https://example.com/${"x".repeat(200)}`,
     };
     const htmlOf = (one: typeof line) => lineHtml(one, view);
-    const kept = newestThatFit(
-      Array.from({ length: 100 }, () => heavy),
-      htmlOf,
+    const history = Array.from({ length: 100 }, (_, index) => ({
+      ...heavy,
+      body: `${String(index).padStart(2, "0")} ${heavy.body}`,
+    }));
+    const kept = newestThatFit(history.toReversed(), htmlOf);
+    // Each line takes the same space in the transcript's 80 KB message budget.
+    const expected = Math.floor(
+      80_000 / Buffer.byteLength(htmlOf({ ...heavy, body: `00 ${heavy.body}` })),
     );
-    expect(kept.length).toBeLessThan(100);
+    expect(kept.length).toBeLessThan(history.length);
+    expect(kept).toEqual(history.slice(-expected));
     const letter = transcriptLetter(acme, kept, new Map(), links, english, {
       sinceLastSent: false,
       leftOut: 100 - kept.length,
     });
     expect(Buffer.byteLength(letter.html)).toBeLessThan(102_000);
     // The newest message goes even when it alone is over the limit, and the oldest comes first.
-    expect(newestThatFit([{ ...line, body: "x".repeat(100_000) }, line], htmlOf)).toHaveLength(1);
+    const oversized = { ...line, body: "x".repeat(100_000) };
+    expect(newestThatFit([oversized, line], htmlOf)).toEqual([oversized]);
     const order = newestThatFit(
       [
         { ...line, body: "new" },
@@ -298,40 +305,18 @@ describe("in the visitor's language", () => {
   });
 
   test("the transcript is in French, with French dates", () => {
-    const at = new Date("2026-11-11T20:20:00Z");
     const letter = transcriptLetter(
       acme,
       [
-        {
-          body: "Bonjour",
-          filename: null,
-          kind: "text",
-          hasUpload: false,
-          authorVisitorId: "v",
-          authorOperatorId: null,
-          authorApiKeyId: null,
-          replyTo: null,
-          createdAt: at,
-        },
-        {
-          body: null,
-          filename: "notes.txt",
-          kind: "file",
-          hasUpload: true,
-          authorVisitorId: null,
-          authorOperatorId: null,
-          authorApiKeyId: null,
-          replyTo: null,
-          createdAt: at,
-        },
+        { ...line, body: "Bonjour", authorVisitorId: "v" },
+        { ...line, body: null, filename: "notes.txt", kind: "file", hasUpload: true },
       ],
       new Map(),
       links,
       french,
-      { sinceLastSent: false, leftOut: 0 },
+      whole,
     );
     expect(letter.subject).toBe("Votre conversation avec Acme");
-    expect(french.time(at)).toBe("11 nov. 2026, 20:20 UTC");
     expect(letter.text).toContain("Vous, 11 nov. 2026, 20:20 UTC\u00a0:\nBonjour");
     expect(letter.text).toContain(`Continuer la conversation\u00a0: ${links.chatUrl}`);
     expect(letter.html).toContain(">Continuer la conversation</a>");

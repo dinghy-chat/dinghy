@@ -1,5 +1,6 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createDecipheriv, createECDH, hkdfSync, randomBytes, randomUUID } from "node:crypto";
+import { once } from "node:events";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
@@ -8,9 +9,11 @@ import { pino } from "pino";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { generateVAPIDKeys } from "web-push";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
+import { until } from "../test/delivery.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { lockWaiters, untilWaiting } from "../test/locks.ts";
 import { deletedDuring, signedInOperator } from "../test/operators.ts";
+import { asOperator } from "../test/requests.ts";
 import { claimDeliveries, finishDelivery } from "./alert-queue.ts";
 import {
   fanOutAlerts,
@@ -132,14 +135,6 @@ function runWorker({
   return worker;
 }
 
-async function until(check: () => boolean | Promise<boolean>, what: string) {
-  const deadline = Date.now() + 8000;
-  while (!(await check())) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
-    await new Promise((resolve) => setTimeout(resolve, 15));
-  }
-}
-
 async function addOperator(
   email: string,
   options: Pick<
@@ -217,6 +212,13 @@ const visitorWrites = (visitorId: string, body: string) =>
     appendMessage(tx, space.id, { kind: "visitor", visitorId }, { clientId: randomUUID(), body }),
   );
 
+async function replyConversation() {
+  const anna = await addOperator(`anna-${randomUUID()}@example.com`);
+  const from = await addVisitor("v@example.com");
+  const written = await visitorWrites(from, "Help");
+  return { anna, from, written, conversationId: written.message.conversationId };
+}
+
 const operatorWrites = (operatorId: string, conversationId: string, body: string) =>
   withWorkspace(app, space.id, (tx) =>
     appendMessage(
@@ -230,9 +232,15 @@ const operatorWrites = (operatorId: string, conversationId: string, body: string
 // Oldest first, as a test reads [0] for the first delivery, and an unordered select has no order.
 const deliveries = () =>
   owner.select().from(alertDelivery).orderBy(alertDelivery.eventSeq, alertDelivery.id);
+const allFinished = async () => (await deliveries()).every((row) => row.finishedAt !== null);
+const eventsToFanOut = () =>
+  owner.$count(event, and(eq(event.workspaceId, space.id), eq(event.needsAlert, true)));
 const planOptions = { publicUrl: PUBLIC_URL, secret: AUTH_SECRET, uploadsOrigin: PUBLIC_URL };
-const fanOutAll = async (channels = { push: true, telegram: false, email: true }) => {
-  while (await fanOutAlerts(workerDb, channels));
+const fanOutAll = async (
+  channels = { push: true, telegram: false, email: true },
+  db = workerDb,
+) => {
+  while (await fanOutAlerts(db, channels));
 };
 
 /** The state a dead worker leaves behind, once its claim has run out. */
@@ -255,7 +263,6 @@ const untilDue = (check: () => boolean | Promise<boolean>, what: string) =>
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   owner = database.connect("migrator").db;
   app = database.connect("app").db;
   workerDb = database.connect("worker").db;
@@ -427,10 +434,7 @@ describe("web push", () => {
         },
       },
     });
-    await until(
-      async () => (await owner.select().from(event).where(eq(event.needsAlert, true))).length === 0,
-      "fan-out",
-    );
+    await until(async () => (await eventsToFanOut()) === 0, "fan-out");
     expect(await deliveries()).toEqual([]);
   });
 
@@ -444,27 +448,24 @@ describe("web push", () => {
       .insert(nativePushDevice)
       .values({ operatorId: anna, sessionId: annaSession, provider: "fcm", token })
       .returning({ id: nativePushDevice.id });
-    let finish: (() => void) | undefined;
-    const sending = new Promise<void>((resolve) => {
-      finish = resolve;
-    });
-    let started = false;
+    const started = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
     const nativePush: NativePush = {
       providers: ["fcm"],
       async send() {
-        started = true;
-        await sending;
+        started.resolve();
+        await finish.promise;
         return "gone";
       },
     };
 
     const result = sendToOperator(app, { nativePush }, anna, testPayload(randomUUID()));
-    await until(() => started, "the native send to start");
+    await started.promise;
     await owner
       .update(nativePushDevice)
       .set({ operatorId: ben, sessionId: benSession })
       .where(eq(nativePushDevice.id, device?.id ?? ""));
-    finish?.();
+    finish.resolve();
     await result;
     expect(await owner.select().from(nativePushDevice)).toMatchObject([
       { operatorId: ben, sessionId: benSession, token },
@@ -502,12 +503,13 @@ describe("web push", () => {
   test("an operator reply and an operator with no device send no push", async () => {
     const anna = await addOperator(`anna-${randomUUID()}@example.com`);
     const written = await visitorWrites(await addVisitor(), "Hello");
+    await fanOutAll();
+    expect(await deliveries()).toEqual([]);
+    const ben = await addOperator(`ben-${randomUUID()}@example.com`);
+    await addDevice(ben, "ben-phone");
     await operatorWrites(anna, written.message.conversationId, "Hi");
     runWorker();
-    await until(
-      async () => (await owner.select().from(event).where(eq(event.needsAlert, true))).length === 0,
-      "fan-out",
-    );
+    await until(async () => (await eventsToFanOut()) === 0, "fan-out");
     expect(received).toEqual([]);
     expect(await deliveries()).toEqual([]);
   });
@@ -759,10 +761,7 @@ describe("which conversations alert a member", () => {
     await choose(away, { alertPauseAway: true });
     await owner.update(operator).set({ away: true }).where(eq(operator.id, away));
     runWorker();
-    await until(
-      async () => (await deliveries()).every((row) => row.finishedAt !== null),
-      "the deliveries",
-    );
+    await until(allFinished, "the deliveries");
     const outcomes = (await deliveries()).map((row) => [row.operatorId, row.channel, row.outcome]);
     expect(outcomes.sort()).toEqual(
       [
@@ -839,10 +838,7 @@ describe("claims", () => {
     const from = await addVisitor();
     for (let index = 0; index < 20; index++) await visitorWrites(from, `Message ${index}`);
     const second = database.connect("worker").db;
-    const run = async (db: Database) => {
-      while (await fanOutAlerts(db, { push: true, telegram: false, email: true }));
-    };
-    await Promise.all([run(workerDb), run(second)]);
+    await Promise.all([fanOutAll(), fanOutAll(undefined, second)]);
     expect(await deliveries()).toHaveLength(20);
   });
 
@@ -903,7 +899,7 @@ describe("claims", () => {
 
 describe("crashes of the real worker process", () => {
   function startProcess() {
-    const child = spawn(process.execPath, [MAIN, "worker"], {
+    return spawn(process.execPath, [MAIN, "worker"], {
       env: {
         ...process.env,
         DATABASE_URL: database.url("app"),
@@ -918,13 +914,20 @@ describe("crashes of the real worker process", () => {
       },
       stdio: "ignore",
     });
-    return child;
   }
-  const kill = (child: ChildProcess) =>
-    new Promise((resolve) => {
-      child.once("exit", resolve);
-      child.kill("SIGKILL");
-    });
+
+  async function withWorkerProcess(check: () => Promise<void>) {
+    const child = startProcess();
+    try {
+      await check();
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) {
+        const exited = once(child, "exit");
+        child.kill("SIGKILL");
+        await exited;
+      }
+    }
+  }
 
   test("a crash before the send: the next worker sends it once", async () => {
     const anna = await addOperator(`anna-${randomUUID()}@example.com`);
@@ -932,17 +935,23 @@ describe("crashes of the real worker process", () => {
     await visitorWrites(await addVisitor(), "Hello");
     await fanOutAll();
     // The claim committed, and then the worker died before it called the push service.
-    await claimDeliveries(workerDb, 10, 60_000);
-    const child = startProcess();
-    try {
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      expect(received).toEqual([]);
+    expect(await claimDeliveries(workerDb, 10, 60_000)).toHaveLength(1);
+    const control = await visitorWrites(await addVisitor(), "Unclaimed");
+    await fanOutAll();
+    await withWorkerProcess(async () => {
+      await until(
+        async () =>
+          (await deliveries()).some(
+            (row) => row.messageId === control.message.id && row.outcome === "sent",
+          ),
+        "the unclaimed alert",
+      );
+      expect((await deliveries())[0]?.outcome).toBeNull();
+      expect(received).toHaveLength(1);
       await expireClaims();
       await until(async () => (await deliveries())[0]?.outcome === "sent", "the resend");
-      expect(received).toHaveLength(1);
-    } finally {
-      await kill(child);
-    }
+      expect(received).toHaveLength(2);
+    });
   }, 20_000);
 
   test("a crash after the send: the alert repeats, with the same tag", async () => {
@@ -950,24 +959,19 @@ describe("crashes of the real worker process", () => {
     const phone = await addDevice(anna, "after");
     answer = () => "hold";
     await visitorWrites(await addVisitor(), "Hello");
-    const first = startProcess();
-    await until(() => received.length === 1, "the first send");
     // The push service has the message, and the worker dies before it records that.
-    await kill(first);
+    await withWorkerProcess(() => until(() => received.length === 1, "the first send"));
     const [row] = await deliveries();
     expect(row?.outcome).toBeNull();
 
     answer = () => 201;
     await expireClaims();
-    const second = startProcess();
-    try {
+    await withWorkerProcess(async () => {
       await until(async () => (await deliveries())[0]?.outcome === "sent", "the repeat");
       expect(received).toHaveLength(2);
       const tags = received.map((one) => (decrypt(one.body, phone) as { tag: string }).tag);
       expect(tags[0]).toBe(tags[1]);
-    } finally {
-      await kill(second);
-    }
+    });
   }, 20_000);
 
   test("a crash during a fan-out: finished recipients do not get it again", async () => {
@@ -977,29 +981,26 @@ describe("crashes of the real worker process", () => {
     await addDevice(ben, "partial-ben");
     answer = (url) => (url.includes("ben") ? "hold" : 201);
     await visitorWrites(await addVisitor(), "Hello");
-    const first = startProcess();
-    await until(async () => {
-      const rows = await deliveries();
-      return (
-        rows.some((row) => row.outcome === "sent") &&
-        received.some((one) => one.url.includes("ben"))
-      );
-    }, "Anna's alert to finish and Ben's to start");
-    await kill(first);
+    await withWorkerProcess(() =>
+      until(async () => {
+        const rows = await deliveries();
+        return (
+          rows.some((row) => row.outcome === "sent") &&
+          received.some((one) => one.url.includes("ben"))
+        );
+      }, "Anna's alert to finish and Ben's to start"),
+    );
 
     answer = () => 201;
     await expireClaims();
-    const second = startProcess();
-    try {
+    await withWorkerProcess(async () => {
       await until(
         async () => (await deliveries()).every((row) => row.outcome === "sent"),
         "Ben's repeat",
       );
       expect(received.filter((one) => one.url.includes("anna"))).toHaveLength(1);
       expect(received.filter((one) => one.url.includes("ben"))).toHaveLength(2);
-    } finally {
-      await kill(second);
-    }
+    });
   }, 20_000);
 });
 
@@ -1091,18 +1092,13 @@ describe("email", () => {
         queue.shift()?.();
       },
     };
-    const emailers: string[] = [];
     for (let n = 0; n < 9; n++) {
-      emailers.push(
-        await addOperator(`pool-${n}-${randomUUID()}@example.com`, { alertEmail: true }),
-      );
+      await addOperator(`pool-${n}-${randomUUID()}@example.com`, { alertEmail: true });
     }
     runWorker({ push: undefined, mailer: pooled, retryMs: 60_000, mailTimeoutMs: 250 });
     await visitorWrites(await addVisitor("v@example.com"), "Hello");
     await until(async () => {
-      const rows = (await deliveries()).filter(
-        (row) => row.operatorId !== null && emailers.includes(row.operatorId),
-      );
+      const rows = await deliveries();
       return rows.length === 9 && rows.every((row) => row.finishedAt !== null);
     }, "every email finished");
     expect(delivered).toHaveLength(9);
@@ -1116,20 +1112,15 @@ describe("email", () => {
         delivered += 1;
       },
     };
-    const emailers: string[] = [];
     for (let n = 0; n < 25; n++) {
-      emailers.push(
-        await addOperator(`wait-${n}-${randomUUID()}@example.com`, { alertEmail: true }),
-      );
+      await addOperator(`wait-${n}-${randomUUID()}@example.com`, { alertEmail: true });
     }
     runWorker({ push: undefined, mailer: slow, retryMs: 60_000, mailTimeoutMs: 500 });
     await visitorWrites(await addVisitor("v@example.com"), "Hello");
     // Three send, three more start at 400 ms and the other waiters give up at 500 ms.
     // Newly claimed emails must get the connections that free up at 800 ms.
     await until(async () => {
-      const rows = (await deliveries()).filter(
-        (row) => row.operatorId !== null && emailers.includes(row.operatorId),
-      );
+      const rows = await deliveries();
       return (
         rows.length === 25 &&
         rows.every(
@@ -1148,10 +1139,7 @@ describe("email", () => {
   });
 
   test("a reply email waits, then carries every unread reply and a stop link", async () => {
-    const anna = await addOperator(`anna-${randomUUID()}@example.com`);
-    const from = await addVisitor("v@example.com");
-    const written = await visitorWrites(from, "Help");
-    const conversationId = written.message.conversationId;
+    const { anna, from, conversationId } = await replyConversation();
     await operatorWrites(anna, conversationId, "First answer");
     await operatorWrites(anna, conversationId, "**Second** answer <b>");
     await fanOutAll();
@@ -1216,10 +1204,8 @@ describe("email", () => {
   });
 
   test("with replies by email on, a reply email asks for a reply above its first line", async () => {
-    const anna = await addOperator(`anna-${randomUUID()}@example.com`);
-    const from = await addVisitor("v@example.com");
-    const written = await visitorWrites(from, "Help");
-    await operatorWrites(anna, written.message.conversationId, "Answer");
+    const { anna, from, conversationId } = await replyConversation();
+    await operatorWrites(anna, conversationId, "Answer");
     await fanOutAll();
     await makeDue();
     runWorker({ mail: true, inboundDomain: "reply.example.com" });
@@ -1231,23 +1217,20 @@ describe("email", () => {
     expect(mail?.replyTo?.name).toBe("Acme");
     const replyTo = mail?.replyTo?.address ?? "";
     expect(replyTo).toMatch(/^reply\+[0-9a-f]{32}\.[0-9a-z]{25}@reply\.example\.com$/);
-    expect(replyTo.split("@")[0]?.length).toBeLessThanOrEqual(64);
     const [address] = await owner
       .select()
       .from(replyAddress)
       .where(eq(replyAddress.visitorId, from));
-    expect(address?.conversationId).toBe(written.message.conversationId);
+    expect(address?.conversationId).toBe(conversationId);
   });
 
   test("a reply email that carries two conversations links and takes replies for the newest reply's", async () => {
-    const anna = await addOperator(`anna-${randomUUID()}@example.com`);
-    const from = await addVisitor("v@example.com");
-    const written = await visitorWrites(from, "Help");
+    const { anna, from, conversationId } = await replyConversation();
     const [second] = await owner
       .insert(conversation)
       .values({ workspaceId: space.id, visitorId: from })
       .returning({ id: conversation.id });
-    await operatorWrites(anna, written.message.conversationId, "Answer to the first");
+    await operatorWrites(anna, conversationId, "Answer to the first");
     await operatorWrites(anna, second?.id ?? "", "Answer to the second");
     await fanOutAll();
     await makeDue();
@@ -1322,10 +1305,8 @@ describe("email", () => {
   });
 
   test("a visitor who read the reply gets no email", async () => {
-    const anna = await addOperator(`anna-${randomUUID()}@example.com`);
-    const from = await addVisitor("v@example.com");
-    const written = await visitorWrites(from, "Help");
-    const reply = await operatorWrites(anna, written.message.conversationId, "Answer");
+    const { anna, from, conversationId } = await replyConversation();
+    const reply = await operatorWrites(anna, conversationId, "Answer");
     await fanOutAll();
     await owner
       .update(visitor)
@@ -1338,10 +1319,8 @@ describe("email", () => {
   });
 
   test("a stopped address gets no email, including one already waiting", async () => {
-    const anna = await addOperator(`anna-${randomUUID()}@example.com`);
-    const from = await addVisitor("v@example.com");
-    const written = await visitorWrites(from, "Help");
-    await operatorWrites(anna, written.message.conversationId, "Answer");
+    const { anna, conversationId } = await replyConversation();
+    await operatorWrites(anna, conversationId, "Answer");
     await fanOutAll();
     await owner
       .insert(emailStop)
@@ -1350,11 +1329,8 @@ describe("email", () => {
     runWorker({ mail: true });
     await until(async () => (await replyRows())[0]?.outcome === "skipped", "the skip");
     // With nothing pending, a new reply reaches the stop check and creates no row.
-    await operatorWrites(anna, written.message.conversationId, "Another");
-    await until(
-      async () => (await owner.select().from(event).where(eq(event.needsAlert, true))).length === 0,
-      "fan-out",
-    );
+    await operatorWrites(anna, conversationId, "Another");
+    await until(async () => (await eventsToFanOut()) === 0, "fan-out");
     expect(await replyRows()).toHaveLength(1);
     expect(mails).toEqual([]);
   });
@@ -1380,10 +1356,7 @@ describe("email", () => {
   });
 
   test("a new reply after the first was read still gets its email", async () => {
-    const anna = await addOperator(`anna-${randomUUID()}@example.com`);
-    const from = await addVisitor("v@example.com");
-    const written = await visitorWrites(from, "Help");
-    const conversationId = written.message.conversationId;
+    const { anna, from, conversationId } = await replyConversation();
     const first = await operatorWrites(anna, conversationId, "First answer");
     await fanOutAll();
     await owner
@@ -1400,10 +1373,7 @@ describe("email", () => {
   });
 
   test("a waiting email carries a reply from the visitor's other conversation", async () => {
-    const anna = await addOperator(`anna-${randomUUID()}@example.com`);
-    const from = await addVisitor("v@example.com");
-    const written = await visitorWrites(from, "Help");
-    const conversationId = written.message.conversationId;
+    const { anna, from, conversationId } = await replyConversation();
     await operatorWrites(anna, conversationId, "Answer in the first");
     await fanOutAll();
     await withWorkspace(app, space.id, (tx) =>
@@ -1433,10 +1403,7 @@ describe("email", () => {
   });
 
   test("a reply during a send gets its own later email", async () => {
-    const anna = await addOperator(`anna-${randomUUID()}@example.com`);
-    const from = await addVisitor("v@example.com");
-    const written = await visitorWrites(from, "Help");
-    const conversationId = written.message.conversationId;
+    const { anna, conversationId } = await replyConversation();
     await operatorWrites(anna, conversationId, "First");
     await fanOutAll();
     await makeDue();
@@ -1452,10 +1419,7 @@ describe("email", () => {
   });
 
   test("a due email waits for the gap after a send it did not know about", async () => {
-    const anna = await addOperator(`anna-${randomUUID()}@example.com`);
-    const from = await addVisitor("v@example.com");
-    const written = await visitorWrites(from, "Help");
-    const conversationId = written.message.conversationId;
+    const { anna, conversationId } = await replyConversation();
     await operatorWrites(anna, conversationId, "First");
     await fanOutAll();
     await makeDue();
@@ -1479,10 +1443,7 @@ describe("email", () => {
   });
 
   test("a due email stops if the daily limit was reached while it waited", async () => {
-    const anna = await addOperator(`anna-${randomUUID()}@example.com`);
-    const from = await addVisitor("v@example.com");
-    const written = await visitorWrites(from, "Help");
-    const conversationId = written.message.conversationId;
+    const { anna, from, written, conversationId } = await replyConversation();
     await operatorWrites(anna, conversationId, "Answer");
     await fanOutAll();
     const old = new Date(Date.now() - 3_600_000);
@@ -1536,10 +1497,7 @@ describe("email", () => {
       .update(workspace)
       .set({ replyEmailDelayMinutes: minutes })
       .where(eq(workspace.id, space.id));
-    const anna = await addOperator(`anna-${randomUUID()}@example.com`);
-    const from = await addVisitor("v@example.com");
-    const written = await visitorWrites(from, "Help");
-    const conversationId = written.message.conversationId;
+    const { anna, conversationId } = await replyConversation();
     await operatorWrites(anna, conversationId, "First");
     await fanOutAll();
     const checkWait = async () => {
@@ -1574,18 +1532,12 @@ describe("email", () => {
     const from = await addVisitor();
     for (let index = 0; index < 30; index++) await visitorWrites(from, `Message ${index}`);
     const others = [database.connect("worker").db, database.connect("worker").db];
-    const run = async (db: Database) => {
-      while (await fanOutAlerts(db, { push: true, telegram: false, email: true }));
-    };
-    await Promise.all([run(workerDb), ...others.map(run)]);
+    await Promise.all([workerDb, ...others].map((db) => fanOutAll(undefined, db)));
     expect(await deliveries()).toHaveLength(1);
   });
 
   test("reply emails keep a gap and stop at the daily limit", async () => {
-    const anna = await addOperator(`anna-${randomUUID()}@example.com`);
-    const from = await addVisitor("v@example.com");
-    const written = await visitorWrites(from, "Help");
-    const conversationId = written.message.conversationId;
+    const { anna, conversationId } = await replyConversation();
     const sendOne = async () => {
       await operatorWrites(anna, conversationId, "Answer");
       await fanOutAll();
@@ -1612,10 +1564,7 @@ describe("email", () => {
   });
 
   test("the daily limit counts emails sent in the last day, however long ago they were queued", async () => {
-    const anna = await addOperator(`anna-${randomUUID()}@example.com`);
-    const from = await addVisitor("v@example.com");
-    const written = await visitorWrites(from, "Help");
-    const conversationId = written.message.conversationId;
+    const { anna, from, written, conversationId } = await replyConversation();
     const hours = (count: number) => new Date(Date.now() - count * 3_600_000);
     // Each queued more than a day ago, and sent within the last day, as the planner counts them.
     await owner.insert(alertDelivery).values(
@@ -1684,10 +1633,7 @@ describe("email", () => {
   });
 
   test("transcripts count toward the daily limit", async () => {
-    const anna = await addOperator(`anna-${randomUUID()}@example.com`);
-    const from = await addVisitor("v@example.com");
-    const written = await visitorWrites(from, "Help");
-    const conversationId = written.message.conversationId;
+    const { anna, conversationId } = await replyConversation();
     await operatorWrites(anna, conversationId, "Answer");
     for (let sent = 0; sent < VISITOR_EMAILS_PER_DAY; sent++) {
       expect(await queueTranscript(app, space.id, conversationId)).toBe("queued");
@@ -1701,18 +1647,12 @@ describe("email", () => {
     expect(await queueTranscript(app, space.id, conversationId)).toBe("queued");
     await fanOutAll();
     runWorker({ mail: true });
-    await untilDue(
-      async () => (await deliveries()).every((row) => row.finishedAt !== null),
-      "every row to finish",
-    );
+    await untilDue(allFinished, "every row to finish");
     expect(mails).toEqual([]);
   });
 
   test("an email's receipt, edit lock and info cover exactly the replies it carried", async () => {
-    const anna = await addOperator(`anna-${randomUUID()}@example.com`);
-    const from = await addVisitor("v@example.com");
-    const written = await visitorWrites(from, "Help");
-    const conversationId = written.message.conversationId;
+    const { anna, from, conversationId } = await replyConversation();
     const replies = [];
     for (let index = 1; index <= 6; index++) {
       replies.push((await operatorWrites(anna, conversationId, `Answer ${index}`)).message);
@@ -1765,9 +1705,7 @@ describe("email", () => {
   });
 
   test("an outbound message sent with email off stays out of the email, its receipt and its lock", async () => {
-    const anna = await addOperator(`anna-${randomUUID()}@example.com`);
-    const from = await addVisitor("v@example.com");
-    const conversationId = (await visitorWrites(from, "Help")).message.conversationId;
+    const { anna, from, conversationId } = await replyConversation();
     await operatorWrites(anna, conversationId, "Answer 1");
     const [row] = await owner
       .insert(outboundMessage)
@@ -1816,10 +1754,7 @@ describe("email", () => {
   });
 
   test("an email planned while an edit commits carries the edited text", async () => {
-    const anna = await addOperator(`anna-${randomUUID()}@example.com`);
-    const from = await addVisitor("v@example.com");
-    const written = await visitorWrites(from, "Help");
-    const conversationId = written.message.conversationId;
+    const { anna, conversationId } = await replyConversation();
     const reply = await operatorWrites(anna, conversationId, "Teh answer");
     await fanOutAll();
     await makeDue();
@@ -1863,9 +1798,7 @@ describe("a plan and a change to its messages at once", () => {
    * change acts on the newer reply.
    */
   async function ready(channel: (typeof CHANNELS)[number]) {
-    const anna = await addOperator(`anna-${randomUUID()}@example.com`);
-    const from = await addVisitor("v@example.com");
-    const conversationId = (await visitorWrites(from, "Help")).message.conversationId;
+    const { anna, from, conversationId } = await replyConversation();
     const older = (await operatorWrites(anna, conversationId, "First")).message;
     const reply = (await operatorWrites(anna, conversationId, "Teh answer")).message;
     if (channel === "transcript") {
@@ -1985,8 +1918,8 @@ describe("retention", () => {
     await visitorWrites(from, "Old");
     await visitorWrites(from, "Also old");
     await owner.update(event).set({ needsAlert: false }).where(eq(event.workspaceId, space.id));
-    const middle = (await feed(start)).cursor;
-    expect((await feed(start)).events).toHaveLength(2);
+    const { cursor: middle, events } = await feed(start);
+    expect(events).toHaveLength(2);
 
     await owner
       .update(event)
@@ -2132,27 +2065,20 @@ describe("the routes", () => {
   let server: App;
   let cookie: string;
   let operatorId: string;
-  const ORIGIN = new URL(PUBLIC_URL).origin;
   const sends: string[] = [];
-  const nativeSends: Parameters<NativePush["send"]>[] = [];
   const push = createPush(keys, (async (url: string) => {
     sends.push(String(url));
     return new Response(null, { status: url.toString().includes("gone") ? 410 : 201 });
   }) as typeof fetch);
   const nativePush: NativePush = {
     providers: ["apns", "fcm"],
-    async send(...args) {
-      nativeSends.push(args);
-      return args[0].token.includes("gone") ? "gone" : "sent";
+    async send() {
+      return "sent";
     },
   };
 
   const request = (method: string, path: string, body?: unknown, as = cookie) =>
-    server.request(path, {
-      method,
-      headers: { cookie: as, origin: ORIGIN, "content-type": "application/json" },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
+    asOperator(server, as, method, path, body);
   const device = (endpoint: string) => {
     const browser = browserKeys();
     return {
@@ -2166,7 +2092,6 @@ describe("the routes", () => {
 
   beforeEach(async () => {
     sends.length = 0;
-    nativeSends.length = 0;
     const auth = createAuth({ db: app, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
     server = createApp({
       alerts: { push, nativePush, emailAvailable: true, secret: AUTH_SECRET },
@@ -2184,6 +2109,23 @@ describe("the routes", () => {
       workspaceId: space.id,
       role: "member",
     }));
+  });
+
+  test("alert and push writes reject missing bodies before changing settings", async () => {
+    for (const [method, path] of [
+      ["PATCH", `/v1/operator/workspaces/${space.id}/alerts`],
+      ["PUT", "/v1/operator/push-subscription"],
+      ["DELETE", "/v1/operator/push-subscription"],
+      ["PUT", "/v1/operator/push-device"],
+      ["DELETE", "/v1/operator/push-device"],
+    ] as const) {
+      const response = await server.request(path, {
+        method,
+        headers: { cookie, origin: PUBLIC_URL },
+      });
+      expect(response.status, path).toBe(400);
+      expect(await response.json()).toMatchObject({ error: { code: "invalid_request" } });
+    }
   });
 
   test("settings read and change for a member, and stay hidden from others", async () => {
@@ -2311,6 +2253,47 @@ describe("the routes", () => {
     expect(rows.map((row) => row.endpoint)).toContain("https://fcm.googleapis.com/fcm/send/11");
   });
 
+  test("moving an older browser and phone to a full device list keeps both registrations", async () => {
+    const anna = await addOperator(`anna-${randomUUID()}@example.com`);
+    const endpoint = "https://fcm.googleapis.com/fcm/send/moved";
+    const phone = { provider: "apns", token: "b".repeat(64) } as const;
+    const createdAt = new Date(0);
+    await owner
+      .insert(pushSubscription)
+      .values({ operatorId: anna, endpoint, ...device(endpoint).keys, createdAt });
+    await owner
+      .insert(nativePushDevice)
+      .values({ operatorId: anna, sessionId: await addSession(anna), ...phone, createdAt });
+    const sessionId = await addSession(operatorId);
+    const slots = Array.from({ length: 10 }, (_, index) => String(index));
+    await owner.insert(pushSubscription).values(
+      slots.map((slot) => ({
+        operatorId,
+        endpoint: serviceUrl(slot),
+        ...device(endpoint).keys,
+      })),
+    );
+    await owner.insert(nativePushDevice).values(
+      slots.map((slot) => ({
+        operatorId,
+        sessionId,
+        provider: "apns" as const,
+        token: slot.repeat(64),
+      })),
+    );
+
+    expect((await request("PUT", "/v1/operator/push-subscription", device(endpoint))).status).toBe(
+      200,
+    );
+    expect((await request("PUT", "/v1/operator/push-device", phone)).status).toBe(200);
+    const browsers = await owner.select().from(pushSubscription);
+    const phones = await owner.select().from(nativePushDevice);
+    expect(browsers).toHaveLength(10);
+    expect(phones).toHaveLength(10);
+    expect(browsers).toContainEqual(expect.objectContaining({ operatorId, endpoint }));
+    expect(phones).toContainEqual(expect.objectContaining({ operatorId, ...phone }));
+  });
+
   test("the test notification reaches each device and removes a dead one", async () => {
     await request(
       "PUT",
@@ -2369,14 +2352,6 @@ describe("transcripts", () => {
     );
   const transcripts = async () =>
     (await deliveries()).filter((row) => row.channel === "transcript");
-  const allFinished = async () => (await deliveries()).every((row) => row.finishedAt !== null);
-  const eventsToFanOut = async () =>
-    (
-      await owner.execute<{ count: number }>(sql`
-        select count(*)::int as count from event
-        where workspace_id = ${space.id} and needs_alert`)
-    ).rows[0]?.count ?? 0;
-
   async function chat(email: string | null = "visitor@example.com") {
     const anna = await addOperator(`anna-${randomUUID()}@example.com`);
     const from = await addVisitor(email);
@@ -2396,7 +2371,7 @@ describe("transcripts", () => {
     await passes(30_000);
     await setStatus(conversation.conversationId, conversation.anna, "closed");
     await fanOutAll();
-    const replyEmail = (await deliveries()).find((row) => row.channel === "email");
+    const replyEmail = await replyEmailRow();
     const [transcript] = await transcripts();
     expect(transcript?.nextAttemptAt.getTime()).toBeGreaterThan(
       Date.now() + TRANSCRIPT_DELAY_MS - 60_000,
@@ -2682,7 +2657,6 @@ describe("notes", () => {
     withWorkspace(app, space.id, (tx) =>
       editMessage(tx, space.id, conversationId, noteId, operatorId, { body: "Look", mentions }),
     );
-  /** Each row's recipient and channel, in a stable order. */
   const recipients = async () =>
     (await deliveries()).map((row) => `${row.operatorId} ${row.channel}`).sort();
   /** A conversation whose visitor message's alerts are out of the way. */
@@ -2699,10 +2673,9 @@ describe("notes", () => {
     const written = await visitorWrites(await addVisitor("visitor@example.com"), "Hello");
     await fanOutAll();
     const before = await deliveries();
-    const note = await noteWrites(anna, written.message.conversationId, "Refund approved");
+    await noteWrites(anna, written.message.conversationId, "Refund approved");
     await fanOutAll();
     expect(await deliveries()).toEqual(before);
-    expect((await deliveries()).some((row) => row.messageId === note.message.id)).toBe(false);
   });
 
   test("a reply email and a transcript carry the replies and never a note", async () => {
@@ -2715,10 +2688,7 @@ describe("notes", () => {
     await operatorWrites(anna, conversationId, "Anything else?");
     await fanOutAll();
     runWorker({ mail: true });
-    await untilDue(
-      async () => (await deliveries()).every((row) => row.finishedAt !== null),
-      "the reply email",
-    );
+    await untilDue(allFinished, "the reply email");
     await withWorkspace(app, space.id, (tx) =>
       setConversationStatus(tx, space.id, conversationId, "closed", {
         kind: "operator",

@@ -19,18 +19,19 @@ const column = (name: string) => sql.raw(`"visitor"."${name}"`);
 const conversationsOfVisitor = sql`from conversation as c
   where c.workspace_id = "visitor"."workspace_id" and c.visitor_id = "visitor"."id"`;
 
-/** Whether the visitor has a conversation, as SQL over the `visitor` row. */
 export const hasChatted = sql<boolean>`exists (select 1 ${conversationsOfVisitor})`;
-/** How many conversations the visitor has, as SQL over the `visitor` row. */
 export const conversationCount = sql<number>`(select count(*)::int ${conversationsOfVisitor})`;
 
-/** Each field the grammar knows, by its kind of value, and its SQL. */
+// JavaScript's \s, as used in contactValue. Postgres's whitespace class depends on the locale.
+const FIRST_WORD =
+  "[^\\u0009-\\u000D\\u0020\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+";
+
 const FIELDS = {
   name: { kind: "text", sql: column("name") },
   // The first word of the name.
   firstName: {
     kind: "text",
-    sql: sql`nullif(split_part(btrim(${column("name")}), ' ', 1), '')`,
+    sql: sql`substring(${column("name")} from ${FIRST_WORD})`,
   },
   email: { kind: "text", sql: column("email") },
   userId: { kind: "text", sql: column("user_id") },
@@ -94,7 +95,6 @@ const OPS = [
 ] as const;
 type Op = (typeof OPS)[number];
 
-/** The operators each kind of field takes. */
 const OPS_BY_KIND: Record<FieldKind, readonly Op[]> = {
   text: ["eq", "ne", "in", "not_in", "exists", "missing", "contains"],
   boolean: ["eq", "ne", "exists", "missing"],
@@ -228,11 +228,8 @@ const EVENT_FIELD_NAMES = `${EVENT_PREFIX}<name>.count, ${EVENT_PREFIX}<name>.la
 /**
  * A condition on a contact's fields: rules, and `all`, `any` and `not`, which nest. The API
  * document's generator cannot walk a schema that names itself, so the checks run inside an
- * unknown value, and the document's schema is written out.
- */
-/**
- * A condition as the API document describes it, which its generator cannot draw from a schema that
- * names itself. A campaign's exit and goal also read `repliedToCampaign`.
+ * unknown value, and the document's schema is written out. A campaign's exit and goal also read
+ * `repliedToCampaign`.
  */
 const documentedCondition = (inCampaign: boolean) =>
   parsedCondition(inCampaign).openapi(inCampaign ? "CampaignCondition" : "Condition", {
@@ -283,7 +280,7 @@ const isCompare = (op: Op): op is Compare => Object.hasOwn(COMPARE, op);
 
 /** A rule on a typed column. `ne` and `not_in` match a missing value, as "is not true" reads. */
 function columnRule(target: SQL, kind: Exclude<FieldKind, "attribute">, op: Op, value: unknown) {
-  const cast = kind === "time" ? sql`::timestamptz` : sql``;
+  const cast = kind === "time" ? sql`::timestamptz` : kind === "number" ? sql`::numeric` : sql``;
   const one = sql`${value}${cast}`;
   if (op === "exists") return sql`${target} is not null`;
   if (op === "missing") return sql`${target} is null`;
@@ -291,11 +288,11 @@ function columnRule(target: SQL, kind: Exclude<FieldKind, "attribute">, op: Op, 
   if (op === "ne") return sql`${target} is distinct from ${one}`;
   if (op === "in" || op === "not_in") {
     const list = sql.join(
-      (value as Scalar[]).map((item) => sql`${item}`),
+      (value as Scalar[]).map((item) => sql`${item}${cast}`),
       sql`, `,
     );
     return op === "in"
-      ? sql`coalesce(${target} in (${list}), false)`
+      ? sql`${target} in (${list})`
       : sql`coalesce(${target} not in (${list}), true)`;
   }
   if (op === "contains") return sql`${target} ilike ${containing(String(value))}`;
@@ -313,9 +310,8 @@ function attributeRule(key: string, op: Op, value: unknown) {
   if (op === "missing") return sql`coalesce(jsonb_typeof(${target}) = 'null', true)`;
   if (op === "eq") return sql`coalesce(${target} = ${json(value)}, false)`;
   if (op === "ne") return sql`${target} is distinct from ${json(value)}`;
-  if (op === "in") return sql`coalesce(${json(value)} @> jsonb_build_array(${target}), false)`;
-  if (op === "not_in")
-    return sql`not coalesce(${json(value)} @> jsonb_build_array(${target}), false)`;
+  if (op === "in") return sql`(${json(value)} @> jsonb_build_array(${target}))`;
+  if (op === "not_in") return sql`not (${json(value)} @> jsonb_build_array(${target}))`;
   if (op === "contains") {
     // Text holds the value, or a list holds it as an item.
     return sql`case jsonb_typeof(${target})
@@ -324,10 +320,9 @@ function attributeRule(key: string, op: Op, value: unknown) {
       else false end`;
   }
   if (!isCompare(op)) throw new Error(`An attribute does not take ${op}`);
-  // A case, because SQL may evaluate both sides of an `and`, and a cast of text to a number fails.
-  return typeof value === "number"
-    ? sql`case when jsonb_typeof(${target}) = 'number' then (${target})::numeric ${COMPARE[op]} ${value} else false end`
-    : sql`case when jsonb_typeof(${target}) = 'string' then ${target} #>> '{}' ${COMPARE[op]} ${String(value)} else false end`;
+  // JSONB also orders values of different types. Only compare like with like.
+  return sql`case when jsonb_typeof(${target}) = ${typeof value}
+    then ${target} ${COMPARE[op]} ${json(value)} else false end`;
 }
 
 /** A tracked event's count or last time, as SQL over the `visitor` row. No row counts 0. */

@@ -62,8 +62,8 @@ const routeData = (payload: NativePushPayload) => ({
   tag: payload.tag,
   url: payload.url,
   operatorId: payload.operatorId,
-  ...(payload.workspaceId === undefined ? {} : { workspaceId: payload.workspaceId }),
-  ...(payload.conversationId === undefined ? {} : { conversationId: payload.conversationId }),
+  workspaceId: payload.workspaceId,
+  conversationId: payload.conversationId,
 });
 
 export function apnsBody(payload: NativePushPayload): string {
@@ -74,7 +74,7 @@ export function apnsBody(payload: NativePushPayload): string {
       // iOS stacks the alerts of one conversation.
       "thread-id": payload.conversationId ?? payload.tag,
       ...(payload.canReply ? { category: REPLY_CATEGORY } : {}),
-      ...(payload.badge === undefined ? {} : { badge: payload.badge }),
+      badge: payload.badge,
     },
     // Expo maps this APNs field to notification.request.content.data on iOS.
     body: routeData(payload),
@@ -219,7 +219,7 @@ function createFcmSender(config: FcmConfig, request: typeof fetch) {
   let authorization: { value: string; expiresAt: number } | undefined;
   let authorizationWork: Promise<string> | undefined;
 
-  const makeToken = async (signal?: AbortSignal) => {
+  const makeToken = async (signal: AbortSignal) => {
     const now = Math.floor(Date.now() / 1000);
     const key = await importPKCS8(privateKey(config.privateKey), "RS256");
     const assertion = await new SignJWT({ scope: FCM_SCOPE })
@@ -236,7 +236,7 @@ function createFcmSender(config: FcmConfig, request: typeof fetch) {
         grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
         assertion,
       }),
-      ...(signal === undefined ? {} : { signal }),
+      signal,
     });
     const body: unknown = await response.json();
     if (
@@ -256,7 +256,7 @@ function createFcmSender(config: FcmConfig, request: typeof fetch) {
     };
     return authorization.value;
   };
-  const token = (signal?: AbortSignal) => {
+  const token = (signal: AbortSignal) => {
     if (authorization !== undefined && authorization.expiresAt - Date.now() > 60_000) {
       return authorization.value;
     }

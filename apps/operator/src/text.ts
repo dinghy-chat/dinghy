@@ -34,6 +34,7 @@ const en = {
   mobileOfflineNoteHint: "Connect to send this private note.",
   mobileOfflinePhotoHint: "Connect to send photos and files.",
   mobileQueueReply: "Queue reply",
+  mobileReceiptUnavailable: "Couldn’t load the delivery status.",
   mobileReplySaveFailed: "Couldn’t save the reply on this phone.",
   mobileDiscardFailed: "Couldn’t remove the reply from this phone.",
   mobileDiscardTitle: "Discard saved reply?",
@@ -118,7 +119,7 @@ const en = {
   mobileSavingChanges: "Saving…",
   mobileEditTooLate: "The visitor already has this reply. Copy your changes to send a new reply.",
   mobileSwipeToReply: "Swipe to reply",
-  // Native conversation header and composer, build 6.
+  // Native conversation header and composer.
   mobileVisitorTimeThere: "{time} there",
   mobileConversationMore: "More actions",
   mobileVisitorDetails: "Visitor details",
@@ -156,9 +157,11 @@ const en = {
   mobileMetricMedianHelp:
     "Half of the answered chats got a first reply within this time. Chats with no reply do not count.",
   mobileMetricFastHelp:
-    "The share of all chats from this period that got a first reply within 5 minutes. A chat with no reply counts as not fast.",
+    "This server counts all chats that started in this period. The rate shows how many got a first reply within 5 minutes.",
   mobileMetricAnsweredHelp:
-    "The share of chats from this period that got a first reply from a teammate or an automated reply.",
+    "The share of chats with a visitor message that got a first reply from a teammate or an automated reply.",
+  mobileMetricAllAnsweredHelp:
+    "This server counts all chats that started in this period. The rate shows how many got a first reply from a teammate or an automated reply.",
   mobileMetricByVisitors: "Started by visitors",
   mobileMetricByTeam: "Started by your team",
   mobileMetricPrevious: "Previous {days} days",
@@ -185,8 +188,8 @@ const en = {
   mobileOutcomeStartedTeam:
     "Your team started {count} of these {total} chats with an outbound message. Visitors started the others.",
   mobileOutcomeStartedVisitors: "Visitors started all {total} chats.",
-  mobileOutcomeAnsweredSome:
-    "{count} of {total} chats got a first reply. {rest} are still waiting, or the visitor left.",
+  mobileNoVisitorMessages: "No visitor sent a message in these chats.",
+  mobileOutcomeAnsweredSome: "{count} of {total} chats got a first reply. {rest} got no reply.",
   mobileOutcomeAnsweredAll: "All {total} chats got a first reply.",
   mobileOutcomeFastDetail: "{count} of {total} chats got a first reply within 5 minutes.",
   mobileOutcomeClosedSome: "{count} of {total} chats are closed now. {rest} are still open.",
@@ -774,6 +777,8 @@ const en = {
   mobileContactsMatchMany: "{count} contacts match",
   mobileContactChats: "Chats",
   mobileContactWhere: "Where",
+  mobileContactNoteConflict:
+    "The saved note changed. If you save your edits, they will replace the newer note.",
   mobileContactNotePlaceholder: "Add a note for your team",
   mobileCopyEmail: "Copy email",
   mobileContactBlockTitle: "Block {name}?",
@@ -1029,6 +1034,7 @@ const en = {
   snippetWaiting:
     "Visitor chat is not available for this workspace yet. The install code will appear when you can activate it.",
   copy: "Copy",
+  copyManually: "The browser could not copy this. Select the text and copy it yourself.",
   copied: "Copied",
   closedBy: "{name} closed this conversation",
   closedByYou: "You closed this conversation",
@@ -1368,6 +1374,7 @@ const en = {
   billingActive: "Active. Renews on {date}.",
   teamChanged: "Someone left one of your workspaces just now. Try again.",
   billingUnavailable: "A subscription could not be canceled, so nothing was deleted. Try again.",
+  billingEnded: "Your subscription has ended. Restart it to keep visitor chat available.",
   billingEnding: "Subscription canceled. Chat stays available until {date}.",
   billingFailed:
     "The last payment failed. Update your payment method before {date} to keep visitor chat available.",
@@ -1956,7 +1963,7 @@ Ask me before you change anything outside the install. Never ask for a secret or
   visitorsOne: "1 active tab on your site.",
   visitorsNone: "Nobody is on your site right now",
   visitorsNoneHint:
-    "People show here while a page with the widget is open, and leave a minute after.",
+    "A tab disappears as soon as it closes or after 90 seconds without an update from the widget.",
   visitorsUnknown: "Dinghy can't tell who is on your site right now. Try again in a moment.",
   visitorsMap: "Where your visitors are",
   visitorsMapHint:
@@ -2176,9 +2183,11 @@ Ask me before you change anything outside the install. Never ask for a secret or
   campaignPause: "Pause",
   campaignResume: "Resume",
   campaignEnd: "End campaign",
+  campaignEndSaveFirst: "Save or discard your changes before you end this campaign.",
   campaignEndTitle: "End {name}?",
   campaignEndText:
     "It stops sending and cancels anything still waiting. You can't restart it or reuse its key.",
+  campaignConflict: "This campaign changed elsewhere. Copy your edits before you reload.",
   campaignSaved: "Campaign saved.",
   campaignLiveToast: "Campaign live.",
   campaignPausedToast: "Campaign paused.",
@@ -2283,7 +2292,6 @@ Ask me before you change anything outside the install. Never ask for a secret or
   scheduleChangeDate: "Change date",
   scheduleEndTooEarly: "Choose an end date on or after the start date.",
   campaignSender: "From",
-  senderAuthor: "Whoever saves it",
   campaignBody: "Text",
   templateNoVariable: "{tag} names no variable.",
   templateUnknownFilter: "There is no filter {filter}.",
@@ -2591,6 +2599,7 @@ Ask me before you change anything outside the install. Never ask for a secret or
   resultPerDay: "Per day",
   resultDay: "Day",
   resultPerVariant: "Per variant",
+  resultOriginal: "Original campaign",
   resultVariant: "Variant",
   resultClicks: "Button clicks",
   resultNoClicks: "No clicks yet.",
@@ -2624,7 +2633,6 @@ Ask me before you change anything outside the install. Never ask for a secret or
   importPast: "Past imports",
   importNoneYet: "No import yet.",
   importCrisp: "Crisp",
-  importCrispInSentence: "Crisp",
   importFromCrisp: "From Crisp",
   importCrispBrings:
     "Dinghy imports contacts, conversations with their notes and files, and labels from Crisp’s segments.",
@@ -2637,7 +2645,6 @@ Ask me before you change anything outside the install. Never ask for a secret or
   importCrispIdentifier: "Token identifier",
   importCrispKey: "Token key",
   importIntercom: "Intercom",
-  importIntercomInSentence: "Intercom",
   importFromIntercom: "From Intercom",
   importIntercomBrings:
     "Dinghy imports contacts with their user IDs, conversations with their notes and files, and tags as labels.",
@@ -2652,7 +2659,6 @@ Ask me before you change anything outside the install. Never ask for a secret or
   importIntercomWorkspaceId: "Workspace ID",
   importIntercomToken: "Access token",
   importHelpScout: "Help Scout",
-  importHelpScoutInSentence: "Help Scout",
   importFromHelpScout: "From Help Scout",
   importHelpScoutBrings:
     "Dinghy imports customers, conversations with their notes and files, tags as labels, and saved replies from every inbox.",
@@ -2666,7 +2672,6 @@ Ask me before you change anything outside the install. Never ask for a secret or
   importHelpScoutAppId: "App ID",
   importHelpScoutAppSecret: "App Secret",
   importFront: "Front",
-  importFrontInSentence: "Front",
   importFromFront: "From Front",
   importFrontBrings:
     "Dinghy imports contacts, conversations with their files, comments as notes, tags as labels, and message templates as saved replies.",
@@ -2677,7 +2682,6 @@ Ask me before you change anything outside the install. Never ask for a secret or
   importFrontStep3: "Copy the token into the form. Front shows it only once.",
   importFrontToken: "API token",
   importDrift: "Drift",
-  importDriftInSentence: "Drift",
   importFromDrift: "From Drift",
   importDriftBrings:
     "Dinghy imports conversations with their private notes and files, each person with their user ID, and tags as labels.",
@@ -2690,7 +2694,6 @@ Ask me before you change anything outside the install. Never ask for a secret or
     "Under Activate Your App, click Install App to Drift. Copy the access token into the form.",
   importDriftToken: "Access token",
   importZendesk: "Zendesk",
-  importZendeskInSentence: "Zendesk",
   importFromZendesk: "From Zendesk",
   importZendeskBrings:
     "Dinghy imports users, tickets with their comments, notes, files and Messaging transcripts, tags as labels, and macros as saved replies.",
@@ -2703,7 +2706,6 @@ Ask me before you change anything outside the install. Never ask for a secret or
   importZendeskEmail: "Admin’s email",
   importZendeskToken: "API token",
   importFreshdesk: "Freshdesk",
-  importFreshdeskInSentence: "Freshdesk",
   importFromFreshdesk: "From Freshdesk",
   importFreshdeskBrings:
     "Dinghy imports contacts, tickets with their replies, notes and files, tags as labels, and canned responses as saved replies.",
@@ -2717,7 +2719,6 @@ Ask me before you change anything outside the install. Never ask for a secret or
   importFreshdeskDomain: "Domain, such as acme.freshdesk.com",
   importFreshdeskKey: "API key",
   importFreshchat: "Freshchat",
-  importFreshchatInSentence: "Freshchat",
   importFromFreshchat: "From Freshchat",
   importFreshchatBrings: "Dinghy imports contacts with their user IDs and matches your teammates.",
   importFreshchatCannot:
@@ -2731,7 +2732,6 @@ Ask me before you change anything outside the install. Never ask for a secret or
   importFreshchatApiUrl: "API URL",
   importFreshchatToken: "API token",
   importGorgias: "Gorgias",
-  importGorgiasInSentence: "Gorgias",
   importFromGorgias: "From Gorgias",
   importGorgiasBrings:
     "Dinghy imports customers, tickets with their messages, internal notes and files, tags as labels, and macros as saved replies.",
@@ -2745,7 +2745,6 @@ Ask me before you change anything outside the install. Never ask for a secret or
   importGorgiasKey: "API key",
   importInstanceUrl: "Address of your instance, starting with https://",
   importLivechat: "LiveChat",
-  importLivechatInSentence: "LiveChat",
   importFromLivechat: "From LiveChat",
   importLivechatBrings:
     "Dinghy imports archived chats with their internal messages and files, the customers in them, tags as labels and canned responses as saved replies.",
@@ -2759,7 +2758,6 @@ Ask me before you change anything outside the install. Never ask for a secret or
   importLivechatAccountId: "Account ID",
   importLivechatToken: "Personal access token",
   importChatwoot: "Chatwoot",
-  importChatwootInSentence: "Chatwoot",
   importFromChatwoot: "From Chatwoot",
   importChatwootBrings:
     "Dinghy imports contacts with their identifiers, conversations with their private notes and files, labels and canned responses.",
@@ -2774,7 +2772,6 @@ Ask me before you change anything outside the install. Never ask for a secret or
   importChatwootAccountId: "Account ID",
   importChatwootToken: "Access token",
   importPapercups: "Papercups",
-  importPapercupsInSentence: "Papercups",
   importFromPapercups: "From Papercups",
   importPapercupsBrings:
     "Dinghy imports customers with their external IDs, conversations with their notes, bot messages and files, and tags as labels.",
@@ -2785,7 +2782,6 @@ Ask me before you change anything outside the install. Never ask for a secret or
   importPapercupsStep3: "Copy your instance’s address and the key into the form.",
   importPapercupsApiKey: "API key",
   importTidio: "Tidio",
-  importTidioInSentence: "Tidio",
   importFromTidio: "From Tidio",
   importTidioBrings:
     "Dinghy imports contacts with their distinct IDs, and each contact’s messages with your operators and bots as one conversation.",
@@ -2798,7 +2794,6 @@ Ask me before you change anything outside the install. Never ask for a secret or
   importTidioClientId: "Client ID",
   importTidioClientSecret: "Client secret",
   importTawkto: "tawk.to",
-  importTawktoInSentence: "tawk.to",
   importFromTawkto: "From tawk.to",
   importTawktoBrings:
     "Dinghy imports visitors, chats with their whispers as notes and files, and tags as labels, from tawk.to’s Inbox export.",
@@ -2813,7 +2808,6 @@ Ask me before you change anything outside the install. Never ask for a secret or
   importTawktoExports: "Export files",
   importTawktoExportsHint: "The ZIP files from tawk.to, or the JSON files inside them.",
   importOlark: "Olark",
-  importOlarkInSentence: "Olark",
   importFromOlark: "From Olark",
   importOlarkBrings: "Dinghy imports the contacts with an email from Olark’s transcript report.",
   importOlarkCannot:
@@ -2945,11 +2939,9 @@ export const fixedTexts: ReadonlySet<string> = new Set(
 
 type Values = Record<string, string | number>;
 
-/** The text key for `count` things: `one` for 1, else `many`. */
 export const oneOrMany = (count: number, one: TextId, many: TextId): TextId =>
   count === 1 ? one : many;
 
-/** The text for `count` things: `one` for 1, else `many`, with `{count}` and `values` filled in. */
 export function plural(count: number, one: TextId, many: TextId, values: Values = {}): string {
   return t(oneOrMany(count, one, many), { ...values, count });
 }

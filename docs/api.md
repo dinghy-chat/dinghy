@@ -69,7 +69,7 @@ Every route starts with `/v1`. Within `v1`, a release may add routes, fields and
 
 ## Errors
 
-Every error answer has the same body:
+The widget and operator APIs use the same error format. OAuth and MCP also have protocol-specific errors.
 
 ```json
 { "error": { "code": "too_many_requests", "message": "Too many requests. Try again later." } }
@@ -91,6 +91,7 @@ Branch on `code`, which is stable, and show `message` only to people. The OpenAP
 | 409 | `draft_not_waiting`, `rewrites_off`, `change_request_pending`, `change_request_closed`, `client_id_reused` | For [Ask to change](mcp.md#ask-to-change): the draft no longer waits or is stale, its key does not rewrite drafts, another request waits on it, a key's answer came after the request ended, or its `clientId` made another draft |
 | 409 | `article_limit`, `email_not_available` | The workspace has 200 [help articles](#help-articles) already, or the server does not both send and receive email, so it has no [support address](#email-that-starts-a-conversation) |
 | 413 | `too_large` | The body is too large |
+| 415 | `unsupported_media_type` | Send a content type listed for this operation. For JSON, set `Content-Type: application/json` |
 | 429 | `too_many_requests`, `too_many_streams` | A rate limit. Wait for the `Retry-After` header's seconds |
 | 429 | `too_many_waiting` | The visitor has 5 [outbound messages](#outbound-messages-and-contacts) that wait. Cancel one, or wait for them to end |
 | 502 | `update_check_failed` | Dinghy couldn't get a valid release from GitHub during the [check for updates](#check-for-updates) |

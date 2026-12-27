@@ -20,7 +20,7 @@ export function bulkToast(
   action: BulkAction["action"],
   failure: TextId | null,
 ): { sentences: TextId[]; ok: boolean; values: Record<string, number> } {
-  const count = (...kinds: BulkResult[]) => results.filter((one) => kinds.includes(one)).length;
+  const count = (kind: BulkResult) => results.filter((one) => one === kind).length;
   const done = count("ok");
   const unchanged = count("unchanged");
   const skipped = count("not_found");

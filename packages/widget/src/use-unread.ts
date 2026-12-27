@@ -49,17 +49,12 @@ export function useUnread(
   const [lastRead, setLastRead] = useState(0n);
   // The server's count, with the read position it was computed from.
   const [serverRead, setServerRead] = useState({ unread: 0, position: 0n });
+  const isUnread = (line: Line) =>
+    !line.fromVisitor && !line.note && !line.read && line.seq !== null && line.seq > lastRead;
   const unread =
     waiting +
     (counting && lastRead + 1n >= oldest
-      ? lines.filter(
-          (line) =>
-            !line.fromVisitor &&
-            !line.note &&
-            !line.read &&
-            line.seq !== null &&
-            line.seq > lastRead,
-        ).length
+      ? lines.filter(isUnread).length
       : lastRead > serverRead.position
         ? 0
         : serverRead.unread);
@@ -90,5 +85,5 @@ export function useUnread(
     setLastRead(0n);
     setServerRead({ unread: 0, position: 0n });
   }
-  return { serverSaid, unread, lastRead, resetRead };
+  return { serverSaid, unread, isUnread, lastRead, resetRead };
 }

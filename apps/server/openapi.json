@@ -3,7 +3,7 @@
   "info": {
     "title": "Dinghy API",
     "version": "0.95.0",
-    "description": "The widget API (`/v1/widget/{key}`, with the visitor's bearer token) and the operator API (`/v1/operator`, with the session cookie, or a workspace API key or an OAuth token on the routes whose security lists `apiKey` or `setupKey`). MCP lives at `/v1/mcp`, with an API key or an OAuth token. Every error answer is `{ error: { code, message } }`, and clients branch on `code`. Sign-in lives at `/v1/auth`; the native app routes appear below, while the browser's BetterAuth routes are not part of the versioned API."
+    "description": "The widget API (`/v1/widget/{key}`, with the visitor's bearer token) and the operator API (`/v1/operator`, with the session cookie, or a workspace API key or OAuth token on routes marked `apiKey` or `setupKey`). MCP lives at `/v1/mcp`, with an API key or OAuth token. Outside OAuth protocol and JSON-RPC responses, the error format is `{ error: { code, message } }`, and clients branch on `code`. Sign-in lives at `/v1/auth`; the native app routes appear below, while the browser's BetterAuth routes are not part of the versioned API."
   },
   "components": {
     "securitySchemes": {
@@ -21,12 +21,12 @@
       "apiKey": {
         "type": "http",
         "scheme": "bearer",
-        "description": "A workspace API key, `dk_...`, that an owner or admin creates in Settings. It works only in its own workspace, with a member's permissions: read, search, reply, close, reopen, snooze and assign conversations. It needs no Origin."
+        "description": "A workspace API key, `dk_...`, that an owner or admin creates in Settings. An OAuth access token with the same permissions also works. The token grants access only to its own workspace. It needs no Origin."
       },
       "setupKey": {
         "type": "http",
         "scheme": "bearer",
-        "description": "A workspace API key, `dk_...`, made with Full access, the `setup` level. It reaches what a Chats (`conversations`) key does, and the webhooks: list, add, change, delete, rotate a secret, test and read deliveries. It never reaches keys, members, billing, export or the workspace's deletion."
+        "description": "A workspace API key, `dk_...`, made with Full access, the `setup` level. It reaches what a Chats (`conversations`) key does, plus webhooks, installation, sites, test visitors, widget settings, business hours and campaign management. An OAuth access token with Full access also works. It never reaches keys, members, billing, export or the workspace's deletion."
       },
       "oauth": {
         "type": "oauth2",
@@ -39,6 +39,18 @@
             "scopes": {
               "conversations": "Chats: read, search and answer conversations, write notes, and send outbound messages.",
               "setup": "Full access: what Chats does, and the widget's look, allowed sites, webhooks, campaigns and test visitors."
+            }
+          }
+        }
+      }
+    },
+    "responses": {
+      "UnsupportedMediaType": {
+        "description": "unsupported_media_type: send a content type listed for this operation",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
             }
           }
         }
@@ -65,6 +77,7 @@
                   "blocked",
                   "bots_paused",
                   "busy",
+                  "campaign_changed",
                   "campaign_ended",
                   "campaign_key_taken",
                   "campaign_live",
@@ -219,19 +232,19 @@
             "type": ["string", "null"],
             "minLength": 1,
             "maxLength": 40,
-            "pattern": "^[^\\p{Cc}]*$/u"
+            "pattern": "^[^\\p{Cc}]*$"
           },
           "greeting": {
             "type": ["string", "null"],
             "minLength": 1,
             "maxLength": 200,
-            "pattern": "^[^\\p{Cc}]*$/u"
+            "pattern": "^[^\\p{Cc}]*$"
           },
           "away": {
             "type": ["string", "null"],
             "minLength": 1,
             "maxLength": 200,
-            "pattern": "^[^\\p{Cc}]*$/u"
+            "pattern": "^[^\\p{Cc}]*$"
           },
           "primary": {
             "type": ["string", "null"],
@@ -531,7 +544,7 @@
         "required": ["visitorId", "token"],
         "example": {
           "visitorId": "0b6f1c6e-2f4a-4c1e-9a57-3f1b8f0e6d21",
-          "token": "vt_…"
+          "token": "dbt_…"
         }
       },
       "Attachment": {
@@ -850,12 +863,17 @@
           "clientId": "m_4f9a2c",
           "body": "Do you have a yearly plan?",
           "attachment": null,
+          "link": null,
           "replyTo": null,
           "deleted": false,
           "fromBot": false,
           "authorName": null,
           "authorPictureUrl": null,
           "authorId": null,
+          "outboundId": null,
+          "buttons": [],
+          "button": null,
+          "rating": null,
           "createdAt": "2026-11-08T09:30:00.000Z"
         }
       },
@@ -1004,13 +1022,44 @@
           "readCursor"
         ]
       },
+      "WidgetBeat": {
+        "type": "object",
+        "properties": {
+          "tab": {
+            "type": "string",
+            "pattern": "^[a-z0-9]{6,32}$"
+          },
+          "page": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "referrer": {
+            "type": "string",
+            "maxLength": 4096
+          },
+          "timeZone": {
+            "type": "string",
+            "maxLength": 64
+          },
+          "token": {
+            "type": ["string", "null"],
+            "maxLength": 16384
+          }
+        },
+        "required": ["tab", "page"]
+      },
       "PageContext": {
         "type": "object",
         "additionalProperties": {
           "anyOf": [
             {
               "type": "string",
-              "maxLength": 200
+              "maxLength": 200,
+              "pattern": "^[^\\0]*$"
             },
             {
               "type": "number"
@@ -1221,12 +1270,12 @@
             "required": ["apiKeyId", "name"]
           },
           "pageContext": {
-            "allOf": [
+            "anyOf": [
               {
                 "$ref": "#/components/schemas/PageContext"
               },
               {
-                "type": ["object", "null"]
+                "type": "null"
               }
             ]
           },
@@ -2663,12 +2712,12 @@
                 "additionalProperties": {}
               },
               "pageContext": {
-                "allOf": [
+                "anyOf": [
                   {
                     "$ref": "#/components/schemas/PageContext"
                   },
                   {
-                    "type": ["object", "null"]
+                    "type": "null"
                   }
                 ]
               },
@@ -3319,7 +3368,7 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 100,
-                "pattern": "^[^\\p{Cc}\\p{Zl}\\p{Zp}]*$/u"
+                "pattern": "^[^\\p{Cc}\\p{Zl}\\p{Zp}]*$"
               },
               "email": {
                 "type": "string",
@@ -3334,7 +3383,8 @@
               "userId": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 255
+                "maxLength": 255,
+                "pattern": "^[^\\0]*$"
               }
             },
             "required": ["userId"],
@@ -3492,7 +3542,8 @@
               "userId": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 255
+                "maxLength": 255,
+                "pattern": "^[^\\0]*$"
               }
             },
             "required": ["userId"],
@@ -3608,7 +3659,7 @@
           "key": {
             "type": "string",
             "pattern": "^[a-z0-9][a-z0-9_\\-]{0,63}$",
-            "description": "Lowercase letters, digits, - and _, unique in the workspace",
+            "description": "Lowercase letters, digits, - and _. A key cannot look like a campaign ID. Campaign keys are unique in the workspace. Variant keys are unique within their campaign.",
             "example": "dns-help"
           },
           "name": {
@@ -3721,12 +3772,12 @@
                   "to": {
                     "type": "string",
                     "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
-                    "example": "09:00"
+                    "example": "17:00"
                   }
                 },
                 "required": ["from", "to"],
                 "additionalProperties": false,
-                "description": "Send only between these times on the visitor's own clock"
+                "description": "Send only between these two different times on the visitor's own clock"
               },
               "endsAt": {
                 "type": ["string", "null"],
@@ -3763,7 +3814,7 @@
                     "key": {
                       "type": "string",
                       "pattern": "^[a-z0-9][a-z0-9_\\-]{0,63}$",
-                      "description": "Lowercase letters, digits, - and _, unique in the workspace",
+                      "description": "Lowercase letters, digits, - and _. A key cannot look like a campaign ID. Campaign keys are unique in the workspace. Variant keys are unique within their campaign.",
                       "example": "dns-help"
                     },
                     "weight": {
@@ -3791,7 +3842,7 @@
                     "key": {
                       "type": "string",
                       "pattern": "^[a-z0-9][a-z0-9_\\-]{0,63}$",
-                      "description": "Lowercase letters, digits, - and _, unique in the workspace",
+                      "description": "Lowercase letters, digits, - and _. A key cannot look like a campaign ID. Campaign keys are unique in the workspace. Variant keys are unique within their campaign.",
                       "example": "dns-help"
                     },
                     "weight": {
@@ -3812,7 +3863,7 @@
             },
             "minItems": 2,
             "maxItems": 5,
-            "description": "A/B variants by weight, each with its own message or the campaign's, and at most one `control: true` group that gets nothing"
+            "description": "A/B variants with distinct keys, by weight, each with its own message or the campaign's, and at most one `control: true` group that gets nothing"
           }
         },
         "required": ["key", "name", "trigger", "message", "presentation"],
@@ -4241,13 +4292,13 @@
         },
         "required": ["paused", "gapHours"]
       },
-      "CampaignPatch": {
+      "CampaignUpsert": {
         "type": "object",
         "properties": {
           "key": {
             "type": "string",
             "pattern": "^[a-z0-9][a-z0-9_\\-]{0,63}$",
-            "description": "Lowercase letters, digits, - and _, unique in the workspace",
+            "description": "Lowercase letters, digits, - and _. A key cannot look like a campaign ID. Campaign keys are unique in the workspace. Variant keys are unique within their campaign.",
             "example": "dns-help"
           },
           "name": {
@@ -4262,6 +4313,222 @@
               },
               {
                 "description": "Who it is for: a condition on the contact. Left out, everyone"
+              }
+            ]
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/CampaignTrigger"
+          },
+          "message": {
+            "$ref": "#/components/schemas/CampaignMessage"
+          },
+          "presentation": {
+            "type": "object",
+            "properties": {
+              "startConversation": {
+                "type": "string",
+                "enum": ["on_reply", "now"]
+              },
+              "show": {
+                "type": "string",
+                "enum": ["badge", "preview", "chat"]
+              },
+              "ifConversationOpen": {
+                "type": "string",
+                "enum": ["hold", "join", "skip"]
+              }
+            },
+            "required": ["startConversation", "show", "ifConversationOpen"],
+            "additionalProperties": false
+          },
+          "delivery": {
+            "type": "object",
+            "properties": {
+              "sendEmail": {
+                "type": "boolean",
+                "default": false
+              },
+              "assignOnReply": {
+                "type": "boolean"
+              },
+              "expiresIn": {
+                "type": "string",
+                "pattern": "^[1-9]\\d{0,3}[mhd]$",
+                "example": "1h",
+                "description": "A number with m, h or d, such as 1h"
+              },
+              "emailIfUnread": {
+                "type": "string",
+                "pattern": "^[1-9]\\d{0,3}[mhd]$",
+                "example": "1h",
+                "description": "An `on_reply` message still unread after this time goes in a conversation and out by email, to a visitor with an email address"
+              }
+            },
+            "default": {
+              "sendEmail": false
+            },
+            "additionalProperties": false
+          },
+          "rules": {
+            "type": "object",
+            "properties": {
+              "frequency": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "enum": ["once"]
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "every": {
+                        "type": "string",
+                        "pattern": "^[1-9]\\d{0,3}[mhd]$",
+                        "example": "1h",
+                        "description": "A number with m, h or d, such as 1h"
+                      }
+                    },
+                    "required": ["every"],
+                    "additionalProperties": false
+                  }
+                ],
+                "default": "once",
+                "description": "`\"once\"` per contact, or `{ \"every\": \"7d\" }` at most"
+              },
+              "businessHours": {
+                "type": "boolean",
+                "default": false,
+                "description": "Send only during the workspace's business hours"
+              },
+              "sendWindow": {
+                "type": "object",
+                "properties": {
+                  "from": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                    "example": "09:00"
+                  },
+                  "to": {
+                    "type": "string",
+                    "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+                    "example": "17:00"
+                  }
+                },
+                "required": ["from", "to"],
+                "additionalProperties": false,
+                "description": "Send only between these two different times on the visitor's own clock"
+              },
+              "endsAt": {
+                "type": ["string", "null"],
+                "format": "date-time",
+                "default": null
+              },
+              "exitWhen": {
+                "$ref": "#/components/schemas/CampaignCondition"
+              },
+              "goal": {
+                "description": "A condition, plus `within`: a contact who matches it within that time after a message reached the goal, which ends the campaign for them and counts in results",
+                "example": {
+                  "field": "attributes.domainVerified",
+                  "op": "eq",
+                  "value": true,
+                  "within": "7d"
+                }
+              }
+            },
+            "default": {
+              "frequency": "once",
+              "businessHours": false,
+              "endsAt": null
+            },
+            "additionalProperties": false
+          },
+          "variants": {
+            "type": "array",
+            "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9_\\-]{0,63}$",
+                      "description": "Lowercase letters, digits, - and _. A key cannot look like a campaign ID. Campaign keys are unique in the workspace. Variant keys are unique within their campaign.",
+                      "example": "dns-help"
+                    },
+                    "weight": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 100
+                    },
+                    "message": {
+                      "allOf": [
+                        {
+                          "$ref": "#/components/schemas/CampaignMessage"
+                        },
+                        {
+                          "description": "This variant's message. Left out, the campaign's own"
+                        }
+                      ]
+                    }
+                  },
+                  "required": ["key", "weight"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "pattern": "^[a-z0-9][a-z0-9_\\-]{0,63}$",
+                      "description": "Lowercase letters, digits, - and _. A key cannot look like a campaign ID. Campaign keys are unique in the workspace. Variant keys are unique within their campaign.",
+                      "example": "dns-help"
+                    },
+                    "weight": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 100
+                    },
+                    "control": {
+                      "type": "boolean",
+                      "enum": [true],
+                      "description": "The control group: no message, so the goal's results can compare"
+                    }
+                  },
+                  "required": ["key", "weight", "control"],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "minItems": 2,
+            "maxItems": 5,
+            "description": "A/B variants with distinct keys, by weight, each with its own message or the campaign's, and at most one `control: true` group that gets nothing"
+          }
+        },
+        "required": ["name", "trigger", "message", "presentation"],
+        "additionalProperties": false
+      },
+      "CampaignPatch": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9_\\-]{0,63}$",
+            "description": "Lowercase letters, digits, - and _. A key cannot look like a campaign ID. Campaign keys are unique in the workspace. Variant keys are unique within their campaign.",
+            "example": "dns-help"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "audience": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Condition"
+              },
+              {
+                "type": "null"
               }
             ]
           },
@@ -4357,12 +4624,12 @@
                   "to": {
                     "type": "string",
                     "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
-                    "example": "09:00"
+                    "example": "17:00"
                   }
                 },
                 "required": ["from", "to"],
                 "additionalProperties": false,
-                "description": "Send only between these times on the visitor's own clock"
+                "description": "Send only between these two different times on the visitor's own clock"
               },
               "endsAt": {
                 "type": ["string", "null"],
@@ -4385,7 +4652,7 @@
             "additionalProperties": false
           },
           "variants": {
-            "type": "array",
+            "type": ["array", "null"],
             "items": {
               "anyOf": [
                 {
@@ -4394,7 +4661,7 @@
                     "key": {
                       "type": "string",
                       "pattern": "^[a-z0-9][a-z0-9_\\-]{0,63}$",
-                      "description": "Lowercase letters, digits, - and _, unique in the workspace",
+                      "description": "Lowercase letters, digits, - and _. A key cannot look like a campaign ID. Campaign keys are unique in the workspace. Variant keys are unique within their campaign.",
                       "example": "dns-help"
                     },
                     "weight": {
@@ -4422,7 +4689,7 @@
                     "key": {
                       "type": "string",
                       "pattern": "^[a-z0-9][a-z0-9_\\-]{0,63}$",
-                      "description": "Lowercase letters, digits, - and _, unique in the workspace",
+                      "description": "Lowercase letters, digits, - and _. A key cannot look like a campaign ID. Campaign keys are unique in the workspace. Variant keys are unique within their campaign.",
                       "example": "dns-help"
                     },
                     "weight": {
@@ -4442,8 +4709,15 @@
               ]
             },
             "minItems": 2,
-            "maxItems": 5,
-            "description": "A/B variants by weight, each with its own message or the campaign's, and at most one `control: true` group that gets nothing"
+            "maxItems": 5
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "expectedStatus": {
+            "type": "string",
+            "enum": ["draft", "live", "paused", "ended"]
           }
         },
         "additionalProperties": false
@@ -5024,8 +5298,15 @@
             "description": "Online members take turns getting new conversations. Existing assignments stay in place. If nobody is online, Dinghy skips assignment"
           },
           "waitAlertMinutes": {
-            "type": ["number", "null"],
-            "enum": [5],
+            "anyOf": [
+              {
+                "type": "number",
+                "enum": [5]
+              },
+              {
+                "type": "null"
+              }
+            ],
             "description": "Alert the team when a visitor waits this many minutes for a reply. Null turns it off"
           },
           "pageLabels": {
@@ -5336,19 +5617,19 @@
             "type": ["string", "null"],
             "minLength": 1,
             "maxLength": 40,
-            "pattern": "^[^\\p{Cc}]*$/u"
+            "pattern": "^[^\\p{Cc}]*$"
           },
           "greeting": {
             "type": ["string", "null"],
             "minLength": 1,
             "maxLength": 200,
-            "pattern": "^[^\\p{Cc}]*$/u"
+            "pattern": "^[^\\p{Cc}]*$"
           },
           "away": {
             "type": ["string", "null"],
             "minLength": 1,
             "maxLength": 200,
-            "pattern": "^[^\\p{Cc}]*$/u"
+            "pattern": "^[^\\p{Cc}]*$"
           },
           "primary": {
             "type": ["string", "null"],
@@ -5448,7 +5729,7 @@
         ]
       },
       "BusinessHours": {
-        "type": ["object", "null"],
+        "type": "object",
         "properties": {
           "enabled": {
             "type": "boolean"
@@ -5906,13 +6187,19 @@
                     "clientId": "m_4f9a2c",
                     "body": "Do you have a yearly plan?",
                     "attachment": null,
+                    "link": null,
                     "replyTo": null,
                     "deleted": false,
                     "fromBot": false,
                     "authorName": null,
                     "authorPictureUrl": null,
                     "authorId": null,
-                    "createdAt": "2026-11-08T09:30:00.000Z"
+                    "outboundId": null,
+                    "buttons": [],
+                    "button": null,
+                    "rating": null,
+                    "createdAt": "2026-11-08T09:30:00.000Z",
+                    "conversationStarted": true
                   }
                 }
               }
@@ -5946,13 +6233,19 @@
                     "clientId": "m_4f9a2c",
                     "body": "Do you have a yearly plan?",
                     "attachment": null,
+                    "link": null,
                     "replyTo": null,
                     "deleted": false,
                     "fromBot": false,
                     "authorName": null,
                     "authorPictureUrl": null,
                     "authorId": null,
-                    "createdAt": "2026-11-08T09:30:00.000Z"
+                    "outboundId": null,
+                    "buttons": [],
+                    "button": null,
+                    "rating": null,
+                    "createdAt": "2026-11-08T09:30:00.000Z",
+                    "conversationStarted": true
                   }
                 }
               }
@@ -5997,6 +6290,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "429": {
             "description": "too_many_requests: over the rate limit. Retry after `retry-after`",
@@ -6354,6 +6650,17 @@
             "in": "query"
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "A retry. This is the original message",
@@ -6383,13 +6690,19 @@
                     "clientId": "m_4f9a2c",
                     "body": "Do you have a yearly plan?",
                     "attachment": null,
+                    "link": null,
                     "replyTo": null,
                     "deleted": false,
                     "fromBot": false,
                     "authorName": null,
                     "authorPictureUrl": null,
                     "authorId": null,
-                    "createdAt": "2026-11-08T09:30:00.000Z"
+                    "outboundId": null,
+                    "buttons": [],
+                    "button": null,
+                    "rating": null,
+                    "createdAt": "2026-11-08T09:30:00.000Z",
+                    "conversationStarted": true
                   }
                 }
               }
@@ -6423,13 +6736,19 @@
                     "clientId": "m_4f9a2c",
                     "body": "Do you have a yearly plan?",
                     "attachment": null,
+                    "link": null,
                     "replyTo": null,
                     "deleted": false,
                     "fromBot": false,
                     "authorName": null,
                     "authorPictureUrl": null,
                     "authorId": null,
-                    "createdAt": "2026-11-08T09:30:00.000Z"
+                    "outboundId": null,
+                    "buttons": [],
+                    "button": null,
+                    "rating": null,
+                    "createdAt": "2026-11-08T09:30:00.000Z",
+                    "conversationStarted": true
                   }
                 }
               }
@@ -6613,6 +6932,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over the rate limit. Retry after `retry-after`",
             "content": {
@@ -6736,6 +7058,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over the rate limit. Retry after `retry-after`",
             "content": {
@@ -6804,6 +7129,16 @@
               }
             }
           },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "403": {
             "description": "origin_not_allowed: the key is unknown, the Origin is not an allowed site, or the workspace's widget is off: it is suspended, waits for payment, is read-only or was deleted",
             "content": {
@@ -6858,6 +7193,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PublicArticle"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -7012,6 +7357,16 @@
                     }
                   },
                   "required": ["ok"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -7174,6 +7529,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over the rate limit. Retry after `retry-after`",
             "content": {
@@ -7302,6 +7660,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over the rate limit. Retry after `retry-after`",
             "content": {
@@ -7429,6 +7790,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over the rate limit. Retry after `retry-after`",
             "content": {
@@ -7555,6 +7919,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "429": {
             "description": "too_many_requests: over the rate limit. Retry after `retry-after`",
@@ -7689,6 +8056,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over the rate limit. Retry after `retry-after`",
             "content": {
@@ -7790,6 +8160,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "429": {
             "description": "too_many_requests: over the rate limit. Retry after `retry-after`",
@@ -7966,6 +8339,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over the rate limit. Retry after `retry-after`",
             "content": {
@@ -7985,7 +8361,8 @@
         "security": [
           {
             "visitorToken": []
-          }
+          },
+          {}
         ],
         "summary": "Say that a tab of the site is open, for the operators' live view",
         "description": "The loader sends this when the page loads and once a minute while the tab is visible, with or without a token. It sends the body as `text/plain` with the token inside it, which a browser sends without a CORS preflight; a bearer token and `application/json` work too. It sets no cookie and stores no ID in the browser: the tab's ID lives in the page's memory. The server looks up the country of the request's address and drops the address, and keeps the tab only in Valkey, for 90 seconds after its last beat. For a visitor with a token, it saves the country and time zone on the visitor.",
@@ -8003,36 +8380,14 @@
         "requestBody": {
           "required": true,
           "content": {
+            "text/plain": {
+              "schema": {
+                "$ref": "#/components/schemas/WidgetBeat"
+              }
+            },
             "application/json": {
               "schema": {
-                "type": "object",
-                "properties": {
-                  "tab": {
-                    "type": "string",
-                    "pattern": "^[a-z0-9]{6,32}$"
-                  },
-                  "page": {
-                    "type": "string",
-                    "maxLength": 4096
-                  },
-                  "title": {
-                    "type": "string",
-                    "maxLength": 2000
-                  },
-                  "referrer": {
-                    "type": "string",
-                    "maxLength": 4096
-                  },
-                  "timeZone": {
-                    "type": "string",
-                    "maxLength": 64
-                  },
-                  "token": {
-                    "type": ["string", "null"],
-                    "maxLength": 16384
-                  }
-                },
-                "required": ["tab", "page"]
+                "$ref": "#/components/schemas/WidgetBeat"
               }
             }
           }
@@ -8115,6 +8470,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "429": {
             "description": "too_many_requests: over the rate limit. Retry after `retry-after`",
@@ -8321,6 +8679,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over the rate limit. Retry after `retry-after`",
             "content": {
@@ -8440,6 +8801,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over the rate limit. Retry after `retry-after`",
             "content": {
@@ -8542,6 +8906,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "429": {
             "description": "too_many_requests: over the rate limit. Retry after `retry-after`",
@@ -8746,6 +9113,16 @@
       "post": {
         "summary": "Receive a visitor's reply by email, from Shipmail",
         "description": "For Shipmail's webhook, and only on a server with `INBOUND_EMAIL_DOMAIN`, `SHIPMAIL_API_KEY`, `SHIPMAIL_WEBHOOK_SECRET` and `SHIPMAIL_MAILBOX_ID` set. The body is Shipmail's JSON event, up to 256 KB. `X-Shipmail-Signature` is the hex HMAC-SHA256 of \"v1=<X-Shipmail-Timestamp>\\n<body>\" under SHIPMAIL_WEBHOOK_SECRET, and the time must be within 5 minutes. Any event but `message.received` in SHIPMAIL_MAILBOX_ID gets a 200 and is ignored. For that one, the server downloads the email, up to 25 MB, and takes it as `POST /v1/inbound-email` does. It then deletes the message from the mailbox: once taken, once dropped as an automatic answer, and once refused for good, such as for an unknown address or a blocked visitor. An email for an unpaid or suspended workspace stays in the mailbox with a 200. It comes in by itself after the workspace opens again: within a minute or two once the worker's hourly sweep has seen it, else at the next sweep. It is deleted from the mailbox after 90 days if it never comes in. Shipmail retries any other answer, and a retry adds nothing. The worker also sweeps the mailbox when it starts and once an hour, so a reply whose webhook delivery failed still comes in, within about 70 minutes of its arrival.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Taken, dropped or refused for good, or an event the server ignores",
@@ -8811,6 +9188,18 @@
     "/v1/auth/native/email-code/request": {
       "post": {
         "summary": "Email a short sign-in code for the native operator app",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The origin of this Dinghy server"
+            },
+            "required": true,
+            "description": "The origin of this Dinghy server",
+            "name": "origin",
+            "in": "header"
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -8886,6 +9275,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_attempts: this email or address asked too often",
             "content": {
@@ -8903,6 +9295,18 @@
     "/v1/auth/native/email-code/verify": {
       "post": {
         "summary": "Use an emailed code to start or finish native operator sign-in",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The origin of this Dinghy server"
+            },
+            "required": true,
+            "description": "The origin of this Dinghy server",
+            "name": "origin",
+            "in": "header"
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -9053,6 +9457,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_attempts: the account reached its email-code attempt limit",
             "content": {
@@ -9080,6 +9487,18 @@
     "/v1/auth/native/totp/verify": {
       "post": {
         "summary": "Finish native sign-in with an authenticator or recovery code",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "The origin of this Dinghy server"
+            },
+            "required": true,
+            "description": "The origin of this Dinghy server",
+            "name": "origin",
+            "in": "header"
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -9092,7 +9511,8 @@
                     "pattern": "^[A-Za-z0-9_-]{43}$"
                   },
                   "code": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "1 to 40 characters after removing whitespace."
                   }
                 },
                 "required": ["challenge", "code"],
@@ -9206,6 +9626,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "429": {
             "description": "too_many_attempts: the account reached its two-step attempt limit",
@@ -9333,6 +9756,17 @@
           }
         ],
         "summary": "Set your picture from a PNG, JPEG or WebP of at most 2 MB, as the raw request body. The server cuts it to a 128-pixel square and stores it as WebP. Visitors see it next to your replies.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "The picture's new address, or null with none",
@@ -9540,7 +9974,7 @@
                 "properties": {
                   "code": {
                     "type": "string",
-                    "description": "6 digits from the authenticator app, or a recovery code. Spaces do not count, and without them it has 1 to 40 characters."
+                    "description": "6 digits from the authenticator app. Spaces do not count."
                   }
                 },
                 "required": ["code"],
@@ -9618,6 +10052,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           }
         },
         "operationId": "postOperatorTwoFactorEnable"
@@ -9630,7 +10067,7 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Pass the second step of sign-in with a code from the authenticator app or a recovery code. A session must do this before any other operator route but `me` and sign-out",
+        "summary": "Pass the second step of sign-in with a code from the authenticator app or a recovery code. Before this check, a session can only request removal, read `me` or sign out",
         "requestBody": {
           "required": true,
           "content": {
@@ -9717,6 +10154,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_attempts: 5 wrong codes in 15 minutes. The session ended. Retry after `retry-after`",
             "content": {
@@ -9768,7 +10208,7 @@
                 "properties": {
                   "code": {
                     "type": "string",
-                    "description": "6 digits from the authenticator app, or a recovery code. Spaces do not count, and without them it has 1 to 40 characters."
+                    "description": "6 digits from the authenticator app. Spaces do not count."
                   }
                 },
                 "required": ["code"],
@@ -9846,6 +10286,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "429": {
             "description": "too_many_attempts: 5 wrong codes in 15 minutes. The session ended. Retry after `retry-after`",
@@ -9975,6 +10418,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_attempts: 5 wrong codes in 15 minutes. The session ended. Retry after `retry-after`",
             "content": {
@@ -10100,6 +10546,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over the rate limit. Retry after `retry-after`",
             "content": {
@@ -10191,6 +10640,19 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "too_large: the body is over 8 KiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "429": {
             "description": "too_many_requests: over the rate limit. Retry after `retry-after`",
@@ -10446,6 +10908,19 @@
               }
             }
           },
+          "413": {
+            "description": "too_large: the body is over 8 KiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over the rate limit. Retry after `retry-after`",
             "content": {
@@ -10652,6 +11127,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "503": {
             "description": "busy: the workspace is busy. Retry after `retry-after`",
             "content": {
@@ -10672,7 +11150,7 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Delete a workspace and all its data, now",
+        "summary": "Close a workspace now and remove its data in the background",
         "parameters": [
           {
             "schema": {
@@ -10739,16 +11217,6 @@
               }
             }
           },
-          "402": {
-            "description": "payment_required: the workspace waits for payment",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
           "403": {
             "description": "forbidden: only an owner can delete it. origin_not_allowed: the request did not come from this server's own pages",
             "content": {
@@ -10788,6 +11256,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "429": {
             "description": "too_many_requests: too many attempts. Retry after `retry-after`",
@@ -10998,7 +11469,8 @@
                         "country": "PT",
                         "timeZone": "Europe/Lisbon",
                         "locale": "es",
-                        "isTest": false
+                        "isTest": false,
+                        "pictureUrl": null
                       },
                       "lastMessage": {
                         "body": "Do you have a yearly plan?",
@@ -11527,7 +11999,7 @@
             }
           },
           "413": {
-            "description": "too_large: the body is over 64 KB",
+            "description": "too_large: the body exceeds 118391 bytes",
             "content": {
               "application/json": {
                 "schema": {
@@ -11535,6 +12007,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "429": {
             "description": "too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after`",
@@ -11744,6 +12219,17 @@
             "in": "query"
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "A retry. This is the original message",
@@ -12026,6 +12512,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "503": {
             "description": "busy: the workspace is busy. Retry after `retry-after`",
             "content": {
@@ -12218,6 +12707,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/MessageReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -12426,6 +12925,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after`",
             "content": {
@@ -12620,7 +13122,7 @@
         },
         "responses": {
           "200": {
-            "description": "The position is at least `seq`",
+            "description": "The position is at least `seq`, capped at the newest message",
             "content": {
               "application/json": {
                 "schema": {
@@ -12695,6 +13197,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           }
         },
         "operationId": "postWorkspaceConversationRead"
@@ -12945,6 +13450,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over the rate limit. Retry after `retry-after`",
             "content": {
@@ -13080,7 +13588,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 60,
-                    "pattern": "^[^\\p{Cc}\\p{Zl}\\p{Zp}]*$/u"
+                    "pattern": "^[^\\p{Cc}\\p{Zl}\\p{Zp}]*$"
                   },
                   "level": {
                     "type": "string",
@@ -13195,6 +13703,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "503": {
             "description": "busy: the workspace is busy. Retry after `retry-after`",
             "content": {
@@ -13248,7 +13759,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 60,
-                    "pattern": "^[^\\p{Cc}\\p{Zl}\\p{Zp}]*$/u"
+                    "pattern": "^[^\\p{Cc}\\p{Zl}\\p{Zp}]*$"
                   },
                   "replyMode": {
                     "type": "string",
@@ -13345,6 +13856,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "503": {
             "description": "busy: the workspace is busy. Retry after `retry-after`",
             "content": {
@@ -13425,7 +13939,7 @@
             }
           },
           "402": {
-            "description": "payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export",
+            "description": "payment_required: the workspace waits for payment",
             "content": {
               "application/json": {
                 "schema": {
@@ -13435,7 +13949,7 @@
             }
           },
           "403": {
-            "description": "forbidden: this role may not do this. suspended: the server's admin suspended the workspace. origin_not_allowed: the request did not come from this server's own pages",
+            "description": "forbidden: this role may not do this. origin_not_allowed: the request did not come from this server's own pages",
             "content": {
               "application/json": {
                 "schema": {
@@ -13544,7 +14058,8 @@
                 "properties": {
                   "client_name": {
                     "type": "string",
-                    "maxLength": 200
+                    "maxLength": 200,
+                    "description": "After trimming, use at most 60 characters on one line. An empty name uses the default."
                   },
                   "redirect_uris": {
                     "type": "array",
@@ -13553,7 +14068,8 @@
                       "maxLength": 2048
                     },
                     "minItems": 1,
-                    "maxItems": 5
+                    "maxItems": 5,
+                    "description": "Use HTTPS, HTTP on a loopback host or a private scheme with a dot in the scheme or host. Use printable ASCII without spaces, credentials or fragments."
                   }
                 },
                 "required": ["redirect_uris"]
@@ -13623,6 +14139,19 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "too_large: the body exceeds 16384 bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "429": {
             "description": "temporarily_unavailable: over the rate limit",
@@ -13727,6 +14256,19 @@
               }
             }
           },
+          "413": {
+            "description": "too_large: the body exceeds 16384 bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "temporarily_unavailable: over the rate limit",
             "content": {
@@ -13782,6 +14324,19 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "too_large: the body exceeds 16384 bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "429": {
             "description": "temporarily_unavailable: over the rate limit",
@@ -14005,7 +14560,7 @@
             "sessionCookie": []
           }
         ],
-        "summary": "Approve an OAuth client for this workspace. Owners and admins only. It replaces the operator's earlier grant to the same client, and answers the redirect with the code",
+        "summary": "Approve an OAuth client for this workspace. Owners and admins only. Return the redirect with the code. Earlier grants with a live access or refresh token stay active",
         "parameters": [
           {
             "schema": {
@@ -14132,6 +14687,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over the rate limit. Retry after `retry-after`",
             "content": {
@@ -14240,6 +14798,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over the rate limit. Retry after `retry-after`",
             "content": {
@@ -14346,7 +14907,7 @@
             }
           },
           "403": {
-            "description": "forbidden: this role, or a Chats (`conversations`) API key, may not do this",
+            "description": "forbidden: this role or key may not do this",
             "content": {
               "application/json": {
                 "schema": {
@@ -14547,6 +15108,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after`",
             "content": {
@@ -14725,6 +15289,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after`",
             "content": {
@@ -14821,7 +15388,7 @@
             }
           },
           "402": {
-            "description": "payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export",
+            "description": "payment_required: the workspace waits for payment",
             "content": {
               "application/json": {
                 "schema": {
@@ -14831,7 +15398,7 @@
             }
           },
           "403": {
-            "description": "forbidden: this role may not do this. suspended: the server's admin suspended the workspace. origin_not_allowed: the request did not come from this server's own pages",
+            "description": "forbidden: this role may not do this. origin_not_allowed: the request did not come from this server's own pages",
             "content": {
               "application/json": {
                 "schema": {
@@ -15221,6 +15788,16 @@
               }
             }
           },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "401": {
             "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
             "content": {
@@ -15242,7 +15819,7 @@
             }
           },
           "403": {
-            "description": "forbidden: this role, or a Chats (`conversations`) API key, may not do this",
+            "description": "forbidden: this role or key may not do this",
             "content": {
               "application/json": {
                 "schema": {
@@ -15427,7 +16004,7 @@
           }
         ],
         "summary": "The drafts that wait in a conversation, newest first",
-        "description": "Replies that API keys in draft mode wrote, which no visitor has seen. A `stale` draft is older than the visitor's newest message. `changeRequest` is the change that waits on a draft, and `canAskToChange` says whether its key takes one.",
+        "description": "Replies that API keys in draft mode wrote, which no visitor has seen. A draft becomes `stale` when the visitor writes again or an operator replies to the visitor, including by sending another draft. Internal notes leave drafts unchanged. `changeRequest` is the change that waits on a draft, and `canAskToChange` says whether its key takes one.",
         "parameters": [
           {
             "schema": {
@@ -15464,6 +16041,16 @@
                     }
                   },
                   "required": ["drafts"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -15649,6 +16236,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "503": {
             "description": "busy: the workspace is busy. Retry after `retry-after`",
             "content": {
@@ -15800,7 +16390,7 @@
           }
         ],
         "summary": "Ask the bot that wrote a draft to rewrite it",
-        "description": "Dinghy writes nothing itself: the key that wrote the draft gets `draft.change_requested`, by webhook, `GET /v1/events` and `wait_for_events`, and answers with a new draft that replaces this one. The draft must be open, and its key must rewrite drafts. The draft stays usable meanwhile. Sending, discarding or a new visitor message cancels the request. A retry with the same clientId returns the first request.",
+        "description": "Dinghy writes nothing itself: the key that wrote the draft gets `draft.change_requested`, by webhook, `GET /v1/events` and `wait_for_events`, and answers with a new draft that replaces this one. The draft must be open, and its key must rewrite drafts. The draft stays usable meanwhile. Sending or discarding the draft, a new visitor message or a public reply from an operator cancels the request. Internal notes do not. A retry with the same clientId returns the first request.",
         "parameters": [
           {
             "schema": {
@@ -15937,7 +16527,7 @@
             }
           },
           "409": {
-            "description": "draft_not_waiting: the draft was sent, discarded or replaced, or the visitor wrote after it. rewrites_off: its key does not rewrite drafts. conversation_closed: reopen it first. change_request_pending: another request waits, which `changeRequest` holds: cancel it to ask again",
+            "description": "draft_not_waiting: the draft was sent, discarded or replaced, or a visitor message or public operator reply made it stale. rewrites_off: its key does not rewrite drafts. conversation_closed: reopen it first. change_request_pending: another request waits, which `changeRequest` holds: cancel it to ask again",
             "content": {
               "application/json": {
                 "schema": {
@@ -15973,6 +16563,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "503": {
             "description": "busy: the workspace is busy. Retry after `retry-after`",
@@ -16300,6 +16893,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after`",
             "content": {
@@ -16561,6 +17157,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "503": {
             "description": "busy: the workspace is busy. Retry after `retry-after`",
             "content": {
@@ -16711,6 +17310,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after`",
             "content": {
@@ -16780,6 +17382,16 @@
               }
             }
           },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "401": {
             "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
             "content": {
@@ -16801,7 +17413,7 @@
             }
           },
           "403": {
-            "description": "forbidden: this role, or a Chats (`conversations`) API key, may not do this",
+            "description": "forbidden: this role or key may not do this",
             "content": {
               "application/json": {
                 "schema": {
@@ -16912,7 +17524,7 @@
             }
           },
           "403": {
-            "description": "forbidden: this role, or a Chats (`conversations`) API key, may not do this",
+            "description": "forbidden: this role or key may not do this",
             "content": {
               "application/json": {
                 "schema": {
@@ -16990,6 +17602,16 @@
               }
             }
           },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "401": {
             "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
             "content": {
@@ -17011,7 +17633,7 @@
             }
           },
           "403": {
-            "description": "forbidden: this role, or a Chats (`conversations`) API key, may not do this",
+            "description": "forbidden: this role or key may not do this",
             "content": {
               "application/json": {
                 "schema": {
@@ -17101,7 +17723,7 @@
             }
           },
           "403": {
-            "description": "forbidden: this role, or a Chats (`conversations`) API key, may not do this",
+            "description": "forbidden: this role or key may not do this",
             "content": {
               "application/json": {
                 "schema": {
@@ -17256,6 +17878,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after`",
             "content": {
@@ -17347,7 +17972,7 @@
             }
           },
           "402": {
-            "description": "payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export",
+            "description": "payment_required: the workspace waits for payment",
             "content": {
               "application/json": {
                 "schema": {
@@ -17357,7 +17982,7 @@
             }
           },
           "403": {
-            "description": "forbidden: this role may not do this. suspended: the server's admin suspended the workspace. origin_not_allowed: the request did not come from this server's own pages",
+            "description": "forbidden: this role may not do this. origin_not_allowed: the request did not come from this server's own pages",
             "content": {
               "application/json": {
                 "schema": {
@@ -17453,7 +18078,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 100,
-                    "pattern": "^[^\\p{Cc}\\p{Zl}\\p{Zp}]*$/u",
+                    "pattern": "^[^\\p{Cc}\\p{Zl}\\p{Zp}]*$",
                     "description": "The test visitor's name, as operators see it"
                   },
                   "conversationId": {
@@ -17550,6 +18175,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over an API key's 300 requests a minute, or the workspace's 10 test messages a minute. Retry after `retry-after`",
             "content": {
@@ -17638,7 +18266,7 @@
             }
           },
           "402": {
-            "description": "payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export",
+            "description": "payment_required: the workspace waits for payment",
             "content": {
               "application/json": {
                 "schema": {
@@ -17648,7 +18276,7 @@
             }
           },
           "403": {
-            "description": "forbidden: this role may not do this. suspended: the server's admin suspended the workspace. origin_not_allowed: the request did not come from this server's own pages",
+            "description": "forbidden: this role may not do this. origin_not_allowed: the request did not come from this server's own pages",
             "content": {
               "application/json": {
                 "schema": {
@@ -17768,11 +18396,47 @@
             "description": "A notification was accepted"
           },
           "400": {
-            "description": "A JSON-RPC parse error or invalid request, in JSON-RPC form",
+            "description": "A JSON-RPC parse error or invalid request",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Error"
+                  "type": "object",
+                  "properties": {
+                    "jsonrpc": {
+                      "type": "string",
+                      "enum": ["2.0"]
+                    },
+                    "id": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "integer"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": ["code", "message"]
+                    }
+                  },
+                  "required": ["jsonrpc", "id", "error"]
                 }
               }
             }
@@ -17798,7 +18462,60 @@
             }
           },
           "404": {
-            "description": "A 2026-07-28 request for a method that does not exist, in JSON-RPC form"
+            "description": "A 2026-07-28 request for a method that does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "jsonrpc": {
+                      "type": "string",
+                      "enum": ["2.0"]
+                    },
+                    "id": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "error": {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "integer"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "data": {
+                          "type": "object",
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": ["code", "message"]
+                    }
+                  },
+                  "required": ["jsonrpc", "id", "error"]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "too_large: the body is over 64 KiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "429": {
             "description": "too_many_requests: over the rate limit. Retry after `retry-after`",
@@ -18378,6 +19095,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           }
         },
         "operationId": "putWorkspacePresence"
@@ -18425,6 +19145,16 @@
               }
             }
           },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "401": {
             "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
             "content": {
@@ -18444,6 +19174,19 @@
                 }
               }
             }
+          },
+          "413": {
+            "description": "too_large: the body is over 64 KB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           }
         },
         "operationId": "putOperatorMeStatus"
@@ -18567,6 +19310,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           }
         },
         "operationId": "postWorkspacePresenceLeave"
@@ -19363,6 +20109,16 @@
               }
             }
           },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "401": {
             "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
             "content": {
@@ -19436,9 +20192,22 @@
                     "pattern": "^[^\\0]*$"
                   },
                   "name": {
-                    "type": ["string", "null"],
-                    "maxLength": 100,
-                    "pattern": "^[^\\p{Cc}]*$/u"
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "pattern": "^[^\\p{Cc}\\p{Zl}\\p{Zp}]*$"
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 0,
+                        "maxLength": 0
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "email": {
                     "type": ["string", "null"],
@@ -19530,6 +20299,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "503": {
             "description": "busy: the workspace is busy. Retry after `retry-after`",
@@ -19692,7 +20464,8 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 255
+              "maxLength": 255,
+              "pattern": "^[^\\0]*$"
             },
             "required": true,
             "name": "userId",
@@ -19710,7 +20483,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 100,
-                    "pattern": "^[^\\p{Cc}\\p{Zl}\\p{Zp}]*$/u"
+                    "pattern": "^[^\\p{Cc}\\p{Zl}\\p{Zp}]*$"
                   },
                   "email": {
                     "type": "string",
@@ -19807,6 +20580,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "429": {
             "description": "too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after`",
@@ -20148,7 +20924,7 @@
             }
           },
           "413": {
-            "description": "too_large: the body is over 64 KB",
+            "description": "too_large: the body exceeds 20000000 bytes",
             "content": {
               "application/json": {
                 "schema": {
@@ -20156,6 +20932,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "description": "source_refused: the tool refused the key or failed, in its own words. invalid_request: a field is missing",
@@ -20315,7 +21094,7 @@
             }
           },
           "413": {
-            "description": "too_large: the body is over 64 KB",
+            "description": "too_large: the body exceeds 20000000 bytes",
             "content": {
               "application/json": {
                 "schema": {
@@ -20323,6 +21102,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "422": {
             "description": "source_refused: the tool refused the key or failed, in its own words. invalid_request: a field is missing",
@@ -20393,6 +21175,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ImportJob"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -20502,7 +21294,7 @@
             }
           },
           "402": {
-            "description": "payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export",
+            "description": "payment_required: the workspace waits for payment",
             "content": {
               "application/json": {
                 "schema": {
@@ -20512,7 +21304,7 @@
             }
           },
           "403": {
-            "description": "forbidden: this role may not do this. suspended: the server's admin suspended the workspace. origin_not_allowed: the request did not come from this server's own pages",
+            "description": "forbidden: this role may not do this. origin_not_allowed: the request did not come from this server's own pages",
             "content": {
               "application/json": {
                 "schema": {
@@ -20606,6 +21398,16 @@
                     }
                   },
                   "required": ["contacts", "conversations"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -20723,6 +21525,16 @@
               }
             }
           },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "401": {
             "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
             "content": {
@@ -20807,6 +21619,16 @@
                     }
                   },
                   "required": ["contacts", "conversations"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -21153,7 +21975,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
-                    "pattern": "^[^\\p{Cc}]*$/u",
+                    "pattern": "^[^\\p{Cc}]*$",
                     "description": "A key of your own, unique per visitor. A repeat answers the first outbound message. It also names the message for a cancel, which frees it"
                   },
                   "metadata": {
@@ -21293,6 +22115,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over the key's rate limit. too_many_waiting: the visitor has 5 outbound messages waiting",
             "content": {
@@ -21353,6 +22178,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 255,
+              "pattern": "^[^\\0]*$",
               "description": "The messages of the contact with your user ID"
             },
             "required": false,
@@ -21365,7 +22191,7 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 200,
-              "pattern": "^[^\\p{Cc}]*$/u"
+              "pattern": "^[^\\p{Cc}]*$"
             },
             "required": false,
             "name": "dedupeKey",
@@ -21558,6 +22384,16 @@
               }
             }
           },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "401": {
             "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
             "content": {
@@ -21616,7 +22452,7 @@
           }
         ],
         "summary": "Cancel an outbound message",
-        "description": "A message that the visitor has not read ends as `cancelled`, with `statusReason: cancelled_by_request`, and its `dedupeKey` is free again. A message already read, answered or ended stays as it is: read its `status`.",
+        "description": "An unread message outside a conversation ends as `cancelled`, with `statusReason: cancelled_by_request`, and its `dedupeKey` is free again. A message already in a conversation, read, answered or ended stays as it is.",
         "parameters": [
           {
             "schema": {
@@ -21752,7 +22588,7 @@
           }
         ],
         "summary": "Cancel the outbound message that a visitor's `dedupeKey` names",
-        "description": "A message that the visitor has not read ends as `cancelled`, with `statusReason: cancelled_by_request`, and its `dedupeKey` is free again. A message already read, answered or ended stays as it is: read its `status`. With no such message, `outboundMessage` is null.",
+        "description": "An unread message outside a conversation ends as `cancelled`, with `statusReason: cancelled_by_request`, and its `dedupeKey` is free again. A message already in a conversation, read, answered or ended stays as it is. With no such message, `outboundMessage` is null.",
         "parameters": [
           {
             "schema": {
@@ -21778,7 +22614,7 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 200,
-                    "pattern": "^[^\\p{Cc}]*$/u"
+                    "pattern": "^[^\\p{Cc}]*$"
                   }
                 },
                 "required": ["visitor", "dedupeKey"]
@@ -21795,12 +22631,12 @@
                   "type": "object",
                   "properties": {
                     "outboundMessage": {
-                      "allOf": [
+                      "anyOf": [
                         {
                           "$ref": "#/components/schemas/OutboundMessage"
                         },
                         {
-                          "type": ["object", "null"]
+                          "type": "null"
                         }
                       ]
                     }
@@ -21869,6 +22705,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "429": {
             "description": "too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after`",
@@ -22127,6 +22966,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after`",
             "content": {
@@ -22292,6 +23134,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "429": {
             "description": "too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after`",
@@ -22502,6 +23347,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after`",
             "content": {
@@ -22526,7 +23374,7 @@
         "operationId": "putWorkspaceCampaignSettings"
       }
     },
-    "/v1/operator/workspaces/{workspaceId}/campaigns/by-key/{key}": {
+    "/v1/operator/workspaces/{workspaceId}/campaigns/by-key/{ref}": {
       "put": {
         "security": [
           {
@@ -22555,12 +23403,12 @@
             "schema": {
               "type": "string",
               "pattern": "^[a-z0-9][a-z0-9_\\-]{0,63}$",
-              "description": "Lowercase letters, digits, - and _, unique in the workspace",
+              "description": "Lowercase letters, digits, - and _. A key cannot look like a campaign ID. Campaign keys are unique in the workspace. Variant keys are unique within their campaign.",
               "example": "dns-help"
             },
             "required": true,
-            "description": "Lowercase letters, digits, - and _, unique in the workspace",
-            "name": "key",
+            "description": "Lowercase letters, digits, - and _. A key cannot look like a campaign ID. Campaign keys are unique in the workspace. Variant keys are unique within their campaign.",
+            "name": "ref",
             "in": "path"
           }
         ],
@@ -22569,7 +23417,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/CampaignDefinition"
+                "$ref": "#/components/schemas/CampaignUpsert"
               }
             }
           }
@@ -22677,6 +23525,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after`",
             "content": {
@@ -22699,409 +23550,7 @@
           }
         },
         "operationId": "putWorkspaceCampaignsByKey"
-      }
-    },
-    "/v1/operator/workspaces/{workspaceId}/campaigns/{ref}": {
-      "get": {
-        "security": [
-          {
-            "sessionCookie": []
-          },
-          {
-            "apiKey": []
-          },
-          {
-            "oauth": ["conversations"]
-          }
-        ],
-        "summary": "Get one campaign",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "workspaceId",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$",
-              "description": "The campaign's ID"
-            },
-            "required": true,
-            "description": "The campaign's ID",
-            "name": "ref",
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The campaign",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "campaign": {
-                      "$ref": "#/components/schemas/Campaign"
-                    }
-                  },
-                  "required": ["campaign"]
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "402": {
-            "description": "payment_required: the workspace waits for payment",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "not_found: it does not exist, or this operator is not a member",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "operationId": "getWorkspaceCampaign"
       },
-      "patch": {
-        "security": [
-          {
-            "sessionCookie": []
-          },
-          {
-            "setupKey": []
-          },
-          {
-            "oauth": ["setup"]
-          }
-        ],
-        "summary": "Change parts of a campaign. Owners, admins and Full access keys only",
-        "description": "Each part the body gives, such as `message` or `rules`, replaces that part whole, and the whole definition is checked again.",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "workspaceId",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$",
-              "description": "The campaign's ID"
-            },
-            "required": true,
-            "description": "The campaign's ID",
-            "name": "ref",
-            "in": "path"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CampaignPatch"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "The campaign after the change",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "campaign": {
-                      "$ref": "#/components/schemas/Campaign"
-                    }
-                  },
-                  "required": ["campaign"]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "invalid_request: the request is not valid",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "402": {
-            "description": "payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "forbidden: this role or key may not. send_mode_required, send_as_member_required, send_email_required: this key may not stand behind the campaign's messages",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "not_found: it does not exist, or this operator is not a member",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "campaign_key_taken: another campaign has this key. campaign_ended: an ended campaign does not change",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "too_large: the body is over 64 KB",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "busy: the workspace is busy. Retry after `retry-after`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "operationId": "patchWorkspaceCampaign"
-      },
-      "delete": {
-        "security": [
-          {
-            "sessionCookie": []
-          },
-          {
-            "setupKey": []
-          },
-          {
-            "oauth": ["setup"]
-          }
-        ],
-        "summary": "Delete a campaign that never sent a message, such as a draft. Owners, admins and Full access keys only",
-        "description": "Test messages do not count. A campaign that sent keeps its results, so it can only end.",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            },
-            "required": true,
-            "name": "workspaceId",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$",
-              "description": "The campaign's ID"
-            },
-            "required": true,
-            "description": "The campaign's ID",
-            "name": "ref",
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Deleted",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object",
-                  "properties": {
-                    "ok": {
-                      "type": "boolean",
-                      "enum": [true]
-                    }
-                  },
-                  "required": ["ok"]
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "invalid_request: the request is not valid",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "402": {
-            "description": "payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "forbidden: this role may not do this. suspended: the server's admin suspended the workspace. origin_not_allowed: the request did not come from this server's own pages",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "not_found: it does not exist, or this operator is not a member",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "campaign_live: pause or end the campaign first. campaign_sent: the campaign sent messages",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "too_large: the body is over 64 KB",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "busy: the workspace is busy. Retry after `retry-after`",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "operationId": "deleteWorkspaceCampaign"
-      }
-    },
-    "/v1/operator/workspaces/{workspaceId}/campaigns/by-key/{ref}": {
       "get": {
         "security": [
           {
@@ -23151,6 +23600,16 @@
                     }
                   },
                   "required": ["campaign"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -23211,7 +23670,7 @@
           }
         ],
         "summary": "Change parts of a campaign. Owners, admins and Full access keys only",
-        "description": "Each part the body gives, such as `message` or `rules`, replaces that part whole, and the whole definition is checked again.",
+        "description": "Each part the body gives, such as `message` or `rules`, replaces that part whole, and the whole definition is checked again. Omit a part to keep it. Send null for `audience` or `variants` to remove it. If supplied, `expectedVersion` and `expectedStatus` must match the saved campaign.",
         "parameters": [
           {
             "schema": {
@@ -23313,7 +23772,7 @@
             }
           },
           "409": {
-            "description": "campaign_key_taken: another campaign has this key. campaign_ended: an ended campaign does not change",
+            "description": "campaign_key_taken: another campaign has this key. campaign_ended: an ended campaign does not change. campaign_changed: the version or status changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -23331,6 +23790,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "429": {
             "description": "too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after`",
@@ -23502,6 +23964,419 @@
           }
         },
         "operationId": "deleteWorkspaceCampaignsByKey"
+      }
+    },
+    "/v1/operator/workspaces/{workspaceId}/campaigns/{ref}": {
+      "get": {
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          },
+          {
+            "oauth": ["conversations"]
+          }
+        ],
+        "summary": "Get one campaign",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "workspaceId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$",
+              "description": "The campaign's ID"
+            },
+            "required": true,
+            "description": "The campaign's ID",
+            "name": "ref",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The campaign",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "campaign": {
+                      "$ref": "#/components/schemas/Campaign"
+                    }
+                  },
+                  "required": ["campaign"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "payment_required: the workspace waits for payment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: it does not exist, or this operator is not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getWorkspaceCampaign"
+      },
+      "patch": {
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
+          }
+        ],
+        "summary": "Change parts of a campaign. Owners, admins and Full access keys only",
+        "description": "Each part the body gives, such as `message` or `rules`, replaces that part whole, and the whole definition is checked again. Omit a part to keep it. Send null for `audience` or `variants` to remove it. If supplied, `expectedVersion` and `expectedStatus` must match the saved campaign.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "workspaceId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$",
+              "description": "The campaign's ID"
+            },
+            "required": true,
+            "description": "The campaign's ID",
+            "name": "ref",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampaignPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The campaign after the change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "campaign": {
+                      "$ref": "#/components/schemas/Campaign"
+                    }
+                  },
+                  "required": ["campaign"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: this role or key may not. send_mode_required, send_as_member_required, send_email_required: this key may not stand behind the campaign's messages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: it does not exist, or this operator is not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "campaign_key_taken: another campaign has this key. campaign_ended: an ended campaign does not change. campaign_changed: the version or status changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "too_large: the body is over 64 KB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
+          "429": {
+            "description": "too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "busy: the workspace is busy. Retry after `retry-after`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "patchWorkspaceCampaign"
+      },
+      "delete": {
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "setupKey": []
+          },
+          {
+            "oauth": ["setup"]
+          }
+        ],
+        "summary": "Delete a campaign that never sent a message, such as a draft. Owners, admins and Full access keys only",
+        "description": "Test messages do not count. A campaign that sent keeps its results, so it can only end.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "workspaceId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$",
+              "description": "The campaign's ID"
+            },
+            "required": true,
+            "description": "The campaign's ID",
+            "name": "ref",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [true]
+                    }
+                  },
+                  "required": ["ok"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "unauthorized: no valid session, or the API key is not valid or was revoked. two_factor_required: the session has not passed two-step sign-in yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: this role may not do this. suspended: the server's admin suspended the workspace. origin_not_allowed: the request did not come from this server's own pages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "not_found: it does not exist, or this operator is not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "campaign_live: pause or end the campaign first. campaign_sent: the campaign sent messages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "too_large: the body is over 64 KB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "busy: the workspace is busy. Retry after `retry-after`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "operationId": "deleteWorkspaceCampaign"
       }
     },
     "/v1/operator/workspaces/{workspaceId}/campaigns/{ref}/pause": {
@@ -24817,6 +25692,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over the key's rate limit. too_many_waiting: the visitor has too many outbound messages waiting",
             "content": {
@@ -25020,6 +25898,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "429": {
             "description": "too_many_requests: over the key's rate limit. too_many_waiting: the visitor has too many outbound messages waiting",
@@ -25436,6 +26317,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after`",
             "content": {
@@ -25826,7 +26710,7 @@
             }
           },
           "402": {
-            "description": "payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export",
+            "description": "payment_required: the workspace waits for payment",
             "content": {
               "application/json": {
                 "schema": {
@@ -25836,7 +26720,7 @@
             }
           },
           "403": {
-            "description": "suspended: the server's admin suspended the workspace. origin_not_allowed: the request did not come from this server's own pages",
+            "description": "origin_not_allowed: the request did not come from this server's own pages",
             "content": {
               "application/json": {
                 "schema": {
@@ -26092,6 +26976,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "503": {
             "description": "busy: the workspace is busy. Retry after `retry-after`",
             "content": {
@@ -26221,7 +27108,7 @@
             }
           },
           "409": {
-            "description": "saved_reply_shortcut_taken: another saved reply has this shortcut. saved_reply_limit: the workspace has 200 already",
+            "description": "saved_reply_shortcut_taken: another saved reply has this shortcut",
             "content": {
               "application/json": {
                 "schema": {
@@ -26239,6 +27126,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "503": {
             "description": "busy: the workspace is busy. Retry after `retry-after`",
@@ -26585,6 +27475,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "503": {
             "description": "busy: the workspace is busy. Retry after `retry-after`",
             "content": {
@@ -26807,7 +27700,7 @@
             }
           },
           "409": {
-            "description": "label_name_taken: another label has this name. label_limit: the workspace has 100 already",
+            "description": "label_name_taken: another label has this name",
             "content": {
               "application/json": {
                 "schema": {
@@ -26825,6 +27718,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "503": {
             "description": "busy: the workspace is busy. Retry after `retry-after`",
@@ -27255,7 +28151,7 @@
           }
         ],
         "summary": "Close, assign, hand off, label, mark read or delete several conversations",
-        "description": "Each conversation changes as the single action would, with its own event, so webhooks and alerts behave as if done one by one. They change in transactions of 25, so a failure partway keeps the batches before it. `mark_read` reads each one up to its newest message, for the signed-in operator, and is the only action a read-only or suspended workspace allows. `delete` is for owners and admins, and answers 403 for a member. A handoff changes only conversations assigned to the caller that still wait for a reply. Its optional note is private. There is no bulk reply.",
+        "description": "Each conversation changes as the single action would, with its own event, so webhooks and alerts behave as if done one by one. They change in transactions of 25, so a failure partway keeps the batches before it. `mark_read` reads each one up to its newest message, for the signed-in operator, and is the only action a read-only or suspended workspace allows. `delete` is for owners and admins, and answers 403 for a member. A handoff changes only conversations assigned to the caller that still wait for a reply. The private note field is required. Send an empty string to omit the note. There is no bulk reply.",
         "parameters": [
           {
             "schema": {
@@ -27347,6 +28243,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "503": {
             "description": "busy: the workspace is busy. Retry after `retry-after`",
@@ -27498,6 +28397,16 @@
                     }
                   },
                   "required": ["articles"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -27672,6 +28581,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "503": {
             "description": "busy: the workspace is busy. Retry after `retry-after`",
             "content": {
@@ -27727,6 +28639,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Article"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -27898,6 +28820,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "503": {
             "description": "busy: the workspace is busy. Retry after `retry-after`",
@@ -28082,7 +29007,7 @@
             }
           },
           "403": {
-            "description": "forbidden: this role may not do this. suspended: the server's admin suspended the workspace. origin_not_allowed: the request did not come from this server's own pages",
+            "description": "forbidden: this role or key may not do this",
             "content": {
               "application/json": {
                 "schema": {
@@ -28203,6 +29128,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "503": {
             "description": "busy: the workspace is busy. Retry after `retry-after`",
             "content": {
@@ -28268,7 +29196,7 @@
             }
           },
           "403": {
-            "description": "forbidden: this role may not do this. suspended: the server's admin suspended the workspace. origin_not_allowed: the request did not come from this server's own pages",
+            "description": "forbidden: this role or key may not do this",
             "content": {
               "application/json": {
                 "schema": {
@@ -28552,6 +29480,16 @@
                     }
                   },
                   "required": ["entries", "next"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: the request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -28905,6 +29843,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "503": {
             "description": "busy: the workspace is busy. Retry after `retry-after`",
             "content": {
@@ -28985,7 +29926,7 @@
             }
           },
           "402": {
-            "description": "payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export",
+            "description": "payment_required: the workspace waits for payment",
             "content": {
               "application/json": {
                 "schema": {
@@ -28995,7 +29936,7 @@
             }
           },
           "403": {
-            "description": "forbidden: this role may not do this. suspended: the server's admin suspended the workspace. origin_not_allowed: the request did not come from this server's own pages",
+            "description": "forbidden: this role may not do this. origin_not_allowed: the request did not come from this server's own pages",
             "content": {
               "application/json": {
                 "schema": {
@@ -29394,6 +30335,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "422": {
             "description": "email_rejected: the mail server refused the address, so nothing was sent and the invite is revoked",
             "content": {
@@ -29506,7 +30450,7 @@
             }
           },
           "402": {
-            "description": "payment_required: the workspace waits for payment. read_only: the subscription ended, so operators can only read and export",
+            "description": "payment_required: the workspace waits for payment",
             "content": {
               "application/json": {
                 "schema": {
@@ -29516,7 +30460,7 @@
             }
           },
           "403": {
-            "description": "forbidden: this role may not do this. suspended: the server's admin suspended the workspace. origin_not_allowed: the request did not come from this server's own pages",
+            "description": "forbidden: this role may not do this. origin_not_allowed: the request did not come from this server's own pages",
             "content": {
               "application/json": {
                 "schema": {
@@ -29741,6 +30685,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "503": {
             "description": "busy: the workspace is busy. Retry after `retry-after`",
@@ -29990,6 +30937,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after`",
             "content": {
@@ -30116,6 +31066,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over the rate limit. Retry after `retry-after`",
             "content": {
@@ -30222,6 +31175,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over the rate limit. Retry after `retry-after`",
             "content": {
@@ -30323,6 +31279,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "429": {
             "description": "too_many_requests: over the rate limit. Retry after `retry-after`",
@@ -30439,6 +31398,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           }
         },
         "operationId": "postOperatorInvitesAccept"
@@ -30492,6 +31454,16 @@
           },
           "402": {
             "description": "payment_required: the workspace waits for payment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: this role or key may not do this",
             "content": {
               "application/json": {
                 "schema": {
@@ -30628,6 +31600,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "429": {
             "description": "too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after`",
             "content": {
@@ -30758,6 +31733,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "503": {
             "description": "busy: the workspace is busy. Retry after `retry-after`",
             "content": {
@@ -30791,6 +31769,17 @@
             "in": "path"
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "The widget's settings, with its logo and the members it shows",
@@ -31009,7 +31998,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BusinessHours"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BusinessHours"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               }
             }
@@ -31026,6 +32022,16 @@
           },
           "402": {
             "description": "payment_required: the workspace waits for payment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "forbidden: this role or key may not do this",
             "content": {
               "application/json": {
                 "schema": {
@@ -31097,7 +32103,14 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/BusinessHours"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/BusinessHours"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               }
             }
@@ -31161,6 +32174,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           },
           "429": {
             "description": "too_many_requests: over an API key's 300 requests a minute. Retry after `retry-after`",
@@ -31268,6 +32284,7 @@
           }
         ],
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
@@ -31393,6 +32410,9 @@
               }
             }
           },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
+          },
           "503": {
             "description": "busy: the workspace is busy. Retry after `retry-after`",
             "content": {
@@ -31416,6 +32436,7 @@
         ],
         "summary": "Save this browser's push subscription",
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
@@ -31505,6 +32526,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           }
         },
         "operationId": "putOperatorPushSubscription"
@@ -31517,6 +32541,7 @@
         ],
         "summary": "Delete this browser's push subscription",
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
@@ -31589,6 +32614,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           }
         },
         "operationId": "deleteOperatorPushSubscription"
@@ -31603,6 +32631,7 @@
         ],
         "summary": "Save this native app's push token",
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
@@ -31708,6 +32737,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           }
         },
         "operationId": "putOperatorPushDevice"
@@ -31720,6 +32752,7 @@
         ],
         "summary": "Delete this native app's push token",
         "requestBody": {
+          "required": true,
           "content": {
             "application/json": {
               "schema": {
@@ -31815,6 +32848,9 @@
                 }
               }
             }
+          },
+          "415": {
+            "$ref": "#/components/responses/UnsupportedMediaType"
           }
         },
         "operationId": "deleteOperatorPushDevice"

@@ -284,12 +284,17 @@ export async function leaveDevice(): Promise<void> {
   await device.unsubscribe().catch(() => {});
 }
 
-// The server deletes a subscription that its push service dropped, and a browser can replace one.
+// Only show a local subscription as active once the server accepts it. The push service can
+// drop a device and the browser can replace it between visits.
+export async function syncDevice() {
+  const device = await currentDevice();
+  if (device !== null) await saveDevice(device.toJSON());
+  return device;
+}
+
 export function useDeviceSync() {
   useEffect(() => {
-    void currentDevice()
-      .then((device) => (device === null ? undefined : saveDevice(device.toJSON())))
-      .catch(() => {});
+    void syncDevice().catch(() => {});
   }, []);
 }
 
@@ -340,7 +345,7 @@ function PushRow({
     else setNote("pushTestFailed");
   };
 
-  const turnOn = async (key: string) => {
+  const turnOn = async () => {
     setNote(null);
     try {
       if ((await Notification.requestPermission()) !== "granted") {
@@ -351,7 +356,7 @@ function PushRow({
       const registration = await navigator.serviceWorker.ready;
       const created = await registration.pushManager.subscribe({
         userVisibleOnly: true,
-        applicationServerKey: decodeKey(key),
+        applicationServerKey: decodeKey(pushKey),
       });
       await saveDevice(created.toJSON());
       device.setData(created);
@@ -370,13 +375,16 @@ function PushRow({
   if (!pushSupported()) return <SetupRow channel="browser" browserIssue="pushUnsupported" />;
   if (permission === "denied") return <SetupRow channel="browser" browserIssue="pushDenied" />;
   return (
-    <ChannelRow channel="browser" failure={note}>
+    <ChannelRow
+      channel="browser"
+      failure={note ?? (device.failure && !device.data ? "pushFailed" : null)}
+    >
       {device.data === null ? (
         <button
           type="button"
           className="pill dark small"
           disabled={isBusy}
-          onClick={() => void run(() => turnOn(pushKey))}
+          onClick={() => void run(turnOn)}
         >
           {t("pushOn")}
         </button>
@@ -626,7 +634,7 @@ export function NotificationsPage({
     });
 
   const settings = alerts.data;
-  const device = useLoad(currentDevice, []);
+  const device = useLoad(syncDevice, []);
   const telegram = useLoad(
     () => (settings?.telegramAvailable ? getTelegram() : null),
     [settings?.telegramAvailable],

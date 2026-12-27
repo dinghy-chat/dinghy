@@ -2,7 +2,6 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 
-// Rules that AGENTS.md used to state in prose. Each check names the rule in its failure.
 const tracked = (...patterns: string[]) =>
   execFileSync("git", ["ls-files", "-z", "--", ...patterns], { encoding: "utf8" })
     .split("\0")
@@ -23,21 +22,25 @@ const SERVER = ["apps/server", "ee", "packages"];
 const MANIFESTS = tracked("package.json", "*/package.json");
 
 test("Bun is the only package manager, with one lockfile", () => {
+  expect(tracked("bun.lock", "*/bun.lock")).toEqual(["bun.lock"]);
   expect(tracked("*package-lock.json", "*yarn.lock", "*pnpm-lock.yaml", "*bun.lockb")).toEqual([]);
   expect(JSON.parse(readFileSync("package.json", "utf8")).packageManager).toMatch(/^bun@/);
 });
 
 test("live events go through Valkey and the event table, never LISTEN/NOTIFY", () => {
-  const sql = /\b(?:UN)?LISTEN\s+["\w]|\bNOTIFY\s+["\w]|pg_notify\s*\(/;
-  expect(
-    matches(
-      tracked(
-        "apps/server/drizzle/*.sql",
-        ...SERVER.flatMap((dir) => SOURCE.map((ext) => `${dir}/*${ext}`)),
-      ),
-      sql,
-    ),
-  ).toEqual([]);
+  const notification = /\b(?:(?:un)?listen|notify)\s+["\w*]|\bpg_notify\s*\(/i;
+  const files = tracked(
+    ...SERVER.flatMap((dir) => [...SOURCE, "*.sql"].map((ext) => `${dir}/*${ext}`)),
+  );
+  const offenders = files.filter((file) => {
+    const source = readFileSync(file, "utf8");
+    // Ordinary JS names and prose can also say "listen" or "notify".
+    if (file.endsWith(".sql")) return notification.test(source);
+    return [...source.matchAll(/\bsql(?:<[^>`]+>)?\s*`[^`]*`/g)].some(([sql]) =>
+      notification.test(sql),
+    );
+  });
+  expect(offenders).toEqual([]);
 });
 
 test("the server saves data in Postgres only, so instances can share it", () => {
@@ -50,9 +53,13 @@ test("the server saves data in Postgres only, so instances can share it", () => 
 });
 
 test("tests run against the real Postgres and Valkey: only the mobile app mocks modules", () => {
-  const tests = tracked("*.test.ts", "*.test.tsx", "*.spec.ts").filter(
-    (file) => !file.startsWith("apps/mobile/"),
-  );
+  const tests = tracked(
+    "*.test.ts",
+    "*.test.tsx",
+    "*.spec.ts",
+    "*.spec.tsx",
+    ...SOURCE.flatMap((ext) => [`tests/${ext}`, `*/test/${ext}`, `*/tests/${ext}`]),
+  ).filter((file) => !file.startsWith("apps/mobile/"));
   expect(matches(tests, /\bvi\.(?:mock|doMock)\(/)).toEqual([]);
 });
 

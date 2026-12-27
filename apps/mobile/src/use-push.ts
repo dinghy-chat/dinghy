@@ -15,29 +15,30 @@ export function usePush(
   const syncPush = useCallback(
     async (requestPermission: boolean) => {
       const request = ++pushRequest.current;
-      const requestScope = scopeKey;
       setPushStatus("checking");
       try {
         if (push.current) {
-          const status = await push.current.refresh(requestPermission);
+          const registration = push.current;
+          const status = await registration.refresh(requestPermission);
+          if (pushRequest.current !== request || scopeRef.current !== scopeKey) return;
           if (status === "denied" || status === "unavailable") {
-            await push.current.unregister();
-            push.current = null;
+            await registration.unregister();
+            if (push.current === registration) push.current = null;
           }
-          if (pushRequest.current === request && scopeRef.current === requestScope) {
+          if (pushRequest.current === request && scopeRef.current === scopeKey) {
             setPushStatus(status);
           }
           return;
         }
         const setup = await registerForPush(api, requestPermission);
-        if (pushRequest.current !== request || scopeRef.current !== requestScope) {
+        if (pushRequest.current !== request || scopeRef.current !== scopeKey) {
           setup.registration?.dispose();
           return;
         }
         push.current = setup.registration;
         setPushStatus(setup.status);
       } catch (failure) {
-        if (pushRequest.current !== request || scopeRef.current !== requestScope) return;
+        if (pushRequest.current !== request || scopeRef.current !== scopeKey) return;
         if (
           failure instanceof ApiError &&
           failure.status === 409 &&
@@ -56,23 +57,22 @@ export function usePush(
     [api, handleFailure, scopeKey, scopeRef],
   );
 
-  useEffect(() => {
+  const disposePush = useCallback(() => {
+    pushRequest.current += 1;
     push.current?.dispose();
     push.current = null;
+  }, []);
+
+  useEffect(() => {
     void syncPush(true);
     const appState = AppState.addEventListener("change", (state) => {
       if (state === "active") void syncPush(false);
     });
     return () => {
       appState.remove();
-      push.current?.dispose();
-      push.current = null;
+      disposePush();
     };
-  }, [syncPush]);
+  }, [disposePush, syncPush]);
 
-  const disposePush = () => {
-    push.current?.dispose();
-    push.current = null;
-  };
   return { pushStatus, syncPush, disposePush };
 }

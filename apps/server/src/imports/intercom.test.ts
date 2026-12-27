@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { fakeTool, messagesOf, readAllPages, type ToolAnswer } from "../../test/import-tool.ts";
 import { sourceHttp, type Transport } from "./http.ts";
 import { intercomSource } from "./intercom.ts";
-import { type Imported, RetryLater, SourceError } from "./source.ts";
+import { type Imported, RetryLater, SourceError, UNKNOWN } from "./source.ts";
 import type { ImportKind, SourceCursor } from "./types.ts";
 
 const API = "https://api.intercom.io";
@@ -266,7 +266,9 @@ describe("the Intercom source", () => {
       ]),
     );
     const http = await sourceHttp(intercomSource, credential, refused.transport);
-    await expect(intercomSource.check(credential, http)).rejects.toBeInstanceOf(SourceError);
+    const check = intercomSource.check(credential, http);
+    await expect(check).rejects.toBeInstanceOf(SourceError);
+    await expect(check).rejects.toThrow("answered 401: Access Token Invalid");
   });
 
   test("tags, then contacts paged with starting_after, then conversations and their parts", async () => {
@@ -301,11 +303,11 @@ describe("the Intercom source", () => {
       startedAt: new Date(1_700_000_000_000),
       endedAt: new Date(1_700_000_900_000),
     });
-    expect(
-      items
-        .filter((item) => item.kind === "label")
-        .map((item) => item.kind === "label" && item.name),
-    ).toEqual(["billing", "vip", "billing"]);
+    expect(items.filter((item) => item.kind === "label").map((item) => item.name)).toEqual([
+      "billing",
+      "vip",
+      "billing",
+    ]);
   });
 
   test("authors map to sides, notes stay notes, HTML is kept for the writer, files come as references, and events stay out", async () => {
@@ -344,6 +346,18 @@ describe("the Intercom source", () => {
       ["6762f1261bb69f9f2193bba7", "70"],
       ["6762f1261bb69f9f2193bba8", null],
     ]);
+  });
+
+  test("an embedded contact can omit its confirmed ID without clearing it", async () => {
+    const map = routes();
+    map.set(`${API}/conversations/503?page=1&per_page=99`, {
+      json: { ...thread(parts, null).json, contacts: { contacts: [{ id: "owner" }] } },
+    });
+    const { items } = await readAll(["conversations"], fakeTool(map));
+    expect(items.find((item) => item.kind === "contact")).toMatchObject({
+      sourceId: "owner",
+      appUserId: UNKNOWN,
+    });
   });
 
   test("a thread's contacts come from its own read, which is newer than the list", async () => {

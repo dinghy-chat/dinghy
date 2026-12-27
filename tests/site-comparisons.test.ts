@@ -44,14 +44,17 @@ test("Intercom team totals and savings use the same annual offer, list and month
   const pricing = read("compare/intercom-pricing");
   const comparison = read("compare/intercom");
   expect(pricing).toContain("| Essential | $19 | $29 | $39 |");
+  const totals: string[] = [];
   for (const seats of [1, 3, 5]) {
     const offer = 19 * seats;
     const list = 29 * seats;
     const monthly = 39 * seats;
     expect(pricing).toContain(`| ${seats} | $${offer} | $${list} | $${monthly} |`);
-    expect(comparison).toContain(`| $9 | $${offer} to $${list} | $${monthly} |`);
-    expect(index).toContain(`| $${offer} to $${monthly} |`);
+    const team = seats === 1 ? "1 person" : `${seats} people`;
+    expect(comparison).toContain(`| ${team} | $9 | $${offer} to $${list} | $${monthly} |`);
+    totals.push(`$${offer} to $${monthly}`);
   }
+  expect(index).toContain(`| Intercom Essential | ${totals.join(" | ")} |`);
   expect(comparison).toContain("$48 to $78 less");
   expect(comparison).toContain("$108 less");
 });
@@ -84,8 +87,9 @@ test("the text of each comparison explains every price beside its title", () => 
     const page = read(`compare/${vendor}`);
     const amounts = (text: string) => text.match(/\$\d[\d,]*(?:\.\d+)?/g) ?? [];
     const explained = amounts(page.split("\n---\n").slice(1).join("\n"));
-    for (const amount of amounts(page.match(/^prices: (.+)$/m)?.[1] ?? ""))
-      expect(explained, vendor).toContain(amount);
+    const prices = amounts(page.match(/^prices: (.+)$/m)?.[1] ?? "");
+    expect(prices.length, vendor).toBeGreaterThan(0);
+    for (const amount of prices) expect(explained, vendor).toContain(amount);
   }
 });
 

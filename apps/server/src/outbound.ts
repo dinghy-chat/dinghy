@@ -51,7 +51,7 @@ import type {
 } from "./outbound-schemas.ts";
 import { beforeCursor, cursorTime } from "./pages.ts";
 import type { RateLimit } from "./rate-limit.ts";
-import { DAY_MS, MINUTE_SECONDS } from "./time.ts";
+import { DAY_MS, iso, MINUTE_SECONDS } from "./time.ts";
 
 // An outbound message is a message from the team to one visitor, which may exist before any
 // conversation. The REST API, MCP, a member by hand and the worker all go through this service.
@@ -85,8 +85,6 @@ const dropButtons = (tx: Transaction, workspaceId: string, messageId: string) =>
 
 const authorOperator = alias(operator, "author_operator");
 const senderOperator = alias(operator, "sender_operator");
-
-const iso = (value: Date | null) => value?.toISOString() ?? null;
 
 /** Rows with the names of their authors and senders, in one query. */
 async function withNames(
@@ -222,19 +220,18 @@ export async function sendTarget(tx: Transaction, workspaceId: string, selector:
 
 /** The existing message of this author and client ID, for a retry. */
 async function retried(tx: Transaction, workspaceId: string, actor: Actor, clientId: string) {
-  const [found] = await tx
-    .select({ id: outboundMessage.id })
-    .from(outboundMessage)
-    .where(
-      and(
-        eq(outboundMessage.workspaceId, workspaceId),
-        eq(outboundMessage.clientId, clientId),
-        actor.kind === "key"
-          ? eq(outboundMessage.authorApiKeyId, actor.apiKeyId)
-          : eq(outboundMessage.authorOperatorId, actor.operatorId),
-      ),
-    );
-  return found?.id;
+  const [found] = await withNames(
+    tx,
+    workspaceId,
+    and(
+      eq(outboundMessage.clientId, clientId),
+      actor.kind === "key"
+        ? eq(outboundMessage.authorApiKeyId, actor.apiKeyId)
+        : eq(outboundMessage.authorOperatorId, actor.operatorId),
+    ),
+    1,
+  );
+  return found === undefined ? null : viewOf(found);
 }
 
 /** The message that holds this visitor's `dedupeKey`. */
@@ -269,8 +266,9 @@ async function existingSend(
   visitorId: string,
 ) {
   const first = await retried(tx, workspaceId, actor, input.clientId);
-  if (first !== undefined || input.dedupeKey === undefined) return first;
-  return dedupeMessageId(tx, workspaceId, visitorId, input.dedupeKey);
+  if (first !== null || input.dedupeKey === undefined) return first;
+  const id = await dedupeMessageId(tx, workspaceId, visitorId, input.dedupeKey);
+  return id === undefined ? null : outboundView(tx, workspaceId, id);
 }
 
 /** When a send goes out and when it stops waiting, or null when it would expire first. */
@@ -344,11 +342,11 @@ export function createOutbound({ db, live, rateLimit }: OutboundOptions) {
     ): Promise<SendOutcome> {
       const wait = await sendWait(rateLimit, actor);
       if (wait !== null) return { kind: "limited", wait };
-      const times = timesOf(input);
-      if (times === null) return { kind: "refused", refusal: "invalid_time" };
       const outcome = await withWorkspace(db, workspaceId, async (tx) => {
         const first = await retried(tx, workspaceId, actor, input.clientId);
-        if (first !== undefined) return { created: false, id: first, visitorId: null };
+        if (first !== null) return { created: false, outboundMessage: first };
+        const times = timesOf(input);
+        if (times === null) return "invalid_time" as const;
         const key = actor.kind === "key" ? await keyState(tx, workspaceId, actor.apiKeyId) : null;
         const refusedKey = keyRefusal(key, input.sendEmail);
         if (refusedKey !== null) return refusedKey;
@@ -361,17 +359,17 @@ export function createOutbound({ db, live, rateLimit }: OutboundOptions) {
         await lockVisitors(tx, workspaceId, [visitorId]);
         const { botsPaused } = await lockWorkspace(tx, workspaceId);
         const existing = await existingSend(tx, workspaceId, actor, input, visitorId);
-        if (existing !== undefined) return { created: false, id: existing, visitorId: null };
+        if (existing !== null) return { created: false, outboundMessage: existing };
         const send = { workspaceId, visitorId, actor, via, as, input, times, campaign: null };
         const row = await placeOutbound(tx, send, botsPaused);
         if (typeof row === "string") return row;
-        return { created: true, id: row.id, visitorId };
+        const outboundMessage = await outboundView(tx, workspaceId, row.id);
+        if (outboundMessage === null) throw new Error("The outbound message is missing");
+        return { created: true, outboundMessage };
       });
       if (typeof outcome === "string") return { kind: "refused", refusal: outcome };
-      if (outcome.visitorId !== null) tellOutbound(live, workspaceId, outcome.visitorId);
-      const found = await view(workspaceId, outcome.id);
-      if (found === null) throw new Error("The outbound message is missing");
-      return { kind: "sent", created: outcome.created, outboundMessage: found };
+      if (outcome.created) tellOutbound(live, workspaceId, outcome.outboundMessage.visitorId);
+      return { kind: "sent", ...outcome };
     },
 
     /** Cancels a message that the visitor has not read. Answers it as it is, or null. */
@@ -587,13 +585,13 @@ export async function expireOutbound(
 ): Promise<boolean> {
   const isDue = and(lte(outboundMessage.expiresAt, sql`now()`), endable);
   let found = false;
-  for await (const { workspaceId } of claimDue(
+  for await (const { workspaceId, done } of claimDue(
     { finder, writer },
     { isDue, time: outboundMessage.expiresAt, limit },
     (tx, workspaceId, row) => end(tx, workspaceId, row, { status: "expired" }),
   )) {
     found = true;
-    live.wake(workspaceId, OPERATORS);
+    if (done !== null) live.wake(workspaceId, OPERATORS);
   }
   return found;
 }

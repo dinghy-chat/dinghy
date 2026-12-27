@@ -12,7 +12,6 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d)"
 # shellcheck source=scripts/links.sh
 . "$root/scripts/links.sh"
-failures=0
 site="https://www.example.com"
 # Fixed names, because each section starts its own in a subshell, and the cleanup needs them all.
 projects=("$base_project-a" "$base_project-b" "$base_project-c")
@@ -23,11 +22,6 @@ pids=()
 png_base64='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
 printf '%s' "$png_base64" | base64 -d >"$work/one.png"
 
-pass() { echo "ok - $1"; }
-fail() {
-  echo "FAILED - $1"
-  failures=$((failures + 1))
-}
 check() { # check <description> <command...>
   local description="$1"
   shift
@@ -70,10 +64,20 @@ send() { # send <port> <token> <text>
   widget -H "Authorization: Bearer $2" -H 'content-type: application/json' \
     -d "{\"clientId\":\"$RANDOM$RANDOM\",\"body\":\"$3\"}" "http://127.0.0.1:$1/v1/widget/$key/messages"
 }
-# Released versions take uploads at images, and this one at uploads, so the caller names the route its image has.
+messages() { # messages <port> <token>
+  widget -H "Authorization: Bearer $2" "http://127.0.0.1:$1/v1/widget/$key/messages"
+}
+has_message() { # has_message <port> <token> <text>
+  local body
+  body="$(messages "$1" "$2")" && grep -Fq "$3" <<<"$body"
+}
 send_image() { # send_image <port> <token> <uploads|images>
-  curl -s -H "Origin: $site" -H "Authorization: Bearer $2" -H 'content-type: image/png' \
-    --data-binary @"$work/one.png" "http://127.0.0.1:$1/v1/widget/$key/$3?clientId=image$RANDOM$RANDOM"
+  local path
+  widget -H "Authorization: Bearer $2" -H 'content-type: image/png' \
+    --data-binary @"$work/one.png" "http://127.0.0.1:$1/v1/widget/$key/$3?clientId=image$RANDOM$RANDOM" >/dev/null
+  path="$(image_url "$1" "$2")"
+  [ -n "$path" ]
+  curl -sf -o "$work/reencoded.png" "http://127.0.0.1:$1$path"
 }
 read_stream() { # read_stream <port> <token> <query>, for a few seconds
   timeout 4 curl -sN -H "Origin: $site" -H "Authorization: Bearer $2" \
@@ -85,22 +89,14 @@ sign_in() { # sign_in <project> <port> <jar>: opens a new sign-in link, and prin
   link="$(DINGHY_IMAGE="$image" DINGHY_PORT="$2" compose "$1" exec -T app chat sign-in-link owner@example.com | link_in)"
   press_link "$link" "$3"
 }
-take_backup() { # take_backup <project> <port> <image> <file>
+take_backup() { # take_backup <project> <port> <file>
   local name output
-  output="$(DINGHY_IMAGE="$3" DINGHY_PORT="$2" compose "$1" run --rm -T migrate chat backup)"
+  output="$(DINGHY_IMAGE="$image" DINGHY_PORT="$2" compose "$1" run --rm -T migrate chat backup)"
   name="$(sed -n 's#^Wrote /data/backups/\(.*\)\.$#\1#p' <<<"$output")"
-  DINGHY_IMAGE="$3" DINGHY_PORT="$2" compose "$1" run --rm -T --entrypoint cat migrate "/data/backups/$name" >"$4"
-}
-restore() { # restore <project> <port> <image> <file> [extra run arguments]
-  local project="$1" port="$2" img="$3" file="$4"
-  shift 4
-  DINGHY_IMAGE="$img" DINGHY_PORT="$port" compose "$project" stop app >/dev/null 2>&1
-  DINGHY_IMAGE="$img" DINGHY_PORT="$port" compose "$project" run --rm -T \
-    -v "$file:/restore/backup:ro" "$@" migrate chat restore /restore/backup
-  DINGHY_IMAGE="$img" DINGHY_PORT="$port" compose "$project" up -d --wait >/dev/null 2>&1
+  DINGHY_IMAGE="$image" DINGHY_PORT="$2" compose "$1" run --rm -T --entrypoint cat migrate "/data/backups/$name" >"$3"
 }
 image_url() { # image_url <port> <token>, the newest image message's path
-  widget -H "Authorization: Bearer $2" "http://127.0.0.1:$1/v1/widget/$key/messages" |
+  messages "$1" "$2" |
     sed -n 's#.*"url":"http://localhost:[0-9]*\(/v1/files/[^"]*\)".*#\1#p' | tail -1
 }
 image_opens() { # image_opens <port> <token>
@@ -133,36 +129,38 @@ check_restore() {
   start "$a" "$a_port" "$image"
   setup "$a"
   [ -n "$backup_key" ] && pass "setup prints a backup private key" || fail "setup printed no backup key"
-  key_a="$key"
   token="$(new_visitor "$a_port")"
   send "$a_port" "$token" "Hello before the backup" >/dev/null
-  send_image "$a_port" "$token" uploads >/dev/null
-  path="$(image_url "$a_port" "$token")"
-  curl -sf -o "$work/reencoded.png" "http://127.0.0.1:$a_port$path"
+  send_image "$a_port" "$token" uploads
   old_cursor="$(read_stream "$a_port" "$token" "" | cursor_of)"
   [ -n "$old_cursor" ] && pass "a client holds a cursor: $old_cursor" || fail "no cursor before the backup"
+  DINGHY_IMAGE="$image" DINGHY_PORT="$a_port" compose "$a" restart app >/dev/null 2>&1
+  for _ in $(seq 1 30); do curl -sf "http://127.0.0.1:$a_port/readyz" >/dev/null && break; sleep 1; done
   jar_a="$work/jar-a"
   [ "$(sign_in "$a" "$a_port" "$jar_a")" = ok ] || fail "the owner could not sign in"
   workspace="$(curl -sf -b "$jar_a" "http://localhost:$a_port/v1/operator/me" | sed 's/.*"workspaceId":"\([^"]*\)".*/\1/')"
-  push_key_a="$(curl -sf -b "$jar_a" "http://localhost:$a_port/v1/operator/workspaces/$workspace/alerts" | sed -n 's/.*"pushKey":\("[^"]*"\|null\).*/\1/p')"
-  DINGHY_IMAGE="$image" DINGHY_PORT="$a_port" compose "$a" restart app >/dev/null 2>&1
-  for _ in $(seq 1 30); do curl -sf "http://127.0.0.1:$a_port/readyz" >/dev/null && break; sleep 1; done
-  sign_in "$a" "$a_port" "$jar_a" >/dev/null
   push_key_a="$(curl -sf -b "$jar_a" "http://localhost:$a_port/v1/operator/workspaces/$workspace/alerts" | sed -n 's/.*"pushKey":"\([^"]*\)".*/\1/p')"
-  take_backup "$a" "$a_port" "$image" "$work/a.tar"
-  check "the backup is one tar file with the database, images and secrets" \
-    sh -c "tar -tf '$work/a.tar' | grep -q '^database.dump\$' && tar -tf '$work/a.tar' | grep -q '^images/' && tar -tf '$work/a.tar' | grep -q '^secrets/auth_secret\$'"
-  if tar -tf "$work/a.tar" | grep -q 'database_url\|admin'; then fail "the backup holds a database login"; else pass "the backup holds no database login"; fi
+  take_backup "$a" "$a_port" "$work/a.tar"
+  listing="$(tar -tf "$work/a.tar")"
+  check "the backup holds the database" grep -Fxq database.dump <<<"$listing"
+  check "the backup holds images" grep -q '^images/' <<<"$listing"
+  check "the backup holds the auth secret" grep -Fxq secrets/auth_secret <<<"$listing"
+  if grep -Eq 'database_url|admin' <<<"$listing"; then fail "the backup holds a database login"; else pass "the backup holds no database login"; fi
 
   # Another clean host, restored from that file.
   b="$base_project-b"
   b_port=$((base_port + 1))
+  in_b() { DINGHY_IMAGE="$image" DINGHY_PORT="$b_port" compose "$b" "$@"; }
+  restore() {
+    in_b stop app >/dev/null 2>&1
+    in_b run --rm -T -v "$work/a.tar:/restore/backup:ro" migrate chat restore /restore/backup
+    in_b up -d --wait >/dev/null 2>&1
+  }
   start "$b" "$b_port" "$image"
-  restore "$b" "$b_port" "$image" "$work/a.tar" | tail -1 | cut -c1-90
+  restore | tail -1 | cut -c1-90
   jar_b="$work/jar-b"
-  key="$key_a"
   [ "$(sign_in "$b" "$b_port" "$jar_b")" = ok ] && pass "the owner signs in by link on the new host" || fail "the owner cannot sign in after a restore"
-  check "the visitor's browser keeps its chat" sh -c "curl -sf -H 'Origin: $site' -H 'Authorization: Bearer $token' 'http://127.0.0.1:$b_port/v1/widget/$key/messages' | grep -q 'Hello before the backup'"
+  check "the visitor's browser keeps its chat" has_message "$b_port" "$token" "Hello before the backup"
   check "an image opens on the new host" image_opens "$b_port" "$token"
   push_key_b="$(curl -sf -b "$jar_b" "http://localhost:$b_port/v1/operator/workspaces/$workspace/alerts" | sed -n 's/.*"pushKey":"\([^"]*\)".*/\1/p')"
   [ -n "$push_key_b" ] && [ "$push_key_b" = "$push_key_a" ] && pass "the push keys came along, so existing devices keep working" || fail "the push keys changed: '$push_key_a' and '$push_key_b'"
@@ -172,7 +170,7 @@ check_restore() {
   docker run -d --name "$base_project-push" --network "$network" --network-alias fakepush --entrypoint node "$image" \
     -e "require('http').createServer((q,s)=>{console.log('PUSH '+q.url);q.resume();q.on('end',()=>{s.writeHead(201);s.end()})}).listen(8080)" >/dev/null
   sleep 1
-  compose "$b" exec -T postgres psql -U postgres -d dinghy -q -c \
+  in_b exec -T postgres psql -U postgres -d dinghy -q -c \
     "insert into push_subscription (operator_id, endpoint, p256dh, auth) select id, 'http://fakepush:8080/device', 'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8', 'tBHItJI5svbpez7KI4CCXg' from operator limit 1" >/dev/null
   send "$b_port" "$token" "Sent after the restore" >/dev/null
   pushed=0
@@ -192,37 +190,38 @@ check_restore() {
   cursor_one="$(cursor_of <<<"$stream")"
 
   # The same backup again.
-  restore "$b" "$b_port" "$image" "$work/a.tar" | tail -1 | cut -c1-60
-  check "a message from after the backup is gone" sh -c "! curl -sf -H 'Origin: $site' -H 'Authorization: Bearer $token' 'http://127.0.0.1:$b_port/v1/widget/$key/messages' | grep -q 'Sent after the restore'"
+  restore | tail -1 | cut -c1-60
+  body="$(messages "$b_port" "$token")"
+  check "the second restore kept the original message" grep -Fq "Hello before the backup" <<<"$body"
+  if grep -Fq "Sent after the restore" <<<"$body"; then fail "the later message survived the restore"; else pass "a message from after the backup is gone"; fi
   send "$b_port" "$token" "After the second restore" >/dev/null
   stream="$(read_stream "$b_port" "$token" "?after=$cursor_one")"
   grep -q 'event: resync' <<<"$stream" && pass "after restoring one backup twice, the first restore's cursor also gets a resync" || fail "a cursor from the first restore got no resync"
   grep -q 'After the second restore' <<<"$stream" && pass "and it receives the next message" || fail "it missed the next message"
 
   # A restore while the app runs is refused, and changes nothing.
-  if DINGHY_IMAGE="$image" DINGHY_PORT="$b_port" compose "$b" run --rm -T -v "$work/a.tar:/restore/backup:ro" migrate chat restore /restore/backup >"$work/busy.log" 2>&1; then
+  if in_b run --rm -T -v "$work/a.tar:/restore/backup:ro" migrate chat restore /restore/backup >"$work/busy.log" 2>&1; then
     fail "a restore ran while the app was connected"
   else
     grep -q 'Stop the app first' "$work/busy.log" && pass "a restore refuses to run while the app is connected" || fail "a restore failed for another reason: $(tail -1 "$work/busy.log" | cut -c1-120)"
   fi
-  check "the data is still there after that refusal" sh -c "curl -sf -H 'Origin: $site' -H 'Authorization: Bearer $token' 'http://127.0.0.1:$b_port/v1/widget/$key/messages' | grep -q 'After the second restore'"
+  check "the data is still there after that refusal" has_message "$b_port" "$token" "After the second restore"
 
   # A file that the app's user cannot read gets a clear error.
   cp "$work/a.tar" "$work/unreadable.tar"
   chmod 000 "$work/unreadable.tar"
-  DINGHY_IMAGE="$image" DINGHY_PORT="$b_port" compose "$b" stop app >/dev/null 2>&1
-  if DINGHY_IMAGE="$image" DINGHY_PORT="$b_port" compose "$b" run --rm -T -v "$work/unreadable.tar:/restore/backup:ro" migrate chat restore /restore/backup >"$work/unreadable.log" 2>&1; then
+  in_b stop app >/dev/null 2>&1
+  if in_b run --rm -T -v "$work/unreadable.tar:/restore/backup:ro" migrate chat restore /restore/backup >"$work/unreadable.log" 2>&1; then
     fail "a restore ran from an unreadable file"
   else
     grep -q 'Nothing was restored.*cannot read' "$work/unreadable.log" && pass "an unreadable backup file gets a clear error" || fail "wrong error: $(tail -1 "$work/unreadable.log" | cut -c1-120)"
   fi
-  DINGHY_IMAGE="$image" DINGHY_PORT="$b_port" compose "$b" up -d --wait >/dev/null 2>&1
+  in_b up -d --wait >/dev/null 2>&1
 
   # A backup from a newer release is refused before the swap, so this host keeps its data.
-  in_b() { DINGHY_IMAGE="$image" DINGHY_PORT="$b_port" compose "$b" "$@"; }
   b_sql() { in_b exec -T postgres psql -U postgres -d dinghy -tAc "$1"; }
   b_sql "insert into drizzle.__drizzle_migrations (hash, created_at) values ('from-the-future', 99999999999999)" >/dev/null
-  take_backup "$b" "$b_port" "$image" "$work/future.tar"
+  take_backup "$b" "$b_port" "$work/future.tar"
   b_sql "delete from drizzle.__drizzle_migrations where hash = 'from-the-future'" >/dev/null
   in_b stop app >/dev/null 2>&1
   if in_b run --rm -T -v "$work/future.tar:/restore/backup:ro" migrate chat restore /restore/backup >"$work/future.log" 2>&1; then
@@ -231,15 +230,18 @@ check_restore() {
     grep -q 'Nothing was restored.*newer release' "$work/future.log" && pass "a backup from a newer release is refused with a clear error" || fail "wrong error: $(tail -1 "$work/future.log" | cut -c1-120)"
   fi
   in_b up -d --wait >/dev/null 2>&1
-  check "this host still has its data after that refusal" sh -c "curl -sf -H 'Origin: $site' -H 'Authorization: Bearer $token' 'http://127.0.0.1:$b_port/v1/widget/$key/messages' | grep -q 'After the second restore'"
+  check "this host still has its data after that refusal" has_message "$b_port" "$token" "After the second restore"
   [ "$(sign_in "$b" "$b_port" "$work/jar-refused")" = ok ] && pass "and its secrets" || fail "the refused restore broke sign-in"
 
   # A restore does not bring back a backup key that this server replaced.
   in_b stop app >/dev/null 2>&1
+  backup_public_key() { b_sql "select value from instance_setting where key = 'backup_public_key'"; }
+  original="$(backup_public_key)"
   in_b run --rm -T migrate chat backup-key >/dev/null 2>&1
-  replaced="$(b_sql "select value from instance_setting where key = 'backup_public_key'")"
+  replaced="$(backup_public_key)"
+  [ -n "$original" ] && [ -n "$replaced" ] && [ "$original" != "$replaced" ] && pass "backup-key issued a new key" || fail "backup-key did not replace the key"
   in_b run --rm -T -v "$work/a.tar:/restore/backup:ro" migrate chat restore /restore/backup >/dev/null 2>&1 || fail "the restore after a new key failed"
-  after="$(b_sql "select value from instance_setting where key = 'backup_public_key'")"
+  after="$(backup_public_key)"
   [ -n "$replaced" ] && [ "$after" = "$replaced" ] && pass "a restore keeps this server's backup key" || fail "a restore brought back the old backup key"
   in_b up -d --wait >/dev/null 2>&1
 }
@@ -289,14 +291,10 @@ YAML
     fail "the bucket install did not start"
   }
   setup "$c"
-  key_c="$key"
-  secret_key="$backup_key"
   token_c="$(new_visitor "$c_port")"
   send "$c_port" "$token_c" "A RECOGNIZABLE SECRET MESSAGE" >/dev/null
-  send_image "$c_port" "$token_c" uploads >/dev/null
-  path_c="$(image_url "$c_port" "$token_c")"
-  curl -sf -o "$work/reencoded.png" "http://127.0.0.1:$c_port$path_c"
-  if ls_images="$(s3 GET '/dinghy-images?list-type=2')" && grep -q "$key_c\|<Key>" <<<"$ls_images"; then
+  send_image "$c_port" "$token_c" uploads
+  if ls_images="$(s3 GET '/dinghy-images?list-type=2')" && grep -q "$key\|<Key>" <<<"$ls_images"; then
     pass "images go to the bucket in this install"
   else
     fail "the bucket holds no image"
@@ -306,7 +304,6 @@ YAML
   grep -q 'Uploaded an encrypted copy' <<<"$output" && pass "a backup uploads an encrypted copy" || fail "no encrypted copy: $output"
   remote_name="$(sed -n 's/^Uploaded an encrypted copy: //p' <<<"$output")"
   s3 GET "/dinghy-backups/$remote_name" >"$work/remote.enc"
-  [ -s "$work/remote.enc" ] && pass "the copy is in the bucket" || fail "the copy is empty"
   if grep -aq 'RECOGNIZABLE SECRET MESSAGE\|database.dump\|auth_secret' "$work/remote.enc"; then
     fail "the bucket holds plaintext"
   else
@@ -333,10 +330,9 @@ YAML
   else
     grep -q 'Nothing was restored' "$work/badkey.log" && pass "a wrong key restores nothing" || fail "wrong error with a bad key: $(tail -1 "$work/badkey.log" | cut -c1-100)"
   fi
-  in_bucket_install run --rm -T -e BACKUP_PRIVATE_KEY="$secret_key" -v "$work/remote.enc:/restore/backup:ro" migrate chat restore /restore/backup | tail -1 | cut -c1-90
+  in_bucket_install run --rm -T -e BACKUP_PRIVATE_KEY="$backup_key" -v "$work/remote.enc:/restore/backup:ro" migrate chat restore /restore/backup | tail -1 | cut -c1-90
   in_bucket_install up -d --wait >/dev/null 2>&1
-  key="$key_c"
-  check "the private key restores the data on a clean host" sh -c "curl -sf -H 'Origin: $site' -H 'Authorization: Bearer $token_c' 'http://127.0.0.1:$c_port/v1/widget/$key/messages' | grep -q 'RECOGNIZABLE SECRET MESSAGE'"
+  check "the private key restores the data on a clean host" has_message "$c_port" "$token_c" "RECOGNIZABLE SECRET MESSAGE"
   check "an image opens from the bucket after the restore" image_opens "$c_port" "$token_c"
 }
 
@@ -357,12 +353,10 @@ check_upgrade() { # check_upgrade <index> <previous image>
   # 0.29.0 renamed the upload route, with no alias.
   route=uploads
   [ "$(printf '%s\n' "$from" 0.29.0 | sort -V | head -1)" = 0.29.0 ] || route=images
-  send_image "$d_port" "$token_d" "$route" >/dev/null
-  path_d="$(image_url "$d_port" "$token_d")"
-  curl -sf -o "$work/reencoded.png" "http://127.0.0.1:$d_port$path_d"
+  send_image "$d_port" "$token_d" "$route"
   COMPOSE_YAML="$previous_yaml" DINGHY_IMAGE="$previous" DINGHY_PORT="$d_port" compose "$d" down >/dev/null 2>&1
   start "$d" "$d_port" "$image"
-  check "an upgrade from $from keeps messages" sh -c "curl -sf -H 'Origin: $site' -H 'Authorization: Bearer $token_d' 'http://127.0.0.1:$d_port/v1/widget/$key/messages' | grep -q 'Written on the previous release'"
+  check "an upgrade from $from keeps messages" has_message "$d_port" "$token_d" "Written on the previous release"
   check "and images, from $from" image_opens "$d_port" "$token_d"
   noauth="$(DINGHY_IMAGE="$image" DINGHY_PORT="$d_port" compose "$d" exec -T valkey valkey-cli ping 2>&1 || true)"
   grep -q NOAUTH <<<"$noauth" && pass "Valkey has a password after the upgrade from $from" || fail "Valkey answers with no password after the upgrade from $from: $noauth"

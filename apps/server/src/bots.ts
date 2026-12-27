@@ -15,6 +15,7 @@ import {
   appendMessage,
   assignConversation,
   ConversationClosedError,
+  isWritten,
   type KeySource,
   lockWorkspace,
   messageColumns,
@@ -74,7 +75,7 @@ export async function keyGate(
     select exists (
              select 1 from ${message}
              where ${message.workspaceId} = ${workspaceId} and ${message.authorApiKeyId} = ${apiKeyId}
-               and ${message.clientId} = ${clientId}
+               and ${message.clientId} = ${clientId} and ${isWritten()}
            ) as sent,
            exists (
              select 1 from ${draftReply}
@@ -156,27 +157,28 @@ export async function setBotsPaused(
   operatorId: string,
   paused: boolean,
 ): Promise<string | null> {
-  await tx
+  const [saved] = await tx
     .update(workspace)
     .set(
       paused
         ? {
             botsPausedAt: sql`coalesce(${workspace.botsPausedAt}, now())`,
-            botsPausedBy: operatorId,
+            botsPausedBy: sql`case when ${workspace.botsPausedAt} is null then ${operatorId}::uuid else ${workspace.botsPausedBy} end`,
           }
         : { botsPausedAt: null, botsPausedBy: null },
     )
-    .where(eq(workspace.id, workspaceId));
-  if (!paused) return null;
+    .where(eq(workspace.id, workspaceId))
+    .returning({ pausedBy: workspace.botsPausedBy });
+  if (saved?.pausedBy == null) return null;
   const [pauser] = await tx
     .select({ name: operator.name })
     .from(operator)
-    .where(eq(operator.id, operatorId));
+    .where(eq(operator.id, saved.pausedBy));
   return pauser?.name ?? null;
 }
 
 /** The key that hands off, and how its write came. */
-export interface HandoffKey {
+interface HandoffKey {
   apiKeyId: string;
   source: KeySource | undefined;
 }
@@ -245,6 +247,7 @@ async function earlierHandoff(
       eq(message.workspaceId, workspaceId),
       eq(message.authorApiKeyId, apiKeyId),
       eq(message.clientId, clientId),
+      isWritten(),
     );
   const [noted] = await tx
     .select({ id: message.id })

@@ -68,7 +68,7 @@ if (OPERATORS > 0 && first !== undefined) {
     const email = `load-operator-${i + 1}@example.com`;
     const [row] = await owner
       .insert(schema.operator)
-      .values({ name: `Operator ${i + 1}`, email, emailVerified: true })
+      .values({ name: `Operator ${i + 1}`, email })
       .returning({ id: schema.operator.id });
     if (row === undefined) throw new Error("The operator insert returned no row");
     await owner

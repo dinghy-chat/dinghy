@@ -1,9 +1,8 @@
 /** @jsxImportSource react */
 import { useId, useState } from "react";
 import { CAMPAIGN_NAME_MAX } from "../../../packages/widget/src/shared.ts";
-import { messagesOf } from "../../server/src/campaign-parts.ts";
 import type { CampaignDefinition, Member, OutboundStatusReason } from "./api.ts";
-import { definitionJson, upsertCode } from "./campaign-draft.ts";
+import { definitionJson, deliveryMessages, upsertCode } from "./campaign-draft.ts";
 import { senderWords } from "./campaign-overview.tsx";
 import {
   campaignSentence,
@@ -19,9 +18,6 @@ import { CodeBlock } from "./install.tsx";
 import { reasonText } from "./outbound.tsx";
 import { type TextId, t } from "./text.ts";
 import { Choices, Field, FormDialog, Modal } from "./ui.tsx";
-
-// The campaign's dialogs, from its page or its row in the list: its code, a test, going live and
-// a new name.
 
 const SDK_PACKAGE = "@dinghy-chat/sdk";
 const SDK_URL = "https://www.npmjs.com/package/@dinghy-chat/sdk";
@@ -123,7 +119,6 @@ export function TestDialog({
   );
 }
 
-/** "Go live?": what the campaign does, before it starts to send. */
 export function GoLiveDialog({
   before,
   saver,
@@ -142,7 +137,7 @@ export function GoLiveDialog({
   const titleId = useId();
   const senders = [
     ...new Set(
-      messagesOf(definition).map(({ sender }) =>
+      deliveryMessages(definition).map(({ sender }) =>
         sender === undefined ? t("campaignSaver", { saver }) : senderWords(sender, members),
       ),
     ),
@@ -205,6 +200,8 @@ export function RenameDialog({
   onClose(): void;
 }) {
   const [typed, setTyped] = useState(name);
+  const [busy, setBusy] = useState(false);
+  const disabled = busy || typed.trim() === "";
   const [failure, setFailure] = useState<TextId | null>(null);
   return (
     <FormDialog
@@ -212,18 +209,23 @@ export function RenameDialog({
       help={t("campaignRenameHelp")}
       failure={failure}
       submitLabel={t(live ? "campaignApply" : "save")}
-      submitDisabled={typed.trim() === ""}
-      onSubmit={(close) =>
-        void onSave(typed.trim()).then((refused) =>
-          refused === null ? close() : setFailure(refused),
-        )
-      }
+      submitDisabled={disabled}
+      onSubmit={(close) => {
+        if (disabled) return;
+        setBusy(true);
+        void onSave(typed.trim()).then((refused) => {
+          if (refused === null) return close();
+          setFailure(refused);
+          setBusy(false);
+        });
+      }}
       onClose={onClose}
     >
       {usesSaver && <strong>{t("campaignRenameSender")}</strong>}
       <Field
         label={t("campaignName")}
         required
+        disabled={busy}
         maxLength={CAMPAIGN_NAME_MAX}
         value={typed}
         onChange={setTyped}

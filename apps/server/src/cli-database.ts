@@ -72,7 +72,6 @@ export async function adminSettings(): Promise<AdminSettings | null> {
     process.env.MIGRATIONS_DIR ?? fileURLToPath(new URL("../drizzle", import.meta.url));
   const appSecrets = process.env.APP_SECRETS_DIR;
   const backupDirectory = process.env.BACKUP_DIR ?? "/data/backups";
-  // Images in a bucket are not in a backup, and that bucket's own durability protects them.
   const imagesDirectory = process.env.S3_BUCKET
     ? undefined
     : (process.env.STORAGE_DIR ?? "/data/images");
@@ -244,10 +243,15 @@ async function restoreCommand(
         },
       });
     } catch (error) {
-      await images?.abort();
-      await secrets?.abort();
+      try {
+        await images?.abort();
+      } finally {
+        await secrets?.abort();
+      }
       throw error;
     }
+    await images?.finish();
+    await secrets?.finish();
     if (unpacked.manifest.storage === "local") {
       if (imagesDirectory === undefined) {
         console.log(

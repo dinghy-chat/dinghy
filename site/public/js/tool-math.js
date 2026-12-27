@@ -5,6 +5,7 @@ const MINUTES_PER_HOUR = 60;
 const SECONDS_PER_DAY = 86_400;
 const DAYS_PER_YEAR = 365.25;
 const MAX_AGENTS = 10_000;
+const MAX_CHATS_PER_AGENT = 20;
 
 /** Downtime periods in seconds. A month is a twelfth of an average year. */
 export const PERIOD_SECONDS = {
@@ -121,9 +122,12 @@ export function uptimeVerdict(uptimePercent) {
 
 /** Each SLA level, whether some downtime in a period meets it, and by how many seconds. */
 export function slaLadder(downtimeSeconds, period) {
+  // Converting hours or minutes to seconds can introduce noise in the last digit.
+  const seconds = Number(downtimeSeconds.toPrecision(15));
   return SLA_LEVELS.map((level) => {
-    const allowed = downtimeFor(level)[period];
-    return { level, isMet: downtimeSeconds <= allowed, marginSeconds: Math.abs(allowed - downtimeSeconds) };
+    // Every preset allowance is a whole number of milliseconds.
+    const allowed = Number(downtimeFor(level)[period].toFixed(3));
+    return { level, isMet: seconds <= allowed, marginSeconds: Math.abs(allowed - seconds) };
   });
 }
 
@@ -145,7 +149,7 @@ export function slaVerdict(downtimeSeconds, period) {
 export function erlangC(servers, traffic) {
   if (servers <= traffic) return 1;
   let blocking = 1;
-  for (let k = 1; k <= servers; k += 1) blocking = (traffic * blocking) / (k + traffic * blocking);
+  for (let k = 1; k <= servers && blocking > 0; k += 1) blocking = (traffic * blocking) / (k + traffic * blocking);
   return (servers * blocking) / (servers - traffic * (1 - blocking));
 }
 
@@ -175,7 +179,8 @@ export function serviceFor(agents, load) {
 export function staffing(load) {
   const { perHour, handleMinutes, concurrency, targetSeconds, targetPercent, shrinkagePercent } =
     load;
-  if (perHour <= 0 || handleMinutes <= 0 || concurrency < 1 || targetSeconds < 0) return null;
+  if (perHour <= 0 || handleMinutes <= 0 || targetSeconds < 0) return null;
+  if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > MAX_CHATS_PER_AGENT) return null;
   if (targetPercent <= 0 || targetPercent >= 100 || shrinkagePercent < 0 || shrinkagePercent >= 100)
     return null;
   const traffic = (perHour * handleMinutes) / MINUTES_PER_HOUR;
@@ -238,7 +243,8 @@ export function axisFor(value) {
   return { end: Math.max(step, Math.ceil(value / step) * step), step };
 }
 
-const QUERY_NUMBER = /^\d{1,12}(\.\d{1,8})?$/;
+// Even the largest and smallest finite numbers fit in 309 integer and 324 fractional digits.
+const QUERY_NUMBER = /^\d{1,309}(\.\d{1,324})?$/;
 const decimal = new Intl.NumberFormat("en-US", { useGrouping: false, maximumSignificantDigits: 17 });
 
 // Keep plain decimals intact. Number inputs also accept entries like .5 and 1e3.
@@ -249,7 +255,7 @@ export function queryNumber(value) {
 }
 
 const queryAccepts = (accepts, value) => {
-  if (accepts === "number") return QUERY_NUMBER.test(value);
+  if (accepts === "number") return QUERY_NUMBER.test(value) && Number.isFinite(Number(value));
   return Array.isArray(accepts) && accepts.includes(value);
 };
 

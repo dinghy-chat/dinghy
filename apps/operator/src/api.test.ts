@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { DEFAULT_STREAM } from "../../server/src/stream.ts";
 import { ApiError, loadInboxEarly, STREAM_SILENCE_MS, workspaceApi } from "./api.ts";
+import { newDefinition } from "./campaign-draft.ts";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -79,6 +80,7 @@ test("an early inbox page whose body was cut off is asked for again", async () =
   const list = await workspaceApi(WORKSPACE).list("open", null, null, false, { changesAfter: "0" });
   // The second request is the early one asked again, within its deadline.
   expect(signals).toHaveLength(2);
+  expect(signals[0]).toBeInstanceOf(AbortSignal);
   expect(signals[1]).toBe(signals[0]);
   expect(list.conversations).toEqual([]);
 });
@@ -97,24 +99,46 @@ test("the next waiting page uses the queue time even after a more recent update"
   expect(query.get("queue")).toBe("waiting");
 });
 
-test("the today queue stops before tomorrow and ignores indefinite snoozes", async () => {
-  const today = { snooze: { until: new Date().toISOString() } };
-  const later = { snooze: { until: "2099-12-12T12:00:00.000Z" } };
-  const asked = answer(200, {
-    conversations: [today, later, { snooze: { until: null } }],
-    hasMore: true,
+test("campaign edits require the saved ID, version and status, and clear removed parts", async () => {
+  const asked = answer(404, { error: { code: "not_found" } });
+  const definition = { ...newDefinition(), key: "welcome" };
+  await expect(
+    workspaceApi(WORKSPACE).saveCampaign({ id: "old", version: 3, status: "draft" }, definition),
+  ).rejects.toMatchObject({ status: 404 });
+  expect(asked).toHaveLength(1);
+  expect(asked[0]?.url).toBe(`/v1/operator/workspaces/${WORKSPACE}/campaigns/old`);
+  expect(asked[0]?.init.method).toBe("PATCH");
+  expect(JSON.parse(String(asked[0]?.init.body))).toEqual({
+    ...definition,
+    audience: null,
+    variants: null,
+    expectedVersion: 3,
+    expectedStatus: "draft",
   });
-  const result = await workspaceApi(WORKSPACE).list(
-    "open",
-    null,
-    null,
-    false,
-    { changesAfter: "0" },
-    "today",
-  );
-  expect(asked[0]?.url).toContain("queue=snoozed");
-  expect(result).toEqual({ conversations: [today], hasMore: false });
 });
+
+test.each([new Date(2026, 11, 13).toISOString(), null])(
+  "the today queue stops before %s",
+  async (until) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 12, 12));
+    const today = { snooze: { until: new Date(2026, 11, 12, 23, 59, 59, 999).toISOString() } };
+    const asked = answer(200, {
+      conversations: [today, { snooze: { until } }],
+      hasMore: true,
+    });
+    const result = await workspaceApi(WORKSPACE).list(
+      "open",
+      null,
+      null,
+      false,
+      { changesAfter: "0" },
+      "today",
+    );
+    expect(asked[0]?.url).toContain("queue=snoozed");
+    expect(result).toEqual({ conversations: [today], hasMore: false });
+  },
+);
 
 describe("a stream whose connection dies without closing", () => {
   const { heartbeatMs } = DEFAULT_STREAM;

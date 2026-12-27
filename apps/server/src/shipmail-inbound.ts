@@ -214,7 +214,7 @@ async function take(intake: EmailIntake, inbox: Inbox, emailId: string): Promise
   return DONE;
 }
 
-/** Of these workspaces, the ones that refuse email until they open again: unpaid or suspended. */
+/** Of these workspaces, the ones that refuse email until they open again. */
 async function closedWorkspaces(db: Database, workspaceIds: string[]): Promise<Set<string>> {
   if (workspaceIds.length === 0) return new Set();
   const result = await db.execute<{ id: string }>(sql`
@@ -300,10 +300,11 @@ export function mailboxSweep({
   };
 
   const sweep = async (stopping: AbortSignal) => {
-    const before = new Date(Date.now() - FRESH_MS);
+    const started = Date.now();
+    const before = new Date(started - FRESH_MS);
     const left = new Set<string>();
-    let cursorLost = false;
     let page = await inbox.page(before, null);
+    let cursorLost = page === null;
     while (page !== null && !stopping.aborted) {
       // The next page first: its cursor names a message of this page, which a delete could remove.
       const cursor = page.pagination.next_cursor;
@@ -321,6 +322,7 @@ export function mailboxSweep({
       return;
     }
     held = left;
+    sweptAt = started;
   };
 
   /** Whether a workspace whose emails the last sweep left is open now. A purged one counts too. */
@@ -328,8 +330,7 @@ export function mailboxSweep({
     held.size > 0 && (await closedWorkspaces(db, [...held])).size < held.size;
 
   return async (stopping: AbortSignal): Promise<void> => {
-    if (Date.now() - sweptAt < everyMs && !(await heldOpened())) return;
-    sweptAt = Date.now();
+    if (stopping.aborted || (Date.now() - sweptAt < everyMs && !(await heldOpened()))) return;
     const client = await db.$client.connect();
     let isUnlocked = false;
     try {
@@ -338,7 +339,7 @@ export function mailboxSweep({
         [SWEEP_LOCK],
       );
       if (lock.rows[0]?.locked === true) {
-        await sweep(stopping);
+        if (!stopping.aborted) await sweep(stopping);
         // A closed connection frees the lock only once Postgres ends its session, and a sweep that
         // starts at once on another connection can come first and find it still taken.
         await client.query("SELECT pg_advisory_unlock(hashtext($1))", [SWEEP_LOCK]);
@@ -356,6 +357,10 @@ const shipmailRoute = createRoute({
   path: PATH,
   summary: "Receive a visitor's reply by email, from Shipmail",
   description: `For Shipmail's webhook, and only on a server with \`INBOUND_EMAIL_DOMAIN\`, \`SHIPMAIL_API_KEY\`, \`SHIPMAIL_WEBHOOK_SECRET\` and \`SHIPMAIL_MAILBOX_ID\` set. The body is Shipmail's JSON event, up to ${EVENT_MAX_BYTES / 1024} KB. \`X-Shipmail-Signature\` is the hex HMAC-SHA256 of "v1=<X-Shipmail-Timestamp>\\n<body>" under SHIPMAIL_WEBHOOK_SECRET, and the time must be within ${SIGNATURE_TOLERANCE_MINUTES} minutes. Any event but \`message.received\` in SHIPMAIL_MAILBOX_ID gets a 200 and is ignored. For that one, the server downloads the email, up to ${EMAIL_MAX_MB} MB, and takes it as \`POST /v1/inbound-email\` does. It then deletes the message from the mailbox: once taken, once dropped as an automatic answer, and once refused for good, such as for an unknown address or a blocked visitor. An email for an unpaid or suspended workspace stays in the mailbox with a 200. It comes in by itself after the workspace opens again: within a minute or two once the worker's hourly sweep has seen it, else at the next sweep. It is deleted from the mailbox after ${REPLY_ADDRESS_DAYS} days if it never comes in. Shipmail retries any other answer, and a retry adds nothing. The worker also sweeps the mailbox when it starts and once an hour, so a reply whose webhook delivery failed still comes in, within about 70 minutes of its arrival.`,
+  // Keep the signed bytes intact until the handler has checked the signature.
+  request: {
+    body: { required: true, content: { "application/json": { schema: { type: "object" } } } },
+  },
   responses: {
     200: {
       description: "Taken, dropped or refused for good, or an event the server ignores",

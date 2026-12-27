@@ -9,11 +9,11 @@ const CURSOR_TIME_FORMAT = 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"';
 const CURSOR =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z,[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 
-/** The pattern lets through a day that does not exist, such as February 30, which Postgres refuses. */
+/** Postgres rejects year zero and impossible dates such as February 30. */
 function isRealTime(cursor: string): boolean {
   const second = cursor.slice(0, "YYYY-MM-DDTHH:MM:SS".length);
   const time = new Date(`${second}Z`);
-  return !Number.isNaN(time.getTime()) && time.toISOString().startsWith(second);
+  return time.getUTCFullYear() > 0 && time.toISOString().startsWith(second);
 }
 
 /** A page's position, as the page before answered it in `next`. */

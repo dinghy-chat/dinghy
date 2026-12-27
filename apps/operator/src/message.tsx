@@ -1,9 +1,10 @@
 /** @jsxImportSource react */
-import { useEffect, useId, useState } from "react";
+import { useId } from "react";
 import { quoteStandIn } from "../../../packages/widget/src/quote.ts";
 import type { Message, Quote, WorkspaceApi } from "./api.ts";
 import { timeOrDate } from "./format.ts";
 import { Icon } from "./icons.tsx";
+import { useLoad } from "./load.ts";
 import { Menu, type MenuItem } from "./popup.tsx";
 import { type TextId, t } from "./text.ts";
 import { Modal } from "./ui.tsx";
@@ -152,17 +153,19 @@ export function MessageInfo({
   onClose(): void;
 }) {
   const titleId = useId();
-  const [receipt, setReceipt] = useState<string[] | null>(null);
   // Primitives, so the thread's own renders do not ask for the times again.
   const wantsReceipt = line.receipt !== null;
   const isRead = line.receipt?.isRead === true;
-  useEffect(() => {
-    if (!wantsReceipt) return;
-    api
-      .messageReceipt(conversationId, line.id)
-      .then((found) => setReceipt(receiptLines(found, isRead)))
-      .catch(() => setReceipt([t(isRead ? "infoRead" : "infoNotSeen")]));
-  }, [api, conversationId, line.id, wantsReceipt, isRead]);
+  const { data: receipt } = useLoad(
+    () =>
+      wantsReceipt
+        ? api.messageReceipt(conversationId, line.id).then(
+            (found) => receiptLines(found, isRead),
+            () => [t(isRead ? "infoRead" : "infoNotSeen")],
+          )
+        : null,
+    [api, conversationId, line.id, wantsReceipt, isRead],
+  );
   const via: TextId | null =
     line.via === null
       ? null

@@ -90,9 +90,6 @@
 .contacts time {
   white-space: nowrap;
 }
-.contacts-directory .contacts th:nth-child(3) {
-  padding-left: 12px;
-}
 .contacts .who-lines,
 .contacts .wide-cell {
   overflow-wrap: anywhere;

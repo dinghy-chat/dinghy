@@ -1,7 +1,6 @@
 import { requireNativeView, requireOptionalNativeModule } from "expo";
 import { type ComponentType, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
-  AccessibilityInfo,
   Animated,
   Keyboard,
   Modal,
@@ -27,11 +26,11 @@ import {
   shouldDismissDrag,
 } from "./sheet-motion";
 import { night, type Palette } from "./theme";
+import { useReduceMotionRef } from "./use-reduce-motion";
 
 type SheetProps = {
   visible: boolean;
   onClose(): void;
-  onDismiss?(): void;
   palette: Palette;
   title?: string;
   children: ReactNode;
@@ -48,21 +47,15 @@ type SheetProps = {
   fullBleed?: boolean;
 };
 
+type PanelProps = SheetProps & { onDismiss(): void };
+
 // Message rows can each offer a sheet. Subscribe to native events only while one is on screen.
 export function Sheet(props: SheetProps) {
   const [mounted, setMounted] = useState(props.visible);
   if (!mounted && !props.visible) return null;
   if (!mounted) setMounted(true);
   const Panel = Platform.OS === "ios" ? NativeSheet : SheetPanel;
-  return (
-    <Panel
-      {...props}
-      onDismiss={() => {
-        setMounted(false);
-        props.onDismiss?.();
-      }}
-    />
-  );
+  return <Panel {...props} onDismiss={() => setMounted(false)} />;
 }
 
 function SheetHeading({
@@ -117,7 +110,7 @@ function NativeSheet({
   children,
   dismissible = true,
   fullBleed = false,
-}: SheetProps) {
+}: PanelProps) {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   // UIKit's tallest sheet, reported by the native view. Until then, a close estimate.
@@ -131,7 +124,7 @@ function NativeSheet({
   const finish = () => {
     if (finished.current) return;
     finished.current = true;
-    latest.current.onDismiss?.();
+    latest.current.onDismiss();
   };
 
   // A drag closes the sheet before the parent hides it. React Native then has nothing left to
@@ -208,7 +201,7 @@ function SheetPanel({
   bottomInset,
   scrimColor = palette.scrim,
   fullBleed = false,
-}: SheetProps) {
+}: PanelProps) {
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   const [presented, setPresented] = useState(visible);
@@ -216,7 +209,7 @@ function SheetPanel({
   const [panelHeight, setPanelHeight] = useState(0);
   const progress = useRef(new Animated.Value(0)).current;
   const drag = useRef(new Animated.Value(0)).current;
-  const reduceMotion = useRef(false);
+  const reduceMotion = useReduceMotionRef(presented);
   const releaseVelocity = useRef(0);
   const keyboardHeight = useKeyboardHeight(presented);
   // Above the keyboard, the content keeps a small gap instead of the navigation bar's inset.
@@ -224,21 +217,6 @@ function SheetPanel({
     keyboardHeight > 0 ? KEYBOARD_GAP : Math.max(bottomInset ?? insets.bottom, 14);
   const latest = useRef({ onClose, onDismiss, visible, panelHeight });
   latest.current = { onClose, onDismiss, visible, panelHeight };
-
-  useEffect(() => {
-    if (!presented) return;
-    let alive = true;
-    void AccessibilityInfo.isReduceMotionEnabled().then((value) => {
-      if (alive) reduceMotion.current = value;
-    });
-    const change = AccessibilityInfo.addEventListener("reduceMotionChanged", (value) => {
-      reduceMotion.current = value;
-    });
-    return () => {
-      alive = false;
-      change.remove();
-    };
-  }, [presented]);
 
   const measured = panelHeight > 0;
   useEffect(() => {
@@ -266,11 +244,11 @@ function SheetPanel({
       if (finished && !visible) {
         setPresented(false);
         setShown(false);
-        requestAnimationFrame(() => latest.current.onDismiss?.());
+        requestAnimationFrame(() => latest.current.onDismiss());
       }
     });
     return () => animation.stop();
-  }, [visible, presented, shown, measured, progress, drag]);
+  }, [visible, presented, shown, measured, progress, drag, reduceMotion]);
 
   const handle = useMemo(
     () =>
@@ -299,7 +277,7 @@ function SheetPanel({
         },
         onPanResponderTerminate: () => settle(drag, 0, reduceMotion.current).start(),
       }),
-    [drag],
+    [drag, reduceMotion],
   );
 
   const travel = panelHeight || height;

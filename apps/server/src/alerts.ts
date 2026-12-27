@@ -356,7 +356,6 @@ interface AlertChoice {
   isPaused: boolean;
 }
 
-/** They paused alerts and are away. */
 const alertsPaused = () => sql<boolean>`${workspaceMember.alertPauseAway} and ${operator.away}`;
 
 /** Whether a member chose alerts for a conversation with this assignee. Mentions do not ask. */
@@ -600,19 +599,11 @@ export function fanOutAlerts(
         kind: message.kind,
         authorVisitorId: message.authorVisitorId,
         deletedAt: message.deletedAt,
-        fromTest: sql<boolean>`exists (select 1 from conversation c
-          where c.workspace_id = message.workspace_id and c.id = message.conversation_id
-            and ${conversationHasTestVisitor(sql`c`)})`,
+        fromTest: conversationHasTestVisitor(sql`${conversation}`),
         assignee: conversation.assigneeOperatorId,
       })
       .from(message)
-      .innerJoin(
-        conversation,
-        and(
-          eq(conversation.workspaceId, message.workspaceId),
-          eq(conversation.id, message.conversationId),
-        ),
-      )
+      .innerJoin(conversation, joinConversation())
       .where(
         and(
           eq(message.workspaceId, workspaceId),
@@ -659,19 +650,6 @@ export function fanOutAlerts(
   });
 }
 
-/** A bot handed a conversation off: its assignee, or every member when it has none. */
-async function handoffRows(tx: Transaction, channels: Channels, base: DeliveryBase) {
-  const [row] = await tx
-    .select({ assignee: conversation.assigneeOperatorId })
-    .from(conversation)
-    .where(
-      and(eq(conversation.workspaceId, base.workspaceId), eq(conversation.id, base.conversationId)),
-    );
-  return row === undefined
-    ? []
-    : operatorAlertRows(tx, channels, [{ ...base, ...row }], row.assignee);
-}
-
 /**
  * The rows one event makes: a message alerts the other side, a close or a request a transcript, and
  * a handoff the people who take over.
@@ -683,6 +661,7 @@ async function eventRows(
     kind: (typeof MESSAGE_KINDS)[number];
     deletedAt: Date | null;
     fromTest: boolean;
+    assignee: string | null;
   },
   /** The members a note's event alerts. */
   mentioned: string[],
@@ -691,8 +670,11 @@ async function eventRows(
 ): Promise<DeliveryRow[]> {
   if (written.fromTest) return [];
   switch (kind) {
-    case "conversation.handled":
-      return handoffRows(tx, channels, base);
+    case "conversation.handled": {
+      // A bot handed the conversation to its assignee, or to every member when it has none.
+      const { assignee } = written;
+      return operatorAlertRows(tx, channels, [{ ...base, assignee }], assignee);
+    }
     case "conversation.closed":
       return channels.email ? transcriptRows(tx, base) : [];
     case "transcript.requested":
@@ -909,7 +891,7 @@ async function replyEmailPlan(
   place: Place,
   { publicUrl, secret, inboundDomain }: PlanOptions,
 ): Promise<AlertPlan | null> {
-  const { workspaceId, conversationId } = row;
+  const { workspaceId } = row;
   const sending = await otherReplyEmail(tx, row, visitorId);
   if (sending !== null) return { channel: "later", until: sending };
   const [target] = await tx
@@ -969,7 +951,8 @@ async function replyEmailPlan(
     .limit(target.isEmailOnly ? REPLIES_IN_ONLY_EMAIL : REPLIES_IN_EMAIL)
     .for("key share", { of: message });
   // The visitor came back and read everything, or a transcript carried it.
-  if (replies.length === 0) return null;
+  const newest = replies[0]?.conversationId;
+  if (newest === undefined) return null;
   // Fan-out set the due time, but a slow retry of an earlier row can have sent since then.
   const sent = await sentToday(tx, workspaceId, visitorId);
   if (!target.isEmailOnly && sent.length >= VISITOR_EMAILS_PER_DAY) return null;
@@ -979,7 +962,6 @@ async function replyEmailPlan(
   const stopUrl = emailStopUrl(publicUrl, secret, workspaceId, target.email);
   // The email can carry replies from several of the visitor's conversations, and its one link and
   // one reply address both go to the conversation of the newest.
-  const newest = replies[0]?.conversationId ?? conversationId;
   // A new link for each email. Older ones keep working until they expire.
   const chatUrl = chatLinkUrl(publicUrl, await createChatLink(tx, workspaceId, visitorId, newest));
   const replyTo =
@@ -1079,18 +1061,14 @@ export function replyLetter(
   }));
   const older = leftOut > 0 ? [words.leftOut(leftOut)] : [];
   const plain = written.map((reply) => quotedText(reply.quote, reply.body, words)).join("\n\n");
-  const paragraphs = [
-    words.repliedTo(place.name),
-    ...older,
-    plain,
-    words.answerHere(links.chatUrl),
-  ];
+  const subject = words.replySubject(place.name);
+  const paragraphs = [words.lead(subject), ...older, plain, words.answerHere(links.chatUrl)];
   const html = [
     ...older.map((line) => `<p style="margin:0 0 16px">${escapeHtml(line)}</p>`),
     ...written.map((reply, index) => replyHtml(reply, written[index - 1], links.chatUrl, words)),
   ].join("");
   return {
-    subject: words.replySubject(place.name),
+    subject,
     text: visitorLetterText(place.name, paragraphs, links, words),
     // The replies' Markdown shows as formatting here, and stays as typed in the text version.
     html: visitorLetterHtml(

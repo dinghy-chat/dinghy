@@ -10,8 +10,6 @@ import { openSettings } from "./settings.ts";
 //   RECORD_DEMO=<directory> bun x playwright test readme-demo --project=chromium
 //   scripts/demo-gif.sh <directory>
 const directory = process.env.RECORD_DEMO;
-test.skip(directory === undefined, "Set RECORD_DEMO to record");
-test.setTimeout(180_000);
 
 // The visitor's page, served by the browser itself under a real-looking address, so the inbox shows
 // where the chat started instead of a test port.
@@ -67,8 +65,34 @@ function recordFrames(pages: { page: Page; name: string }[], into: string) {
   };
 }
 
+function replaceDemoAddress(page: Page, origin: string) {
+  return page.locator("pre, code").evaluateAll((blocks, api) => {
+    for (const block of blocks) {
+      const nodes = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+      for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+        if (node.nodeValue?.includes(api)) {
+          node.nodeValue = node.nodeValue.replaceAll(api, "https://chat.acme.example");
+        }
+      }
+    }
+  }, origin);
+}
+
+test("the documentation address keeps the code and its colors", async ({ page }) => {
+  await page.setContent(
+    '<pre><code><span class="code-string">http://localhost:3000/widget/loader.js</span></code></pre>' +
+      '<pre><span class="code-attr">untouched</span></pre>',
+  );
+  await replaceDemoAddress(page, "http://localhost:3000");
+  await expect(page.locator("pre code .code-string")).toHaveText(
+    "https://chat.acme.example/widget/loader.js",
+  );
+  await expect(page.locator("pre .code-attr")).toHaveText("untouched");
+});
+
 test("record", async () => {
-  if (directory === undefined) return;
+  if (directory === undefined) return test.skip(true, "Set RECORD_DEMO to record");
+  test.setTimeout(180_000);
   const frames = join(directory, "frames");
   await mkdir(frames, { recursive: true });
   const server = await startE2EServer({ "/": { html: hostPage } });
@@ -78,7 +102,7 @@ test("record", async () => {
   await database.query("update operator set name = 'Anna' where email = $1", ["anna@acme.example"]);
   await database.query("update workspace set name = 'Acme', allowed_origins = $1 where id = $2", [
     [SITE, server.hostOrigin],
-    server.workspaceId(),
+    server.workspace.id,
   ]);
   // A team that has used Dinghy for a while has hidden the Get started steps.
   await database.query("update workspace_member set get_started_dismissed_at = now()");
@@ -150,11 +174,10 @@ test("record", async () => {
   await openSettings(operator, "Install");
   await operator.getByRole("heading", { name: "Install by hand" }).waitFor();
   // The snippet names the test server's address. A reader should see a real-looking one.
-  await operator.evaluate((api) => {
-    for (const code of document.querySelectorAll("pre, code")) {
-      code.textContent = (code.textContent ?? "").replaceAll(api, "https://chat.acme.example");
-    }
-  }, server.apiOrigin);
+  await replaceDemoAddress(operator, server.apiOrigin);
+  await expect(
+    operator.locator("pre code .code-string").filter({ hasText: "/widget/loader.js" }),
+  ).toContainText("https://chat.acme.example/widget/loader.js");
   await operator.mouse.move(0, 0);
   await operator.screenshot({ path: join(directory, "settings.png"), fullPage: true });
 

@@ -1,31 +1,18 @@
 import { fetch } from "expo/fetch";
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { jsonResponse, session } from "./api-fixture.ts";
 import { DinghyApi } from "./src/api.ts";
-import type { Session } from "./src/types.ts";
 
 vi.mock("expo/fetch", () => ({ fetch: vi.fn() }));
 
 const mockedFetch = vi.mocked(fetch);
-const session: Session = {
-  origin: "https://chat.example.com",
-  session: "__Secure-better-auth.session_token=native-session",
-  operator: { id: "operator-1", name: "Ana" },
-  workspace: { id: "workspace-1", name: "Support" },
-};
-
-function jsonResponse(body: unknown): Response {
-  return new Response(JSON.stringify(body), {
-    status: 200,
-    headers: { "Content-Type": "application/json" },
-  });
-}
 
 beforeEach(() => {
   mockedFetch.mockReset();
 });
 
 describe("mobile admin tools API", () => {
-  test("uses the server's HTML formatter and returns only public install material", async () => {
+  test("requests the workspace’s HTML install snippet with the native session", async () => {
     const snippet = {
       framework: "html",
       code: '<script src="https://chat.example.com/widget/loader.js" data-key="wk_public" async></script>',
@@ -45,7 +32,6 @@ describe("mobile admin tools API", () => {
         headers: expect.objectContaining({ Cookie: session.session, Origin: session.origin }),
       }),
     );
-    expect(Object.keys(snippet)).not.toContain("secret");
   });
 
   test("uses the native operator session for label CRUD", async () => {

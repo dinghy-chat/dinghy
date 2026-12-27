@@ -135,7 +135,7 @@ export function useChanges(
     const controller = new AbortController();
     let retryMs = FIRST_RETRY_MS;
     // Aborts when the network comes back after the current try started.
-    let online = new AbortController();
+    let online: AbortController;
     addEventListener("online", () => online.abort(), { signal: controller.signal });
     (async () => {
       while (!controller.signal.aborted) {
@@ -164,12 +164,10 @@ export function useChanges(
             change(next, kind, conversationId, fromVisitor) {
               if (controller.signal.aborted) return;
               cursor.current = next;
-              // The draft became this message.
-              if (kind === "message.created" && fromVisitor && conversationId !== null) {
-                stopTyping(conversationId);
-              }
-              // A key's reply ends its typing, and any message may be it.
               if (kind === "message.created" && conversationId !== null) {
+                // The draft became this message.
+                if (fromVisitor) stopTyping(conversationId);
+                // A key's reply ends its typing, and any message may be it.
                 stopBotTyping(conversationId);
               }
               const isDraftChange = kind === "draft.changed" || kind === "draft.change_requested";
@@ -238,10 +236,10 @@ export function useChanges(
           if (reason === "lifetime") continue;
         } catch (failure) {
           if (controller.signal.aborted) return;
-          if (failure instanceof ApiError && (failure.status === 401 || failure.status === 404)) {
-            onSignedOut();
+          if (failure instanceof ApiError) {
+            if (failure.status === 401 || failure.status === 404) onSignedOut();
+            refusedMs = failure.retryMs;
           }
-          if (failure instanceof ApiError) refusedMs = failure.retryMs;
         }
         if (controller.signal.aborted) return;
         setLost(true);

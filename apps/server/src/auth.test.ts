@@ -1,9 +1,7 @@
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { eq, sql } from "drizzle-orm";
 import { Redis } from "iovalkey";
 import { pino } from "pino";
@@ -11,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { authenticatorCode, turnOnTwoFactor } from "../test/authenticator.ts";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, DATABASE_URL, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
+import { untilWaiting } from "../test/locks.ts";
 import {
   addOperator,
   captureMail,
@@ -21,6 +20,7 @@ import {
   pressLinkButton,
   signIn,
 } from "../test/operators.ts";
+import { runCli } from "../test/run-cli.ts";
 import { type App, createApp, openApiDocument } from "./app.ts";
 import { type Auth, createAuth, signInLink } from "./auth.ts";
 import { appReviewFromConfig, loadConfig } from "./config.ts";
@@ -30,7 +30,6 @@ import { emailAddressHash, nativeEmailCodeIdentifier, sha256Hex } from "./identi
 import { createLinkLimit, createNativeEmailCodeLimit } from "./login-limit.ts";
 import { createWorkspace } from "./workspaces.ts";
 
-const CLI = fileURLToPath(new URL("./cli.ts", import.meta.url));
 const logger = pino({ level: "silent" });
 const ok = async () => {};
 const ORIGIN = new URL(PUBLIC_URL).origin;
@@ -51,30 +50,36 @@ let valkey: Redis;
 let directory: string;
 const mail = captureMail();
 
-function chat(...args: string[]) {
-  return new Promise<{ code: number | null; out: string; err: string }>((resolve) => {
-    const child = spawn(process.execPath, [CLI, ...args], {
-      env: {
-        ...process.env,
-        DATABASE_URL: database.url("app"),
-        VALKEY_URL,
-        AUTH_SECRET,
-        PUBLIC_URL,
-      },
-    });
-    let out = "";
-    let err = "";
-    child.stdout.on("data", (chunk) => {
-      out += chunk;
-    });
-    child.stderr.on("data", (chunk) => {
-      err += chunk;
-    });
-    child.on("exit", (code) => resolve({ code, out, err }));
+function offlineApp() {
+  const down = new Redis("redis://127.0.0.1:1", {
+    enableOfflineQueue: false,
+    maxRetriesPerRequest: 1,
+    retryStrategy: () => null,
   });
+  down.on("error", () => {});
+  const offline = createApp({
+    db,
+    logger,
+    valkey: down,
+    mailer: mail,
+    checks: { postgres: ok, valkey: ok },
+    auth,
+  });
+  return { down, offline };
 }
 
-const newOperator = (to: string) => addOperator({ auth, owner, email: to, name: "Anna" });
+async function chat(...args: string[]) {
+  const { code, stdout, stderr } = await runCli(args, {
+    ...process.env,
+    DATABASE_URL: database.url("app"),
+    VALKEY_URL,
+    AUTH_SECRET,
+    PUBLIC_URL,
+  });
+  return { code, out: stdout, err: stderr };
+}
+
+const newOperator = (to: string) => addOperator({ owner, email: to, name: "Anna" });
 
 /** Asks for a link on the sign-in page, from `ip`. */
 function askLink(to: string, { target = app, origin = ORIGIN, ip = address(nextAddress++) } = {}) {
@@ -90,7 +95,6 @@ const linkIn = (text: string) => /https?:\/\/[^\s)]+/.exec(text)?.[0] ?? "";
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app").db;
   valkey = new Redis(VALKEY_URL, { enableOfflineQueue: false, maxRetriesPerRequest: 1 });
   await new Promise((resolve) => valkey.once("ready", resolve));
@@ -344,6 +348,11 @@ test("two uses of one printed link at once leave an unproven email unproven", as
 });
 
 describe("native email-code sign-in", () => {
+  const account = async (label: string, suffix: string) => {
+    const space = await createWorkspace(db, label, []);
+    return addOperator({ owner, email: email(suffix), workspaceId: space.id });
+  };
+
   const requestCode = (
     to: string,
     { target = app, ip = address(nextAddress++) }: { target?: App; ip?: string } = {},
@@ -354,15 +363,19 @@ describe("native email-code sign-in", () => {
       body: JSON.stringify({ email: to }),
     });
 
-  const verifyCode = (to: string, code: string, target = app, ip = address(nextAddress++)) =>
+  const verifyCode = (to: string, code: string, target = app) =>
     target.request("/v1/auth/native/email-code/verify", {
       method: "POST",
-      headers: { origin: ORIGIN, "content-type": "application/json", "x-forwarded-for": ip },
+      headers: {
+        origin: ORIGIN,
+        "content-type": "application/json",
+        "x-forwarded-for": address(nextAddress++),
+      },
       body: JSON.stringify({ email: to, code }),
     });
 
-  const verifyTotp = (challenge: string, code: string, target = app) =>
-    target.request("/v1/auth/native/totp/verify", {
+  const verifyTotp = (challenge: string, code: string) =>
+    app.request("/v1/auth/native/totp/verify", {
       method: "POST",
       headers: { origin: ORIGIN, "content-type": "application/json" },
       body: JSON.stringify({ challenge, code }),
@@ -376,6 +389,19 @@ describe("native email-code sign-in", () => {
     const code = /\b\d{6}\b/.exec(sentCodes(to)[index]?.text ?? "")?.[0];
     if (code === undefined) throw new Error(`No native code reached ${to}`);
     return code;
+  };
+
+  const challengeFor = async (to: string, index = 0) => {
+    expect((await requestCode(to)).status).toBe(200);
+    const response = await verifyCode(to, await codeTo(to, index));
+    expect(response.status).toBe(200);
+    const challenge = (await response.json()) as {
+      status: string;
+      challenge: string;
+      expiresInSeconds: number;
+    };
+    expect(challenge).toMatchObject({ status: "totp_required", expiresInSeconds: 300 });
+    return challenge.challenge;
   };
 
   test("answers known and unknown emails alike, sends only to the account, and stores no code", async () => {
@@ -409,7 +435,6 @@ describe("native email-code sign-in", () => {
     const waiting = await createWorkspace(db, "Email waiting", [], { active: false });
     const available = await createWorkspace(db, "Email native", []);
     const person = await addOperator({
-      auth,
       owner,
       email: email("native-email-session"),
       name: "Email Anna",
@@ -448,13 +473,7 @@ describe("native email-code sign-in", () => {
   });
 
   test("expires an email code", async () => {
-    const space = await createWorkspace(db, "Email attempts", []);
-    const person = await addOperator({
-      auth,
-      owner,
-      email: email("native-email-attempts"),
-      workspaceId: space.id,
-    });
+    const person = await account("Email attempts", "native-email-attempts");
     await requestCode(person.email);
     const code = await codeTo(person.email);
     await owner.execute(sql`
@@ -467,13 +486,11 @@ describe("native email-code sign-in", () => {
   test("signs in the app review account with its fixed code, once per request, and mails nothing", async () => {
     const space = await createWorkspace(db, "App review", []);
     const reviewer = await addOperator({
-      auth,
       owner,
       email: email("native-app-review"),
       workspaceId: space.id,
     });
     const other = await addOperator({
-      auth,
       owner,
       email: email("native-app-review-other"),
       workspaceId: space.id,
@@ -518,20 +535,14 @@ describe("native email-code sign-in", () => {
   });
 
   test("keeps the five-guess account budget when a replacement code is sent", async () => {
-    const space = await createWorkspace(db, "Email replacement attempts", []);
-    const person = await addOperator({
-      auth,
-      owner,
-      email: email("native-email-replacement-attempts"),
-      workspaceId: space.id,
-    });
+    const person = await account("Email replacement attempts", "native-email-replacement-attempts");
     await requestCode(person.email);
     await codeTo(person.email);
     for (let tries = 1; tries < 5; tries += 1) {
       expect((await verifyCode(person.email, "000000")).status).toBe(400);
     }
 
-    await requestCode(person.email, { ip: address(nextAddress++) });
+    await requestCode(person.email);
     const replacement = await codeTo(person.email, 1);
     const locked = await verifyCode(person.email, "000000");
     expect(locked.status).toBe(429);
@@ -553,7 +564,8 @@ describe("native email-code sign-in", () => {
     const key = `dinghy:native-email-code:${emailAddressHash(address)}`;
     const lock = async () => {
       let last = await limit.attempt(address);
-      while ((last?.count ?? 0) < 5) last = await limit.attempt(address);
+      for (let attempt = 1; attempt < 5; attempt += 1) last = await limit.attempt(address);
+      expect(last?.count).toBe(5);
       expect(await valkey.ttl(key)).toBeGreaterThan((last?.windowSeconds ?? 0) - 5);
       // The lock ends.
       await valkey.del(key);
@@ -567,33 +579,17 @@ describe("native email-code sign-in", () => {
   });
 
   test("fails closed when the email-code guess counter is unavailable", async () => {
-    const space = await createWorkspace(db, "Email unavailable limit", []);
-    const person = await addOperator({
-      auth,
-      owner,
-      email: email("native-email-limit-down"),
-      workspaceId: space.id,
-    });
+    const person = await account("Email unavailable limit", "native-email-limit-down");
     await requestCode(person.email);
     const code = await codeTo(person.email);
-    const down = new Redis("redis://127.0.0.1:1", {
-      enableOfflineQueue: false,
-      maxRetriesPerRequest: 1,
-      retryStrategy: () => null,
-    });
-    down.on("error", () => {});
-    const offline = createApp({
-      db,
-      logger,
-      valkey: down,
-      mailer: mail,
-      checks: { postgres: ok, valkey: ok },
-      auth,
-    });
-    const unavailable = await verifyCode(person.email, code, offline);
-    expect(unavailable.status).toBe(503);
-    expect(await unavailable.json()).toMatchObject({ error: { code: "check_unavailable" } });
-    down.disconnect();
+    const { down, offline } = offlineApp();
+    try {
+      const unavailable = await verifyCode(person.email, code, offline);
+      expect(unavailable.status).toBe(503);
+      expect(await unavailable.json()).toMatchObject({ error: { code: "check_unavailable" } });
+    } finally {
+      down.disconnect();
+    }
     expect((await verifyCode(person.email, code)).status).toBe(200);
   });
 
@@ -638,61 +634,29 @@ describe("native email-code sign-in", () => {
   });
 
   test("finishes two-step sign-in with an authenticator or one recovery code", async () => {
-    const space = await createWorkspace(db, "Email two-step", []);
-    const person = await addOperator({
-      auth,
-      owner,
-      email: email("native-email-totp"),
-      workspaceId: space.id,
-    });
+    const person = await account("Email two-step", "native-email-totp");
     const browser = await signIn(app, auth, person.email);
     const factor = await turnOnTwoFactor(app, browser);
 
-    await requestCode(person.email);
-    const firstCode = await codeTo(person.email);
-    const first = (await (await verifyCode(person.email, firstCode)).json()) as {
-      status: string;
-      challenge: string;
-      expiresInSeconds: number;
-    };
-    expect(first).toMatchObject({ status: "totp_required", expiresInSeconds: 300 });
-    expect((await verifyTotp(first.challenge, "000000")).status).toBe(400);
-    const completed = await verifyTotp(first.challenge, await authenticatorCode(factor.secret));
+    const first = await challengeFor(person.email);
+    expect((await verifyTotp(first, "000000")).status).toBe(400);
+    const completed = await verifyTotp(first, await authenticatorCode(factor.secret));
     expect(completed.status).toBe(200);
     const signed = (await completed.json()) as { session: { session: string } };
     expect(await (await me(signed.session.session)).json()).toMatchObject({ twoFactor: "on" });
-    expect(
-      (await verifyTotp(first.challenge, await authenticatorCode(factor.secret, 1))).status,
-    ).toBe(400);
+    expect((await verifyTotp(first, await authenticatorCode(factor.secret, 1))).status).toBe(400);
 
-    await requestCode(person.email, { ip: address(nextAddress++) });
-    const secondCode = await codeTo(person.email, 1);
-    const second = (await (await verifyCode(person.email, secondCode)).json()) as {
-      challenge: string;
-    };
-    expect((await verifyTotp(second.challenge, factor.recoveryCodes[0] ?? "")).status).toBe(200);
-    await requestCode(person.email, { ip: address(nextAddress++) });
-    const thirdCode = await codeTo(person.email, 2);
-    const third = (await (await verifyCode(person.email, thirdCode)).json()) as {
-      challenge: string;
-    };
-    expect((await verifyTotp(third.challenge, factor.recoveryCodes[0] ?? "")).status).toBe(400);
+    const second = await challengeFor(person.email, 1);
+    expect((await verifyTotp(second, factor.recoveryCodes[0] ?? "")).status).toBe(200);
+    const third = await challengeFor(person.email, 2);
+    expect((await verifyTotp(third, factor.recoveryCodes[0] ?? "")).status).toBe(400);
   });
 
   test("a duplicate concurrent TOTP check cannot revoke the session that passed", async () => {
-    const space = await createWorkspace(db, "Email concurrent two-step", []);
-    const person = await addOperator({
-      auth,
-      owner,
-      email: email("native-email-totp-concurrent"),
-      workspaceId: space.id,
-    });
+    const person = await account("Email concurrent two-step", "native-email-totp-concurrent");
     const browser = await signIn(app, auth, person.email);
     const factor = await turnOnTwoFactor(app, browser);
-    await requestCode(person.email);
-    const pending = (await (await verifyCode(person.email, await codeTo(person.email))).json()) as {
-      challenge: string;
-    };
+    const pending = await challengeFor(person.email);
 
     // Hold the account lock until both requests have read the same challenge and wait behind it.
     const client = await owner.$client.connect();
@@ -700,17 +664,8 @@ describe("native email-code sign-in", () => {
     try {
       await client.query("select 1 from operator where id = $1 for no key update", [person.id]);
       const code = await authenticatorCode(factor.secret);
-      const requests = [verifyTotp(pending.challenge, code), verifyTotp(pending.challenge, code)];
-      for (let tries = 0; ; tries += 1) {
-        const waiting = await owner.$client.query<{ count: number }>(
-          `select count(*)::int as count from pg_locks as l
-           join pg_stat_activity as a on a.pid = l.pid
-           where not l.granted and a.datname = current_database()`,
-        );
-        if ((waiting.rows[0]?.count ?? 0) >= 2) break;
-        if (tries === 250) throw new Error("Both TOTP checks did not wait for the account lock");
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      }
+      const requests = [verifyTotp(pending, code), verifyTotp(pending, code)];
+      await untilWaiting(owner, 2);
       await client.query("commit");
       const answers = await Promise.all(requests);
       expect(answers.map((answer) => answer.status).sort()).toEqual([200, 400]);
@@ -725,44 +680,31 @@ describe("native email-code sign-in", () => {
   });
 
   test("ends a pending session after five wrong two-step codes and keeps the account locked", async () => {
-    const space = await createWorkspace(db, "Email two-step lockout", []);
-    const person = await addOperator({
-      auth,
-      owner,
-      email: email("native-email-totp-lockout"),
-      workspaceId: space.id,
-    });
+    const person = await account("Email two-step lockout", "native-email-totp-lockout");
     const browser = await signIn(app, auth, person.email);
     const factor = await turnOnTwoFactor(app, browser);
     const before = await owner.execute<{ count: number }>(sql`
       select count(*)::int as count from session where user_id = ${person.id}
     `);
-    await requestCode(person.email);
-    const first = (await (await verifyCode(person.email, await codeTo(person.email))).json()) as {
-      challenge: string;
-    };
+    const first = await challengeFor(person.email);
     for (let tries = 1; tries < 5; tries += 1) {
-      expect((await verifyTotp(first.challenge, "000000")).status).toBe(400);
+      expect((await verifyTotp(first, "000000")).status).toBe(400);
     }
-    const locked = await verifyTotp(first.challenge, "000000");
+    const locked = await verifyTotp(first, "000000");
     expect(locked.status).toBe(429);
     const after = await owner.execute<{ count: number }>(sql`
       select count(*)::int as count from session where user_id = ${person.id}
     `);
     expect(after.rows[0]?.count).toBe(before.rows[0]?.count);
 
-    await requestCode(person.email, { ip: address(nextAddress++) });
-    const second = (await (
-      await verifyCode(person.email, await codeTo(person.email, 1))
-    ).json()) as { challenge: string };
-    const stillLocked = await verifyTotp(second.challenge, await authenticatorCode(factor.secret));
+    const second = await challengeFor(person.email, 1);
+    const stillLocked = await verifyTotp(second, await authenticatorCode(factor.secret));
     expect(stillLocked.status).toBe(429);
   });
 
   test("refuses unavailable workspaces and an account deleted during session creation", async () => {
     const unpaid = await createWorkspace(db, "Email unpaid", [], { active: false });
     const waiting = await addOperator({
-      auth,
       owner,
       email: email("native-email-unpaid"),
       workspaceId: unpaid.id,
@@ -774,13 +716,7 @@ describe("native email-code sign-in", () => {
     await requestCode(memberless.email);
     expect((await verifyCode(memberless.email, await codeTo(memberless.email))).status).toBe(409);
 
-    const space = await createWorkspace(db, "Email deleting", []);
-    const deleting = await addOperator({
-      auth,
-      owner,
-      email: email("native-email-deleting"),
-      workspaceId: space.id,
-    });
+    const deleting = await account("Email deleting", "native-email-deleting");
     await requestCode(deleting.email);
     const code = await codeTo(deleting.email);
     const answer = await deletedDuring(owner, deleting.id, () => verifyCode(deleting.email, code));
@@ -929,12 +865,14 @@ describe("the link limit", () => {
   });
 
   test("letter case does not reset the count", async () => {
-    for (let i = 0; i < 5; i++) await askLink(email("case-limit"), { ip: address(3) });
+    for (let i = 0; i < 5; i++)
+      expect((await askLink(email("case-limit"), { ip: address(3) })).status).toBe(200);
     expect((await askLink(email("CASE-limit"), { ip: address(3) })).status).toBe(429);
   });
 
   test("one address cannot ask for many accounts", async () => {
-    for (let i = 0; i < 30; i++) await askLink(email(`many-${i}`), { ip: address(4) });
+    for (let i = 0; i < 30; i++)
+      expect((await askLink(email(`many-${i}`), { ip: address(4) })).status).toBe(200);
     expect((await askLink(email("many-next"), { ip: address(4) })).status).toBe(429);
   });
 
@@ -956,23 +894,13 @@ describe("the link limit", () => {
 
   test("links still work with Valkey down", async () => {
     await newOperator(email("down"));
-    const down = new Redis("redis://127.0.0.1:1", {
-      enableOfflineQueue: false,
-      maxRetriesPerRequest: 1,
-      retryStrategy: () => null,
-    });
-    down.on("error", () => {});
-    const offline = createApp({
-      db,
-      logger,
-      valkey: down,
-      mailer: mail,
-      checks: { postgres: ok, valkey: ok },
-      auth,
-    });
-    expect((await askLink(email("down"), { target: offline })).status).toBe(200);
-    expect(await openSignInLink(offline, await mail.linkTo(email("down")))).not.toBe("");
-    down.disconnect();
+    const { down, offline } = offlineApp();
+    try {
+      expect((await askLink(email("down"), { target: offline })).status).toBe(200);
+      expect(await openSignInLink(offline, await mail.linkTo(email("down")))).not.toBe("");
+    } finally {
+      down.disconnect();
+    }
   });
 });
 
@@ -994,7 +922,7 @@ describe("the logs", () => {
     });
     const { id } = await newOperator(email("audited"));
     for (let i = 0; i < 6; i++) await askLink(email("audited"), { target: logged, ip: address(6) });
-    const link = await mail.linkTo(email("audited"));
+    const link = await mail.linkTo(email("audited"), 4);
     await pressLinkButton(logged, link);
     await pressLinkButton(logged, link);
     const audits = lines.filter((line) => line.msg === "audit");

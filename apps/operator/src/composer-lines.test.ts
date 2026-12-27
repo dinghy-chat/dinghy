@@ -13,20 +13,15 @@ const nodeType = (name: string) => {
   if (!found) throw new Error(`Missing node type ${name}`);
   return found;
 };
-const markType = (name: string) => {
-  const found = schema.marks[name];
-  if (!found) throw new Error(`Missing mark type ${name}`);
-  return found;
-};
-
 const p = (...children: ProseMirrorNode[]) => nodeType("paragraph").create(null, children);
 const text = (value: string) => schema.text(value);
-const linked = (value: string, href: string) =>
-  schema.text(value, [markType("link").create({ href })]);
+const linked = (href: string) => schema.text(href, [schema.mark("link", { href })]);
 const br = () => nodeType("hardBreak").create();
 const makeDoc = (...blocks: ProseMirrorNode[]) => nodeType("doc").create(null, blocks);
 
-/** Runs splitSelectedLines and wraps the resulting selection in a bullet or ordered list. */
+const selectText = (doc: ProseMirrorNode, anchor: number, head = anchor) =>
+  EditorState.create({ doc, selection: TextSelection.create(doc, anchor, head) });
+
 function applyList(
   state: EditorState,
   kind: "bulletList" | "orderedList",
@@ -50,16 +45,16 @@ test("bullet list on selected hard-break lines turns only those lines into list 
       br(),
       br(),
       text("iOS: "),
-      linked(ios, ios),
+      linked(ios),
       br(),
       text("Android: "),
-      linked(android, android),
+      linked(android),
     ),
   );
   // Select the last two lines (iOS and Android), leaving the intro line unselected.
   const iosStart = 1 + "Intro message :)".length + 2;
   const end = doc.content.size - 1;
-  const state = EditorState.create({ doc, selection: TextSelection.create(doc, iosStart, end) });
+  const state = selectText(doc, iosStart, end);
 
   const { state: after, markdown } = applyList(state, "bulletList");
   expect(markdown).toBe(`Intro message :)\n\n- iOS: ${ios}\n- Android: ${android}`);
@@ -75,10 +70,7 @@ test("ordered list keeps lines before and after the selection as regular paragra
   );
   const firstStart = 1 + "Before".length + 1;
   const secondEnd = firstStart + "First".length + 1 + "Second".length;
-  const state = EditorState.create({
-    doc,
-    selection: TextSelection.create(doc, firstStart, secondEnd),
-  });
+  const state = selectText(doc, firstStart, secondEnd);
 
   const { markdown } = applyList(state, "orderedList");
   expect(markdown).toBe("Before\n\n1. First\n2. Second\n\nAfter");
@@ -89,7 +81,7 @@ test("selection starting at end of previous line or spanning a blank line ignore
   // Start right at the end of "Intro" (before the first hard break) through "Two".
   const introEnd = 1 + "Intro".length;
   const end = doc.content.size - 1;
-  const state = EditorState.create({ doc, selection: TextSelection.create(doc, introEnd, end) });
+  const state = selectText(doc, introEnd, end);
 
   const { markdown } = applyList(state, "bulletList");
   expect(markdown).toBe("Intro\n\n- One\n- Two");
@@ -98,7 +90,7 @@ test("selection starting at end of previous line or spanning a blank line ignore
 test("collapsed caret on a trailing blank line starts a list on that line without pulling in the text above", () => {
   const doc = makeDoc(p(text("Here are the links:"), br(), br()));
   const end = doc.content.size - 1;
-  const state = EditorState.create({ doc, selection: TextSelection.create(doc, end, end) });
+  const state = selectText(doc, end);
 
   const { state: after } = applyList(state, "bulletList");
   expect(after.doc.childCount).toBe(2);
@@ -113,7 +105,7 @@ test("collapsed caret on a trailing blank line starts a list on that line withou
 test("collapsed caret on a middle line turns only that line into a list item and keeps caret offset", () => {
   const doc = makeDoc(p(text("Intro"), br(), text("Item"), br(), text("Outro")));
   const caret = 1 + "Intro".length + 1 + 2; // between "It" and "em"
-  const state = EditorState.create({ doc, selection: TextSelection.create(doc, caret, caret) });
+  const state = selectText(doc, caret);
 
   const { state: after, markdown } = applyList(state, "bulletList");
   expect(markdown).toBe("Intro\n\n- Item\n\nOutro");
@@ -130,10 +122,7 @@ test("multi-paragraph selection with hard breaks splits every touched paragraph 
   const para2Start = doc.child(0).nodeSize + 1;
   const threeEnd = para2Start + "Two".length + 1 + "Three".length;
   // Backward selection: anchor at end of "Three", head at start of "One".
-  const state = EditorState.create({
-    doc,
-    selection: TextSelection.create(doc, threeEnd, oneStart),
-  });
+  const state = selectText(doc, threeEnd, oneStart);
 
   const tr = state.tr;
   expect(splitSelectedLines(tr, true)).toBe(true);
@@ -145,9 +134,12 @@ test("multi-paragraph selection with hard breaks splits every touched paragraph 
 test("paragraphs inside a list item are left untouched when toggling lists", () => {
   const item = nodeType("listItem").create(null, p(text("One"), br(), text("Two")));
   const doc = makeDoc(nodeType("bulletList").create(null, [item]));
-  const state = EditorState.create({ doc, selection: TextSelection.create(doc, 3, 9) });
+  const state = selectText(doc, 3, 9);
 
-  expect(splitSelectedLines(state.tr, true)).toBe(false);
+  const tr = state.tr;
+  expect(splitSelectedLines(tr, true)).toBe(false);
+  expect(tr.docChanged).toBe(false);
+  expect(tr.selectionSet).toBe(false);
 });
 
 test("code block mode keeps selected lines together in one paragraph while separating lines before and after", () => {
@@ -156,7 +148,7 @@ test("code block mode keeps selected lines together in one paragraph while separ
   );
   const start = 1 + "Run:".length + 1;
   const end = start + "npm i".length + 2 + "npm test".length;
-  const state = EditorState.create({ doc, selection: TextSelection.create(doc, start, end) });
+  const state = selectText(doc, start, end);
 
   const tr = state.tr;
   expect(splitSelectedLines(tr, false)).toBe(true);
@@ -184,7 +176,7 @@ test("partial selection across two lines converts both full lines and preserves 
   const doc = makeDoc(p(text("Intro"), br(), text("iOS: app"), br(), text("Android: app")));
   const from = 1 + "Intro".length + 1 + 2; // "S: app"
   const to = 1 + "Intro".length + 1 + "iOS: app".length + 1 + 7; // "Android"
-  const state = EditorState.create({ doc, selection: TextSelection.create(doc, from, to) });
+  const state = selectText(doc, from, to);
 
   const { state: after, markdown } = applyList(state, "bulletList");
   expect(markdown).toBe("Intro\n\n- iOS: app\n- Android: app");

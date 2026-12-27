@@ -139,8 +139,8 @@ export function campaigns(request: Request) {
     /** A new campaign, as a draft. Its key must be free. */
     create: (body: Definition) => request("post", CAMPAIGNS, { body }),
     /** Creates the campaign with this key as a draft, or replaces it. Its status stays. */
-    upsert: ({ key, ...rest }: Definition) =>
-      request("put", `${CAMPAIGNS}/by-key/{key}`, { path: { key }, body: { key, ...rest } }),
+    upsert: (body: Definition) =>
+      request("put", `${CAMPAIGNS}/by-key/{ref}`, { path: { ref: body.key }, body }),
     /** Replaces the parts the patch gives. */
     update: (ref: CampaignRef, body: Body<ByKey<"">, "patch">) => {
       const { at, path } = campaignAt(ref, "");

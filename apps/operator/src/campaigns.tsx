@@ -1,9 +1,7 @@
 /** @jsxImportSource react */
-// The Campaigns page: the list with each campaign's sentence, status and results, the templates
-// to start from, and one campaign's editor and results.
+
 import { useEffect, useState } from "react";
 import { CAMPAIGN_GAP_HOURS_MAX, type TeamFace } from "../../../packages/widget/src/shared.ts";
-import { messagesOf } from "../../server/src/campaign-parts.ts";
 import type {
   Campaign,
   CampaignSettingsView,
@@ -22,6 +20,7 @@ import {
   stopCampaign,
 } from "./campaign-actions.tsx";
 import { RenameDialog } from "./campaign-dialogs.tsx";
+import { deliveryMessages } from "./campaign-draft.ts";
 import { CampaignEditor } from "./campaign-editor.tsx";
 import { CampaignRow, type RowAction } from "./campaign-row.tsx";
 import { freeKey, TEMPLATES } from "./campaign-templates.ts";
@@ -48,7 +47,7 @@ import {
 const NEW_CAMPAIGN = "new";
 
 type Filter = "all" | CampaignStatus;
-/** The status tabs, in order, each named for its campaigns. */
+
 const STATUS_TABS: { value: CampaignStatus; label: TextId }[] = [
   { value: "live", label: "campaignLive" },
   { value: "draft", label: "campaignsDrafts" },
@@ -76,6 +75,8 @@ function GapDialog({
   onClose(): void;
 }) {
   const [typed, setTyped] = useState(String(gapHours));
+  const [busy, setBusy] = useState(false);
+  const disabled = busy || !canEdit;
   const [failure, setFailure] = useState<TextId | null>(null);
   return (
     <FormDialog
@@ -83,12 +84,16 @@ function GapDialog({
       help={t("campaignGapHelp")}
       failure={failure}
       submitLabel={t("save")}
-      submitDisabled={!canEdit}
-      onSubmit={(close) =>
-        void onSave(Number(typed)).then((refused) =>
-          refused === null ? close() : setFailure(refused),
-        )
-      }
+      submitDisabled={disabled}
+      onSubmit={(close) => {
+        if (disabled) return;
+        setBusy(true);
+        void onSave(Number(typed)).then((refused) => {
+          if (refused === null) return close();
+          setFailure(refused);
+          setBusy(false);
+        });
+      }}
       onClose={onClose}
     >
       <Field
@@ -97,7 +102,7 @@ function GapDialog({
         min={0}
         max={CAMPAIGN_GAP_HOURS_MAX}
         required
-        disabled={!canEdit}
+        disabled={disabled}
         value={typed}
         onChange={setTyped}
       />
@@ -210,7 +215,6 @@ function listContext(campaigns: Campaign[] | null, sentLastWeek: number): string
   return t("campaignsSummary", { live, sent: sentLastWeek.toLocaleString() });
 }
 
-/** The campaigns by status, one row each. */
 function CampaignRows({
   campaigns,
   onOpen,
@@ -265,10 +269,8 @@ function CampaignRows({
  */
 const TOTALS_EVERY_MS = 60_000;
 
-/** A row's action that waits for a dialog. */
 type Asked = { campaign: Campaign; action: "rename" } | { campaign: Campaign; action: Ending };
 
-/** Every campaign, by status, with Pause all, the gap between two messages, and the templates. */
 function CampaignList({
   api,
   canEdit,
@@ -320,7 +322,9 @@ function CampaignList({
   };
   const finish = (campaign: Campaign, kind: Ending) => {
     setAsked(null);
-    void run(() => stopCampaign(api, campaign, kind), endedText(kind)).then(setFailure);
+    void run(() => stopCampaign(api, campaign, kind, list.reload), endedText(kind)).then(
+      setFailure,
+    );
   };
   const pause = async (paused: boolean) =>
     setFailure(
@@ -351,6 +355,14 @@ function CampaignList({
           />
         )}
         <ErrorNote text={failure} />
+        {loadedSettings.failure !== null && (
+          <div>
+            <ErrorNote text={loadedSettings.failure} />
+            <button type="button" className="pill" onClick={loadedSettings.reload}>
+              {t("reload")}
+            </button>
+          </div>
+        )}
         {campaigns === null ? (
           <Loading failure={list.failure}>
             <TableSkeleton />
@@ -386,7 +398,7 @@ function CampaignList({
         <RenameDialog
           name={asked.campaign.definition.name}
           live={asked.campaign.status === "live"}
-          usesSaver={messagesOf(asked.campaign.definition).some(
+          usesSaver={deliveryMessages(asked.campaign.definition).some(
             (message) => message.sender === undefined,
           )}
           onSave={(name) =>
@@ -444,7 +456,7 @@ export function CampaignsPage({
       campaignId={campaignId === NEW_CAMPAIGN ? null : campaignId}
       canEdit={canEdit}
       onBack={() => onCampaign(null)}
-      onSaved={onCampaign}
+      version={version}
       onOpen={onCampaign}
       onOpenConversation={onOpenConversation}
     />

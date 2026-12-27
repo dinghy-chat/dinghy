@@ -1,11 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
-import { answer, say, visitor } from "./chat.ts";
+import { answer, SNIPPET, visitor } from "./chat.ts";
 import { signedIn } from "./links.ts";
 import { picture } from "./screenshots.ts";
 import { openSettings } from "./settings.ts";
 
-const SNIPPET = '<script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>';
 const page = { html: `<!doctype html><title>Host</title><h1>Host</h1>${SNIPPET}` };
 
 let server: Awaited<ReturnType<typeof startE2EServer>>;
@@ -45,7 +44,7 @@ test("an owner writes a help article, and a visitor reads it once it is publishe
   await owner.getByRole("textbox", { name: "Title" }).fill("Get a refund");
   // A move away with changes asks first.
   await owner.getByRole("link", { name: "Labels", exact: true }).click();
-  await owner.getByRole("button", { name: "Stay", exact: false }).click();
+  await owner.getByRole("button", { name: "Stay" }).click();
   await owner.getByRole("checkbox", { name: "Published" }).check();
   await owner.getByRole("button", { name: "Save" }).click();
   await expect(owner.getByRole("listitem").filter({ hasText: "Get a refund" })).toContainText(
@@ -86,13 +85,20 @@ test("automations assign a new chat and label it by its page", async ({ browser 
   await picture(owner, "automations");
   await owner.getByRole("button", { name: "Save" }).click();
   await expect(owner.getByText("Unsaved changes")).toHaveCount(0);
+  const online = owner.waitForResponse("**/presence");
   await owner.reload();
+  expect((await online).ok()).toBe(true);
+  await expect(
+    owner.getByRole("checkbox", { name: "Assign new conversations in turn" }),
+  ).toBeChecked();
   await expect(field).toHaveValue("/pricing*");
   await expect(owner.getByRole("button", { name: /Alert when a visitor/ })).toContainText("10 min");
 
   const guest = await visitor(browser, server, "/pricing", "Is there a yearly plan?");
   await owner.goto(`${server.apiOrigin}/`);
-  await owner.locator(".row", { hasText: "Is there a yearly plan?" }).click();
+  const chat = owner.locator(".row", { hasText: "Is there a yearly plan?" });
+  await expect(chat.getByRole("img", { name: "owner@example.com" })).toBeVisible();
+  await chat.click();
   await expect(owner.locator(".label-pill", { hasText: "Sales" }).first()).toBeVisible();
 
   // The visitor rates the chat after the close, and the thread shows it.
@@ -105,7 +111,6 @@ test("automations assign a new chat and label it by its page", async ({ browser 
   await owner.getByRole("button", { name: "Analytics" }).click();
   await expect(owner.getByText("1 good, 0 bad")).toBeVisible();
   await picture(owner, "analytics-rated", true);
-  await say(guest, "Thanks");
 });
 
 test("an owner gets a support email address, checks for updates and reads the history", async ({

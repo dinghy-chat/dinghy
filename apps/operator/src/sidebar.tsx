@@ -10,8 +10,8 @@ import { THEMES } from "./profile.tsx";
 import { Logo } from "./scene.tsx";
 import { signOut } from "./session.ts";
 import { type SettingsPage, settingsPagesFor } from "./settings.tsx";
-import { Keys } from "./shortcuts.tsx";
-import { type TextId, t } from "./text.ts";
+import { Keys, NAV } from "./shortcuts.tsx";
+import { t } from "./text.ts";
 import { setTheme, type Theme, useTheme } from "./theme.ts";
 import { toast } from "./toast.tsx";
 import { Avatar, DOCS_URL, initials, ROLE_TEXT, reasonText } from "./ui.tsx";
@@ -20,21 +20,11 @@ import { WhatsNew } from "./whats-new.tsx";
 /** What the panel shows: the Inbox, or a page. */
 export type View = "inbox" | "contacts" | "visitors" | "analytics" | "campaigns" | "settings";
 
-/** Each view's keys: G, then its letter. */
-const NAV: { view: View; label: TextId; icon: IconName; keys: string }[] = [
-  { view: "inbox", label: "inbox", icon: "inbox", keys: "g i" },
-  { view: "contacts", label: "contacts", icon: "contacts", keys: "g c" },
-  { view: "visitors", label: "visitors", icon: "globe", keys: "g v" },
-  { view: "analytics", label: "analytics", icon: "chart", keys: "g a" },
-  { view: "campaigns", label: "campaigns", icon: "megaphone", keys: "g m" },
-  { view: "settings", label: "settings", icon: "gear", keys: "g s" },
-];
-
 /**
  * The workspace's logo, or two letters: "Acme" gives "AC", and "Harbor Labs" gives "HL". The name
  * sits beside it, so the logo needs no text of its own.
  */
-export function WorkspaceTile({ name, logoUrl = null }: { name: string; logoUrl?: string | null }) {
+export function WorkspaceTile({ name, logoUrl }: { name: string; logoUrl: string | null }) {
   if (logoUrl !== null) return <img className="ws-tile" src={logoUrl} alt="" />;
   const letters = initials(name);
   return (
@@ -151,7 +141,6 @@ function HelpMenu({ onShortcuts }: { onShortcuts(): void }) {
         {
           label: t("helpDocs"),
           lead: <Icon name="book" size={18} />,
-          // It opens in a new tab.
           trail: (
             <span className="item-external">
               <Icon name="arrowUpRight" size={14} />
@@ -180,7 +169,7 @@ function nextTheme(theme: Theme): Theme {
 }
 
 const THEME_ICONS = Object.fromEntries(
-  THEMES.map((option) => [option.value, option.icon ?? "monitor"]),
+  THEMES.map((option) => [option.value, option.icon]),
 ) as Record<Theme, IconName>;
 
 /**
@@ -203,7 +192,7 @@ function ThemeSwitch({ theme }: { theme: Theme }) {
             setTheme(option.value);
           }}
         >
-          <Icon name={THEME_ICONS[option.value]} size={15} />
+          <Icon name={option.icon} size={15} />
         </span>
       ))}
     </span>

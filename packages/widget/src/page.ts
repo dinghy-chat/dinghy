@@ -24,7 +24,7 @@ if (script !== null && publicKey !== null && publicKey !== undefined) {
   }
   const shadow = host.attachShadow({ mode: "open" });
   const base = new URL(".", script.src).href;
-  const appearance = loadAppearance(base, publicKey);
+  const appearance = loadAppearance(`${base}../v1/widget/${publicKey}/`);
   // The colors the loader paints on a host site. With no answer, the widget keeps its own.
   appearance.then((saved) => {
     if (saved) paintColors(host.style, saved);

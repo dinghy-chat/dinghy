@@ -22,10 +22,10 @@ import { afterAll, expect, test } from "vitest";
 const ROOT = resolve(import.meta.dirname, "..");
 const TEXTS = ["apps/operator/src/text.ts", "packages/widget/src/text.ts"];
 const RENAMED = "__renamed";
-const TRANSLATIONS = "packages/widget/src/texts/";
 const KEY = /^ {2}([A-Za-z0-9_]+):/gm;
 
 const copy = mkdtempSync(join(tmpdir(), "dinghy-text-keys-"));
+const translations = join(copy, "packages/widget/src/texts/");
 afterAll(() => rmSync(copy, { recursive: true, force: true }));
 for (const name of ["apps", "ee", "packages", "tsconfig.json", "tsconfig.web.json"]) {
   cpSync(join(ROOT, name), join(copy, name), {
@@ -56,7 +56,7 @@ function typeCheck(project: string): Promise<string> {
     execFile(
       join(ROOT, "node_modules/.bin/tsc"),
       ["--noEmit", "--pretty", "false", "-p", join(copy, project)],
-      { encoding: "utf8", maxBuffer: Number.POSITIVE_INFINITY },
+      { cwd: copy, encoding: "utf8", maxBuffer: Number.POSITIVE_INFINITY },
       (error, stdout) => {
         // A string code means it did not start, and a null one that a signal stopped it.
         if (error !== null && typeof error.code !== "number") fail(error);
@@ -83,7 +83,7 @@ async function namedInErrors(
   // A translation names every key, so its errors say nothing about where a key shows.
   const relevant = errors
     .split("\n")
-    .filter((line) => !line.startsWith(TRANSLATIONS))
+    .filter((line) => !resolve(copy, line).startsWith(translations))
     .join("\n");
   const named = [...relevant.matchAll(/"([A-Za-z0-9_]+)"/g)].map((match) => match[1] ?? "");
   return new Set(named.filter((key) => wanted.has(key)));
@@ -118,6 +118,7 @@ test.each(TEXTS)(
     const keys = [...readFileSync(join(ROOT, file), "utf8").matchAll(KEY)].map(
       (match) => match[1] ?? "",
     );
+    expect(keys.length, file).toBeGreaterThan(0);
     const used = await usedKeys(file, keys);
     expect(keys.filter((key) => !used.has(key))).toEqual([]);
   },

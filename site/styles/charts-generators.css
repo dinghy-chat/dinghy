@@ -276,10 +276,6 @@
 }
 
 /* AHT: chat and wrap-up on a time axis, under the range the benchmarks give for chat. */
-.viz-stack {
-  position: relative;
-}
-
 .viz-stack i {
   width: var(--size);
 }
@@ -398,6 +394,11 @@
   color: var(--tool-poor);
 }
 
+.is-met .viz-rung-icon {
+  background: rgb(61 220 151 / .2);
+  color: var(--tool-good);
+}
+
 .viz-rung-icon svg {
   width: 16px;
   height: 16px;
@@ -472,8 +473,3 @@
   font-size: 16.5px;
   font-weight: 600;
 }
-
-.tool-pane.is-invalid .tool-code {
-  opacity: .3;
-}
-/* End of free tools */

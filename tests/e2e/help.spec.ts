@@ -1,9 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
-import { openWidget, say, visitor } from "./chat.ts";
+import { openWidget, SNIPPET, say, visitor } from "./chat.ts";
 import { picture } from "./screenshots.ts";
-
-const SNIPPET = '<script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>';
 
 let server: Awaited<ReturnType<typeof startE2EServer>>;
 

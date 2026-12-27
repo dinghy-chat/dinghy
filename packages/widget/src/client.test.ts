@@ -25,20 +25,21 @@ afterAll(() => {
 });
 
 test("a send that never gets an answer fails after its deadline, so it can be retried", async () => {
-  const client = createClient(base, "wk_test", { requestMs: 300, uploadMs: 300 });
+  const client = createClient(base, "wk_test", { requestMs: 300, uploadMs: 60_000 });
   const started = Date.now();
-  const failure = await client.send("token", "line-1", "Hello").catch((error: unknown) => error);
-  expect(failure).toBeInstanceOf(Error);
-  expect(failure).not.toBeInstanceOf(ApiError);
-  expect((failure as Error).name).toBe("TimeoutError");
+  const sent = client.send("token", "line-1", "Hello");
+  await expect(sent).rejects.toBeInstanceOf(Error);
+  await expect(sent).rejects.not.toBeInstanceOf(ApiError);
+  await expect(sent).rejects.toMatchObject({ name: "TimeoutError" });
   expect(Date.now() - started).toBeLessThan(5000);
 });
 
 test("an image upload that never gets an answer fails after its own deadline", async () => {
   const client = createClient(base, "wk_test", { requestMs: 60_000, uploadMs: 300 });
   const file = new File([new Uint8Array(16)], "a.png", { type: "image/png" });
-  const failure = await client.sendUpload("token", "line-2", file).catch((error: unknown) => error);
-  expect((failure as Error).name).toBe("TimeoutError");
+  await expect(client.sendUpload("token", "line-2", file)).rejects.toMatchObject({
+    name: "TimeoutError",
+  });
   // The page goes with it as origin and path, and the server keeps it when a conversation starts.
   expect(paths.at(-1)).toContain(`page=${encodeURIComponent("https://shop.example/cart")}`);
   expect(paths.at(-1)).toContain("filename=a.png");
@@ -71,11 +72,13 @@ test("a refusal keeps the server's error code, so the chat can tell a block from
       response.end(JSON.stringify({ error: { code, message: "No." } }));
     },
     async (client) => {
-      const sent = await client.send("token", "line-3", "Hello").catch((error: unknown) => error);
-      expect(sent).toBeInstanceOf(ApiError);
-      expect(sent).toMatchObject({ status: 403, code: "origin_not_allowed" });
-      const saved = await client.saveEmail("token", "a@b.example").catch((error: unknown) => error);
-      expect(saved).toMatchObject({ status: 403, code: "blocked" });
+      const sent = client.send("token", "line-3", "Hello");
+      await expect(sent).rejects.toBeInstanceOf(ApiError);
+      await expect(sent).rejects.toMatchObject({ status: 403, code: "origin_not_allowed" });
+      await expect(client.saveEmail("token", "a@b.example")).rejects.toMatchObject({
+        status: 403,
+        code: "blocked",
+      });
     },
   ));
 
@@ -86,7 +89,6 @@ test("a refusal with no JSON body has no code", () =>
       response.end("<h1>Bad gateway</h1>");
     },
     async (client) => {
-      const failure = await client.me("token").catch((error: unknown) => error);
-      expect(failure).toMatchObject({ status: 502, code: null });
+      await expect(client.me("token")).rejects.toMatchObject({ status: 502, code: null });
     },
   ));

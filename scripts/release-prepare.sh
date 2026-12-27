@@ -21,7 +21,7 @@ fi
 version="${1:-}"
 if [ -z "$version" ]; then
   IFS=. read -r major minor patch <<<"$old"
-  groups="$(grep -oE '^### [A-Za-z]+' <<<"$unreleased" | cut -c5- | sort -u)"
+  groups="$(grep -oE '^### [A-Za-z]+' <<<"$unreleased" | cut -c5-)"
   if [ "$major" -ge 1 ] && grep -qxE 'Upgrading|Removed' <<<"$groups"; then
     version="$((major + 1)).0.0"
   elif grep -qxE 'Upgrading|Removed|Added|Changed|Deprecated' <<<"$groups"; then
@@ -30,7 +30,7 @@ if [ -z "$version" ]; then
     version="$major.$minor.$((patch + 1))"
   fi
 fi
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || {
+[[ "$version" =~ ^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}$ ]] || {
   echo "$version is not a version such as 0.5.1." >&2
   exit 2
 }

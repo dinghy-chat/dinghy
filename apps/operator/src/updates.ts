@@ -6,10 +6,8 @@ import { readStored, store } from "./stored.ts";
 // CHANGELOG.md lists every change for self-hosters, with the API and the settings. This list keeps
 // the ones a team notices, in plain words. The entries are in English only, as the site is.
 
-/** Where a change lives in the app: a page in the sidebar, or a page of Settings. */
 export type UpdatePlace = { view: Exclude<View, "settings"> } | { settings: SettingsPage };
 
-/** What an update is, shown as a tag beside it. */
 export type UpdateKind = "feature" | "improvement" | "fix";
 
 export interface Update {
@@ -22,7 +20,6 @@ export interface Update {
   text: string;
   /** A docs page with more, such as "campaigns" or "agents#ask-to-change". */
   docs?: string;
-  /** The page with the change, which a button in What's new opens. */
   opens?: UpdatePlace;
 }
 
@@ -1206,7 +1203,7 @@ export const UPDATES: Update[] = [
 
 /** The page an update's button opens for an operator, or null on a Settings page they cannot open. */
 export function placeFor(
-  update: Update,
+  update: Pick<Update, "opens">,
   settingsPages: readonly SettingsPage[],
 ): UpdatePlace | null {
   const place = update.opens;
@@ -1239,7 +1236,6 @@ export function markUpdatesSeen(operatorId: string): void {
     store(seenKey(operatorId), newest.id);
 }
 
-/** Calls `onChange` when another tab saves what an operator has seen. */
 export function onSeenElsewhere(operatorId: string, onChange: () => void): () => void {
   const listener = (event: StorageEvent) => {
     if (event.key === seenKey(operatorId)) onChange();

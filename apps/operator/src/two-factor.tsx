@@ -81,7 +81,6 @@ function useCode(onSubmit: (code: string) => Promise<void>) {
   return { code, setCode, error, busy, send, isLocked: error === "twoFactorLocked" };
 }
 
-/** A form with one code field, its error and its buttons, or the lockout and a way back. */
 function CodeForm({
   label,
   submit,
@@ -95,7 +94,7 @@ function CodeForm({
   /** Only a 6-digit code, with no recovery code. */
   numeric: boolean;
   onSubmit(code: string): Promise<void>;
-  onCancel?(): void;
+  onCancel(): void;
   /** Leads back to sign-in, on a route that counts wrong codes. */
   onLocked?(): void;
 }) {
@@ -128,17 +127,14 @@ function CodeForm({
         <button type="submit" className="pill dark" disabled={busy}>
           {t(submit)}
         </button>
-        {onCancel !== undefined && (
-          <button type="button" className="pill" onClick={onCancel}>
-            {t("cancel")}
-          </button>
-        )}
+        <button type="button" className="pill" onClick={onCancel}>
+          {t("cancel")}
+        </button>
       </div>
     </form>
   );
 }
 
-/** The codes, once, with ways to keep them. */
 function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone(): void }) {
   const text = codes.join("\n");
   return (
@@ -153,11 +149,7 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone(): void }) {
         ))}
       </ul>
       <div className="actions">
-        <CopyButton
-          value={text}
-          text={t("twoFactorRecoveryCopy")}
-          label={t("twoFactorRecoveryCopy")}
-        />
+        <CopyButton value={text} text={t("twoFactorRecoveryCopy")} />
         <a
           className="pill small private"
           href={`data:text/plain;charset=utf-8,${encodeURIComponent(`${text}\n`)}`}
@@ -173,7 +165,6 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone(): void }) {
   );
 }
 
-/** The QR code and the key, then the first code, which turns it on. */
 function Setup({
   secret,
   uri,
@@ -227,16 +218,12 @@ function TurnOff({ onDone, onCancel }: { onDone(): void; onCancel(): void }) {
 }
 
 type Step =
-  | { kind: "idle" }
+  | { kind: "idle" | "starting" }
   | { kind: "setup"; secret: string; uri: string }
   | { kind: "codes"; codes: string[] }
   | { kind: "new-codes" }
   | { kind: "turning-off" };
 
-/**
- * The Profile row: turn it on with a QR code and a first code, make new recovery codes, or turn it
- * off with a current code.
- */
 export function TwoFactorRow({ me, onChanged }: { me: Me; onChanged(): void }) {
   const [step, setStep] = useState<Step>({ kind: "idle" });
   const [error, setError] = useState<TextId | null>(null);
@@ -246,10 +233,12 @@ export function TwoFactorRow({ me, onChanged }: { me: Me; onChanged(): void }) {
     onChanged();
   };
   const begin = async () => {
+    setStep({ kind: "starting" });
     setError(null);
     try {
       setStep({ kind: "setup", ...(await startTwoFactor()) });
     } catch (failure) {
+      idle();
       setError(failureText(failure, {}));
     }
   };
@@ -301,6 +290,7 @@ export function TwoFactorRow({ me, onChanged }: { me: Me; onChanged(): void }) {
         <button
           type="button"
           className={isOn ? "pill" : "pill dark"}
+          disabled={step.kind === "starting"}
           onClick={isOn ? () => setStep({ kind: "turning-off" }) : () => void begin()}
         >
           {t(isOn ? "twoFactorTurnOff" : "twoFactorTurnOn")}

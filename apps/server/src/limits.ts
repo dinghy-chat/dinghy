@@ -60,7 +60,6 @@ export class StorageFullError extends Error {
   }
 }
 
-/** The answers for a limit, as one place for the routes to share. */
 export const OPERATOR_LIMIT = failure(
   "operator_limit",
   "This workspace has as many operators as its plan allows.",

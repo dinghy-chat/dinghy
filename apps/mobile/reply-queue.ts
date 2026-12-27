@@ -59,19 +59,28 @@ export const accountKey = (scope: ReplyScope) =>
 
 const activeSends = new Map<string, Promise<void>>();
 
-function runTransaction<T>(db: QueueDatabase, operation: () => T): T {
-  db.execSync("BEGIN IMMEDIATE");
+function storeReply(db: QueueDatabase, operation: () => void) {
+  // The app shows the reply as kept from here on, so it must survive a power loss.
+  db.execSync("PRAGMA synchronous = FULL");
   try {
-    const result = operation();
-    db.execSync("COMMIT");
-    return result;
-  } catch (failure) {
+    db.execSync("BEGIN IMMEDIATE");
     try {
-      db.execSync("ROLLBACK");
-    } catch {
-      // Keep the original database failure.
+      operation();
+      db.execSync("COMMIT");
+    } catch (failure) {
+      try {
+        db.execSync("ROLLBACK");
+      } catch {
+        // Keep the original database failure.
+      }
+      throw failure;
     }
-    throw failure;
+  } finally {
+    try {
+      db.execSync("PRAGMA synchronous = NORMAL");
+    } catch {
+      // A failed reset must neither hide the original error nor prompt a duplicate send.
+    }
   }
 }
 
@@ -131,9 +140,7 @@ export function openReplyQueue(db: QueueDatabase, scope: ReplyScope, newId: () =
     clearsDraft: boolean,
   ): PendingReply => {
     const clientId = newId();
-    // The app shows the reply as kept from here on, so it must survive a power loss.
-    db.execSync("PRAGMA synchronous = FULL");
-    runTransaction(db, () => {
+    storeReply(db, () => {
       db.runSync(
         `INSERT INTO pending_reply
            (account, conversationId, clientId, body, replyToMessageId, linkPreview)
@@ -152,7 +159,6 @@ export function openReplyQueue(db: QueueDatabase, scope: ReplyScope, newId: () =
         conversationId,
       );
     });
-    db.execSync("PRAGMA synchronous = NORMAL");
     return { conversationId, clientId, body, replyToMessageId, linkPreview, deliveryIssue: null };
   };
   const select =

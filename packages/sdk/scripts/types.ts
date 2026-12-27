@@ -18,7 +18,7 @@ interface Operation {
   security?: Record<string, unknown>[];
 }
 interface Document {
-  paths: Record<string, Record<string, Operation | unknown>>;
+  paths: Record<string, Record<string, unknown>>;
 }
 
 const isOperation = (value: unknown): value is Operation =>
@@ -53,7 +53,6 @@ function format(source: string): string {
   );
 }
 
-/** The text of src/openapi.ts for the current OpenAPI file. */
 async function generateTypes(): Promise<string> {
   const document = JSON.parse(readFileSync(SOURCE, "utf8")) as Document;
   // The SDK finds a route by its path. With the operation names, each type would move to a second list.

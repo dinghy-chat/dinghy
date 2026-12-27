@@ -13,6 +13,7 @@ import {
 import type { components } from "../../../packages/sdk/src/openapi.ts";
 import { flag } from "../../operator/src/place.ts";
 import { t } from "../../operator/src/text.ts";
+import { visitorName } from "../../operator/src/visitor.ts";
 import type { DinghyApi } from "./api";
 import { Avatar, readableError } from "./common";
 import { bare, countryName, pageName, pagePath, webLink } from "./contact-logic";
@@ -22,12 +23,12 @@ import { usePinnedHeaderLayout } from "./pinned-header";
 import { SceneHeader } from "./scene-header";
 import { useTabBarInset } from "./tab-bar-inset";
 import type { Palette } from "./theme";
+import { clockIn } from "./thread-logic";
 import { useForeground } from "./use-app-activity";
 import { useStableCallback } from "./use-stable-callback";
 
 const REFRESH_MS = 15_000;
 const HOUR_MINUTES = 60;
-const VISITOR_CODE_LETTERS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 type LiveVisitor = components["schemas"]["LiveVisitor"];
 type Show = "all" | "chatting" | "known";
@@ -36,34 +37,6 @@ type VisitorList =
   | { state: "unknown" }
   | { state: "error"; message: string }
   | { state: "ready"; visitors: LiveVisitor[]; warning: string | null };
-
-function visitorCode(visitorId: string): string {
-  const bits = Number.parseInt(visitorId.replaceAll("-", "").slice(0, 5), 16) || 0;
-  let code = "";
-  for (let shift = 15; shift >= 0; shift -= 5) {
-    code += VISITOR_CODE_LETTERS[(bits >> shift) & 31];
-  }
-  return code;
-}
-
-function visitorName(visitor: NonNullable<LiveVisitor["visitor"]>): string {
-  return (
-    visitor.name ??
-    visitor.email ??
-    visitor.userId ??
-    t("visitorLabel", { code: visitorCode(visitor.id) })
-  );
-}
-
-function localTime(timeZone: string, now: number): string | null {
-  try {
-    return new Intl.DateTimeFormat([], { hour: "numeric", minute: "2-digit", timeZone }).format(
-      now,
-    );
-  } catch {
-    return null;
-  }
-}
 
 function onSite(startedAt: string, now: number): string {
   const minutes = Math.max(0, Math.floor((now - Date.parse(startedAt)) / 60_000));
@@ -210,7 +183,7 @@ const VisitorRow = memo(function VisitorRow({
   const name = personName(visitor);
   const title = pageName(visitor.title, visitor.page);
   const path = pagePath(visitor.page);
-  const time = visitor.timeZone === null ? null : localTime(visitor.timeZone, now);
+  const time = visitor.timeZone === null ? null : clockIn(visitor.timeZone, now);
   const conversationId = visitor.visitor?.conversationId ?? null;
   // An unknown visitor's country is already in the name, as in "Visitor from Spain".
   const place =
@@ -316,18 +289,16 @@ function RetryState({
 export function VisitorsScreen({
   api,
   palette,
-  topInset,
   isCovered,
   onOpenConversation,
   onCount,
 }: {
   api: DinghyApi;
   palette: Palette;
-  topInset: number;
   /** A conversation is on top of the list, so the list stops polling until it shows again. */
   isCovered: boolean;
   onOpenConversation(id: string): void;
-  onCount?(count: number | null): void;
+  onCount(count: number | null): void;
 }) {
   const { hideScene } = usePinnedHeaderLayout();
   const dockInset = useTabBarInset();
@@ -339,10 +310,8 @@ export function VisitorsScreen({
   const [openError, setOpenError] = useState<string | null>(null);
   const refreshRef = useRef<(() => void) | null>(null);
   const listRef = useRef(list);
-  const onCountRef = useRef(onCount);
   const apiRef = useRef(api);
   listRef.current = list;
-  onCountRef.current = onCount;
 
   useEffect(() => {
     if (apiRef.current !== api) {
@@ -352,7 +321,7 @@ export function VisitorsScreen({
       setList(loading);
       setShow("all");
       setOpenError(null);
-      onCountRef.current?.(null);
+      onCount(null);
     }
     if (!isActive || isCovered) {
       refreshRef.current = null;
@@ -370,10 +339,10 @@ export function VisitorsScreen({
         setNow(Date.now());
         if (visitors === null) {
           setList({ state: "unknown" });
-          onCountRef.current?.(null);
+          onCount(null);
         } else {
           setList({ state: "ready", visitors, warning: null });
-          onCountRef.current?.(visitors.length);
+          onCount(visitors.length);
         }
       } catch (error) {
         if (!current) return;
@@ -397,7 +366,7 @@ export function VisitorsScreen({
       refreshRef.current = null;
       clearInterval(timer);
     };
-  }, [api, isActive, isCovered]);
+  }, [api, isActive, isCovered, onCount]);
 
   const visitors = list.state === "ready" ? list.visitors : NO_VISITORS;
   const shown = useMemo(() => visitors.filter((visitor) => shows(visitor, show)), [show, visitors]);
@@ -418,7 +387,7 @@ export function VisitorsScreen({
   );
 
   return (
-    <View style={[screen.screen, { backgroundColor: palette.paper, paddingTop: topInset }]}>
+    <View style={[screen.screen, { backgroundColor: palette.paper }]}>
       <View>
         {!hideScene && (
           <SceneHeader

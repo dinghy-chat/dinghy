@@ -33,9 +33,11 @@ export function startPanels() {
   const playing = new Map();
   const observer = new IntersectionObserver(
     (entries) => {
-      for (const { target, isIntersecting, intersectionRatio } of entries) {
+      for (const { target, isIntersecting, intersectionRatio, boundingClientRect, rootBounds } of entries) {
         const timers = playing.get(target);
-        if (!timers && intersectionRatio >= VISIBLE_SHARE) playing.set(target, play(target));
+        // On a short screen this much of a tall panel can never fit. Play it on entry.
+        const tooTall = boundingClientRect.height * VISIBLE_SHARE >= (rootBounds?.height ?? innerHeight);
+        if (!timers && isIntersecting && (tooTall || intersectionRatio >= VISIBLE_SHARE)) playing.set(target, play(target));
         else if (timers && !isIntersecting) {
           timers.forEach(clearTimeout);
           playing.delete(target);

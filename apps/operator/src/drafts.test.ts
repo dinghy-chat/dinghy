@@ -25,6 +25,7 @@ test("a flush saves the waiting text at once, and only once", () => {
   later.flush();
   later.queue("Before I switch");
   later.flush();
+  expect(saved).toEqual(["Before I switch"]);
   vi.advanceTimersByTime(DRAFT_SAVE_MS);
   expect(saved).toEqual(["Before I switch"]);
 });

@@ -96,7 +96,7 @@ The app does not track people, shows no ads and uses no third-party analytics or
 
 Answer "No" for location, health, financial info, contacts, browsing history, search history, purchases, diagnostics and sensitive info.
 
-The messages that website visitors send belong to the workspace, which decides how they are used. The app shows them to the operator and does not collect them for itself, so they are not listed. See `site/public/privacy.html`.
+The messages that website visitors send belong to the workspace, which decides how they are used. The app shows them to the operator and does not collect them for itself, so they are not listed. See `site/static/privacy.html`.
 
 # Google Play release
 

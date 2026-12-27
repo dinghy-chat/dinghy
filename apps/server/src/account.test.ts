@@ -3,7 +3,8 @@ import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
-import { addOperator, signIn as signInTo } from "../test/operators.ts";
+import { signedInOperator } from "../test/operators.ts";
+import { asOperator } from "../test/requests.ts";
 import { type App, createApp } from "./app.ts";
 import { type Auth, createAuth } from "./auth.ts";
 import type { Database } from "./db/tenant.ts";
@@ -11,7 +12,6 @@ import { createWorkspace } from "./workspaces.ts";
 
 const logger = pino({ level: "silent" });
 const ok = async () => {};
-const ORIGIN = new URL(PUBLIC_URL).origin;
 
 let database: TestDatabase;
 let db: Database;
@@ -22,22 +22,15 @@ let valkey: Redis;
 let workspaceId: string;
 
 const post = (path: string, body: unknown, cookie: string) =>
-  app.request(path, {
-    method: "POST",
-    headers: { cookie, origin: ORIGIN, "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-
-const signIn = (email: string) => signInTo(app, auth, email);
+  asOperator(app, cookie, "POST", path, body);
 
 const newOperator = (email: string) =>
-  addOperator({ auth, owner, email, name: "Anna", workspaceId, role: "member" });
+  signedInOperator({ app, auth, owner, email, name: "Anna", workspaceId, role: "member" });
 
 const me = async (cookie: string) => app.request("/v1/operator/me", { headers: { cookie } });
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app").db;
   owner = database.connect("migrator").db;
   valkey = new Redis(VALKEY_URL, { enableOfflineQueue: false, maxRetriesPerRequest: 1 });
@@ -54,8 +47,7 @@ afterAll(async () => {
 
 describe("your name", () => {
   test("an operator changes their own name, and the team list shows it", async () => {
-    await newOperator("name@example.com");
-    const cookie = await signIn("name@example.com");
+    const { cookie } = await newOperator("name@example.com");
     expect((await post("/v1/auth/update-user", { name: "Anna Berg" }, cookie)).status).toBe(200);
     expect(await (await me(cookie)).json()).toMatchObject({ name: "Anna Berg" });
     const team = await app.request(`/v1/operator/workspaces/${workspaceId}/members`, {
@@ -74,8 +66,7 @@ describe("your name", () => {
     ["an email change", { name: "Anna", email: "other@example.com" }],
   ])("%s is refused", async (_, body) => {
     const email = `bad-${crypto.randomUUID()}@example.com`;
-    await newOperator(email);
-    const cookie = await signIn(email);
+    const { cookie } = await newOperator(email);
     expect((await post("/v1/auth/update-user", body, cookie)).status).toBe(400);
     expect(await (await me(cookie)).json()).toMatchObject({ name: "Anna", email });
   });

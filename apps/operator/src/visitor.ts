@@ -8,13 +8,12 @@ const LETTERS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 /** A short code from the visitor's ID, the same on every load, such as "7F3K". */
 function visitorCode(visitorId: string): string {
-  const bits = Number.parseInt(visitorId.replaceAll("-", "").slice(0, 5), 16) || 0;
+  const bits = Number.parseInt(visitorId.replaceAll("-", "").slice(0, 5), 16);
   let code = "";
   for (let shift = 15; shift >= 0; shift -= 5) code += LETTERS[(bits >> shift) & 31];
   return code;
 }
 
-/** The label for a visitor with no name, such as "Visitor 7F3K". */
 export function visitorLabel(visitorId: string): string {
   return t("visitorLabel", { code: visitorCode(visitorId) });
 }
@@ -33,18 +32,14 @@ function shownName(visitor: Omit<VisitorIdentity, "id">): string | null {
   return visitor.name ?? visitor.email ?? visitor.userId;
 }
 
-/** Online now, or when the visitor was last seen, or nothing when unknown. */
 export function presenceLine(lastSeenAt: string | null, online: boolean | null): string | null {
   if (online === true) return t("onlineNow");
   return lastSeenAt === null ? null : t("lastSeen", { time: ago(lastSeenAt) });
 }
 
-export function title(conversation: Conversation): string {
-  return visitorName(conversation.visitor);
-}
-
-/** True when the newest message is the visitor's, in an open conversation that is not snoozed. */
-export function isWaiting(conversation: Conversation): boolean {
+export function isWaiting(
+  conversation: Pick<Conversation, "status" | "snooze" | "lastMessage">,
+): boolean {
   return (
     conversation.status === "open" &&
     conversation.snooze === null &&
@@ -57,8 +52,7 @@ export function webLink(value: unknown): string | null {
   if (typeof value !== "string" || !/^https?:\/\//i.test(value) || !URL.canParse(value)) {
     return null;
   }
-  const { protocol, href } = new URL(value);
-  return protocol === "https:" || protocol === "http:" ? href : null;
+  return new URL(value).href;
 }
 
 /**
@@ -75,7 +69,6 @@ export function detailRows(
   ]);
 }
 
-/** Who wrote a reply: "You", the API key's name with a note, a teammate's name, or a teammate. */
 export function replyAuthor(
   message: {
     authorOperatorId: string | null;
@@ -91,10 +84,8 @@ export function replyAuthor(
   return message.authorName ?? t("aTeammate");
 }
 
-/** An address with no scheme, as in "acme.example/pricing". */
 export const bare = (page: string) => page.replace(/^https?:\/\//, "");
 
-/** Where people came from: a site's bare name, or "No referrer". */
 export const sourceName = (referrer: string | null) =>
   referrer === null ? t("visitorsNoReferrer") : bare(referrer);
 
@@ -107,7 +98,7 @@ const ID_SEGMENT = /^(?=.*\d)[\w-]{6,}$/;
  */
 export function linkText(link: string): string {
   const last = new URL(link).pathname.split("/").filter(Boolean).at(-1);
-  return last !== undefined && ID_SEGMENT.test(last) ? decodeURIComponent(last) : bare(link);
+  return last !== undefined && ID_SEGMENT.test(last) ? last : bare(link);
 }
 
 /**
@@ -161,11 +152,9 @@ export function ago(iso: string, now = Date.now(), style: "long" | "narrow" = "l
   return words.format(Math.round(hours / 24), "day");
 }
 
-/** A last message in a list: its text or a file's name, or the word for an image or a removed file. */
 export const messagePreview = (body: string | null, kind: ChatKind) =>
   body !== null ? markdownText(body) : t(kind === "file" ? "file" : "image");
 
-/** A conversation's line in a list: its last message, or none at all. */
 export function conversationPreview(one: ContactDetail["conversations"][number]): string {
   if (one.lastKind === null) return t("noMessages");
   return messagePreview(one.lastBody, one.lastKind);

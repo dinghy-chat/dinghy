@@ -49,9 +49,12 @@ import { type Database, readWorkspace, type Transaction, withWorkspace } from ".
 import { deviceLine } from "./device.ts";
 import {
   BUSY,
+  binaryBody,
   errorAnswer,
   failure,
   INVALID,
+  jsonAnswer,
+  jsonBody,
   NOT_FOUND,
   okContent,
   UPLOAD_ERRORS,
@@ -138,16 +141,12 @@ const createVisitorRoute = createRoute({
   summary: "Create a signed-out visitor and its browser token",
   request: { params },
   responses: {
-    201: {
-      description: "The visitor. The token is shown only here.",
-      content: {
-        "application/json": {
-          schema: z.object({ visitorId: z.string(), token: z.string() }).openapi("NewVisitor", {
-            example: { visitorId: "0b6f1c6e-2f4a-4c1e-9a57-3f1b8f0e6d21", token: "vt_…" },
-          }),
-        },
-      },
-    },
+    201: jsonAnswer(
+      "The visitor. The token is shown only here.",
+      z.object({ visitorId: z.string(), token: z.string() }).openapi("NewVisitor", {
+        example: { visitorId: "0b6f1c6e-2f4a-4c1e-9a57-3f1b8f0e6d21", token: "dbt_…" },
+      }),
+    ),
     ...WIDGET_ERRORS,
     403: errorAnswer(
       "origin_not_allowed: the site may not use this workspace, or its widget is off. blocked: an operator blocked this address",
@@ -178,13 +177,8 @@ const markReadRoute = createRoute({
   summary: "Move the visitor's read position forward",
   request: {
     params,
-    body: {
-      required: true,
-      // 18 digits always fit a Postgres bigint.
-      content: {
-        "application/json": { schema: z.object({ seq: z.string().regex(/^\d{1,18}$/) }) },
-      },
-    },
+    // 18 digits always fit a Postgres bigint.
+    body: jsonBody(z.object({ seq: z.string().regex(/^\d{1,18}$/) })),
   },
   responses: {
     200: {
@@ -202,17 +196,12 @@ const rateRoute = createRoute({
   summary: "Rate a chat that was closed. A later answer replaces the earlier one",
   request: {
     params,
-    body: {
-      required: true,
-      content: {
-        "application/json": {
-          schema: z.object({
-            messageId: z.uuid().openapi({ description: "The `closed` line of the chat" }),
-            rating: z.enum(RATINGS),
-          }),
-        },
-      },
-    },
+    body: jsonBody(
+      z.object({
+        messageId: z.uuid().openapi({ description: "The `closed` line of the chat" }),
+        rating: z.enum(RATINGS),
+      }),
+    ),
   },
   responses: {
     200: { description: "Rated", content: okContent },
@@ -228,16 +217,10 @@ const saveEmailRoute = createRoute({
   summary: "Save a signed-out visitor's email",
   request: {
     params,
-    body: {
-      required: true,
-      content: { "application/json": { schema: z.object({ email: VisitorEmail }) } },
-    },
+    body: jsonBody(z.object({ email: VisitorEmail })),
   },
   responses: {
-    200: {
-      description: "The visitor",
-      content: { "application/json": { schema: VisitorSchema } },
-    },
+    200: jsonAnswer("The visitor", VisitorSchema),
     ...WIDGET_WRITE_ERRORS,
     403: errorAnswer(
       "origin_not_allowed: the site may not use this workspace, or its widget is off. signed_in: the host site sets this visitor's email",
@@ -252,14 +235,7 @@ const meRoute = createRoute({
   summary: "Get the visitor that the bearer token identifies",
   request: { params },
   responses: {
-    200: {
-      description: "The visitor",
-      content: {
-        "application/json": {
-          schema: VisitorSchema,
-        },
-      },
-    },
+    200: jsonAnswer("The visitor", VisitorSchema),
     ...WIDGET_TOKEN_ERRORS,
   },
 });
@@ -273,18 +249,10 @@ const mergeRoute = createRoute({
     "With a host token, the anonymous visitor that `browserToken` names in this workspace becomes part of the signed-in visitor: its conversations and history move, and it is deleted. A token that names no such visitor changes nothing. The widget sends it once, when a visitor signs in where they chatted before, then forgets the browser token.",
   request: {
     params,
-    body: {
-      required: true,
-      content: {
-        "application/json": { schema: z.object({ browserToken: z.string().min(1).max(200) }) },
-      },
-    },
+    body: jsonBody(z.object({ browserToken: z.string().min(1).max(200) })),
   },
   responses: {
-    200: {
-      description: "The signed-in visitor, after the merge",
-      content: { "application/json": { schema: VisitorSchema } },
-    },
+    200: jsonAnswer("The signed-in visitor, after the merge", VisitorSchema),
     ...WIDGET_WRITE_ERRORS,
   },
 });
@@ -316,18 +284,13 @@ const pageRoute = createRoute({
     "The widget sends this when it loads and when the page's address changes, and only for a visitor who already has a token because they used the chat. The server stores something only for a visitor who has a conversation, and never creates a visitor here. It keeps the origin and path, never the query or hash, the title, when it came, and a short device line made from the User-Agent, which it does not keep. Each report adds a row to the visitor's page journey, unless it repeats the newest one, and a visitor keeps the newest 100.",
   request: {
     params,
-    body: {
-      required: true,
-      content: {
-        "application/json": {
-          schema: z.object({
-            page: z.string().max(4096),
-            // The document's title. The server keeps one line of 200 characters at most.
-            title: z.string().max(2000).optional(),
-          }),
-        },
-      },
-    },
+    body: jsonBody(
+      z.object({
+        page: z.string().max(4096),
+        // The document's title. The server keeps one line of 200 characters at most.
+        title: z.string().max(2000).optional(),
+      }),
+    ),
   },
   responses: {
     200: { description: "Noted", content: okContent },
@@ -374,10 +337,24 @@ const TAB_ID = z.string().regex(/^[a-z0-9]{6,32}$/);
 /** Room for a host site's signed token with its attributes, in characters. */
 const BEAT_TOKEN_MAX = 16_384;
 
+const VISITOR_TOKEN_OR_NONE = [...VISITOR_TOKEN, {}];
+const Beat = z
+  .object({
+    tab: TAB_ID,
+    page: z.string().max(4096),
+    title: z.string().max(2000).optional(),
+    // Only on the tab's first beat. Only its origin is kept.
+    referrer: z.string().max(4096).optional(),
+    // IANA, as the browser gives it.
+    timeZone: z.string().max(64).optional(),
+    // The visitor's token, in place of the Authorization header.
+    token: z.string().max(BEAT_TOKEN_MAX).nullish(),
+  })
+  .openapi("WidgetBeat");
 const beatRoute = createRoute({
   method: "post",
   path: "/v1/widget/{key}/beat",
-  security: VISITOR_TOKEN,
+  security: VISITOR_TOKEN_OR_NONE,
   summary: "Say that a tab of the site is open, for the operators' live view",
   description:
     "The loader sends this when the page loads and once a minute while the tab is visible, with or without a token. It sends the body as `text/plain` with the token inside it, which a browser sends without a CORS preflight; a bearer token and `application/json` work too. It sets no cookie and stores no ID in the browser: the tab's ID lives in the page's memory. The server looks up the country of the request's address and drops the address, and keeps the tab only in Valkey, for 90 seconds after its last beat. For a visitor with a token, it saves the country and time zone on the visitor.",
@@ -386,39 +363,23 @@ const beatRoute = createRoute({
     body: {
       required: true,
       content: {
+        "text/plain": { schema: Beat },
         "application/json": {
-          schema: z.object({
-            tab: TAB_ID,
-            page: z.string().max(4096),
-            title: z.string().max(2000).optional(),
-            // Only on the tab's first beat. Only its origin is kept.
-            referrer: z.string().max(4096).optional(),
-            // IANA, as the browser gives it.
-            timeZone: z.string().max(64).optional(),
-            // The visitor's token, in place of the Authorization header.
-            token: z.string().max(BEAT_TOKEN_MAX).nullish(),
-          }),
+          schema: Beat,
         },
       },
     },
   },
   responses: {
-    200: {
-      description:
-        "Noted, or dropped. `waiting` counts the visitor's outbound messages that wait to show, so the loader fetches the chat only then. `pages` lists the page campaigns the loader watches: after `seconds` on a page that matches `url`, the chat shows the campaign",
-      content: {
-        "application/json": {
-          schema: z.object({
-            ok: z.literal(true),
-            waiting: z.number().int(),
-            // The live page campaigns for this visitor, which the loader watches.
-            pages: z.array(
-              z.object({ id: z.string(), url: z.string(), seconds: z.number().int() }),
-            ),
-          }),
-        },
-      },
-    },
+    200: jsonAnswer(
+      "Noted, or dropped. `waiting` counts the visitor's outbound messages that wait to show, so the loader fetches the chat only then. `pages` lists the page campaigns the loader watches: after `seconds` on a page that matches `url`, the chat shows the campaign",
+      z.object({
+        ok: z.literal(true),
+        waiting: z.number().int(),
+        // The live page campaigns for this visitor, which the loader watches.
+        pages: z.array(z.object({ id: z.string(), url: z.string(), seconds: z.number().int() })),
+      }),
+    ),
     ...WIDGET_WRITE_ERRORS,
   },
 });
@@ -463,12 +424,7 @@ const typingRoute = createRoute({
     "The widget sends the message box's text at most every 500 ms while a visitor who has an open conversation types, and an empty draft when the box is cleared or the message is sent. Nothing stores it: the server passes it to the workspace's open operator apps and forgets it. It does nothing when the workspace turned the preview off, for a blocked visitor, or for a visitor with no open conversation.",
   request: {
     params,
-    body: {
-      required: true,
-      content: {
-        "application/json": { schema: z.object({ draft: z.string().max(DRAFT_MAX) }) },
-      },
-    },
+    body: jsonBody(z.object({ draft: z.string().max(DRAFT_MAX) })),
   },
   responses: {
     200: { description: "Passed on, or dropped", content: okContent },
@@ -486,6 +442,29 @@ function sitePage(page: string | undefined, origin: string | undefined): string 
   if (url.origin !== origin) return null;
   return `${url.origin}${url.pathname}`.slice(0, PAGE_PATH_MAX);
 }
+
+const messageExample = {
+  id: "8c2d7a51-6e0f-4b3a-9d18-5f7e2c4a1b90",
+  conversationId: "5d0c1f7e-8a3b-4e52-b1f4-2c9e7a6d4b10",
+  seq: "42",
+  kind: "text" as const,
+  fromVisitor: true,
+  clientId: "m_4f9a2c",
+  body: "Do you have a yearly plan?",
+  attachment: null,
+  link: null,
+  replyTo: null,
+  deleted: false,
+  fromBot: false,
+  authorName: null,
+  authorPictureUrl: null,
+  authorId: null,
+  outboundId: null,
+  buttons: [],
+  button: null,
+  rating: null,
+  createdAt: "2026-11-08T09:30:00.000Z",
+};
 
 const MessageSchema = z
   .object({
@@ -526,28 +505,12 @@ const MessageSchema = z
     rating: z.enum(RATINGS).nullable(),
     createdAt: z.string(),
   })
-  .openapi("Message", {
-    example: {
-      id: "8c2d7a51-6e0f-4b3a-9d18-5f7e2c4a1b90",
-      conversationId: "5d0c1f7e-8a3b-4e52-b1f4-2c9e7a6d4b10",
-      seq: "42",
-      kind: "text",
-      fromVisitor: true,
-      clientId: "m_4f9a2c",
-      body: "Do you have a yearly plan?",
-      attachment: null,
-      replyTo: null,
-      deleted: false,
-      fromBot: false,
-      authorName: null,
-      authorPictureUrl: null,
-      authorId: null,
-      createdAt: "2026-11-08T09:30:00.000Z",
-    },
-  });
+  .openapi("Message", { example: messageExample });
 
 // Only a send answers this: true when this message started a new conversation. A retry answers the same.
-const SentSchema = MessageSchema.extend({ conversationStarted: z.boolean() });
+const SentSchema = MessageSchema.extend({ conversationStarted: z.boolean() }).openapi({
+  example: { ...messageExample, conversationStarted: true },
+});
 
 /** A send's 403: the access check, or a block on this visitor. */
 const SEND_REFUSED = {
@@ -603,14 +566,8 @@ const sendMessageRoute = createRoute({
     },
   },
   responses: {
-    200: {
-      description: "A retry. This is the original message",
-      content: { "application/json": { schema: SentSchema } },
-    },
-    201: {
-      description: "The new message",
-      content: { "application/json": { schema: SentSchema } },
-    },
+    200: jsonAnswer("A retry. This is the original message", SentSchema),
+    201: jsonAnswer("The new message", SentSchema),
     ...WIDGET_WRITE_ERRORS,
     400: errorAnswer(`invalid_request: the request is not valid. ${INVALID_REPLY_TO_TEXT}`),
     ...BUSY,
@@ -627,6 +584,7 @@ const sendUploadRoute = createRoute({
   description:
     "PNG, JPEG and WebP bytes become an `image` message, whatever their name. Any other file becomes a `file` message when its `filename` names an allowed type and its first bytes match, up to 10 MB, and only while the widget's `visitorFiles` is on.",
   request: {
+    body: binaryBody,
     params,
     query: z.object({
       clientId: ClientId,
@@ -636,14 +594,8 @@ const sendUploadRoute = createRoute({
     }),
   },
   responses: {
-    200: {
-      description: "A retry. This is the original message",
-      content: { "application/json": { schema: SentSchema } },
-    },
-    201: {
-      description: "The new message",
-      content: { "application/json": { schema: SentSchema } },
-    },
+    200: jsonAnswer("A retry. This is the original message", SentSchema),
+    201: jsonAnswer("The new message", SentSchema),
     ...WIDGET_TOKEN_ERRORS,
     ...UPLOAD_ERRORS,
     400: errorAnswer(`${UPLOAD_ERRORS[400].description}. ${INVALID_REPLY_TO_TEXT}`),
@@ -666,22 +618,17 @@ const listMessagesRoute = createRoute({
     }),
   },
   responses: {
-    200: {
-      description:
-        "A page of messages. If resync is true, the cursor is from before a restore, so load from the start",
-      content: {
-        "application/json": {
-          schema: z
-            .object({
-              messages: z.array(MessageSchema),
-              cursor: z.string(),
-              hasMore: z.boolean(),
-              resync: z.boolean(),
-            })
-            .openapi("MessagePage"),
-        },
-      },
-    },
+    200: jsonAnswer(
+      "A page of messages. If resync is true, the cursor is from before a restore, so load from the start",
+      z
+        .object({
+          messages: z.array(MessageSchema),
+          cursor: z.string(),
+          hasMore: z.boolean(),
+          resync: z.boolean(),
+        })
+        .openapi("MessagePage"),
+    ),
     ...WIDGET_TOKEN_ERRORS,
     ...INVALID,
   },
@@ -696,16 +643,12 @@ const olderMessagesRoute = createRoute({
     "For a client that opened the stream with `newest=true`. Pass the oldest `seq` you have as `before`, while `hasOlder` is true. A later edit or delete of an older message comes on the stream, even when you have not read that message here.",
   request: { params, query: z.object({ before: z.string().regex(/^\d{1,18}$/) }) },
   responses: {
-    200: {
-      description: "Up to 50 messages. A deleted one comes too, with `deleted` true",
-      content: {
-        "application/json": {
-          schema: z
-            .object({ messages: z.array(MessageSchema), hasOlder: z.boolean() })
-            .openapi("OlderMessages"),
-        },
-      },
-    },
+    200: jsonAnswer(
+      "Up to 50 messages. A deleted one comes too, with `deleted` true",
+      z
+        .object({ messages: z.array(MessageSchema), hasOlder: z.boolean() })
+        .openapi("OlderMessages"),
+    ),
     ...WIDGET_TOKEN_ERRORS,
     ...INVALID,
   },
@@ -750,7 +693,6 @@ const streamRoute = createRoute({
 const shownName = (author: MessageAuthor, isKey: boolean) =>
   isKey || author.isDeleted ? author.name : firstName(author.name);
 
-/** A message as the widget shows it. `authors` holds the reply authors by operator or key ID. */
 /** The reply authors a page names, and the workspace's face when a reply shows as the team. */
 interface Senders {
   authors: Map<string, MessageAuthor>;
@@ -1009,7 +951,7 @@ async function browserVisitor(
 /** A token whose signature and workspace check out, before any database work. */
 type CheckedToken =
   | { kind: "browser" | "link"; value: string }
-  | { kind: "host"; identity: NonNullable<Awaited<ReturnType<typeof verifyHostToken>>> };
+  | { kind: "host"; identity: HostIdentity };
 
 /**
  * Checks what a token proves without the database, so a forged, expired or foreign token costs no
@@ -1276,7 +1218,6 @@ const WaitingSchema = z
 
 const ButtonPress = z.object({ button: ButtonIndex });
 const campaignParams = params.extend({ id: z.uuid() });
-const VISITOR_TOKEN_OR_NONE = [...VISITOR_TOKEN, {}];
 
 const pageShowRoute = createRoute({
   method: "post",
@@ -1287,18 +1228,10 @@ const pageShowRoute = createRoute({
     "With or without a token: a visitor who does not exist yet sees only a campaign for everyone. It counts as shown in the campaign's results, and stores nothing about the visitor.",
   request: {
     params: campaignParams,
-    body: {
-      required: true,
-      content: {
-        "application/json": { schema: CardLanguage },
-      },
-    },
+    body: jsonBody(CardLanguage),
   },
   responses: {
-    200: {
-      description: "The card",
-      content: { "application/json": { schema: z.object({ outboundMessage: WaitingSchema }) } },
-    },
+    200: jsonAnswer("The card", z.object({ outboundMessage: WaitingSchema })),
     ...WIDGET_WRITE_ERRORS,
     404: errorAnswer("not_found: no such live page campaign for this visitor"),
   },
@@ -1312,7 +1245,7 @@ const pageCountRoute = <B extends z.ZodObject>(path: "read" | "press", summary: 
     summary,
     request: {
       params: campaignParams,
-      body: { required: true, content: { "application/json": { schema: body } } },
+      body: jsonBody(body),
     },
     responses: {
       200: { description: "Counted", content: okContent },
@@ -1343,12 +1276,7 @@ const waitingRoute = createRoute({
     "Each is checked again now. One that would join the open conversation goes in it and arrives on the stream instead. Fetching one delivers it.",
   request: { params },
   responses: {
-    200: {
-      description: "The waiting messages",
-      content: {
-        "application/json": { schema: z.object({ outboundMessages: z.array(WaitingSchema) }) },
-      },
-    },
+    200: jsonAnswer("The waiting messages", z.object({ outboundMessages: z.array(WaitingSchema) })),
     ...WIDGET_TOKEN_ERRORS,
   },
 });
@@ -1359,13 +1287,7 @@ const articlesRoute = createRoute({
   summary: "List published help articles by title or search them by keyword, best matches first",
   description: "No visitor token required. Each result contains only the article ID and title.",
   request: { params, query: z.object({ q: ArticleSearch.optional() }) },
-  responses: {
-    200: {
-      description: "The articles",
-      content: { "application/json": { schema: PublicArticles } },
-    },
-    ...WIDGET_ERRORS,
-  },
+  responses: { ...INVALID, 200: jsonAnswer("The articles", PublicArticles), ...WIDGET_ERRORS },
 });
 
 const articleRoute = createRoute({
@@ -1374,10 +1296,8 @@ const articleRoute = createRoute({
   summary: "Read a published help article",
   request: { params: outboundParams },
   responses: {
-    200: {
-      description: "The article",
-      content: { "application/json": { schema: PublicArticle } },
-    },
+    ...INVALID,
+    200: jsonAnswer("The article", PublicArticle),
     ...WIDGET_ERRORS,
     404: errorAnswer("not_found: there is no such article, or it is a draft"),
   },
@@ -1390,6 +1310,7 @@ const outboundReadRoute = createRoute({
   summary: "Say that the visitor read an outbound message. A repeat changes nothing",
   request: { params: outboundParams },
   responses: {
+    ...INVALID,
     200: { description: "Read", content: okContent },
     ...WIDGET_TOKEN_ERRORS,
     404: errorAnswer("not_found: not this visitor's, or it ended"),
@@ -1404,7 +1325,7 @@ const pressRoute = (path: "dismiss" | "click", summary: string) =>
     summary,
     request: {
       params: outboundParams,
-      body: { required: true, content: { "application/json": { schema: ButtonPress } } },
+      body: jsonBody(ButtonPress),
     },
     responses: {
       200: { description: "Recorded", content: okContent },
@@ -1571,12 +1492,12 @@ export function registerWidgetRoutes(
           device: deviceLine(c.req.header("user-agent")),
         })
         .returning({ id: visitor.id });
+      if (created === undefined) throw new Error("The visitor insert returned no row");
       // A new visitor is checked against every live campaign, as a new contact from a server is.
-      if (created !== undefined) await recheckCampaigns(tx, workspaceId, created.id, "all");
+      await recheckCampaigns(tx, workspaceId, created.id, "all");
       return created;
     });
     if (row === "blocked") return c.json(BLOCKED, 403);
-    if (row === undefined) throw new Error("The visitor insert returned no row");
     return c.json({ visitorId: row.id, token }, 201);
   });
 
@@ -1779,16 +1700,15 @@ export function registerWidgetRoutes(
       const { clientId, page, replyToMessageId, filename } = c.req.valid("query");
       const ipHash = hashIp(ipSecret, found.id, c.get("clientIp"));
       const checked = await withWorkspace(db, found.id, async (tx) => {
-        const blocked = await isBlocked(tx, found.id, identified, ipHash);
-        if (!blocked) await noteVisitorAddress(tx, found.id, identified.visitorId, ipHash);
+        if (await isBlocked(tx, found.id, identified, ipHash)) return null;
+        await noteVisitorAddress(tx, found.id, identified.visitorId, ipHash);
         const sent = await sentClientIds(tx, found.id, identified.visitorId, [clientId]);
         return {
-          blocked,
           filesAllowed: await visitorFilesAllowed(tx, found.id),
           isRetry: sent.has(clientId),
         };
       });
-      if (checked.blocked) return c.json(BLOCKED, 403);
+      if (checked === null) return c.json(BLOCKED, 403);
       const online = await whoCanTake(found.id);
       const outcome = await catchInvalidQuote(
         catchClosed(
@@ -1937,7 +1857,6 @@ export function registerWidgetRoutes(
   /** The visitor behind an optional token, or null for one who does not exist yet. */
   const maybeVisitor = async <P extends string, I extends Input>(c: Context<AppEnv, P, I>) => {
     const token = c.get("widgetToken");
-    if (token.kind === null) return null;
     return (await knownVisitor(db, c.get("workspace"), c.req.param("key") ?? "", token)) ?? null;
   };
 
@@ -2067,9 +1986,7 @@ export function registerWidgetRoutes(
     const zone =
       timeZone !== undefined && isTimeZone(timeZone) ? canonicalTimeZone(timeZone) : null;
     // A token that no longer works still counts the tab, as a visitor with none.
-    const visitorId =
-      token.kind === null ? null : await knownVisitor(db, found, c.req.param("key"), token);
-    const known = visitorId ?? null;
+    const known = (await knownVisitor(db, found, c.req.param("key"), token)) ?? null;
     // One transaction for the visitor's place, their campaigns' checks and the page campaigns.
     const { conversationId, pages } = await withWorkspace(db, found.id, async (tx) => {
       let open: string | null = null;
@@ -2097,7 +2014,7 @@ export function registerWidgetRoutes(
         country,
         timeZone: zone,
         device: deviceLine(c.req.header("user-agent")),
-        visitorId: visitorId ?? null,
+        visitorId: known,
         conversationId,
       });
     }

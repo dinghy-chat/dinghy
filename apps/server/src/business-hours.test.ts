@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL } from "../test/env.ts";
 import { signedInOperator } from "../test/operators.ts";
+import { asOperator } from "../test/requests.ts";
 import { SITE } from "../test/visitors.ts";
 import { type App, createApp } from "./app.ts";
 import { type Auth, createAuth } from "./auth.ts";
@@ -11,7 +12,6 @@ import { businessHours, event } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
-const ORIGIN = new URL(PUBLIC_URL).origin;
 const logger = pino({ level: "silent" });
 const ok = async () => {};
 
@@ -37,7 +37,6 @@ let app: App;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   owner = database.connect("migrator").db;
   auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
@@ -50,9 +49,7 @@ beforeAll(async () => {
   });
 }, 30_000);
 
-afterAll(async () => {
-  await database.drop();
-});
+afterAll(() => database.drop());
 
 async function workspaceWithOwner(name = "Acme") {
   const space = await createWorkspace(db, name, [SITE]);
@@ -63,11 +60,7 @@ async function workspaceWithOwner(name = "Acme") {
 const hoursPath = (space: NewWorkspace) => `/v1/operator/workspaces/${space.id}/business-hours`;
 
 const save = (space: NewWorkspace, cookie: string, body: unknown) =>
-  app.request(hoursPath(space), {
-    method: "PUT",
-    headers: { cookie, origin: ORIGIN, "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
+  asOperator(app, cookie, "PUT", hoursPath(space), body);
 
 const read = async (space: NewWorkspace, cookie: string) =>
   (await app.request(hoursPath(space), { headers: { cookie } })).json();
@@ -205,9 +198,11 @@ describe("business hours", () => {
     const rows = await withWorkspace(db, mine.id, async (tx) => {
       // No filter on purpose: the policy alone decides what this sees and changes.
       await tx.update(businessHours).set({ enabled: false });
-      return tx.select({ workspaceId: businessHours.workspaceId }).from(businessHours);
+      return tx
+        .select({ workspaceId: businessHours.workspaceId, enabled: businessHours.enabled })
+        .from(businessHours);
     });
-    expect(rows).toEqual([{ workspaceId: mine.id }]);
+    expect(rows).toEqual([{ workspaceId: mine.id, enabled: false }]);
     const [row] = await owner
       .select({ enabled: businessHours.enabled })
       .from(businessHours)

@@ -10,12 +10,16 @@ import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
-import { noise } from "../test/images.ts";
+import { jpeg, png } from "../test/images.ts";
 import { setReplyMode } from "../test/keys.ts";
 import { addOperator, openSignInLink, signIn as signInTo } from "../test/operators.ts";
+import { asOperator, ORIGIN, withKey } from "../test/requests.ts";
+import { readStream } from "../test/sse.ts";
+import { newVisitor, SITE, visitorStarts, widgetHeaders } from "../test/visitors.ts";
+import { FORMER_MEMBER_NAME } from "./account-delete.ts";
 import { type App, createApp } from "./app.ts";
 import { readTar, tarEnd, tarEntry, tarHeader, tarPadding } from "./archive.ts";
-import { createAuth } from "./auth.ts";
+import { type Auth, createAuth } from "./auth.ts";
 import { newGeneration } from "./db/migrate.ts";
 import {
   apiKey,
@@ -57,8 +61,7 @@ import { createUploads } from "./uploads.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
 const CLI = fileURLToPath(new URL("./cli.ts", import.meta.url));
-const ORIGIN = new URL(PUBLIC_URL).origin;
-const SITE = "https://app.example.com";
+
 const logger = pino({ level: "silent" });
 const ok = async () => {};
 
@@ -69,6 +72,7 @@ interface Install {
   directory: string;
   store: ObjectStore;
   app: App;
+  auth: Auth;
 }
 
 const installs: Install[] = [];
@@ -85,20 +89,20 @@ let keptInstalls = 0;
 /** A whole server's data: its own database and its own image directory. */
 async function freshInstall(): Promise<Install> {
   const database = await createTestDatabase();
-  await database.migrate();
   const db = database.connect("app", 5).db;
   const owner = database.connect("migrator").db;
   const directory = await mkdtemp(join(tmpdir(), "dinghy-transfer-"));
   const store = localStore(directory);
+  const auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
   const app = createApp({
     alerts: { emailAvailable: false, secret: AUTH_SECRET },
-    auth: createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL }),
+    auth,
     checks: { postgres: ok, valkey: ok },
     db,
     uploads: createUploads({ store, secret: AUTH_SECRET, publicUrl: PUBLIC_URL }),
     logger,
   });
-  const install = { database, db, owner, directory, store, app };
+  const install = { database, db, owner, directory, store, app, auth };
   installs.push(install);
   return install;
 }
@@ -110,24 +114,13 @@ const addPerson = (
   email = `${role}-${randomUUID()}@example.com`,
 ) =>
   addOperator({
-    auth: createAuth({ db: install.db, secret: AUTH_SECRET, baseURL: PUBLIC_URL }),
     owner: install.owner,
     email,
     workspaceId,
     role,
   });
 
-const signIn = (install: Install, email: string) =>
-  signInTo(
-    install.app,
-    createAuth({ db: install.db, secret: AUTH_SECRET, baseURL: PUBLIC_URL }),
-    email,
-  );
-
-const png = () =>
-  sharp({ create: { width: 4, height: 3, channels: 3, background: "#336699" } })
-    .png()
-    .toBuffer();
+const signIn = (install: Install, email: string) => signInTo(install.app, install.auth, email);
 
 async function collect(chunks: AsyncIterable<Uint8Array>): Promise<Buffer> {
   const parts: Uint8Array[] = [];
@@ -167,41 +160,27 @@ async function makeSource(): Promise<Source> {
   const agent = await addPerson(install, space.id, "member");
   const gone = await addPerson(install, space.id, "member");
   const cookie = await signIn(install, boss.email);
-  const created = await app.request(`/v1/widget/${space.publicKey}/visitors`, {
-    method: "POST",
-    headers: { origin: SITE },
-  });
-  const { visitorId, token } = (await created.json()) as { visitorId: string; token: string };
-  const sent = await app.request(`/v1/widget/${space.publicKey}/messages`, {
-    method: "POST",
-    headers: {
-      origin: SITE,
-      authorization: `Bearer ${token}`,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({
+  const { visitorId, token, conversationId } = await visitorStarts(
+    app,
+    space.publicKey,
+    "Secret from the visitor",
+    {
       clientId: "from-visitor",
-      body: "Secret from the visitor",
       page: `${SITE}/pricing?ref=ad`,
-    }),
-  });
-  const { conversationId } = (await sent.json()) as { conversationId: string };
+    },
+  );
   const inSpace = `/v1/operator/workspaces/${space.id}`;
   await app.request(`/v1/widget/${space.publicKey}/uploads?clientId=visitor-image`, {
     method: "POST",
     headers: { origin: SITE, authorization: `Bearer ${token}`, "content-type": "image/png" },
-    body: await png(),
+    body: await png(4, 3),
   });
   const write = (method: string, path: string, body: unknown) =>
-    app.request(`${inSpace}${path}`, {
-      method,
-      headers: { cookie, origin: ORIGIN, "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
+    asOperator(app, cookie, method, `${inSpace}${path}`, body);
   await app.request(`${inSpace}/widget/logo`, {
     method: "PUT",
     headers: { cookie, origin: ORIGIN, "content-type": "image/png" },
-    body: await png(),
+    body: await png(4, 3),
   });
   await write("POST", `/conversations/${conversationId}/messages`, {
     clientId: "from-operator",
@@ -210,42 +189,32 @@ async function makeSource(): Promise<Source> {
   await app.request(`${inSpace}/conversations/${conversationId}/uploads?clientId=operator-image`, {
     method: "POST",
     headers: { cookie, origin: ORIGIN, "content-type": "image/png" },
-    body: await png(),
+    body: await png(4, 3),
   });
-  // A reply from an API key, and what the page sent.
   const key = (await (await write("POST", "/api-keys", { name: "Helper bot" })).json()) as {
     id: string;
     token: string;
   };
   await setReplyMode(owner, key.id, "send");
-  // An outbound message that waits, with its `dedupeKey`.
-  await app.request(`${inSpace}/outbound-messages`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${key.token}`, "content-type": "application/json" },
-    body: JSON.stringify({
-      clientId: "welcome",
-      visitor: { id: visitorId },
-      body: "Need a hand with the setup?",
-      buttons: [{ label: "Yes", value: "yes" }],
-      delay: "1h",
-      dedupeKey: "welcome",
-    }),
+  await withKey(app, key.token, "POST", `${inSpace}/outbound-messages`, {
+    clientId: "welcome",
+    visitor: { id: visitorId },
+    body: "Need a hand with the setup?",
+    buttons: [{ label: "Yes", value: "yes" }],
+    delay: "1h",
+    dedupeKey: "welcome",
   });
   // The owner's reply took the conversation, so it goes back to the bot first.
   await write("POST", `/conversations/${conversationId}/give-back`, {});
-  await app.request(`${inSpace}/conversations/${conversationId}/messages`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${key.token}`, "content-type": "application/json" },
-    body: JSON.stringify({ clientId: "from-key", body: "Reply from the bot" }),
+  const messagesPath = `${inSpace}/conversations/${conversationId}/messages`;
+  await withKey(app, key.token, "POST", messagesPath, {
+    clientId: "from-key",
+    body: "Reply from the bot",
   });
-  await app.request(`${inSpace}/conversations/${conversationId}/messages`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${key.token}`, "content-type": "application/json" },
-    body: JSON.stringify({
-      clientId: "note-from-key",
-      body: "Asked about **pricing**",
-      note: true,
-    }),
+  await withKey(app, key.token, "POST", messagesPath, {
+    clientId: "note-from-key",
+    body: "Asked about **pricing**",
+    note: true,
   });
   // A note that mentions a member, which names an operator, and a saved reply.
   await write("POST", `/conversations/${conversationId}/messages`, {
@@ -287,11 +256,7 @@ async function makeSource(): Promise<Source> {
   await write("PUT", `/conversations/${conversationId}/assignee`, { operatorId: agent.id });
   await app.request(`/v1/widget/${space.publicKey}/context`, {
     method: "POST",
-    headers: {
-      origin: SITE,
-      authorization: `Bearer ${token}`,
-      "content-type": "application/json",
-    },
+    headers: widgetHeaders(SITE, token),
     body: JSON.stringify({ context: { plan: "pro", seats: 3 }, locale: "fr" }),
   });
   await owner
@@ -322,29 +287,12 @@ async function makeSource(): Promise<Source> {
     .where(eq(widgetSettings.workspaceId, space.id));
   await app.request(`/v1/widget/${space.publicKey}/page`, {
     method: "POST",
-    headers: {
-      origin: SITE,
-      authorization: `Bearer ${token}`,
-      "content-type": "application/json",
-    },
+    headers: widgetHeaders(SITE, token),
     body: JSON.stringify({ page: `${SITE}/docs?ref=ad`, title: "Docs" }),
   });
 
   // Another workspace on the same install, which must stay out of the export.
-  const otherVisitor = await app.request(`/v1/widget/${other.publicKey}/visitors`, {
-    method: "POST",
-    headers: { origin: SITE },
-  });
-  const otherToken = ((await otherVisitor.json()) as { token: string }).token;
-  await app.request(`/v1/widget/${other.publicKey}/messages`, {
-    method: "POST",
-    headers: {
-      origin: SITE,
-      authorization: `Bearer ${otherToken}`,
-      "content-type": "application/json",
-    },
-    body: JSON.stringify({ clientId: "other", body: "Belongs to the other company" }),
-  });
+  await visitorStarts(app, other.publicKey, "Belongs to the other company", { clientId: "other" });
   return {
     install,
     space,
@@ -376,6 +324,13 @@ afterAll(async () => {
 afterEach(async () => {
   for (const install of installs.splice(keptInstalls)) await install.database.drop();
 });
+
+async function archiveJson<T>(bytes: Uint8Array): Promise<T> {
+  for await (const entry of readTar(once(bytes))) {
+    if (entry.name === "export.json") return JSON.parse(Buffer.from(entry.bytes).toString());
+  }
+  throw new Error("Missing export.json");
+}
 
 /** The archive's JSON with a change, and its uploads. */
 async function edited(change: (data: Record<string, unknown>) => void): Promise<Buffer> {
@@ -446,14 +401,11 @@ describe("an export", () => {
       from generate_series(1, 10001) as n`);
     await install.owner.execute(sql`update workspace set event_seq = 10001 where id = ${space.id}`);
     const bytes = await collect(exportArchive(install.db, install.store, space.id));
-    let json: { messages: { seq: string; body: string }[] } | undefined;
-    for await (const entry of readTar(once(bytes))) {
-      if (entry.name === "export.json") json = JSON.parse(Buffer.from(entry.bytes).toString());
-    }
-    expect(json?.messages.map((row) => Number(row.seq))).toEqual(
+    const json = await archiveJson<{ messages: { seq: string; body: string }[] }>(bytes);
+    expect(json.messages.map((row) => Number(row.seq))).toEqual(
       Array.from({ length: 10001 }, (_, index) => index + 1),
     );
-    expect(json?.messages.at(-1)?.body).toBe("Message 10001");
+    expect(json.messages.at(-1)?.body).toBe("Message 10001");
     const target = await freshInstall();
     const imported = await importArchive(target.db, target.store, () => once(bytes));
     expect(imported.messages).toBe(10001);
@@ -497,6 +449,9 @@ test("a file with more JSON than fits in one text imports", async () => {
 
 describe("a round trip onto a fresh install", () => {
   let target: Install;
+  let agentHere: string;
+  const workspaceOf = (install: Install) =>
+    install.owner.select().from(workspace).where(eq(workspace.id, source.space.id));
 
   beforeAll(async () => {
     target = await freshInstall();
@@ -505,6 +460,13 @@ describe("a round trip onto a fresh install", () => {
     expect(result.messages).toBe(7);
     expect(result.uploads).toBe(2);
     expect(result.newOperators).toHaveLength(3);
+    const [agent] = await target.owner
+      .select({ id: operator.id })
+      .from(operator)
+      .where(eq(operator.email, source.agentEmail));
+    if (!agent) throw new Error("Missing imported member");
+    agentHere = agent.id;
+    expect(agentHere).not.toBe(source.agentId);
     keptInstalls = installs.length;
   }, 30_000);
 
@@ -534,11 +496,7 @@ describe("a round trip onto a fresh install", () => {
       .from(conversation)
       .where(eq(conversation.id, source.conversationId));
     expect(row?.status).toBe("open");
-    const [assignee] = await target.owner
-      .select()
-      .from(operator)
-      .where(eq(operator.email, source.agentEmail));
-    expect(row?.assigneeOperatorId).toBe(assignee?.id);
+    expect(row?.assigneeOperatorId).toBe(agentHere);
     expect(row?.startedPage).toBe(`${SITE}/pricing`);
     expect(row?.snoozedAt).toEqual(SNOOZED_AT);
     expect(row?.snoozedUntil).toEqual(SNOOZED_UNTIL);
@@ -567,7 +525,8 @@ describe("a round trip onto a fresh install", () => {
       db
         .select()
         .from(message)
-        .where(and(eq(message.conversationId, source.conversationId), eq(message.kind, "note")));
+        .where(and(eq(message.conversationId, source.conversationId), eq(message.kind, "note")))
+        .orderBy(message.seq);
     const rows = await notesIn(target.owner);
     const original = await notesIn(source.install.owner);
     expect(original).toHaveLength(2);
@@ -577,14 +536,10 @@ describe("a round trip onto a fresh install", () => {
   });
 
   test("names this install's operators in a note's mentions, and keeps the saved replies", async () => {
-    const idOf = async (email: string) =>
-      (await target.owner.select().from(operator).where(eq(operator.email, email)))[0]?.id;
     const [note] = await target.owner
       .select()
       .from(message)
       .where(eq(message.clientId, "note-from-owner"));
-    const agentHere = await idOf(source.agentEmail);
-    expect(agentHere).not.toBe(source.agentId);
     expect(note?.metadata).toEqual({ mentions: [agentHere] });
     const replies = await target.owner
       .select()
@@ -616,13 +571,12 @@ describe("a round trip onto a fresh install", () => {
   });
 
   test("keeps the labels and the conversations' labels", async () => {
-    const labelsIn = (db: Database) =>
-      db
-        .select({ name: label.name, color: label.color })
-        .from(label)
-        .where(eq(label.workspaceId, source.space.id))
-        .orderBy(label.name);
-    expect(await labelsIn(target.owner)).toEqual([
+    const labels = await target.owner
+      .select({ name: label.name, color: label.color })
+      .from(label)
+      .where(eq(label.workspaceId, source.space.id))
+      .orderBy(label.name);
+    expect(labels).toEqual([
       { name: "Billing", color: "blue" },
       { name: "Unused", color: "gray" },
     ]);
@@ -651,14 +605,8 @@ describe("a round trip onto a fresh install", () => {
   });
 
   test("gives a new feed generation, a new secret, and sends no alert for old messages", async () => {
-    const [before] = await source.install.owner
-      .select()
-      .from(workspace)
-      .where(eq(workspace.id, source.space.id));
-    const [after] = await target.owner
-      .select()
-      .from(workspace)
-      .where(eq(workspace.id, source.space.id));
+    const [before] = await workspaceOf(source.install);
+    const [after] = await workspaceOf(target);
     expect(after?.feedGeneration).not.toBe(before?.feedGeneration);
     expect(after?.eventSeq).toBe(before?.eventSeq);
     expect(after?.signingSecret).not.toBe(before?.signingSecret);
@@ -666,10 +614,7 @@ describe("a round trip onto a fresh install", () => {
     // A value of its own, and not a fixed one that every import would share.
     const another = await freshInstall();
     await importArchive(another.db, another.store, () => once(archive));
-    const [second] = await another.owner
-      .select()
-      .from(workspace)
-      .where(eq(workspace.id, source.space.id));
+    const [second] = await workspaceOf(another);
     expect(second?.signingSecret).not.toBe(after?.signingSecret);
     // One file imported onto two servers, so an old cursor from the first resyncs on the second.
     expect(second?.feedGeneration).not.toBe(after?.feedGeneration);
@@ -686,15 +631,7 @@ describe("a round trip onto a fresh install", () => {
     const stream = await target.app.request(`/v1/widget/${publicKey}/stream?after=1.1`, {
       headers,
     });
-    const reader = stream.body?.getReader();
-    const decoder = new TextDecoder();
-    let text = "";
-    while (reader !== undefined && !text.includes("event: resync")) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      text += decoder.decode(value);
-    }
-    await reader?.cancel();
+    const text = await readStream(stream, "event: resync");
     expect(text).toContain("event: resync");
   });
 
@@ -702,20 +639,14 @@ describe("a round trip onto a fresh install", () => {
     const headers = { origin: SITE, authorization: `Bearer ${source.token}` };
     const stream = (query: string) =>
       target.app.request(`/v1/widget/${source.space.publicKey}/stream${query}`, { headers });
-    const reader = (await stream("")).body?.getReader();
-    const decoder = new TextDecoder();
-    let text = "";
-    while (reader !== undefined && !text.includes("event: ready")) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      text += decoder.decode(value);
-    }
-    await reader?.cancel();
+    const text = await readStream(await stream(""));
     const cursor = /"cursor":"([^"]+)"/.exec(text)?.[1] ?? "";
     expect(CURSOR_PATTERN.test(cursor)).toBe(true);
     const again = await stream(`?after=${cursor}`);
     expect(again.status).toBe(200);
-    await again.body?.cancel();
+    const resumed = await readStream(again);
+    expect(resumed).toContain("event: ready");
+    expect(resumed).not.toContain("event: resync");
   });
 
   test("the images serve from the new install, and are its own files", async () => {
@@ -783,11 +714,11 @@ describe("a round trip onto a fresh install", () => {
     // Or the first email after a move would repeat every reply.
     expect(after?.emailedSeq).toBe(5n);
     // Streams in other tests move both sides' times, so the file is what this checks.
-    let exported: { visitors: { id: string; lastSeenAt?: string | null }[] } | undefined;
-    for await (const entry of readTar(once(archive))) {
-      if (entry.name === "export.json") exported = JSON.parse(Buffer.from(entry.bytes).toString());
-    }
-    const row = exported?.visitors.find((one) => one.id === source.visitorId);
+    expect(after?.pageContext).toEqual({ plan: "pro", seats: 3 });
+    const exported = await archiveJson<{ visitors: { id: string; lastSeenAt?: string | null }[] }>(
+      archive,
+    );
+    const row = exported.visitors.find((one) => one.id === source.visitorId);
     expect(row?.lastSeenAt).toMatch(/^\d{4}-/);
     expect(after?.lastSeenAt).toBeInstanceOf(Date);
   });
@@ -801,10 +732,7 @@ describe("a round trip onto a fresh install", () => {
   });
 
   test("visitor reply emails stay off after import", async () => {
-    const [row] = await target.owner
-      .select()
-      .from(workspace)
-      .where(eq(workspace.id, source.space.id));
+    const [row] = await workspaceOf(target);
     expect(row?.replyEmailDelayMinutes).toBe(0);
   });
 
@@ -831,23 +759,21 @@ describe("a round trip onto a fresh install", () => {
   });
 
   test("a file from before logos, business hours and languages imports, the widget in English", async () => {
-    const parts: Uint8Array[] = [];
-    for await (const entry of readTar(once(archive))) {
-      const data =
-        entry.name === "export.json" ? JSON.parse(Buffer.from(entry.bytes).toString()) : null;
-      if (data !== null) {
-        delete data.workspace.replyEmailDelayMinutes;
-        delete data.workspace.logo;
-        delete data.workspace.businessHours;
-        delete data.workspace.widget.language;
-        for (const one of data.visitors) delete one.locale;
-      }
-      const bytes = data === null ? entry.bytes : Buffer.from(JSON.stringify(data));
-      parts.push(...tarEntry(entry.name, bytes));
-    }
-    parts.push(tarEnd());
+    const old = await edited((data) => {
+      const space = data.workspace as {
+        replyEmailDelayMinutes?: number;
+        logo?: string;
+        businessHours?: object;
+        widget: { language?: string };
+      };
+      delete space.replyEmailDelayMinutes;
+      delete space.logo;
+      delete space.businessHours;
+      delete space.widget.language;
+      for (const one of data.visitors as { locale?: string }[]) delete one.locale;
+    });
     const fresh = await freshInstall();
-    await importArchive(fresh.db, fresh.store, () => once(Buffer.concat(parts)));
+    await importArchive(fresh.db, fresh.store, () => once(old));
     expect((await fresh.owner.select().from(workspace))[0]?.replyEmailDelayMinutes).toBe(5);
     expect(await fresh.owner.select().from(workspaceLogo)).toEqual([]);
     expect(await fresh.owner.select().from(businessHours)).toEqual([]);
@@ -898,33 +824,17 @@ describe("a round trip onto a fresh install", () => {
   });
 
   test("the campaigns come along paused, with their gap, as this install's members", async () => {
-    const [space] = await target.owner
-      .select()
-      .from(workspace)
-      .where(eq(workspace.id, source.space.id));
+    const [space] = await workspaceOf(target);
     expect(space).toMatchObject({ campaignsPausedBy: expect.any(String), campaignGapHours: 6 });
     expect(space?.campaignsPausedAt).toBeInstanceOf(Date);
-    const [agent] = await target.owner
-      .select({ id: operator.id })
-      .from(operator)
-      .where(eq(operator.email, source.agentEmail));
-    expect(agent?.id).not.toBe(source.agentId);
     const [row] = await target.owner
       .select()
       .from(campaign)
       .where(eq(campaign.workspaceId, source.space.id));
     expect(row?.definition).toMatchObject({
-      message: { sender: { operatorId: agent?.id } },
-      variants: [{ message: { sender: { operatorId: agent?.id } } }, { key: "b" }],
+      message: { sender: { operatorId: agentHere } },
+      variants: [{ message: { sender: { operatorId: agentHere } } }, { key: "b" }],
     });
-  });
-
-  test("what the page sent comes along", async () => {
-    const [after] = await target.owner
-      .select()
-      .from(visitor)
-      .where(eq(visitor.id, source.visitorId));
-    expect(after?.pageContext).toEqual({ plan: "pro", seats: 3 });
   });
 
   test("the visitor's page journey comes along", async () => {
@@ -955,11 +865,7 @@ describe("files in the chat", () => {
     const install = await freshInstall();
     const space = await createWorkspace(install.db, "Files", [SITE]);
     await addPerson(install, space.id, "owner");
-    const created = await install.app.request(`/v1/widget/${space.publicKey}/visitors`, {
-      method: "POST",
-      headers: { origin: SITE },
-    });
-    const { token } = (await created.json()) as { token: string };
+    const { token } = await newVisitor(install.app, space.publicKey);
     const send = (query: string, body: Uint8Array) =>
       install.app.request(`/v1/widget/${space.publicKey}/uploads?${query}`, {
         method: "POST",
@@ -967,13 +873,10 @@ describe("files in the chat", () => {
         body: body as Uint8Array<ArrayBuffer>,
       });
     expect((await send("clientId=pdf&filename=Order%201042.pdf", pdf)).status).toBe(201);
-    expect((await send("clientId=png", await png())).status).toBe(201);
+    expect((await send("clientId=png", await png(4, 3))).status).toBe(201);
     const bytes = await collect(exportArchive(install.db, install.store, space.id));
-    let json: { attachments: unknown[] } | undefined;
-    for await (const entry of readTar(once(bytes))) {
-      if (entry.name === "export.json") json = JSON.parse(Buffer.from(entry.bytes).toString());
-    }
-    expect(json?.attachments).toEqual(
+    const json = await archiveJson<{ attachments: unknown[] }>(bytes);
+    expect(json.attachments).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ kind: "file", filename: "Order 1042.pdf" }),
         expect.objectContaining({ kind: "image" }),
@@ -1003,6 +906,7 @@ describe("files in the chat", () => {
     const target = await freshInstall();
     expect((await importArchive(target.db, target.store, () => once(old))).uploads).toBe(2);
     const rows = await target.owner.select().from(attachment);
+    expect(rows).toHaveLength(2);
     expect(rows.every((row) => row.filename === null && row.width === 4)).toBe(true);
   }, 30_000);
 });
@@ -1069,22 +973,80 @@ describe("link cards", () => {
 });
 
 describe("an operator on the new install", () => {
+  test("a deleted member keeps their replies but stays deleted on the new server", async () => {
+    const { install } = source;
+    const space = await createWorkspace(install.db, "Former member", [SITE]);
+    const owner = await addPerson(install, space.id, "owner");
+    const former = await addPerson(install, space.id, "member");
+    const cookie = await signIn(install, former.email);
+    const { conversationId } = await visitorStarts(install.app, space.publicKey, "Hi");
+    const reply = await asOperator(
+      install.app,
+      cookie,
+      "POST",
+      `/v1/operator/workspaces/${space.id}/conversations/${conversationId}/messages`,
+      { clientId: "former", body: "Welcome" },
+    );
+    expect(reply.status).toBe(201);
+    const deleted = await asOperator(install.app, cookie, "POST", "/v1/operator/account/delete", {
+      email: former.email,
+    });
+    expect(await deleted.json()).toMatchObject({ deleted: true });
+    const bytes = await collect(exportArchive(install.db, install.store, space.id));
+    const target = await freshInstall();
+    const result = await importArchive(target.db, target.store, () => once(bytes));
+    expect(result.newOperators).toEqual([owner.email]);
+    const [author] = await target.owner
+      .select({
+        id: operator.id,
+        name: operator.name,
+        email: operator.email,
+        deletedAt: operator.deletedAt,
+        removedAt: workspaceMember.removedAt,
+      })
+      .from(message)
+      .innerJoin(operator, eq(operator.id, message.authorOperatorId))
+      .innerJoin(
+        workspaceMember,
+        and(
+          eq(workspaceMember.workspaceId, message.workspaceId),
+          eq(workspaceMember.operatorId, operator.id),
+        ),
+      )
+      .where(and(eq(message.workspaceId, space.id), eq(message.clientId, "former")));
+    expect(author).toMatchObject({
+      name: FORMER_MEMBER_NAME,
+      deletedAt: expect.any(Date),
+      removedAt: expect.any(Date),
+      email: `deleted-${author?.id}@invalid`,
+    });
+    expect(author?.id).not.toBe(former.id);
+  });
+
   test("with an account there keeps one login and joins the workspace", async () => {
     const target = await freshInstall();
     const here = await createWorkspace(target.db, "Already here", [SITE]);
     const existing = await addPerson(target, here.id, "owner", source.agentEmail);
+    const imported = await edited((data) => {
+      const members = data.members as { id: string; email: string; alertEmail: boolean }[];
+      const member = members.find((one) => one.id === source.agentId);
+      if (!member) throw new Error("Missing member");
+      member.email = member.email.toUpperCase();
+      member.alertEmail = true;
+    });
     // The file gives them a role, so the person who imports it has to say yes first.
-    await expect(importArchive(target.db, target.store, () => once(archive))).rejects.toThrow(
+    await expect(importArchive(target.db, target.store, () => once(imported))).rejects.toThrow(
       `${source.agentEmail} (member)`,
     );
     expect(await target.owner.select().from(workspace)).toHaveLength(1);
-    const result = await importArchive(target.db, target.store, () => once(archive), {
+    const result = await importArchive(target.db, target.store, () => once(imported), {
       linkMembers: true,
     });
     const members = await target.owner
-      .select({ alertEmail: workspaceMember.alertEmail })
+      .select({ operatorId: workspaceMember.operatorId, alertEmail: workspaceMember.alertEmail })
       .from(workspaceMember)
       .where(eq(workspaceMember.workspaceId, source.space.id));
+    expect(members).toContainEqual({ operatorId: existing.id, alertEmail: false });
     expect(members.every((member) => !member.alertEmail)).toBe(true);
     expect(result.newOperators).not.toContain(source.agentEmail);
     const accounts = await target.owner
@@ -1127,7 +1089,7 @@ describe("an operator on the new install", () => {
 });
 
 describe("a bad file changes nothing", () => {
-  async function refuses(bytes: Uint8Array, text?: string) {
+  async function refuses(bytes: Uint8Array, text?: string | typeof ImportError) {
     const target = await freshInstall();
     const before = (await target.owner.select().from(operator)).length;
     const attempt = importArchive(target.db, target.store, () => once(bytes));
@@ -1137,6 +1099,36 @@ describe("a bad file changes nothing", () => {
     expect(await target.owner.select().from(operator)).toHaveLength(before);
     expect(await files(target.directory)).toEqual([]);
   }
+
+  test("only a removed member can have their own deleted account address", async () => {
+    for (const [removed, email] of [
+      [false, "self"],
+      [true, `deleted-${randomUUID()}@invalid`],
+      [true, "broken@invalid"],
+    ] as const) {
+      await refuses(
+        await edited((data) => {
+          const members = data.members as { id: string; removedAt: string | null; email: string }[];
+          const member = members.find((one) =>
+            removed ? one.removedAt !== null : one.id === source.agentId,
+          );
+          if (!member) throw new Error("Missing member");
+          member.email = email === "self" ? `deleted-${member.id}@invalid` : email;
+        }),
+        "format",
+      );
+    }
+  });
+
+  test("a malformed handoff is an import error", async () => {
+    await refuses(
+      await edited((data) => {
+        const [first] = data.messages as { metadata: object }[];
+        if (first) first.metadata = { handoff: null };
+      }),
+      ImportError,
+    );
+  });
 
   test("a file from before this version, with no page journey or visitor names, is refused", async () => {
     await refuses(
@@ -1189,11 +1181,7 @@ describe("a bad file changes nothing", () => {
         viewedAt: new Date().toISOString(),
       });
     });
-    const target = await freshInstall();
-    await expect(importArchive(target.db, target.store, () => once(bad))).rejects.toThrow(
-      ImportError,
-    );
-    expect(await target.owner.select().from(workspace)).toEqual([]);
+    await refuses(bad, ImportError);
   }, 30_000);
 
   test("a file cut off anywhere", async () => {
@@ -1378,7 +1366,7 @@ test("an export skips an image deleted since it started, and still imports", asy
 
 test("a large picture's small copy stays out of an export, and the import makes its own", async () => {
   const { install, space, token } = await makeSource();
-  const photo = await noise(2000, 1500).jpeg().toBuffer();
+  const photo = await jpeg(2000, 1500);
   const sent = await install.app.request(
     `/v1/widget/${space.publicKey}/uploads?clientId=visitor-photo`,
     {
@@ -1475,7 +1463,15 @@ test("the export fails, with no end marker, if the store fails", async () => {
       throw new Error("The store is down");
     },
   };
-  await expect(collect(exportArchive(install.db, down, space.id))).rejects.toThrow("down");
+  const chunks: Uint8Array[] = [];
+  const write = async () => {
+    for await (const chunk of exportArchive(install.db, down, space.id)) chunks.push(chunk);
+  };
+  await expect(write()).rejects.toThrow("down");
+  expect(chunks.length).toBeGreaterThan(0);
+  const partial = readTar(once(Buffer.concat(chunks)));
+  expect((await partial.next()).value?.name).toBe("export.json");
+  await expect(partial.next()).rejects.toThrow("cut off");
 });
 
 test("the commands write and read a real file, and a failure leaves no whole-looking file", async () => {
@@ -1611,12 +1607,9 @@ describe("history imported from another tool", () => {
   test("comes along with its files and teammates, and a running import as cancelled with no key", async () => {
     const { install, space, agentEmail } = await importing();
     const bytes = await collect(exportArchive(install.db, install.store, space.id));
-    let json: { importJobs: Record<string, unknown>[] } | undefined;
-    for await (const entry of readTar(once(bytes))) {
-      if (entry.name === "export.json") json = JSON.parse(Buffer.from(entry.bytes).toString());
-    }
-    expect(json?.importJobs).toEqual([expect.objectContaining({ status: "cancelled" })]);
-    expect(json?.importJobs[0]).not.toHaveProperty("secret");
+    const json = await archiveJson<{ importJobs: Record<string, unknown>[] }>(bytes);
+    expect(json.importJobs).toEqual([expect.objectContaining({ status: "cancelled" })]);
+    expect(json.importJobs[0]).not.toHaveProperty("secret");
     expect(bytes.includes(Buffer.from("a sealed key"))).toBe(false);
 
     const target = await freshInstall();

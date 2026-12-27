@@ -1,11 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
-import { answer, say, visitor } from "./chat.ts";
+import { answer, SNIPPET, say, visitor } from "./chat.ts";
 import { showStatus } from "./filters.ts";
 import { signedIn } from "./links.ts";
 import { openSettings } from "./settings.ts";
-
-const SNIPPET = '<script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>';
 
 let server: Awaited<ReturnType<typeof startE2EServer>>;
 
@@ -52,7 +50,6 @@ test("an operator quotes the visitor, and the visitor quotes the operator back",
   const reply = customer.locator(".msg:not(.mine)", { hasText: "Yes, in 5 days." });
   await expect(reply.locator(".quote")).toHaveText("YouDo you ship to Canada?");
 
-  // The visitor answers with a quote of the reply.
   await reply.hover();
   await reply.getByRole("button", { name: "Reply" }).click();
   await expect(customer.locator(".chip")).toContainText("Yes, in 5 days.");
@@ -233,6 +230,7 @@ test("a server that ignores backward paging still shows the whole conversation",
   });
   await alice.locator(".row", { hasText: "Second message" }).click();
   await expect(alice.locator(".log .msg")).toHaveText(["First message", "Second message"]);
+  expect(requests).toBeGreaterThanOrEqual(2);
   expect(requests).toBeLessThanOrEqual(5);
   for (const page of [customer, alice]) await page.context().close();
 });
@@ -273,7 +271,6 @@ test("a deleted message leaves its quotes at once, in the widget's live chat", a
 
   await messageAction(alice, "My password is", "Delete", ".bubble-row.visitor");
   await alice.getByRole("button", { name: "Delete message" }).click();
-  // The open chat drops the deleted message at once, and the quote updates with no reload.
   await expect(reply.locator(".quote")).toHaveText("YouOriginal message deleted");
   await expect(customer.locator(".log")).not.toContainText("hunter2");
   await expect(customer.locator(".log")).not.toContainText("Message deleted");
@@ -302,6 +299,9 @@ test("an edit that fails keeps the editor and its text, with the reason", async 
   await expect(alice.locator(".receipt", { hasText: "Read in chat" })).toBeVisible();
   await editor.press("Enter");
   await expect(alice.locator(".compose.editing [role=alert]")).toBeVisible();
+  await expect(alice.locator(".compose.editing [role=alert]")).toHaveText(
+    "This reply may already have reached the visitor, so it can no longer change.",
+  );
   await expect(editor).toHaveText("It left on Tuesday.");
 
   for (const page of [customer, alice]) await page.context().close();
@@ -439,7 +439,6 @@ test("a member saves a reply in Settings, and / inserts it; @ mentions a teammat
   await reply.pressSequentially("Hi! /ref");
   await reply.press("Enter");
   await expect(replies).toHaveCount(0);
-  // The operator can change the text before it goes.
   await reply.press("End");
   await reply.pressSequentially(" Anything else?");
   await reply.press("Enter");
@@ -512,12 +511,18 @@ test("the saved reply editor keeps formatting, search and cancellation on a smal
     await dialog.locator(".dialog-fields").evaluate((el) => el.scrollWidth <= el.clientWidth),
   ).toBe(true);
   await dialog.getByRole("button", { name: "Add saved reply" }).click();
-  // The save clears the search as the dialog closes.
   await expect(dialog).toHaveCount(0);
   const search = page.getByRole("searchbox", { name: "Search shortcuts and reply text" });
   await expect(search).toHaveAttribute("placeholder", "Search saved replies");
   await search.fill("unknown-shortcut");
   await expect(page.getByText("No saved replies match your search.")).toBeVisible();
+  await open.click();
+  await shortcut.fill("delivery");
+  await body.pressSequentially("Arrives tomorrow");
+  await dialog.getByRole("button", { name: "Add saved reply" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(search).toHaveValue("");
+  await expect(page.getByRole("button", { name: "Edit /delivery" })).toBeVisible();
   await search.fill("Track it");
   const edit = page.getByRole("button", { name: "Edit /shipping" });
   await edit.click();

@@ -1,13 +1,12 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { and, eq, isNull } from "drizzle-orm";
 import type { Logger } from "pino";
-import { authenticateRequest, keyStillValid } from "./api-keys.ts";
+import { authenticateRequest, type KeyActor, keyStillValid } from "./api-keys.ts";
 import { API_KEY } from "./api-security.ts";
 import type { App } from "./app.ts";
-import { apiKey, WEBHOOK_EVENTS, type WebhookEvent } from "./db/schema.ts";
+import { WEBHOOK_EVENTS, type WebhookEvent } from "./db/schema.ts";
 import { type Database, readWorkspace } from "./db/tenant.ts";
 import { isForKey } from "./draft-changes.ts";
-import { errorAnswer, INVALID, KEY_LIMITED, WRONG_ORIGIN } from "./errors.ts";
+import { errorAnswer, INVALID, WRONG_ORIGIN } from "./errors.ts";
 import { type Limits, STREAM_LIMIT, STREAM_RETRY_SECONDS } from "./limits.ts";
 import { type Live, OPERATORS, type OperatorNotice } from "./live.ts";
 import { closedFailure } from "./member.ts";
@@ -34,8 +33,8 @@ interface Position {
 }
 
 function parsePosition(value: string): Position {
-  const [generation = "", seq = "", part] = value.split(".");
-  const cursor = parseCursor(`${generation}.${seq}`);
+  const part = value.split(".")[2];
+  const cursor = parseCursor(value);
   if (part === undefined) return { after: cursor, partOf: null };
   // Read the row again, and skip what the client has of it.
   return {
@@ -64,7 +63,6 @@ const eventsRoute = createRoute({
     }),
   },
   responses: {
-    ...KEY_LIMITED,
     200: {
       description: "The event stream",
       content: { "text/event-stream": { schema: z.string() } },
@@ -106,19 +104,14 @@ interface KeyEventsOptions {
  */
 const readPage = (
   { db, uploads }: Pick<KeyEventsOptions, "db" | "uploads">,
-  { workspaceId, apiKeyId }: { workspaceId: string; apiKeyId: string },
+  actor: KeyActor,
   wanted: Set<WebhookEvent> | null,
   position: Cursor | undefined,
   partOf: Position["partOf"],
 ) =>
-  readWorkspace(db, workspaceId, async (tx) => {
-    const [live] = await tx
-      .select({ id: apiKey.id })
-      .from(apiKey)
-      .where(
-        and(eq(apiKey.workspaceId, workspaceId), eq(apiKey.id, apiKeyId), isNull(apiKey.revokedAt)),
-      );
-    if (live === undefined) return null;
+  readWorkspace(db, actor.workspaceId, async (tx) => {
+    if (!(await keyStillValid(tx, actor))) return null;
+    const { workspaceId, apiKeyId } = actor;
     const page = await listWorkspaceEvents(tx, workspaceId, position, PAGE);
     const has = (seq: bigint, part: number) =>
       partOf !== null &&
@@ -191,14 +184,7 @@ export function registerKeyEvents(app: App, options: KeyEventsOptions): void {
       stillAllowed: () => keyStillValid(db, actor),
       expiresAt: undefined,
       after: position?.after,
-      read: (cursor) =>
-        readPage(
-          options,
-          { workspaceId, apiKeyId: actor.apiKeyId },
-          wanted,
-          cursor,
-          position?.partOf ?? null,
-        ),
+      read: (cursor) => readPage(options, actor, wanted, cursor, position?.partOf ?? null),
     });
   });
 }

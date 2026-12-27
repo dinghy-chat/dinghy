@@ -9,18 +9,21 @@ import { audit, recordAudit } from "./audit.ts";
 import { widgetSiteSeen, workspace } from "./db/schema.ts";
 import { type Database, type Transaction, withWorkspace } from "./db/tenant.ts";
 import {
+  CLOSED_ROLE_ERRORS,
   errorAnswer,
   failure,
+  INVALID,
   jsonAnswer,
   jsonBody,
   KEY_LIMITED,
+  RESTRICTED_READ,
   ROLE_WRITE_ERRORS,
 } from "./errors.ts";
 import { normalizeOrigin } from "./identity.ts";
 import type { LiveVisitors } from "./live-visitors.ts";
 import { OPEN_WHILE_CLOSED, WORKSPACE_PREFIX, workspaceParams } from "./member.ts";
 import { FRAMEWORKS, IDENTITY_LANGUAGES, identitySetup, installSnippet } from "./setup-code.ts";
-import { badOrigin, MAX_ORIGINS, requireSetUp, SETUP_DENIED } from "./team.ts";
+import { badOrigin, MAX_ORIGINS, requireSetUp } from "./team.ts";
 import { DAY_MS, HOUR_MS } from "./time.ts";
 import { forgetWidgetWorkspaces } from "./workspaces.ts";
 
@@ -271,15 +274,20 @@ export function createSetup({
       const now = Date.now();
       if (now - (seenWrites.get(key) ?? 0) < HOUR_MS) return;
       seenWrites.set(key, now);
-      await withWorkspace(db, workspaceId, (tx) =>
-        tx
-          .insert(widgetSiteSeen)
-          .values({ workspaceId, origin })
-          .onConflictDoUpdate({
-            target: [widgetSiteSeen.workspaceId, widgetSiteSeen.origin],
-            set: { lastSeenAt: sql`now()` },
-          }),
-      );
+      try {
+        await withWorkspace(db, workspaceId, (tx) =>
+          tx
+            .insert(widgetSiteSeen)
+            .values({ workspaceId, origin })
+            .onConflictDoUpdate({
+              target: [widgetSiteSeen.workspaceId, widgetSiteSeen.origin],
+              set: { lastSeenAt: sql`now()` },
+            }),
+        );
+      } catch (error) {
+        seenWrites.delete(key);
+        throw error;
+      }
     },
 
     /** Notes a widget call refused for its origin, as a hint for the install check. */
@@ -383,7 +391,12 @@ const snippetRoute = createRoute({
   security: SESSION_OR_SETUP_KEY,
   summary: "The code that adds the widget to an app made with a framework, and where it goes",
   request: { params: workspaceParams, query: z.object({ framework: z.enum(FRAMEWORKS) }) },
-  responses: { ...KEY_LIMITED, 200: jsonAnswer("The snippet", Snippet), ...SETUP_DENIED },
+  responses: {
+    ...INVALID,
+    ...KEY_LIMITED,
+    200: jsonAnswer("The snippet", Snippet),
+    ...RESTRICTED_READ,
+  },
 });
 
 const checkRoute = createRoute({
@@ -396,7 +409,7 @@ const checkRoute = createRoute({
   responses: {
     ...KEY_LIMITED,
     200: jsonAnswer("The install's state", InstallCheck),
-    ...SETUP_DENIED,
+    ...RESTRICTED_READ,
     ...BAD_ORIGIN_ANSWER,
   },
 });
@@ -409,9 +422,10 @@ const identityRoute = createRoute({
     "Server code that signs the identity token for `Dinghy.identify()`, in a language. Never the signing secret",
   request: { params: workspaceParams, query: z.object({ language: z.enum(IDENTITY_LANGUAGES) }) },
   responses: {
+    ...INVALID,
     ...KEY_LIMITED,
     200: jsonAnswer("The code and its steps", IdentitySetup),
-    ...SETUP_DENIED,
+    ...RESTRICTED_READ,
   },
 });
 
@@ -421,7 +435,7 @@ const listSitesRoute = createRoute({
   security: SESSION_OR_SETUP_KEY,
   summary: "The allowed sites: the origins where the widget may load",
   request: { params: workspaceParams },
-  responses: { ...KEY_LIMITED, 200: jsonAnswer("The allowed sites", Sites), ...SETUP_DENIED },
+  responses: { ...KEY_LIMITED, 200: jsonAnswer("The allowed sites", Sites), ...RESTRICTED_READ },
 });
 
 const addSiteRoute = createRoute({
@@ -452,7 +466,7 @@ const removeSiteRoute = createRoute({
   responses: {
     ...KEY_LIMITED,
     200: jsonAnswer("The allowed sites", Sites),
-    ...ROLE_WRITE_ERRORS,
+    ...CLOSED_ROLE_ERRORS,
     ...BAD_ORIGIN_ANSWER,
   },
 });

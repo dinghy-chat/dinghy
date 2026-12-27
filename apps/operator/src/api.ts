@@ -170,7 +170,6 @@ export interface Analytics {
 /** Values a page sent about the visitor, unsigned. */
 type PageContext = Record<string, string | number | boolean | null>;
 
-/** A search result. */
 export interface FoundConversation extends Conversation {
   /** How many messages and notes hold the words. 0 when only the visitor's details match. */
   matchCount: number;
@@ -257,7 +256,7 @@ export interface SuggestedReply {
   /** The key's name. */
   authorName: string;
   body: string;
-  /** `stale`: the visitor wrote after it. `replaced`: its key wrote a new one, as asked. */
+  /** `stale`: a visitor message or public operator reply followed it. `replaced`: its key wrote a new one, as asked. */
   status: "open" | "stale" | "sent" | "discarded" | "replaced";
   createdAt: string;
   /** It is open, and its key rewrites drafts. */
@@ -1065,10 +1064,9 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 // Slower than the rest, because a phone's upload can take minutes.
 const UPLOAD_TIMEOUT_MS = 5 * 60_000;
 
-/** Sends an image as the raw body. The server checks it, resizes it and stores it as WebP. */
-async function putImage<T>(path: string, file: Blob): Promise<T> {
+async function upload<T>(method: "PUT" | "POST", path: string, file: Blob): Promise<T> {
   const response = await fetch(path, {
-    method: "PUT",
+    method,
     cache: "no-store",
     signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
     headers: { "content-type": file.type },
@@ -1078,6 +1076,10 @@ async function putImage<T>(path: string, file: Blob): Promise<T> {
   return (await response.json()) as T;
 }
 
+const put = <T>(path: string, body: unknown) =>
+  call<T>(path, { method: "PUT", body: JSON.stringify(body) });
+const patch = <T>(path: string, body: unknown) =>
+  call<T>(path, { method: "PATCH", body: JSON.stringify(body) });
 const post = <T>(path: string, body: unknown) =>
   call<T>(path, { method: "POST", body: JSON.stringify(body) });
 
@@ -1100,13 +1102,10 @@ export const getMe = () => call<Me>("/v1/operator/me");
 export const getWaiting = () =>
   call<{ workspaces: { workspaceId: string; waiting: number }[] }>("/v1/operator/waiting");
 type Picture = { pictureUrl: string | null };
-export const setPicture = (file: Blob) => putImage<Picture>("/v1/operator/me/picture", file);
+export const setPicture = (file: Blob) => upload<Picture>("PUT", "/v1/operator/me/picture", file);
 export const removePicture = () => call<Picture>("/v1/operator/me/picture", { method: "DELETE" });
 export const setAway = (away: boolean) =>
-  call<{ away: boolean }>("/v1/operator/me/status", {
-    method: "PUT",
-    body: JSON.stringify({ away }),
-  });
+  put<{ away: boolean }>("/v1/operator/me/status", { away });
 /** Starts turning on two-step sign-in: a new secret, which works once a code confirms it. */
 export const startTwoFactor = () =>
   post<{ secret: string; uri: string }>("/v1/operator/two-factor/setup", {});
@@ -1165,10 +1164,7 @@ export const startCheckout = (workspaceId: string, plan?: Plan) =>
     {},
   );
 export const saveDevice = (device: PushSubscriptionJSON) =>
-  call<{ ok: true }>("/v1/operator/push-subscription", {
-    method: "PUT",
-    body: JSON.stringify(device),
-  });
+  put<{ ok: true }>("/v1/operator/push-subscription", device);
 export const deleteDevice = (endpoint: string) =>
   call<{ ok: true }>("/v1/operator/push-subscription", {
     method: "DELETE",
@@ -1194,7 +1190,6 @@ export const joinWithInvite = (token: string, name?: string) =>
   post<{ workspaceId: string | null }>("/v1/invites/join", { token, name });
 export const acceptInvite = (token: string) =>
   post<{ workspaceId: string }>("/v1/operator/invites/accept", { token });
-/** What the consent page shows for an OAuth request, or where to send the browser back. */
 /**
  * Who an OAuth app is, as Dinghy can tell. `cimd`: the host that published its metadata document.
  * `dcr`: the host or scheme it returns to, which is on this computer when `local`.
@@ -1205,6 +1200,7 @@ export interface ClientOrigin {
   local: boolean;
 }
 
+/** What the consent page shows for an OAuth request, or where to send the browser back. */
 export type AuthorizeInfo =
   | {
       kind: "consent";
@@ -1241,14 +1237,9 @@ export function workspaceApi(workspaceId: string) {
   const conversation = (id: string) => `${base}/conversations/${id}`;
   return {
     workspaceId,
-    rename: (name: string) =>
-      call<{ name: string }>(base, { method: "PATCH", body: JSON.stringify({ name }) }),
+    rename: (name: string) => patch<{ name: string }>(base, { name }),
     members: () => call<{ members: Member[] }>(`${base}/members`),
-    setRole: (id: string, role: Role) =>
-      call<{ ok: true }>(`${base}/members/${id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ role }),
-      }),
+    setRole: (id: string, role: Role) => patch<{ ok: true }>(`${base}/members/${id}`, { role }),
     removeMember: (id: string) => call<{ ok: true }>(`${base}/members/${id}`, { method: "DELETE" }),
     resetTwoFactor: (id: string) =>
       post<{ ok: true }>(`${base}/members/${id}/two-factor-reset`, {}),
@@ -1259,28 +1250,19 @@ export function workspaceApi(workspaceId: string) {
     revokeInvite: (id: string) => call<{ ok: true }>(`${base}/invites/${id}`, { method: "DELETE" }),
     settings: () => call<WorkspaceSettings>(`${base}/settings`),
     setOrigins: (allowedOrigins: string[]) =>
-      call<WorkspaceSettings>(`${base}/settings`, {
-        method: "PATCH",
-        body: JSON.stringify({ allowedOrigins }),
-      }),
+      patch<WorkspaceSettings>(`${base}/settings`, { allowedOrigins }),
     rotateSecret: () => post<WorkspaceSettings>(`${base}/settings/rotate-secret`, {}),
     widget: () => call<OperatorAppearance>(`${base}/widget`),
     setWidget: (settings: AppearanceSettings) =>
-      call<OperatorAppearance>(`${base}/widget`, { method: "PUT", body: JSON.stringify(settings) }),
-    setLogo: (file: Blob) => putImage<OperatorAppearance>(`${base}/widget/logo`, file),
+      put<OperatorAppearance>(`${base}/widget`, settings),
+    setLogo: (file: Blob) => upload<OperatorAppearance>("PUT", `${base}/widget/logo`, file),
     removeLogo: () => call<OperatorAppearance>(`${base}/widget/logo`, { method: "DELETE" }),
     setTypingPreview: (enabled: boolean) =>
-      call<OperatorAppearance>(`${base}/widget/typing-preview`, {
-        method: "PUT",
-        body: JSON.stringify({ enabled }),
-      }),
+      put<OperatorAppearance>(`${base}/widget/typing-preview`, { enabled }),
     /** Null when nobody saved them, which means off. */
     businessHours: () => call<BusinessHoursSettings | null>(`${base}/business-hours`),
     setBusinessHours: (hours: BusinessHoursSettings) =>
-      call<BusinessHoursSettings>(`${base}/business-hours`, {
-        method: "PUT",
-        body: JSON.stringify(hours),
-      }),
+      put<BusinessHoursSettings>(`${base}/business-hours`, hours),
     exportUrl: `${base}/export`,
     contactsExportUrl: (search: string) => `${base}/contacts/export${search ? `?${search}` : ""}`,
     installCheck: () =>
@@ -1316,11 +1298,7 @@ export function workspaceApi(workspaceId: string) {
     changeContact: (
       visitorId: string,
       change: { note?: string | null; name?: string | null; email?: string | null },
-    ) =>
-      call<ContactDetail>(`${base}/contacts/${visitorId}`, {
-        method: "PATCH",
-        body: JSON.stringify(change),
-      }),
+    ) => patch<ContactDetail>(`${base}/contacts/${visitorId}`, change),
     deleteContact: (visitorId: string) =>
       call<{ ok: true }>(`${base}/contacts/${visitorId}`, { method: "DELETE" }),
     outboundMessages: (visitorId: string) =>
@@ -1340,20 +1318,23 @@ export function workspaceApi(workspaceId: string) {
     campaign: (id: string) => call<{ campaign: Campaign }>(`${base}/campaigns/${id}`),
     createCampaign: (definition: CampaignDefinition) =>
       post<{ campaign: Campaign }>(`${base}/campaigns`, definition),
-    /** Replaces the campaign with this key, whole: a part left out is removed. */
-    saveCampaign: (definition: CampaignDefinition) =>
-      call<{ campaign: Campaign }>(`${base}/campaigns/by-key/${definition.key}`, {
-        method: "PUT",
-        body: JSON.stringify(definition),
+    /** A deleted campaign must stay deleted. Null removes an optional part on replacement. */
+    saveCampaign: (
+      { id, version, status }: Pick<Campaign, "id" | "version" | "status">,
+      definition: CampaignDefinition,
+    ) =>
+      patch<{ campaign: Campaign }>(`${base}/campaigns/${id}`, {
+        ...definition,
+        audience: definition.audience ?? null,
+        variants: definition.variants ?? null,
+        expectedVersion: version,
+        expectedStatus: status,
       }),
     setCampaignStatus: (id: string, action: "pause" | "resume" | "end") =>
       post<{ campaign: Campaign }>(`${base}/campaigns/${id}/${action}`, {}),
     /** Changes only the name, so a change saved meanwhile stays. */
     renameCampaign: (id: string, name: string) =>
-      call<{ campaign: Campaign }>(`${base}/campaigns/${id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ name }),
-      }),
+      patch<{ campaign: Campaign }>(`${base}/campaigns/${id}`, { name }),
     /** Deletes a campaign that never sent a message and is not live. */
     deleteCampaign: (id: string) =>
       call<{ ok: true }>(`${base}/campaigns/${id}`, { method: "DELETE" }),
@@ -1370,10 +1351,7 @@ export function workspaceApi(workspaceId: string) {
       post<CampaignEstimate>(`${base}/campaigns/estimate`, choice),
     campaignSettings: () => call<CampaignSettingsView>(`${base}/campaign-settings`),
     setCampaignSettings: (settings: { paused: boolean; gapHours: number }) =>
-      call<CampaignSettingsView>(`${base}/campaign-settings`, {
-        method: "PUT",
-        body: JSON.stringify(settings),
-      }),
+      put<CampaignSettingsView>(`${base}/campaign-settings`, settings),
     apiKeys: () => call<{ apiKeys: ApiKey[] }>(`${base}/api-keys`),
     createApiKey: (name: string, access: KeyAccess) =>
       post<ApiKey & { token: string }>(`${base}/api-keys`, { name, ...access }),
@@ -1382,19 +1360,16 @@ export function workspaceApi(workspaceId: string) {
      * one request.
      */
     updateApiKey: (id: string, access: Partial<KeyAccess>) =>
-      call<ApiKey>(`${base}/api-keys/${id}`, { method: "PATCH", body: JSON.stringify(access) }),
+      patch<ApiKey>(`${base}/api-keys/${id}`, access),
     setBotsPaused: (paused: boolean) =>
-      call<{ paused: boolean; pausedBy: string | null }>(`${base}/bots-paused`, {
-        method: "PUT",
-        body: JSON.stringify({ paused }),
-      }),
+      put<{ paused: boolean; pausedBy: string | null }>(`${base}/bots-paused`, { paused }),
     revokeApiKey: (id: string) =>
       call<{ ok: true }>(`${base}/api-keys/${id}`, { method: "DELETE" }),
     webhooks: () => call<{ webhooks: ListedWebhook[] }>(`${base}/webhooks`),
     createWebhook: (url: string, events: WebhookEvent[]) =>
       post<Webhook & { secret: string }>(`${base}/webhooks`, { url, events }),
     changeWebhook: (id: string, change: Partial<Pick<Webhook, "url" | "events" | "enabled">>) =>
-      call<Webhook>(`${base}/webhooks/${id}`, { method: "PATCH", body: JSON.stringify(change) }),
+      patch<Webhook>(`${base}/webhooks/${id}`, change),
     deleteWebhook: (id: string) =>
       call<{ ok: true }>(`${base}/webhooks/${id}`, { method: "DELETE" }),
     rotateWebhookSecret: (id: string) =>
@@ -1441,16 +1416,10 @@ export function workspaceApi(workspaceId: string) {
     unblock: (id: string) => call<{ ok: true }>(`${conversation(id)}/block`, { method: "DELETE" }),
     remove: (id: string) => call<{ ok: true }>(conversation(id), { method: "DELETE" }),
     assign: (id: string, operatorId: string | null) =>
-      call<{ ok: true }>(`${conversation(id)}/assignee`, {
-        method: "PUT",
-        body: JSON.stringify({ operatorId }),
-      }),
+      put<{ ok: true }>(`${conversation(id)}/assignee`, { operatorId }),
     /** A hidden tab views nothing, and still counts online. */
     beat: (viewing: string | null, left: string | null, hidden: boolean) =>
-      call<{ viewers: Record<string, string[]> }>(`${base}/presence`, {
-        method: "PUT",
-        body: JSON.stringify({ viewing, left, hidden }),
-      }),
+      put<{ viewers: Record<string, string[]> }>(`${base}/presence`, { viewing, left, hidden }),
     /** keepalive, so this still goes out while the page closes. A sign-out also ends the online mark. */
     leave: (conversationId: string | null, signingOut: boolean) =>
       call<{ ok: true }>(`${base}/presence/leave`, {
@@ -1462,25 +1431,19 @@ export function workspaceApi(workspaceId: string) {
     addSavedReply: (reply: { shortcut: string; body: string }) =>
       post<SavedReply>(`${base}/saved-replies`, reply),
     changeSavedReply: (id: string, change: { shortcut: string; body: string }) =>
-      call<SavedReply>(`${base}/saved-replies/${id}`, {
-        method: "PATCH",
-        body: JSON.stringify(change),
-      }),
+      patch<SavedReply>(`${base}/saved-replies/${id}`, change),
     deleteSavedReply: (id: string) =>
       call<{ ok: true }>(`${base}/saved-replies/${id}`, { method: "DELETE" }),
     articles: () => call<{ articles: ListedArticle[] }>(`${base}/articles`),
     article: (id: string) => call<Article>(`${base}/articles/${id}`),
     addArticle: (article: ArticleInput) => post<Article>(`${base}/articles`, article),
     changeArticle: (id: string, change: ArticleInput) =>
-      call<Article>(`${base}/articles/${id}`, { method: "PATCH", body: JSON.stringify(change) }),
+      patch<Article>(`${base}/articles/${id}`, change),
     deleteArticle: (id: string) =>
       call<{ ok: true }>(`${base}/articles/${id}`, { method: "DELETE" }),
     automations: () => call<Automations>(`${base}/automations`),
     setAutomations: (automations: Automations) =>
-      call<Automations>(`${base}/automations`, {
-        method: "PUT",
-        body: JSON.stringify(automations),
-      }),
+      put<Automations>(`${base}/automations`, automations),
     emailInbox: () => call<EmailInbox>(`${base}/email-inbox`),
     /** A new address, which ends the old one. */
     createEmailInbox: () => post<EmailInbox>(`${base}/email-inbox`, {}),
@@ -1496,7 +1459,7 @@ export function workspaceApi(workspaceId: string) {
     labels: () => call<{ labels: Label[] }>(`${base}/labels`),
     addLabel: (label: { name: string; color?: LabelColor }) => post<Label>(`${base}/labels`, label),
     changeLabel: (id: string, change: { name: string; color: LabelColor }) =>
-      call<Label>(`${base}/labels/${id}`, { method: "PATCH", body: JSON.stringify(change) }),
+      patch<Label>(`${base}/labels/${id}`, change),
     deleteLabel: (id: string) => call<{ ok: true }>(`${base}/labels/${id}`, { method: "DELETE" }),
     imports: () => call<{ imports: ImportJob[] }>(`${base}/imports`),
     checkImport: (source: ImportSourceId, credential: Record<string, string>) =>
@@ -1549,8 +1512,7 @@ export function workspaceApi(workspaceId: string) {
         { ...change, conversationIds },
       ),
     alerts: () => call<AlertSettings>(`${base}/alerts`),
-    setAlerts: (change: AlertChange) =>
-      call<AlertSettings>(`${base}/alerts`, { method: "PATCH", body: JSON.stringify(change) }),
+    setAlerts: (change: AlertChange) => patch<AlertSettings>(`${base}/alerts`, change),
     async list(
       status: "open" | "closed",
       assignee: Assignee | null,
@@ -1633,25 +1595,15 @@ export function workspaceApi(workspaceId: string) {
       const body = await uploadBody(file);
       // As the server would answer it, so the thread shows the same text.
       if (body === null) throw new ApiError(413, "too_large");
-      const response = await fetch(
+      return upload<Message>(
+        "POST",
         `${conversation(id)}/uploads?clientId=${clientId}${name}${quote}`,
-        {
-          method: "POST",
-          cache: "no-store",
-          signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
-          headers: { "content-type": file.type },
-          body,
-        },
+        body,
       );
-      if (!response.ok) return failed(response);
-      return (await response.json()) as Message;
     },
     /** A note's mentions change with its text. A reply has none. */
     editMessage: (id: string, messageId: string, body: string, mentions: string[]) =>
-      call<Message>(`${conversation(id)}/messages/${messageId}`, {
-        method: "PATCH",
-        body: JSON.stringify({ body, mentions }),
-      }),
+      patch<Message>(`${conversation(id)}/messages/${messageId}`, { body, mentions }),
     deleteMessage: (id: string, messageId: string) =>
       call<{ ok: true }>(`${conversation(id)}/messages/${messageId}`, { method: "DELETE" }),
     /** When the visitor read a reply in the chat, and when an email first carried it. */
@@ -1687,16 +1639,10 @@ export function workspaceApi(workspaceId: string) {
     /** Moves this operator's read position in the conversation forward to a message's seq. */
     markRead: (id: string, seq: string) => post<{ ok: true }>(`${conversation(id)}/read`, { seq }),
     setStatus: (id: string, status: "open" | "closed") =>
-      call<{ ok: true }>(conversation(id), {
-        method: "PATCH",
-        body: JSON.stringify({ status }),
-      }),
+      patch<{ ok: true }>(conversation(id), { status }),
     /** Snoozes an open conversation, or ends its snooze with null. */
     setSnooze: (id: string, snooze: Snooze | null) =>
-      call<{ ok: true }>(conversation(id), {
-        method: "PATCH",
-        body: JSON.stringify({ snooze }),
-      }),
+      patch<{ ok: true }>(conversation(id), { snooze }),
 
     /**
      * Reads the stream until it ends, and resolves with the reason the server gave. It rejects when

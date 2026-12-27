@@ -41,7 +41,7 @@ export function createRateLimit(valkey: Redis | null, logger: Logger, scale = 1)
         const count = results?.[0]?.[1];
         const ttl = results?.[2]?.[1];
         if (typeof count !== "number" || count <= Math.max(1, max * scale)) return null;
-        return typeof ttl === "number" && ttl > 0 ? ttl : windowSeconds;
+        return typeof ttl === "number" && ttl >= 0 ? Math.max(1, ttl) : windowSeconds;
       } catch (err) {
         logger.warn({ err }, "rate limit unavailable");
         return null;

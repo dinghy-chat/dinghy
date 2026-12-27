@@ -95,6 +95,9 @@ export const visitorAuthorId = (authorId: string) => sha256Hex(authorId).slice(0
  */
 export const emailAddressHash = (email: string) => sha256Hex(email.trim().toLowerCase());
 
+/** Audit entries use only the first 16 characters of the account hash. */
+export const auditAccount = (email: string) => emailAddressHash(email).slice(0, 16);
+
 /** The verification row that holds an email's native sign-in code. */
 export const nativeEmailCodeIdentifier = (email: string) =>
   `native-email-code:${emailAddressHash(email)}`;

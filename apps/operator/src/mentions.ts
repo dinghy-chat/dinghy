@@ -5,18 +5,11 @@ type Named = { id: string; name: string };
 // What follows a name that goes on, such as `Anna` in `@Annabel`.
 const NAME_GOES_ON = /^[\p{L}\p{N}]/u;
 
-/** Whether the text holds `@name` as a whole name, not the start of a longer one. */
-const hasMention = (body: string, name: string) =>
-  body
-    .split(`@${name}`)
-    .slice(1)
-    .some((after) => !NAME_GOES_ON.test(after));
-
-/** The text without its whole `@name` mentions. */
+// Keep a boundary so removing @Longer from "@An@Longer Lee" cannot create @An Lee.
 function withoutMention(body: string, name: string): string {
   const [first = "", ...rest] = body.split(`@${name}`);
   return rest.reduce(
-    (text, after) => `${text}${NAME_GOES_ON.test(after) ? `@${name}` : ""}${after}`,
+    (text, after) => `${text}${NAME_GOES_ON.test(after) ? `@${name}` : "\0"}${after}`,
     first,
   );
 }
@@ -45,9 +38,10 @@ export function mentionsIn(
   let rest = body;
   const mentioned: string[] = [];
   for (const one of candidates.sort((a, b) => b.name.length - a.name.length)) {
-    if (!hasMention(rest, one.name)) continue;
+    const next = withoutMention(rest, one.name);
+    if (next === rest) continue;
     mentioned.push(one.id);
-    rest = withoutMention(rest, one.name);
+    rest = next;
   }
   return mentioned.slice(0, MENTIONS_MAX);
 }

@@ -1,8 +1,7 @@
-import { type Browser, expect, type Page, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
-import { signInOn, signOut } from "./links.ts";
-
-const SNIPPET = '<script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>';
+import { SNIPPET } from "./chat.ts";
+import { conversationId, signInOn, signOut } from "./links.ts";
 
 let server: Awaited<ReturnType<typeof startE2EServer>>;
 
@@ -38,23 +37,16 @@ const identify = (page: Page, token: string) =>
     win.Dinghy.open();
   }, token);
 
-async function freshPage(browser: Browser): Promise<Page> {
-  return (await browser.newContext()).newPage();
-}
-
 test("a visitor's chat is gone after sign-out, and the next user sees only their own @smoke", async ({
-  browser,
+  page,
 }) => {
-  const page = await freshPage(browser);
   await page.goto(`${server.hostOrigin}/plain`);
   await identify(page, await server.hostToken("first-user"));
   await say(page, "Private note from the first user");
 
-  // The first user signs out of the host product, in this same browser tab.
   await page.evaluate(() => (window as unknown as DinghyWindow).Dinghy.reset());
   await expect(page.getByText("Private note from the first user")).toHaveCount(0);
 
-  // The second user signs in, on the same page, with no reload.
   await identify(page, await server.hostToken("second-user"));
   await expect(input(page)).toBeVisible();
   await say(page, "Note from the second user");
@@ -66,18 +58,15 @@ test("a visitor's chat is gone after sign-out, and the next user sees only their
   await expect(page.locator(".msg.mine", { hasText: "Note from the second user" })).toBeVisible();
   await expect(page.getByText("Private note from the first user")).toHaveCount(0);
 
-  // The first user returns and gets their own chat back.
   await page.evaluate(() => (window as unknown as DinghyWindow).Dinghy.reset());
   await identify(page, await server.hostToken("first-user"));
   await expect(
     page.locator(".msg.mine", { hasText: "Private note from the first user" }),
   ).toBeVisible();
   await expect(page.getByText("Note from the second user")).toHaveCount(0);
-  await page.context().close();
 });
 
-test("a signed-out visitor's token does not survive reset", async ({ browser }) => {
-  const page = await freshPage(browser);
+test("a signed-out visitor's token does not survive reset", async ({ page }) => {
   await page.goto(`${server.hostOrigin}/plain`);
   await page.getByRole("button", { name: "Open chat" }).click();
   await say(page, "Note with a browser token");
@@ -91,22 +80,15 @@ test("a signed-out visitor's token does not survive reset", async ({ browser }) 
   await page.getByRole("button", { name: "Open chat" }).click();
   await expect(input(page)).toBeVisible();
   await expect(page.getByText("Note with a browser token")).toHaveCount(0);
-  await page.context().close();
 });
 
-test("the next operator on a shared browser sees only their own workspace", async ({ browser }) => {
+test("the next operator on a shared page sees only their own workspace", async ({ page }) => {
   await server.seedConversations(1, "anna's customer");
-  const page = await freshPage(browser);
-  await page.goto(server.apiOrigin);
   await signInOn(page, server, "anna@example.com");
-  await page.locator(".row", { hasText: "anna's customer" }).click();
+  const row = page.locator(".row", { hasText: "anna's customer" });
+  const target = { workspace: server.workspace.id, conversation: await conversationId(row) };
+  await row.click();
   await expect(page.getByRole("textbox", { name: "Your reply" })).toBeVisible();
-  const target = await page.evaluate(async () => {
-    const me = await (await fetch("/v1/operator/me")).json();
-    const base = `/v1/operator/workspaces/${me.workspaces[0].workspaceId}`;
-    const list = await (await fetch(`${base}/conversations`)).json();
-    return { workspace: me.workspaces[0].workspaceId, conversation: list.conversations[0].id };
-  });
 
   await signOut(page);
   await expect(page.getByRole("heading", { name: "Sign in to Dinghy" })).toBeVisible();
@@ -136,6 +118,4 @@ test("the next operator on a shared browser sees only their own workspace", asyn
     return Promise.all(urls.map(async (url) => (await fetch(url)).status));
   }, target);
   expect(statuses).toEqual([404, 404, 404, 404]);
-  await page.context().close();
-  await server.closeConversations();
 });

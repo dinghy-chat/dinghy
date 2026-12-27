@@ -549,7 +549,7 @@ export function ThreadComposer({
               ]}
             >
               {busy ? (
-                <ActivityIndicator color={isNote ? palette.note : palette.onBlue} size="small" />
+                <ActivityIndicator color={palette.note} size="small" />
               ) : (
                 <Icon
                   color={isNote ? palette.note : palette.onBlue}

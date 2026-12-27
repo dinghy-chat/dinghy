@@ -21,11 +21,16 @@ const numbers = (overrides: Partial<Analytics> = {}): Analytics => ({
   days: 30,
   timeZone: "Europe/Paris",
   started: 20,
+  asOf: "2026-11-17T12:00:00Z",
+  withVisitor: 20,
+  noReplyClosed: 0,
+  automated: 0,
+  ratings: { good: 0, bad: 0 },
   startedByTeam: 2,
   closed: 16,
   answered: 18,
   firstReply: { medianSeconds: 180, p90Seconds: 1680, fast: 12 },
-  previous: { started: 10, firstReply: { medianSeconds: 300, fast: 5 } },
+  previous: { started: 10, withVisitor: 10, firstReply: { medianSeconds: 300, fast: 5 } },
   perDay: [],
   repliers: [],
   hours: [],
@@ -79,7 +84,7 @@ describe("daily chart", () => {
   });
 
   test("the average label stays short", () => {
-    expect(averageText(0.8333)).toBe("0.8");
+    expect(averageText(0.8333)).toBe((0.8).toLocaleString());
     expect(averageText(3)).toBe("3");
     expect(averageText(14.4)).toBe("14");
   });
@@ -140,20 +145,70 @@ describe("changes against the previous period", () => {
     });
   });
 
-  test("the grid names each share's denominator, and Answered has no invented change", () => {
-    expect(metricCell("fast", numbers(), 30)).toMatchObject({
+  test("older servers without visitor counts still show reply rates", () => {
+    const legacy = numbers();
+    Reflect.deleteProperty(legacy, "withVisitor");
+    Reflect.deleteProperty(legacy.previous, "withVisitor");
+    expect(fastChange(legacy, 30)?.text).toBe("↑ 10 pts vs previous 30 days");
+    expect(metricCell("fast", legacy, 30)).toMatchObject({
       value: "60%",
       detail: "12 of 20 chats",
     });
-    expect(metricCell("median", numbers(), 30)).toMatchObject({
+    expect(metricCell("median", legacy, 30)).toMatchObject({
       value: "3 min",
       detail: "9 in 10 by 28 min",
     });
-    expect(metricCell("answered", numbers(), 30)).toMatchObject({
+    expect(metricCell("answered", legacy, 30)).toMatchObject({
       value: "90%",
       detail: "18 of 20 chats",
       change: null,
     });
+  });
+
+  test("outreach alone affects neither period's reply rates nor the number waiting", () => {
+    const report = numbers({
+      started: 10,
+      startedByTeam: 6,
+      withVisitor: 5,
+      answered: 5,
+      firstReply: { fast: 5, medianSeconds: 30, p90Seconds: 60 },
+      previous: { started: 8, withVisitor: 5, firstReply: { fast: 5, medianSeconds: 45 } },
+    });
+    for (const metric of ["fast", "answered"] as const) {
+      expect(metricCell(metric, report, 30)).toMatchObject({
+        value: "100%",
+        detail: "5 of 5 chats",
+      });
+    }
+    expect(fastChange(report, 30)?.kind).toBe("neutral");
+    expect(metricDetail("fast", report, 30, "UTC").help).toContain("visitor message");
+    expect(metricDetail("answered", report, 30, "UTC").help).toContain("visitor message");
+    expect(metricDetail("fast", report, 30, "UTC").rows[1]).toEqual([
+      "Previous 30 days",
+      "100%, 5 of 5 chats",
+    ]);
+    expect(metricDetail("answered", report, 30, "UTC").rows[1]).toEqual([
+      "No reply yet",
+      "0 of 5 chats",
+    ]);
+    expect(metricDetail("median", report, 30, "UTC").rows[2]).toEqual([
+      "Answered chats counted",
+      "5 of 5 chats",
+    ]);
+  });
+
+  test("a period with only outreach has no reply rate", () => {
+    const report = numbers({
+      withVisitor: 0,
+      answered: 0,
+      startedByTeam: 20,
+      firstReply: { fast: 0, medianSeconds: null, p90Seconds: null },
+    });
+    expect(metricCell("fast", report, 30)).toMatchObject({ value: "—", change: null });
+    expect(metricCell("answered", report, 30).value).toBe("—");
+    const after = numbers({ previous: report });
+    expect(metricDetail("fast", after, 30, "UTC").rows).toHaveLength(1);
+    expect(fastChange(after, 30)).toBeNull();
   });
 
   test("the explanation sheet shows p50, p90 and the previous period", () => {
@@ -171,7 +226,7 @@ describe("changes against the previous period", () => {
 
   test("show nothing without a previous number", () => {
     const empty = numbers({
-      previous: { started: 0, firstReply: { medianSeconds: null, fast: 0 } },
+      previous: { started: 0, withVisitor: 0, firstReply: { medianSeconds: null, fast: 0 } },
     });
     expect(startedChange(empty, 30)).toBeNull();
     expect(medianChange(empty, 30)).toBeNull();

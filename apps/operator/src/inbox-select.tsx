@@ -26,7 +26,7 @@ const LONG_PRESS_MS = 500;
  * a range from the last one picked, and on a touch screen a long press, then taps. A row that
  * leaves the list leaves the selection. Escape clears it, also from a box, which owns its keys.
  */
-export function useSelection(rows: Conversation[], current: string | null) {
+export function useSelection(rows: Conversation[], current: string | null, inView: boolean) {
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const anchor = useRef<string | null>(null);
   const chosen = rows.filter((row) => picked.has(row.id));
@@ -54,32 +54,56 @@ export function useSelection(rows: Conversation[], current: string | null) {
     setPicked(new Set());
     anchor.current = null;
   };
+  const finish = (ids: string[]) => {
+    // The operator may have picked other rows during the request.
+    setPicked((current) => {
+      const remaining = new Set(current);
+      for (const id of ids) remaining.delete(id);
+      return remaining;
+    });
+    if (anchor.current !== null && ids.includes(anchor.current)) anchor.current = null;
+  };
   const selectAll = () => setPicked(new Set(rows.map((row) => row.id)));
-  useShortcuts({
-    x: () => current !== null && toggle(current, false),
-    ...(chosen.length > 0 && { Escape: clear }),
-  });
+  useShortcuts(
+    inView
+      ? {
+          x: () => current !== null && toggle(current, false),
+          ...(chosen.length > 0 && { Escape: clear }),
+        }
+      : {},
+  );
   /** For a box's own keys: the shortcuts skip an input, so Escape is handled here. */
   const onBoxKey = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || chosen.length === 0) return;
     event.preventDefault();
     clear();
   };
-  return { chosen, isPicked: (id: string) => picked.has(id), toggle, clear, selectAll, onBoxKey };
+  return {
+    chosen,
+    isPicked: (id: string) => picked.has(id),
+    toggle,
+    clear,
+    finish,
+    selectAll,
+    onBoxKey,
+  };
 }
-export type Selection = ReturnType<typeof useSelection>;
+type Selection = ReturnType<typeof useSelection>;
+export type RowSelection = Pick<Selection, "chosen" | "toggle" | "onBoxKey">;
 
 /**
  * A long press on a touch screen, which starts a selection, and the taps after it, which add rows.
  * The click that ends a long press is not a tap.
  */
-export function useTouchSelect(selection: Selection, id: string) {
+export function useTouchSelect(selection: RowSelection, id: string) {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const touch = useRef(false);
   const pressed = useRef(false);
   const stop = () => clearTimeout(timer.current);
+  useEffect(() => () => clearTimeout(timer.current), []);
   return {
     onPointerDown(event: PointerEvent) {
+      stop();
       touch.current = event.pointerType === "touch";
       pressed.current = false;
       if (!touch.current) return;
@@ -96,9 +120,11 @@ export function useTouchSelect(selection: Selection, id: string) {
       if (touch.current) event.preventDefault();
     },
     /** True when this click belongs to the selection, and must not open the conversation. */
-    takesClick(): boolean {
+    takesClick(event: MouseEvent): boolean {
+      if (event.detail === 0 || !touch.current) return false;
+      touch.current = false;
       if (pressed.current) return true;
-      if (!touch.current || selection.chosen.length === 0) return false;
+      if (selection.chosen.length === 0) return false;
       selection.toggle(id, false);
       return true;
     },
@@ -126,7 +152,6 @@ async function runBulk(api: WorkspaceApi, ids: string[], change: BulkAction): Pr
   return failure === null;
 }
 
-/** The bar's round button for one action. */
 function BarButton({
   label,
   icon,
@@ -193,7 +218,7 @@ export function BulkBar({
     if (busy) return;
     setBusy(true);
     const ids = selection.chosen.map((row) => row.id);
-    if (await runBulk(api, ids, change)) selection.clear();
+    if (await runBulk(api, ids, change)) selection.finish(ids);
     setBusy(false);
     setConfirming(false);
     onDone();

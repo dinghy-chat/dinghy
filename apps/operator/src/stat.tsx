@@ -76,28 +76,20 @@ export function Tipped({
     const half = element.offsetWidth / 2;
     element.style.left = `${Math.min(Math.max(tip.x, half), width - half)}px`;
   }, [tip]);
-  // Focus and Escape, for the keys. Listened to here, as the area itself takes no focus.
+  // Escape also hides a tip shown by the pointer while focus is outside the chart.
   useEffect(() => {
-    const area = box.current;
-    if (area === null) return;
-    const focus = (event: FocusEvent) => show(event.target);
-    const hide = () => show(null);
     const hideOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") hide();
+      if (event.key === "Escape") show(null);
     };
-    area.addEventListener("focusin", focus);
-    area.addEventListener("focusout", hide);
     document.addEventListener("keydown", hideOnEscape);
-    return () => {
-      area.removeEventListener("focusin", focus);
-      area.removeEventListener("focusout", hide);
-      document.removeEventListener("keydown", hideOnEscape);
-    };
+    return () => document.removeEventListener("keydown", hideOnEscape);
   }, [show]);
   return (
     <Area
       ref={box}
       className={`tipped ${className}`}
+      onFocus={(event) => show(event.target)}
+      onBlur={() => show(null)}
       onPointerOver={(event) => show(event.target)}
       onPointerLeave={() => show(null)}
     >

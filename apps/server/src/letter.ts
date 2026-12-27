@@ -275,7 +275,7 @@ function logoHtml(team: string, logoUrl: string | null): string {
   return `<div style="${size};background:${EMAIL_COLORS.text};color:${EMAIL_COLORS.onDark};font-size:19px;font-weight:700;line-height:${LOGO_PX}px;text-align:center">${letter}</div>`;
 }
 
-const actionHtml = ({ label, url }: { label: string; url: string }) =>
+const actionHtml = ({ label, url }: Link) =>
   `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="border-radius:999px;background:${EMAIL_COLORS.text}">` +
   `<a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 26px;border-radius:999px;color:${EMAIL_COLORS.onDark};font-weight:600;text-decoration:none">${escapeHtml(label)}</a>` +
   "</td></tr></table>";
@@ -290,7 +290,7 @@ export function letterHtml(page: {
   team: string;
   logoUrl: string | null;
   html: string;
-  action: { label: string; url: string };
+  action: Link;
   footer: string[];
 }): string {
   const team = oneLine(page.team) || "Dinghy";
@@ -340,8 +340,8 @@ export const signupMail = (url: string) => note(text.signupSubject, text.signupB
  * names the workspace and who invited, as the invite did.
  */
 export function joinMail(url: string, workspaceName: string, inviterName: string) {
-  const workspace = (oneLine(workspaceName) ?? "").slice(0, WORKSPACE_NAME_MAX);
-  const inviter = (oneLine(inviterName) ?? "").slice(0, WORKSPACE_NAME_MAX);
+  const workspace = shownName(workspaceName);
+  const inviter = shownName(inviterName);
   return note(text.joinSubject(workspace), text.joinBody(url, workspace, inviter));
 }
 
@@ -351,14 +351,12 @@ export const deleteAccountMail = (url: string) =>
 
 /** An invite to a workspace. Its admin picked this address and the workspace's name. */
 export function inviteMail(url: string, workspaceName: string, role: "admin" | "member") {
-  const workspace = (oneLine(workspaceName) ?? "").slice(0, WORKSPACE_NAME_MAX);
+  const workspace = shownName(workspaceName);
   return note(text.inviteSubject(workspace), text.inviteBody(url, workspace, role));
 }
 
-/** Two-step sign-in was turned on for this account. */
 export const twoFactorOnMail = () => note(text.twoFactorOnSubject, text.twoFactorOnBody());
 
-/** Two-step sign-in was turned off for this account. */
 export const twoFactorOffMail = (by: TwoFactorOffBy) =>
   note(text.twoFactorOffSubject, text.twoFactorOffBody(by));
 
@@ -369,8 +367,9 @@ export const recoveryUsedMail = () => note(text.recoveryUsedSubject, text.recove
 export const lockoutMail = (failures: number, minutes: number) =>
   note(text.lockoutSubject, text.lockoutBody(failures, minutes));
 
-/** A person's name in another person's email: one line, and short enough for a subject. */
-const shownName = (name: string) => (oneLine(name) ?? "").slice(0, WORKSPACE_NAME_MAX);
+/** A person or workspace name on one line, short enough for a subject. */
+const shownName = (name: string) =>
+  (oneLine(name) ?? "").slice(0, WORKSPACE_NAME_MAX).replace(/[\uD800-\uDBFF]$/, "");
 
 /** Someone asked to remove two-step sign-in. `url` opens the page that cancels the request. */
 export const removalRequestedMail = (url: string, waitHours: number) =>

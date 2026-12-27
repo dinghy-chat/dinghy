@@ -1,15 +1,12 @@
-import { spawn } from "node:child_process";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import http from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { migrationsBefore } from "../test/migrations.ts";
 import { pgDumpWorks } from "../test/pg-dump.ts";
-
-const CLI = fileURLToPath(new URL("./cli.ts", import.meta.url));
+import { runCli } from "../test/run-cli.ts";
 
 // Needs a pg_dump that can dump the test server, which CI's runner does not have.
 const dumpTest = test.skipIf(!pgDumpWorks);
@@ -20,33 +17,22 @@ let heartbeat: string;
 let directory: string;
 const pings: string[] = [];
 
-/** `chat backup`, as the nightly cron runs it. */
-const backup = (env: Record<string, string>) => chat("backup", env);
-
-function chat(command: string, env: Record<string, string>, target = database) {
-  return new Promise<{ code: number | null; out: string }>((resolve) => {
-    const child = spawn(process.execPath, [CLI, command], {
-      env: {
-        PATH: process.env.PATH,
-        ADMIN_DATABASE_URL: target.adminUrl(),
-        STORAGE_DIR: join(directory, "images"),
-        ...env,
-      },
-    });
-    let out = "";
-    child.stdout.on("data", (chunk) => {
-      out += chunk;
-    });
-    child.stderr.on("data", (chunk) => {
-      out += chunk;
-    });
-    child.on("close", (code) => resolve({ code, out }));
+async function chat(
+  command: string,
+  env: Record<string, string>,
+  target = database,
+  ...args: string[]
+) {
+  const { code, stdout, stderr } = await runCli([command, ...args], {
+    ADMIN_DATABASE_URL: target.adminUrl(),
+    STORAGE_DIR: join(directory, "images"),
+    ...env,
   });
+  return { code, out: stdout + stderr };
 }
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   directory = await mkdtemp(join(tmpdir(), "dinghy-backup-command-"));
   server = http.createServer((request, response) => {
     pings.push(`${request.method} ${request.url}`);
@@ -66,7 +52,7 @@ afterAll(async () => {
 
 dumpTest("a backup that succeeds pings the heartbeat, without printing its address", async () => {
   pings.length = 0;
-  const { code, out } = await backup({
+  const { code, out } = await chat("backup", {
     BACKUP_DIR: join(directory, "ok"),
     BACKUP_HEARTBEAT_URL: heartbeat,
   });
@@ -80,19 +66,20 @@ dumpTest("a backup that succeeds pings the heartbeat, without printing its addre
 test("a backup that fails does not ping, so the heartbeat's silence raises the alert", async () => {
   pings.length = 0;
   // No pg_dump on the path, so the dump fails.
-  const { code } = await backup({
+  const { code, out } = await chat("backup", {
     BACKUP_DIR: join(directory, "failed"),
     BACKUP_HEARTBEAT_URL: heartbeat,
     PATH: "/nonexistent",
   });
-  expect(code).not.toBe(0);
+  expect(code).toBe(1);
+  expect(out).toContain("spawn pg_dump ENOENT");
   expect(pings).toEqual([]);
 });
 
 dumpTest(
   "a heartbeat that does not answer leaves the backup a success, with a warning",
   async () => {
-    const { code, out } = await backup({
+    const { code, out } = await chat("backup", {
       BACKUP_DIR: join(directory, "unreachable"),
       // Nothing listens on port 1.
       BACKUP_HEARTBEAT_URL: "http://127.0.0.1:1/heartbeat",
@@ -104,10 +91,40 @@ dumpTest(
 
 dumpTest("with no heartbeat set, a backup pings nothing", async () => {
   pings.length = 0;
-  const { code } = await backup({ BACKUP_DIR: join(directory, "none") });
+  const { code } = await chat("backup", { BACKUP_DIR: join(directory, "none") });
   expect(code).toBe(0);
   expect(pings).toEqual([]);
 });
+
+dumpTest(
+  "a failed image replacement puts the original secrets back",
+  async () => {
+    const root = join(directory, "restore");
+    const secrets = join(root, "secrets");
+    const images = join(root, "images");
+    const env = { BACKUP_DIR: root, APP_SECRETS_DIR: secrets, STORAGE_DIR: images };
+    await mkdir(secrets, { recursive: true });
+    await mkdir(images);
+    await writeFile(join(secrets, "auth_secret"), "backup");
+    await writeFile(join(secrets, "vapid_subject"), "new");
+    await writeFile(join(images, "blocked"), "backup image");
+    const backup = await chat("backup", env);
+    expect(backup.code, backup.out).toBe(0);
+    const archive = (await readdir(root)).find((name) => name.endsWith(".tar"));
+    if (!archive) throw new Error("Missing backup");
+    await writeFile(join(secrets, "auth_secret"), "original");
+    await rm(join(secrets, "vapid_subject"));
+    await rm(join(images, "blocked"));
+    await mkdir(join(images, "blocked"));
+    const result = await chat("restore", env, database, join(root, archive));
+    expect(result.code, result.out).toBe(1);
+    expect(result.out).toContain("blocked");
+    expect(await readdir(secrets)).toEqual(["auth_secret"]);
+    expect(await readFile(join(secrets, "auth_secret"), "utf8")).toBe("original");
+    expect(await readdir(images)).toEqual(["blocked"]);
+  },
+  30_000,
+);
 
 dumpTest(
   "chat migrate names the backup it takes, which is the way back to the previous release",

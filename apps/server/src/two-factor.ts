@@ -60,7 +60,7 @@ const TAG_BYTES = 16;
 
 /**
  * `off`: no two-step sign-in. `on`: it is on and this session passed it. `required`: it is on and
- * this session has not passed it, so only the check, `me` and sign-out work.
+ * this session has not passed it. Only the check, a removal request, `me` and sign-out work.
  */
 export type TwoFactorState = "off" | "on" | "required";
 
@@ -236,13 +236,11 @@ async function finishSetup(
 }
 
 /**
- * Uses a code from the authenticator app or a recovery code. It locks the account's row, so run it
- * in the transaction that also applies the code's effect: two requests with the same code cannot
- * both pass, and a code spent while the setup was turned off or replaced has no effect.
+ * Spend a code in the transaction that locked the account and applies the code's effect.
+ * The lock prevents concurrent changes to the setup while the code is checked.
  */
 async function spendCode(tx: Transaction, keys: Keys, operatorId: string, code: string) {
   const ours = eq(operatorTwoFactor.operatorId, operatorId);
-  await lockAccount(tx, operatorId);
   const [row] = await tx
     .select({ secret: operatorTwoFactor.secret, lastStep: operatorTwoFactor.lastStep })
     .from(operatorTwoFactor)
@@ -289,6 +287,13 @@ const CodeBody = z.strictObject({
     }),
 });
 
+const authenticatorBody = jsonBody(
+  CodeBody.extend({
+    code: CodeBody.shape.code.openapi({
+      description: `${DIGITS} digits from the authenticator app. Spaces do not count.`,
+    }),
+  }),
+);
 const WRONG_CODE = failure("wrong_code", "That code is not right, or it was already used.");
 const TWO_FACTOR_ON = failure("two_factor_on", "Two-step sign-in is already on.");
 const TWO_FACTOR_OFF = failure("two_factor_off", "Two-step sign-in is off for this account.");
@@ -341,7 +346,7 @@ const enableRoute = createRoute({
   security: SESSION,
   summary:
     "Confirm the setup with a code from the authenticator app. Two-step sign-in is then on, this session counts as passed, and every other session must pass the check",
-  request: { body: jsonBody(CodeBody) },
+  request: { body: authenticatorBody },
   responses: {
     200: jsonAnswer(
       `${RECOVERY_CODE_COUNT} recovery codes. Each works once in place of a code, and this is the only time they show`,
@@ -360,7 +365,7 @@ const checkRoute = createRoute({
   path: "/v1/operator/two-factor/check",
   security: SESSION,
   summary:
-    "Pass the second step of sign-in with a code from the authenticator app or a recovery code. A session must do this before any other operator route but `me` and sign-out",
+    "Pass the second step of sign-in with a code from the authenticator app or a recovery code. Before this check, a session can only request removal, read `me` or sign out",
   request: { body: jsonBody(CodeBody) },
   responses: {
     200: { description: "This session passed", content: okContent },
@@ -375,7 +380,7 @@ const recoveryCodesRoute = createRoute({
   path: "/v1/operator/two-factor/recovery-codes",
   security: SESSION,
   summary: `Make a new set of ${RECOVERY_CODE_COUNT} recovery codes, with a current code from the authenticator app. The old ones stop working`,
-  request: { body: jsonBody(CodeBody) },
+  request: { body: authenticatorBody },
   responses: {
     200: jsonAnswer(
       `${RECOVERY_CODE_COUNT} recovery codes, which replace the old ones. This is the only time they show`,

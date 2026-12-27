@@ -1,5 +1,4 @@
 /** @jsxImportSource react */
-// Who handles a conversation: its mark in the inbox rows, and the one control that picks it.
 import type { ReactNode } from "react";
 import type { Conversation, Member } from "./api.ts";
 import { Icon } from "./icons.tsx";

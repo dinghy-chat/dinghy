@@ -64,7 +64,6 @@ const steps: Record<string, Step> = {
 };
 
 export function nextStep(path: string, category: string): Step | undefined {
-  if (path === "/pricing" || path === "/blog/" || path === "/changelog/") return;
   return steps[path] ?? steps[category];
 }
 

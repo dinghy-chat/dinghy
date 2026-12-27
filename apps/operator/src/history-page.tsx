@@ -1,5 +1,4 @@
 /** @jsxImportSource react */
-import { useState } from "react";
 import type { AuditEntry, WorkspaceApi } from "./api.ts";
 import { LEVEL_LABEL } from "./bots.tsx";
 import { timeOrDate } from "./format.ts";
@@ -46,19 +45,16 @@ const actorName = ({ actor }: AuditEntry) =>
 
 /** Settings > History: who changed the team, the keys, the webhooks and the sites. Owners only. */
 export function HistoryPage({ api }: { api: WorkspaceApi }) {
-  const first = useLoad(() => api.audit(null), [api]);
-  // The pages after the first.
-  const [older, setOlder] = useState<{ entries: AuditEntry[]; next: string | null } | null>(null);
-  const { busy, failure, run } = useAction(() => {});
-  if (first.data === null) {
+  const history = useLoad(() => api.audit(null), [api]);
+  const { busy, failure, run } = useAction();
+  if (history.data === null) {
     return (
       <Page title={t("pageHistory")}>
-        <Loading failure={first.failure} />
+        <Loading failure={history.failure} />
       </Page>
     );
   }
-  const entries = [...first.data.entries, ...(older?.entries ?? [])];
-  const { next } = older ?? first.data;
+  const { entries, next } = history.data;
   return (
     <Page title={t("pageHistory")} context={t("historyContext")}>
       {entries.length === 0 ? (
@@ -90,7 +86,7 @@ export function HistoryPage({ api }: { api: WorkspaceApi }) {
           onClick={() =>
             void run(async () => {
               const page = await api.audit(next);
-              setOlder({ ...page, entries: [...(older?.entries ?? []), ...page.entries] });
+              history.setData({ ...page, entries: [...entries, ...page.entries] });
             })
           }
         >

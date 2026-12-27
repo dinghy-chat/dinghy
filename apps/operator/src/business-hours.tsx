@@ -13,11 +13,11 @@ import { type Range, withBreak } from "./business-week.ts";
 import { ChoiceSearch } from "./choice-search.tsx";
 import { browserTimeZone, dayTime, MINUTE_MS, weekdayNames } from "./format.ts";
 import { Icon } from "./icons.tsx";
-import { useLoad } from "./load.ts";
+import { useAction, useLoad } from "./load.ts";
 import { ScheduleField } from "./schedule-field.tsx";
-import { type TextId, t } from "./text.ts";
+import { t } from "./text.ts";
 import { toast } from "./toast.tsx";
-import { DeleteButton, failureText, Loading, Page, SettingRow, Switch } from "./ui.tsx";
+import { DeleteButton, Loading, Page, SettingRow, Switch } from "./ui.tsx";
 
 type Week = BusinessHours["week"];
 
@@ -72,10 +72,6 @@ function nowText(hours: BusinessHoursSettings, now: number): string {
   });
 }
 
-/**
- * One day of the week: a switch that opens or closes it, its ranges, each with its two times, and
- * a button that gives an open day a break.
- */
 function DayHours({
   name,
   copy,
@@ -184,8 +180,13 @@ export function BusinessHoursPage({
   const loaded = useLoad(() => api.businessHours().then((saved) => saved ?? firstHours()), [api]);
   // Null until the first change, so the page shows what is saved until then.
   const [edited, setEdited] = useState<BusinessHoursSettings | null>(null);
-  const [error, setError] = useState<TextId | null>(null);
-  const [busy, setBusy] = useState(false);
+  const {
+    busy,
+    failure: error,
+    setFailure: setError,
+    run,
+  } = useAction(() => toast("businessHoursSaved"));
+  const [weekKey, setWeekKey] = useState(0);
   const saved = loaded.data;
   if (saved === null) {
     return (
@@ -210,32 +211,24 @@ export function BusinessHoursPage({
   const preview =
     hours.enabled && isValidWeek(week) && knownHours(hours) !== null ? { ...hours, week } : null;
   const opening = preview && nextOpening(preview, now);
-  const openingTime = (timeZone: string) =>
-    opening?.toLocaleString([], {
+  const openingTime = (at: Date, timeZone: string) =>
+    at.toLocaleString([], {
       timeZone,
       weekday: "short",
       month: "short",
       day: "numeric",
       hour: "numeric",
       minute: "2-digit",
-    }) ?? "";
+    });
   const save = async () => {
     if (!isValidWeek(week)) {
       setError("businessHoursInvalid");
       return false;
     }
-    setBusy(true);
-    try {
+    return run(async () => {
       loaded.setData(await api.setBusinessHours({ ...hours, week }));
       setEdited(null);
-      toast("businessHoursSaved");
-      return true;
-    } catch (failure) {
-      setError(failureText(failure, {}));
-      return false;
-    } finally {
-      setBusy(false);
-    }
+    });
   };
   return (
     <Page
@@ -277,7 +270,7 @@ export function BusinessHoursPage({
               {/* An older browser may not know the zone, and then cannot tell the time there. */}
               {preview && <span className="hint">{nowText(preview, now)}</span>}
             </div>
-            <ul className="week-days">
+            <ul key={weekKey} className="week-days">
               {WEEKDAYS.map((day, index) => (
                 <DayHours
                   key={day}
@@ -342,13 +335,13 @@ export function BusinessHoursPage({
               <p>
                 {t("businessHoursWorkspaceTime", {
                   zone: hours.timeZone,
-                  time: openingTime(hours.timeZone),
+                  time: openingTime(opening, hours.timeZone),
                 })}
               </p>
               <p>
                 {t("businessHoursVisitorTime", {
                   zone: visitorZone,
-                  time: openingTime(visitorZone),
+                  time: openingTime(opening, visitorZone),
                 })}
               </p>
               <SettingRow label={t("businessHoursVisitor")}>
@@ -369,6 +362,7 @@ export function BusinessHoursPage({
           busy={busy}
           error={error}
           discard={() => {
+            setWeekKey((key) => key + 1);
             setEdited(null);
             setDate("");
             setError(null);

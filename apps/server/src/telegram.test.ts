@@ -4,8 +4,10 @@ import { Redis } from "iovalkey";
 import { pino } from "pino";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
+import { until } from "../test/delivery.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { signedInOperator } from "../test/operators.ts";
+import { asOperator } from "../test/requests.ts";
 import { fanOutAlerts } from "./alerts.ts";
 import { type App, createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
@@ -18,13 +20,12 @@ import {
   workspaceMember,
 } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
-import { appendMessage } from "./messages.ts";
+import { appendMessage, type NewAttachment } from "./messages.ts";
 import { createTelegramBot } from "./telegram-bot.ts";
 import { startWorker, type Worker } from "./worker.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
 const logger = pino({ level: "silent" });
-const ORIGIN = new URL(PUBLIC_URL).origin;
 const BOT_USERNAME = "dinghy_test_bot";
 
 interface BotCall {
@@ -61,11 +62,7 @@ let cookie: string;
 const workers: Worker[] = [];
 
 const request = (method: string, path: string, body?: unknown) =>
-  server.request(path, {
-    method,
-    headers: { cookie, origin: ORIGIN, "content-type": "application/json" },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
+  asOperator(server, cookie, method, path, body);
 
 const webhookSecret = () =>
   String(calls.find((call) => call.method === "setWebhook")?.body.secret_token);
@@ -87,7 +84,6 @@ const postUpdate = (body: unknown, secret = webhookSecret()) =>
     body: JSON.stringify(body),
   });
 
-/** Starts pairing through the route, and returns the code in its link. */
 async function startPairing(): Promise<string> {
   const response = await request("POST", "/v1/operator/telegram", {});
   expect(response.status).toBe(200);
@@ -105,25 +101,22 @@ const pairingOf = async () =>
 
 type Seeded = Partial<Pick<typeof visitor.$inferInsert, "name" | "email" | "country" | "lastPage">>;
 
-async function visitorWrites(body: string, seeded: Seeded = {}) {
+async function visitorWrites(body: string | NewAttachment, seeded: Seeded = {}) {
   const visitorId = randomUUID();
   await owner
     .insert(visitor)
     .values({ workspaceId: space.id, id: visitorId, tokenHash: randomUUID(), ...seeded });
   return withWorkspace(appDb, space.id, (tx) =>
-    appendMessage(tx, space.id, { kind: "visitor", visitorId }, { clientId: randomUUID(), body }),
+    appendMessage(
+      tx,
+      space.id,
+      { kind: "visitor", visitorId },
+      { clientId: randomUUID(), ...(typeof body === "string" ? { body } : { attachment: body }) },
+    ),
   );
 }
 
 const deliveries = () => owner.select().from(alertDelivery);
-
-async function until(check: () => boolean | Promise<boolean>, what: string) {
-  const deadline = Date.now() + 8000;
-  while (!(await check())) {
-    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
-    await new Promise((resolve) => setTimeout(resolve, 15));
-  }
-}
 
 function runWorker() {
   const worker = startWorker({
@@ -146,7 +139,6 @@ const pair = async () => {
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   owner = database.connect("migrator").db;
   appDb = database.connect("app").db;
   workerDb = database.connect("worker").db;
@@ -162,7 +154,12 @@ beforeEach(async () => {
   space = await createWorkspace(appDb, "Acme", ["https://app.example.com"]);
   auth = createAuth({ db: appDb, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
   server = createApp({
-    alerts: { telegram: bot(), emailAvailable: false, secret: AUTH_SECRET },
+    alerts: {
+      telegram: bot(),
+      push: { publicKey: "test", send: async () => "sent" },
+      emailAvailable: false,
+      secret: AUTH_SECRET,
+    },
     auth,
     checks: { postgres: async () => {}, valkey: async () => {} },
     db: appDb,
@@ -275,7 +272,9 @@ describe("pairing", () => {
     const response = await request("POST", "/v1/operator/telegram/test", {});
     expect(await response.json()).toEqual({ sent: 1, failed: 0 });
     expect(calls.filter((call) => call.method === "sendMessage")).toHaveLength(1);
-    await request("POST", "/v1/operator/push-test", {});
+    const device = await request("POST", "/v1/operator/push-test", {});
+    expect(device.status).toBe(200);
+    expect(await device.json()).toEqual({ sent: 0, failed: 0 });
     expect(calls.filter((call) => call.method === "sendMessage")).toHaveLength(1);
   });
 
@@ -291,17 +290,12 @@ describe("pairing", () => {
       logger,
       valkey,
     });
-    const test = (path: string) =>
-      appWithValkey.request(path, {
-        method: "POST",
-        headers: { cookie, origin: ORIGIN, "content-type": "application/json" },
-        body: "{}",
-      });
+    const test = (path: string) => asOperator(appWithValkey, cookie, "POST", path, {});
     try {
       for (let sent = 0; sent < 4; sent++) {
         expect((await test("/v1/operator/telegram/test")).status).toBe(200);
       }
-      expect((await test("/v1/operator/push-test")).status).not.toBe(429);
+      expect((await test("/v1/operator/push-test")).status).toBe(409);
       expect((await test("/v1/operator/telegram/test")).status).toBe(429);
     } finally {
       valkey.disconnect();
@@ -320,6 +314,23 @@ describe("pairing", () => {
 });
 
 describe("delivery", () => {
+  test("a visitor's file alert names the file in italics", async () => {
+    await pair();
+    await visitorWrites({
+      type: "file",
+      name: "a.pdf",
+      attachmentId: randomUUID(),
+      storageKey: randomUUID(),
+      byteSize: 100,
+      contentType: "application/octet-stream",
+    });
+    runWorker();
+    await until(() => calls.some((call) => call.method === "sendMessage"), "the file alert to go");
+    expect(calls.find((call) => call.method === "sendMessage")?.body.text).toContain(
+      "<blockquote><i>Sent the file a.pdf.</i></blockquote>",
+    );
+  });
+
   test("a visitor message alerts a Telegram-only operator in HTML with a button", async () => {
     await pair();
     const written = await visitorWrites("<b>Help</b> *please*", {

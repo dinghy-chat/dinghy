@@ -180,7 +180,7 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     merged.CHAT_DOMAIN === undefined
       ? `http://localhost:${merged.DINGHY_PORT ?? 3000}`
       : `https://${merged.CHAT_DOMAIN}`;
-  // The old name, read until the next release.
+  // Older installations use this name.
   merged.UPLOADS_ORIGIN ??= merged.IMAGES_ORIGIN;
   const config = schema.parse(merged);
   // The uploads origin answers nothing but files, so on the app's own origin it would hide the app.
@@ -208,52 +208,28 @@ export function pushKeysFromConfig(config: Config): PushKeys | undefined {
 }
 
 export function nativePushFromConfig(config: Config): NativePushConfig {
-  const apnsValues = [
-    config.APNS_TEAM_ID,
-    config.APNS_KEY_ID,
-    config.APNS_PRIVATE_KEY,
-    config.APNS_BUNDLE_ID,
-  ];
-  if (
-    apnsValues.some((value) => value !== undefined) &&
-    apnsValues.some((value) => value === undefined)
-  ) {
+  const {
+    APNS_TEAM_ID: teamId,
+    APNS_KEY_ID: keyId,
+    APNS_PRIVATE_KEY: apnsKey,
+    APNS_BUNDLE_ID: bundleId,
+    APNS_ENVIRONMENT: environment,
+    FCM_PROJECT_ID: projectId,
+    FCM_CLIENT_EMAIL: clientEmail,
+    FCM_PRIVATE_KEY: fcmKey,
+  } = config;
+  const push: NativePushConfig = {};
+  if (teamId && keyId && apnsKey && bundleId) {
+    push.apns = { teamId, keyId, privateKey: apnsKey, bundleId, environment };
+  } else if (teamId || keyId || apnsKey || bundleId) {
     throw new Error("Set APNS_TEAM_ID, APNS_KEY_ID, APNS_PRIVATE_KEY and APNS_BUNDLE_ID together.");
   }
-  const fcmValues = [config.FCM_PROJECT_ID, config.FCM_CLIENT_EMAIL, config.FCM_PRIVATE_KEY];
-  if (
-    fcmValues.some((value) => value !== undefined) &&
-    fcmValues.some((value) => value === undefined)
-  ) {
+  if (projectId && clientEmail && fcmKey) {
+    push.fcm = { projectId, clientEmail, privateKey: fcmKey };
+  } else if (projectId || clientEmail || fcmKey) {
     throw new Error("Set FCM_PROJECT_ID, FCM_CLIENT_EMAIL and FCM_PRIVATE_KEY together.");
   }
-  const apns =
-    config.APNS_TEAM_ID === undefined ||
-    config.APNS_KEY_ID === undefined ||
-    config.APNS_PRIVATE_KEY === undefined ||
-    config.APNS_BUNDLE_ID === undefined
-      ? undefined
-      : {
-          teamId: config.APNS_TEAM_ID,
-          keyId: config.APNS_KEY_ID,
-          privateKey: config.APNS_PRIVATE_KEY,
-          bundleId: config.APNS_BUNDLE_ID,
-          environment: config.APNS_ENVIRONMENT,
-        };
-  const fcm =
-    config.FCM_PROJECT_ID === undefined ||
-    config.FCM_CLIENT_EMAIL === undefined ||
-    config.FCM_PRIVATE_KEY === undefined
-      ? undefined
-      : {
-          projectId: config.FCM_PROJECT_ID,
-          clientEmail: config.FCM_CLIENT_EMAIL,
-          privateKey: config.FCM_PRIVATE_KEY,
-        };
-  return {
-    ...(apns === undefined ? {} : { apns }),
-    ...(fcm === undefined ? {} : { fcm }),
-  };
+  return push;
 }
 
 export function appReviewFromConfig(config: Config): AppReview | undefined {

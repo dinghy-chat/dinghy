@@ -1,6 +1,18 @@
 // Which empty state the Inbox shows, from what it has already loaded. No art here, so it is easy
 // to test.
 
+import type { Filter } from "./inbox-address.ts";
+import type { TextId } from "./text.ts";
+
+export function emptyLook({ status, who, label, started, queue }: Filter): TextId {
+  if (queue) return queue === "snoozed" || queue === "today" ? "noneSnoozed" : "noneWaiting";
+  if (started === "team") return "noStartedByTeam";
+  if (label !== null) return "noLabeled";
+  if (who === "mine") return "noMine";
+  if (who === "unassigned" && status === "open") return "noUnassigned";
+  return status === "open" ? "nothingOpen" : "noClosed";
+}
+
 /** What the list shows. `searchRows` are a search's results, not conversations that came in. */
 export type ListShows = "loading" | "rows" | "searchRows" | "empty" | "searchEmpty";
 

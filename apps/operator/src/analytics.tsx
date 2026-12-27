@@ -1,9 +1,10 @@
 /** @jsxImportSource react */
-import { memo, type ReactNode, useEffect, useState } from "react";
+import { memo, type ReactNode, useState } from "react";
 import { ReportConversations } from "./analytics-conversations.tsx";
 import type { Analytics, AnalyticsDays, ReportGroup, VisitorStats, WorkspaceApi } from "./api.ts";
 import { browserTimeZone, dayAndTime, dayName, duration, weekdayNames } from "./format.ts";
 import { LabelDot } from "./labels.tsx";
+import { useLoad } from "./load.ts";
 import { Lookout } from "./lookout.tsx";
 import { AnalyticsSkeleton, SiteSkeleton } from "./skeleton.tsx";
 import {
@@ -19,7 +20,7 @@ import {
   Tipped,
 } from "./stat.tsx";
 import { plural, type TextId, t } from "./text.ts";
-import { Avatar, Choices, DocLink, failureText, Loading, type Option, Page } from "./ui.tsx";
+import { Avatar, Choices, DocLink, Loading, type Option, Page } from "./ui.tsx";
 import { pageName, sourceName } from "./visitor.ts";
 
 type Period = `${AnalyticsDays}`;
@@ -307,15 +308,14 @@ function Outcomes({ api, numbers }: { api: WorkspaceApi; numbers: Analytics }) {
 /** The share of the busiest cell, in four steps, so the legend can show them. */
 const HEAT_LEVELS = 4;
 
-/** Weekdays by hours, darker for more conversations, with the busiest hour ringed. */
 function Hours({ hours }: { hours: number[][] }) {
-  const most = Math.max(1, ...hours.flat());
   let peak = { day: 0, hour: 0, count: 0 };
   hours.forEach((row, day) => {
     row.forEach((count, hour) => {
       if (count > peak.count) peak = { day, hour, count };
     });
   });
+  const most = Math.max(1, peak.count);
   const peakNames = { day: DAY_NAMES[peak.day] ?? "", hour: HOURS[peak.hour] ?? "" };
   return (
     <Card title="hoursTitle" hint={t("hoursBusiest", peakNames)}>
@@ -408,7 +408,6 @@ function replierLabel(one: Replier): { key: string; avatar: string; name: string
   }
 }
 
-/** One row of a ShareList: what it counts, with an avatar or a dot before it if it has one. */
 interface ShareRow {
   key: string;
   lead?: ReactNode;
@@ -416,7 +415,6 @@ interface ShareRow {
   count: number;
 }
 
-/** A card of rows, each with its count, its share of `total` and a bar, or a note when empty. */
 export function ShareList({
   title,
   empty,
@@ -488,7 +486,6 @@ function Labels({ numbers }: { numbers: Analytics }) {
   );
 }
 
-/** The conversations' key numbers, then the charts. */
 function Support({ api, numbers, days }: { api: WorkspaceApi; numbers: Analytics; days: Period }) {
   return (
     <>
@@ -575,7 +572,6 @@ function SiteStats({
   );
 }
 
-/** The site's key numbers, then the pages people saw and where they came from. */
 function Site({
   site,
   dates,
@@ -587,71 +583,37 @@ function Site({
   failure: TextId | null;
   days: Period;
 }) {
-  return (
+  return site === null ? (
+    <Loading failure={failure}>
+      <SiteSkeleton />
+    </Loading>
+  ) : (
     <>
-      {site === null ? (
-        <Loading failure={failure}>
-          <SiteSkeleton />
-        </Loading>
-      ) : (
-        <>
-          <SiteStats site={site} dates={dates} compared={t("vsPrevious", { days })} />
-          <div className="charts">
-            <ShareList
-              title="siteTopPages"
-              empty="siteNothing"
-              total={site.pageViews}
-              rows={site.pages.map(({ page, title, count }) => ({
-                key: page,
-                name: pageName(title, page),
-                count,
-              }))}
-            />
-            <ShareList
-              title="siteTopSources"
-              empty="siteNothing"
-              total={site.visits}
-              rows={site.referrers.map(({ referrer, count }) => ({
-                key: referrer ?? "",
-                name: sourceName(referrer),
-                count,
-              }))}
-            />
-          </div>
-        </>
-      )}
+      <SiteStats site={site} dates={dates} compared={t("vsPrevious", { days })} />
+      <div className="charts">
+        <ShareList
+          title="siteTopPages"
+          empty="siteNothing"
+          total={site.pageViews}
+          rows={site.pages.map(({ page, title, count }) => ({
+            key: page,
+            name: pageName(title, page),
+            count,
+          }))}
+        />
+        <ShareList
+          title="siteTopSources"
+          empty="siteNothing"
+          total={site.visits}
+          rows={site.referrers.map(({ referrer, count }) => ({
+            key: referrer ?? "",
+            name: sourceName(referrer),
+            count,
+          }))}
+        />
+      </div>
     </>
   );
-}
-
-/** The period's support numbers and site numbers, loaded together, each with its own failure. */
-function usePeriodNumbers(api: WorkspaceApi, days: Period, zone: string) {
-  const [numbers, setNumbers] = useState<Analytics | null>(null);
-  const [site, setSite] = useState<VisitorStats | null>(null);
-  const [numbersFailure, setNumbersFailure] = useState<TextId | null>(null);
-  const [siteFailure, setSiteFailure] = useState<TextId | null>(null);
-  useEffect(() => {
-    // An answer for another period or workspace must not land here.
-    let current = true;
-    setNumbers(null);
-    setSite(null);
-    setNumbersFailure(null);
-    setSiteFailure(null);
-    const fail = (set: (failure: TextId) => void) => (error: unknown) => {
-      if (current) set(failureText(error, {}, "actionFailed"));
-    };
-    const period = Number(days) as AnalyticsDays;
-    api.analytics(period, zone).then((next) => {
-      if (current) setNumbers(next);
-    }, fail(setNumbersFailure));
-    api.visitorStats(period, zone).then((next) => {
-      if (current) setSite(next);
-    }, fail(setSiteFailure));
-    return () => {
-      current = false;
-    };
-  }, [api, days, zone]);
-  return { numbers, site, numbersFailure, siteFailure };
 }
 
 type Tab = "support" | "site";
@@ -664,19 +626,15 @@ const TABS: readonly Option<Tab>[] = [
 /** Memoized, as the inbox around it renders on each chat event, and this page has 168 hour cells. */
 export const AnalyticsPage = memo(function AnalyticsPage({
   api,
+  day,
 }: {
   api: WorkspaceApi;
-  /**
-   * Today's date and the time zone, unused here but by the page's days, so a page drawn yesterday or
-   * in another zone draws again.
-   */
   day: string;
 }) {
   const [days, setDays] = useState<Period>("30");
   const [tab, setTab] = useState<Tab>("support");
   // The server checks the zone, and days and hours read in it.
   const zone = browserTimeZone();
-  const { numbers, site, numbersFailure, siteFailure } = usePeriodNumbers(api, days, zone);
 
   return (
     <Page
@@ -699,34 +657,64 @@ export const AnalyticsPage = memo(function AnalyticsPage({
         options={TABS}
         onChange={setTab}
       />
-      {tab === "site" ? (
-        <Tipped className="analytics">
-          <Site
-            site={site}
-            dates={numbers?.perDay.map((day) => day.date) ?? null}
-            failure={siteFailure}
-            days={days}
-          />
-          <DocLink path="operator-guide#see-how-support-is-going" text="analyticsDocsLink" />
-        </Tipped>
-      ) : numbers === null ? (
-        <Loading failure={numbersFailure}>
-          <AnalyticsSkeleton />
-        </Loading>
-      ) : numbers.started === 0 ? (
-        // Placed as the page's empty state, so it takes the room under the tabs.
-        <Lookout
-          kind="lighthouse"
-          className="gull-pane empty-boat"
-          title={t("analyticsEmpty", { days })}
-          hint={t("analyticsEmptyHint")}
-        />
-      ) : (
-        <Tipped className="analytics">
-          <Support api={api} numbers={numbers} days={days} />
-          <DocLink path="operator-guide#see-how-support-is-going" text="analyticsDocsLink" />
-        </Tipped>
-      )}
+      <Report
+        key={`${api.workspaceId}/${days}/${zone}/${day}`}
+        api={api}
+        days={days}
+        zone={zone}
+        tab={tab}
+      />
     </Page>
   );
 });
+
+/** A new period starts empty. Both reports load together and can fail independently. */
+function Report({
+  api,
+  days,
+  zone,
+  tab,
+}: {
+  api: WorkspaceApi;
+  days: Period;
+  zone: string;
+  tab: Tab;
+}) {
+  const period = Number(days) as AnalyticsDays;
+  const { data: numbers, failure: numbersFailure } = useLoad(
+    () => api.analytics(period, zone),
+    [api, period, zone],
+  );
+  const { data: site, failure: siteFailure } = useLoad(
+    () => api.visitorStats(period, zone),
+    [api, period, zone],
+  );
+  return tab === "site" ? (
+    <Tipped className="analytics">
+      <Site
+        site={site}
+        dates={numbers?.perDay.map((day) => day.date) ?? null}
+        failure={siteFailure}
+        days={days}
+      />
+      <DocLink path="operator-guide#see-how-support-is-going" text="analyticsDocsLink" />
+    </Tipped>
+  ) : numbers === null ? (
+    <Loading failure={numbersFailure}>
+      <AnalyticsSkeleton />
+    </Loading>
+  ) : numbers.started === 0 ? (
+    // Placed as the page's empty state, so it takes the room under the tabs.
+    <Lookout
+      kind="lighthouse"
+      className="gull-pane empty-boat"
+      title={t("analyticsEmpty", { days })}
+      hint={t("analyticsEmptyHint")}
+    />
+  ) : (
+    <Tipped className="analytics">
+      <Support api={api} numbers={numbers} days={days} />
+      <DocLink path="operator-guide#see-how-support-is-going" text="analyticsDocsLink" />
+    </Tipped>
+  );
+}

@@ -4,7 +4,7 @@ import { request as httpRequest, type IncomingMessage } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
 import { createRoute, z } from "@hono/zod-openapi";
-import { and, count, desc, eq, exists, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, exists, inArray, isNull, sql } from "drizzle-orm";
 import type { Logger } from "pino";
 import { type Actor, actorFields } from "./api-keys.ts";
 import { SESSION_OR_SETUP_KEY } from "./api-security.ts";
@@ -39,13 +39,16 @@ import {
 } from "./db/tenant.ts";
 import { changeRequestBodies } from "./draft-changes.ts";
 import {
+  CLOSED_ROLE_ERRORS,
   errorAnswer,
   failure,
+  INVALID,
   jsonAnswer,
   jsonBody,
   KEY_LIMITED,
   NOT_FOUND,
   okContent,
+  RESTRICTED_READ,
   ROLE_WRITE_ERRORS,
 } from "./errors.ts";
 import { conversationView, messageView } from "./inbox.ts";
@@ -53,7 +56,7 @@ import { OPEN_WHILE_CLOSED, workspaceParams } from "./member.ts";
 import { authorNames, findMessages } from "./messages.ts";
 import { outboundViews } from "./outbound.ts";
 import { retryDelayMs } from "./retry.ts";
-import { requireSetUp, SETUP_DENIED } from "./team.ts";
+import { requireSetUp } from "./team.ts";
 import { DAY_MS } from "./time.ts";
 import type { Uploads } from "./uploads.ts";
 
@@ -167,8 +170,8 @@ export function guardedLookup(policy: WebhookPolicy): LookupFunction {
 }
 
 /**
- * Why a new address cannot take webhooks, or null. It also resolves the name now, so a typo shows
- * at once. Each send checks again, because a name can point elsewhere later.
+ * Why a new address cannot take webhooks, or null. Each send checks the address again,
+ * because a name can point elsewhere later.
  */
 async function checkEndpoint(url: string, policy: WebhookPolicy): Promise<string | null> {
   if (!URL.canParse(url)) return WRONG_SCHEME;
@@ -248,17 +251,13 @@ function readExcerpt(response: IncomingMessage): Promise<string | null> {
   });
 }
 
-/**
- * Sends one signed event. It follows no redirect, and it gives up after 10 seconds. Only the answer's
- * status is read.
- */
+/** Sends one signed event without following redirects. Gives up after 10 seconds. */
 function sendWebhook(
   url: string,
   secret: string,
   eventId: string,
   body: string,
   policy: WebhookPolicy,
-  timeoutMs = REQUEST_TIMEOUT_MS,
 ): Promise<SendResult> {
   const target = URL.canParse(url) ? new URL(url) : null;
   const problem = target === null ? WRONG_SCHEME : endpointProblem(target, policy);
@@ -272,7 +271,7 @@ function sendWebhook(
       {
         method: "POST",
         lookup: guardedLookup(policy),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         headers: {
           "content-type": "application/json",
           "user-agent": "Dinghy-Webhooks",
@@ -298,7 +297,7 @@ function sendWebhook(
         error.message === REFUSED_ADDRESS
           ? REFUSED_ADDRESS
           : error.name === "AbortError" || error.name === "TimeoutError"
-            ? `The receiving server did not respond within ${timeoutMs / 1000} seconds. Ask your developer to check its response time.`
+            ? `The receiving server did not respond within ${REQUEST_TIMEOUT_MS / 1000} seconds. Ask your developer to check its response time.`
             : `Dinghy could not connect to the receiving server. Ask your developer to check the address, HTTPS certificate, and server availability. Details: ${typeof error.code === "string" ? `${error.code}: ` : ""}${error.message}`;
       resolve({ status: null, error: reason.slice(0, ERROR_MAX), excerpt: null });
     });
@@ -395,7 +394,7 @@ const listRoute = createRoute({
         ),
       }),
     ),
-    ...SETUP_DENIED,
+    ...RESTRICTED_READ,
   },
 });
 
@@ -450,7 +449,7 @@ const deleteRoute = createRoute({
   responses: {
     ...KEY_LIMITED,
     200: { description: "Deleted", content: okContent },
-    ...ROLE_WRITE_ERRORS,
+    ...CLOSED_ROLE_ERRORS,
   },
 });
 
@@ -494,9 +493,10 @@ const deliveriesRoute = createRoute({
   summary: `A webhook's newest ${DELIVERIES_SHOWN} deliveries`,
   request: { params: webhookParams },
   responses: {
+    ...INVALID,
     ...KEY_LIMITED,
     200: jsonAnswer("The deliveries, newest first", z.object({ deliveries: z.array(Delivery) })),
-    ...SETUP_DENIED,
+    ...RESTRICTED_READ,
   },
 });
 
@@ -554,6 +554,19 @@ const deliveryView = (row: DeliveryRow) => ({
 
 const ofWebhook = (workspaceId: string, webhookId: string) =>
   and(eq(webhook.workspaceId, workspaceId), eq(webhook.id, webhookId));
+
+const eventColumns = {
+  eventId: webhookDelivery.eventId,
+  type: webhookDelivery.type,
+  conversationId: webhookDelivery.conversationId,
+  messageId: webhookDelivery.messageId,
+  outboundMessageId: webhookDelivery.outboundMessageId,
+  campaignId: webhookDelivery.campaignId,
+  changeRequestId: webhookDelivery.changeRequestId,
+  labelId: webhookDelivery.labelId,
+  labelAdded: webhookDelivery.labelAdded,
+  createdAt: webhookDelivery.createdAt,
+};
 
 /** What a write answers for the audit history. */
 const auditedColumns = { id: webhook.id, url: webhook.url };
@@ -674,11 +687,8 @@ export function createWebhooks({
       const created = await withWorkspace(db, workspaceId, async (tx) => {
         // Two adds at once take turns, so neither can pass the limit.
         await lockWrites(tx, "webhooks", workspaceId);
-        const [existing] = await tx
-          .select({ n: count() })
-          .from(webhook)
-          .where(eq(webhook.workspaceId, workspaceId));
-        if ((existing?.n ?? 0) >= WEBHOOK_LIMIT) return null;
+        const existing = await tx.$count(webhook, eq(webhook.workspaceId, workspaceId));
+        if (existing >= WEBHOOK_LIMIT) return null;
         const [row] = await tx
           .insert(webhook)
           .values({
@@ -728,19 +738,20 @@ export function createWebhooks({
         ...(enabled === undefined ? {} : { enabled }),
       };
       if (Object.keys(change).length > 0) {
-        await withWorkspace(db, workspaceId, async (tx) => {
+        const updated = await withWorkspace(db, workspaceId, async (tx) => {
           const [changed] = await tx
             .update(webhook)
             .set(change)
             .where(ofWebhook(workspaceId, webhookId))
             .returning(auditedColumns);
           await record(tx, workspaceId, actor, "webhook.changed", changed);
+          return changed;
         });
+        if (updated === undefined) return null;
+        audit(logger, "webhook.changed", { workspaceId, ...actorFields(actor), webhookId });
       }
       const [found] = await this.list(workspaceId, webhookId);
-      if (found === undefined) return null;
-      audit(logger, "webhook.changed", { workspaceId, ...actorFields(actor), webhookId });
-      return found;
+      return found ?? null;
     },
 
     /** A new signing secret, shown once. Null when the webhook does not exist. */
@@ -815,7 +826,7 @@ export function createWebhooks({
     async replay(workspaceId: string, actor: Actor, webhookId: string, deliveryId: string) {
       const [made] = await withWorkspace(db, workspaceId, async (tx) => {
         const [found] = await tx
-          .select()
+          .select(eventColumns)
           .from(webhookDelivery)
           .where(
             and(
@@ -825,34 +836,14 @@ export function createWebhooks({
             ),
           );
         if (found === undefined) return [];
-        const {
-          eventId,
-          type,
-          conversationId,
-          messageId,
-          outboundMessageId,
-          campaignId,
-          changeRequestId,
-          labelId,
-          labelAdded,
-        } = found;
         return tx
           .insert(webhookDelivery)
           .values({
             workspaceId,
             webhookId,
-            eventId,
-            type,
-            conversationId,
-            messageId,
-            outboundMessageId,
-            campaignId,
-            changeRequestId,
-            labelId,
-            labelAdded,
+            ...found,
             replayOf: deliveryId,
             // The change keeps its own time in the payload. The replay's retries count from now.
-            createdAt: found.createdAt,
             replayedAt: new Date(),
           })
           .returning();
@@ -1334,16 +1325,7 @@ async function planWebhook(
   return withWorkspace(db, row.workspaceId, async (tx) => {
     const [delivery] = await tx
       .select({
-        eventId: webhookDelivery.eventId,
-        type: webhookDelivery.type,
-        conversationId: webhookDelivery.conversationId,
-        messageId: webhookDelivery.messageId,
-        outboundMessageId: webhookDelivery.outboundMessageId,
-        campaignId: webhookDelivery.campaignId,
-        changeRequestId: webhookDelivery.changeRequestId,
-        labelId: webhookDelivery.labelId,
-        labelAdded: webhookDelivery.labelAdded,
-        createdAt: webhookDelivery.createdAt,
+        ...eventColumns,
         replayedAt: webhookDelivery.replayedAt,
         url: webhook.url,
         secret: webhook.secret,

@@ -35,9 +35,16 @@ let app: Database;
 let owner: Database;
 let workerDb: Database;
 
+const workerDefaults = () => ({
+  db: workerDb,
+  appDb: app,
+  logger,
+  publicUrl: PUBLIC_URL,
+  secret: AUTH_SECRET,
+});
+
 beforeEach(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   app = database.connect("app").db;
   owner = database.connect("migrator").db;
   workerDb = database.connect("worker").db;
@@ -110,12 +117,11 @@ test("the web role sees aggregate queue ages, first claims, retries and final fa
     });
     expect(response.status).toBe(200);
     const text = await response.text();
-    const read = (name: string) => {
+    return (name: string) => {
       const row = text.split("\n").find((line) => line.startsWith(`dinghy_alert_${name} `));
       expect(row, name).toBeDefined();
       return Number(row?.split(" ")[1]);
     };
-    return read;
   };
   const empty = await scrape();
   expect(empty("oldest_due_seconds")).toBe(0);
@@ -225,11 +231,7 @@ test("a workspace with stalled pushes leaves room for a different workspace", as
   let received = 0;
   let quietReceived = false;
   const worker = startWorker({
-    db: workerDb,
-    appDb: app,
-    logger,
-    publicUrl: PUBLIC_URL,
-    secret: AUTH_SECRET,
+    ...workerDefaults(),
     pollMs: 60_000,
     push: {
       publicKey: "test",
@@ -271,11 +273,7 @@ test("two workspaces can use all 20 slots together", async () => {
   const release = Promise.withResolvers<void>();
   let waiting = 0;
   const worker = startWorker({
-    db: workerDb,
-    appDb: app,
-    logger,
-    publicUrl: PUBLIC_URL,
-    secret: AUTH_SECRET,
+    ...workerDefaults(),
     push: {
       publicKey: "test",
       async send() {
@@ -326,11 +324,7 @@ test("a push goes out while a mail server that never answers holds a queue of em
   const mail = await hungServer();
   let givenUpAtPush: number | undefined;
   const worker = startWorker({
-    db: workerDb,
-    appDb: app,
-    logger,
-    publicUrl: PUBLIC_URL,
-    secret: AUTH_SECRET,
+    ...workerDefaults(),
     retryMs: 60_000,
     mailer: createMailer(`smtp://${mail.address}`, "dinghy@example.com"),
     push: {
@@ -371,11 +365,7 @@ test("a workspace with stalled emails leaves an email slot for a different works
   const busy = await emailsWaiting("busy", 12);
   const quiet = await emailsWaiting("quiet", 1);
   const worker = startWorker({
-    db: workerDb,
-    appDb: app,
-    logger,
-    publicUrl: PUBLIC_URL,
-    secret: AUTH_SECRET,
+    ...workerDefaults(),
     mailTimeoutMs: 60_000,
     mailer: { send: () => new Promise(() => {}) },
   });

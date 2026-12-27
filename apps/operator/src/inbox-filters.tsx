@@ -16,7 +16,7 @@ import {
 import { LabelDot } from "./labels.tsx";
 import { Menu, type MenuItem, Popover, Select } from "./popup.tsx";
 import { readStored, store } from "./stored.ts";
-import { type TextId, t } from "./text.ts";
+import { t } from "./text.ts";
 import { Choices, FormDialog, type Option } from "./ui.tsx";
 
 const STATUS_OPTIONS: Option<Status>[] = [
@@ -47,22 +47,6 @@ const SORT_OPTIONS: Option<InboxSort>[] = [
   { value: "wait", label: "sortWait" },
 ];
 
-/** What a filter that found nothing says. Every open conversation is no filter, so is not here. */
-export function emptyLook({ status, who, label, started, queue }: Filter): TextId {
-  if (queue) return queue === "snoozed" || queue === "today" ? "noneSnoozed" : "noneWaiting";
-  if (started === "team") return "noStartedByTeam";
-  if (label !== null) return "noLabeled";
-  if (who === "mine") return "noMine";
-  if (who === "unassigned" && status === "open") return "noUnassigned";
-  return "noClosed";
-}
-
-/**
- * The filter button beside the search, and its card: Open or Closed, for a team All, Mine or
- * Unassigned, each with its count of open conversations, and a label once the team has some. The
- * assignee counts show only on the Open list. A dot on the button says the list is not the default
- * one.
- */
 export function ListFilters({
   filter,
   isTeam,
@@ -255,6 +239,8 @@ export function InboxViews({
 }) {
   const [views, setViews] = useState(() => readViews(storageKey));
   const [name, setName] = useState<string | null>(null);
+  const trimmed = name?.trim() ?? "";
+  const duplicate = views.some((view) => view.name.toLowerCase() === trimmed.toLowerCase());
   const update = (items: typeof views) => {
     setViews(items);
     store(storageKey, JSON.stringify(items));
@@ -313,20 +299,13 @@ export function InboxViews({
         <FormDialog
           title={t("queueSave")}
           help={t("queueSavedHelp")}
-          failure={
-            views.some((view) => view.name.toLowerCase() === name.trim().toLowerCase())
-              ? "duplicateView"
-              : null
-          }
+          failure={duplicate ? "duplicateView" : null}
           submitLabel={t("save")}
-          submitDisabled={
-            !name.trim() ||
-            views.some((view) => view.name.toLowerCase() === name.trim().toLowerCase())
-          }
+          submitDisabled={!trimmed || duplicate}
           onClose={() => setName(null)}
           onSubmit={(close) => {
             const query = new URL(filterAddress(filter, location.origin), location.origin).search;
-            update([...views, { name: name.trim(), query }]);
+            update([...views, { name: trimmed, query }]);
             close();
           }}
         >

@@ -1,6 +1,5 @@
 import { createRoute, z } from "@hono/zod-openapi";
-import { and, asc, eq, notInArray } from "drizzle-orm";
-import type { Logger } from "pino";
+import { and, desc, eq, notInArray, sql } from "drizzle-orm";
 import { REPLY_EMAIL_DELAYS_MINUTES } from "../../../packages/widget/src/shared.ts";
 import { type Senders, sendToOperator, testPayload } from "./alerts.ts";
 import { SESSION } from "./api-security.ts";
@@ -19,6 +18,8 @@ import {
   errorAnswer,
   FORBIDDEN,
   failure,
+  jsonAnswer,
+  jsonBody,
   MEMBER_ERRORS,
   MEMBER_WRITE_ERRORS,
   NOT_FOUND,
@@ -83,10 +84,7 @@ const getSettings = createRoute({
   summary: "Get personal alerts and the workspace's visitor email delay",
   request: { params: workspaceParams },
   responses: {
-    200: {
-      description: "The settings",
-      content: { "application/json": { schema: Settings } },
-    },
+    200: jsonAnswer("The settings", Settings),
     ...MEMBER_ERRORS,
   },
 });
@@ -99,24 +97,17 @@ const patchSettings = createRoute({
     "Change your own alerts or set the workspace's visitor email delay (owners and admins only)",
   request: {
     params: workspaceParams,
-    body: {
-      content: {
-        "application/json": {
-          schema: z.union([
-            z.strictObject({ email: z.boolean() }),
-            z.strictObject({ scope }),
-            z.strictObject({ pauseAway }),
-            z.strictObject({ replyEmailDelayMinutes }),
-          ]),
-        },
-      },
-    },
+    body: jsonBody(
+      z.union([
+        z.strictObject({ email: z.boolean() }),
+        z.strictObject({ scope }),
+        z.strictObject({ pauseAway }),
+        z.strictObject({ replyEmailDelayMinutes }),
+      ]),
+    ),
   },
   responses: {
-    200: {
-      description: "The settings",
-      content: { "application/json": { schema: Settings } },
-    },
+    200: jsonAnswer("The settings", Settings),
     ...ROLE_WRITE_ERRORS,
   },
 });
@@ -136,7 +127,7 @@ const saveDevice = createRoute({
   path: "/v1/operator/push-subscription",
   security: SESSION,
   summary: "Save this browser's push subscription",
-  request: { body: { content: { "application/json": { schema: Device } } } },
+  request: { body: jsonBody(Device) },
   responses: {
     200: ok,
     ...OPERATOR_WRITE_ERRORS,
@@ -152,9 +143,7 @@ const deleteDevice = createRoute({
   security: SESSION,
   summary: "Delete this browser's push subscription",
   request: {
-    body: {
-      content: { "application/json": { schema: z.object({ endpoint: z.string().max(2048) }) } },
-    },
+    body: jsonBody(z.object({ endpoint: z.string().max(2048) })),
   },
   responses: { 200: ok, ...OPERATOR_WRITE_ERRORS },
 });
@@ -169,7 +158,7 @@ const saveNativeDevice = createRoute({
   path: "/v1/operator/push-device",
   security: SESSION,
   summary: "Save this native app's push token",
-  request: { body: { content: { "application/json": { schema: NativeDevice } } } },
+  request: { body: jsonBody(NativeDevice) },
   responses: {
     200: ok,
     ...OPERATOR_WRITE_ERRORS,
@@ -182,7 +171,7 @@ const deleteNativeDevice = createRoute({
   path: "/v1/operator/push-device",
   security: SESSION,
   summary: "Delete this native app's push token",
-  request: { body: { content: { "application/json": { schema: NativeDevice } } } },
+  request: { body: jsonBody(NativeDevice) },
   responses: { 200: ok, ...OPERATOR_WRITE_ERRORS },
 });
 
@@ -211,12 +200,10 @@ const testPush = createRoute({
   security: SESSION,
   summary: "Send a real test notification to this operator's devices",
   responses: {
-    200: {
-      description: "How many devices the push services accepted it for",
-      content: {
-        "application/json": { schema: z.object({ sent: z.number(), failed: z.number() }) },
-      },
-    },
+    200: jsonAnswer(
+      "How many devices the push services accepted it for",
+      z.object({ sent: z.number(), failed: z.number() }),
+    ),
     ...OPERATOR_POST_ERRORS,
     409: errorAnswer("push_unavailable: this server has no push keys"),
     429: errorAnswer("too_many_requests: over 5 tests a minute. Retry after `retry-after`"),
@@ -225,7 +212,6 @@ const testPush = createRoute({
 
 interface AlertRouteOptions {
   db: Database;
-  logger: Logger;
   senders: Senders;
   emailAvailable: boolean;
 }
@@ -320,8 +306,10 @@ export function registerAlertRoutes(
         .select({ id: pushSubscription.id })
         .from(pushSubscription)
         .where(eq(pushSubscription.operatorId, operatorId))
-        .orderBy(asc(pushSubscription.createdAt));
-      const newest = rows.slice(-MAX_DEVICES).map((row) => row.id);
+        // A device just reassigned to this operator may have the oldest creation date.
+        .orderBy(desc(eq(pushSubscription.endpoint, endpoint)), desc(pushSubscription.createdAt))
+        .limit(MAX_DEVICES);
+      const newest = rows.map((row) => row.id);
       await tx
         .delete(pushSubscription)
         .where(
@@ -361,8 +349,15 @@ export function registerAlertRoutes(
         .select({ id: nativePushDevice.id })
         .from(nativePushDevice)
         .where(eq(nativePushDevice.operatorId, operatorId))
-        .orderBy(asc(nativePushDevice.createdAt));
-      const newest = rows.slice(-MAX_DEVICES).map((row) => row.id);
+        // A device just reassigned to this operator may have the oldest creation date.
+        .orderBy(
+          desc(
+            sql`(${nativePushDevice.provider}, ${nativePushDevice.token}) = (${device.provider}, ${device.token})`,
+          ),
+          desc(nativePushDevice.createdAt),
+        )
+        .limit(MAX_DEVICES);
+      const newest = rows.map((row) => row.id);
       await tx
         .delete(nativePushDevice)
         .where(

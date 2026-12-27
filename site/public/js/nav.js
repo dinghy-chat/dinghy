@@ -2,7 +2,7 @@ import { reducedMotion } from "./motion.js";
 
 const HEADER_OFFSET = 84;
 
-/** Same-page links scroll smoothly, leave the address alone, and move keyboard focus. */
+/** Same-page links scroll smoothly and move keyboard focus. Section links also update the address. */
 function followSamePageLinks() {
   document.addEventListener("click", (event) => {
     // A modified click opens a new tab or window, as the browser normally does.
@@ -13,6 +13,7 @@ function followSamePageLinks() {
     if (!target) return;
     link.closest(".contents")?.removeAttribute("open");
     event.preventDefault();
+    if (link.matches(".heading-link, .docs-toc a, .contents a")) history.replaceState(null, "", link.hash);
     const top = link.hash ? target.getBoundingClientRect().top + scrollY - HEADER_OFFSET : 0;
     scrollTo({ top, behavior: reducedMotion ? "auto" : "smooth" });
     target.setAttribute("tabindex", "-1");
@@ -35,12 +36,10 @@ followSamePageLinks();
 flipHeaderPastHero(header);
 
 const menu = header.querySelector("#main-nav");
-if (menu) {
-  menu.addEventListener("click", (event) => {
-    if (event.target.closest("a")) menu.hidePopover?.();
-  });
-  matchMedia("(max-width: 760px)").addEventListener("change", () => menu.hidePopover?.());
-}
+menu.addEventListener("click", (event) => {
+  if (event.target.closest("a")) menu.hidePopover?.();
+});
+matchMedia("(max-width: 760px)").addEventListener("change", () => menu.hidePopover?.());
 
 // On small screens the floating launcher can cover the end of a line of text.
 function putChatInHeader(chat) {

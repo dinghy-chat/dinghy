@@ -37,26 +37,32 @@ const emphasis = (type: string, mark: string) => ({
  * Each level groups the runs that share one format and wraps the group once: a link outside,
  * then bold, then italic. Text that is bold and italic at once becomes `***text***`.
  */
-const LEVELS: { group(run: Run): string | undefined; wrap(text: string, group: string): string }[] =
-  [
-    {
-      group: hrefOf,
-      wrap: (text, href) =>
-        text.trim() === href && isBareLink(href)
-          ? text
-          : // The parser ends the address at its first ")".
-            around(text, "[", `](${href.replace(/\(/g, "%28").replace(/\)/g, "%29")})`),
-    },
-    emphasis("bold", "**"),
-    emphasis("italic", "*"),
-  ];
+const LEVELS: {
+  group(run: Run): string | undefined;
+  wrap(text: string, group: string, before: string, after: string): string;
+}[] = [
+  {
+    group: hrefOf,
+    wrap: (text, href, before, after) =>
+      text.trim() === href &&
+      isBareLink(href) &&
+      !(/\w$/.test(before) && /^\S/.test(text)) &&
+      !(/\S$/.test(text) && /^\S/.test(after))
+        ? text
+        : // The parser ends the address at its first ")".
+          around(text, "[", `](${href.replace(/\(/g, "%28").replace(/\)/g, "%29")})`),
+  },
+  emphasis("bold", "**"),
+  emphasis("italic", "*"),
+];
+
+// The widget closes inline code at the first backtick. Leave that text literal.
+const inlineCode = (text: string) => (text.includes("`") ? text : around(text, "`", "`"));
 
 function inline(runs: Run[], level = 0): string {
   const step = LEVELS[level];
   if (step === undefined) {
-    return runs
-      .map((run) => (hasMark(run, "code") ? around(run.text, "`", "`") : run.text))
-      .join("");
+    return runs.map((run) => (hasMark(run, "code") ? inlineCode(run.text) : run.text)).join("");
   }
   let out = "";
   for (let at = 0; at < runs.length; ) {
@@ -64,7 +70,7 @@ function inline(runs: Run[], level = 0): string {
     let end = at + 1;
     while (end < runs.length && step.group(runs[end] as Run) === group) end += 1;
     const text = inline(runs.slice(at, end), level + 1);
-    out += group === undefined ? text : step.wrap(text, group);
+    out += group === undefined ? text : step.wrap(text, group, out, runs[end]?.text ?? "");
     at = end;
   }
   return out;
@@ -91,7 +97,7 @@ function listLines(list: JSONContent): string[] {
     const words = children
       .filter((child) => !isList(child))
       // A list item holds one line, so its code block becomes inline code.
-      .map((child) => (child.type === "codeBlock" ? around(codeOf(child), "`", "`") : block(child)))
+      .map((child) => (child.type === "codeBlock" ? inlineCode(codeOf(child)) : block(child)))
       .map((part) => part.replace(/\s*\n\s*/g, " "))
       .join(" ");
     // The parser has no nested lists, so a nested item follows as an item of its own.

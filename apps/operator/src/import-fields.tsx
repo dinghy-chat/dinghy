@@ -3,9 +3,19 @@ import { useId, useState } from "react";
 import { Icon } from "./icons.tsx";
 import type { ImportTool } from "./import-tools.ts";
 import { t } from "./text.ts";
-import { DeleteButton, Field } from "./ui.tsx";
+import { DeleteButton, ErrorNote, Field } from "./ui.tsx";
 
 type ToolField = ImportTool["fields"][number];
+
+export function FailureNote({ text }: { text: string | null }) {
+  if (text === null) return null;
+  if (text === t("offInDemo")) return <ErrorNote text="offInDemo" />;
+  return (
+    <p className="bad" role="alert">
+      {text}
+    </p>
+  );
+}
 
 export function ConnectionField({
   field,
@@ -109,11 +119,7 @@ export function FileField({
           {t(multiple ? "importDropFiles" : "importDropFile")} <b>{t("importBrowse")}</b>
         </span>
       </label>
-      {error && (
-        <p className="bad" role="alert">
-          {error}
-        </p>
-      )}
+      <FailureNote text={error} />
       {files.length > 0 && (
         <ul className="import-selected" aria-live="polite">
           {files.map((file) => (

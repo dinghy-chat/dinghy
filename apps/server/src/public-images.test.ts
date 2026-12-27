@@ -1,21 +1,21 @@
-import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { pino } from "pino";
 import sharp from "sharp";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL } from "../test/env.ts";
+import { captureWakes } from "../test/live.ts";
 import { signedInOperator } from "../test/operators.ts";
+import { ORIGIN } from "../test/requests.ts";
+import { SITE } from "../test/visitors.ts";
 import { type App, createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
 import { event, workspace, workspaceLogo, workspaceMember } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
-import type { Live } from "./live.ts";
-import { createUploads, PUBLIC_IMAGE_MAX_BYTES } from "./uploads.ts";
+import { createUploads } from "./uploads.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
-const ORIGIN = new URL(PUBLIC_URL).origin;
-const SITE = "https://app.example.com";
+const TWO_MB = 2 * 1024 * 1024;
 const FILES_ORIGIN = "https://files.example.com";
 const logger = pino({ level: "silent" });
 const ok = async () => {};
@@ -40,7 +40,6 @@ const person = (role: "owner" | "admin" | "member"): Promise<Person> =>
     app,
     auth,
     owner,
-    email: `${role}-${randomUUID()}@example.com`,
     workspaceId: space.id,
     role,
   });
@@ -52,12 +51,24 @@ const png = (width: number, height: number) =>
 
 const logoPath = () => `/v1/operator/workspaces/${space.id}/widget/logo`;
 
-const upload = (as: Person, body: BodyInit, contentType = "image/png", server = app) =>
+const upload = (as: Person, body: BodyInit, server = app) =>
   server.request(logoPath(), {
     method: "PUT",
-    headers: { cookie: as.cookie, origin: ORIGIN, "content-type": contentType },
+    headers: { cookie: as.cookie, origin: ORIGIN, "content-type": "image/png" },
     body,
   });
+
+async function uploadLogo(as: Person, size: number) {
+  const response = await upload(as, await png(size, size));
+  expect(response.status).toBe(200);
+  return ((await response.json()) as { logoUrl: string }).logoUrl;
+}
+
+async function pngAtLimit() {
+  const bytes = new Uint8Array(TWO_MB);
+  bytes.set(await png(10, 10));
+  return bytes;
+}
 
 const removeLogo = (as: Person) =>
   app.request(logoPath(), { method: "DELETE", headers: { cookie: as.cookie, origin: ORIGIN } });
@@ -78,26 +89,13 @@ const widgetLogoUrl = async () => {
 };
 
 /** The subscribers each change woke, so a test can see that open apps hear of it. */
-const wakes: string[] = [];
-const live: Live = {
-  wake(_workspaceId, subscriber) {
-    wakes.push(subscriber);
-  },
-  revoke() {},
-  tell() {},
-  tellVisitor() {},
-  async subscribe() {
-    return () => {};
-  },
-  stop() {},
-};
+const { live, wakes } = captureWakes();
 
 const errorCode = async (response: Response) =>
   ((await response.json()) as { error: { code: string } }).error.code;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   owner = database.connect("migrator").db;
   auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
@@ -126,11 +124,14 @@ describe("uploading a logo", () => {
   test("setting or removing the logo tells open apps, which show it in the workspace menu", async () => {
     const boss = await person("owner");
     wakes.length = 0;
-    expect((await upload(boss, await png(64, 64))).status).toBe(200);
+    await uploadLogo(boss, 64);
     expect((await removeLogo(boss)).status).toBe(200);
     expect(wakes).toEqual(["operators", "operators"]);
     const changes = await withWorkspace(db, space.id, (tx) =>
-      tx.select().from(event).where(eq(event.kind, "workspace.changed")),
+      tx
+        .select()
+        .from(event)
+        .where(and(eq(event.workspaceId, space.id), eq(event.kind, "workspace.changed"))),
     );
     expect(changes).toHaveLength(2);
   });
@@ -171,9 +172,7 @@ describe("uploading a logo", () => {
     await owner
       .insert(workspaceMember)
       .values({ workspaceId: other.id, operatorId: boss.id, role: "owner" });
-    const { logoUrl } = (await (await upload(boss, await png(40, 40))).json()) as {
-      logoUrl: string;
-    };
+    const logoUrl = await uploadLogo(boss, 40);
     const me = await app.request("/v1/operator/me", { headers: { cookie: boss.cookie } });
     const { workspaces } = (await me.json()) as {
       workspaces: { workspaceId: string; logoUrl: string | null }[];
@@ -188,12 +187,12 @@ describe("uploading a logo", () => {
 
   test("a small logo is not enlarged, and a new upload gets a new address", async () => {
     const boss = await person("admin");
-    const first = (await (await upload(boss, await png(40, 40))).json()) as { logoUrl: string };
+    const first = await uploadLogo(boss, 40);
     // The address holds the time in milliseconds.
     await new Promise((resolve) => setTimeout(resolve, 5));
-    const second = (await (await upload(boss, await png(40, 40))).json()) as { logoUrl: string };
-    expect(second.logoUrl).not.toBe(first.logoUrl);
-    const served = await app.request(second.logoUrl);
+    const second = await uploadLogo(boss, 40);
+    expect(second).not.toBe(first);
+    const served = await app.request(second);
     const { width, height } = await sharp(new Uint8Array(await served.arrayBuffer())).metadata();
     expect([width, height]).toEqual([40, 40]);
   });
@@ -201,7 +200,7 @@ describe("uploading a logo", () => {
   test("a file that is not a PNG, JPEG or WebP is refused, whatever its type says", async () => {
     const boss = await person("owner");
     const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>');
-    const response = await upload(boss, svg, "image/png");
+    const response = await upload(boss, svg);
     expect(response.status).toBe(400);
     expect(await errorCode(response)).toBe("not_an_image");
     expect((await settingsOf(boss)).logoUrl).toBeNull();
@@ -209,11 +208,13 @@ describe("uploading a logo", () => {
 
   test("a body over 2 MB is refused, and the logo stays as it was", async () => {
     const boss = await person("owner");
-    const kept = (await (await upload(boss, await png(10, 10))).json()) as { logoUrl: string };
-    const response = await upload(boss, new Uint8Array(PUBLIC_IMAGE_MAX_BYTES + 1));
+    const accepted = await upload(boss, await pngAtLimit());
+    expect(accepted.status).toBe(200);
+    const { logoUrl: kept } = (await accepted.json()) as { logoUrl: string };
+    const response = await upload(boss, new Uint8Array(TWO_MB + 1));
     expect(response.status).toBe(413);
     expect(await errorCode(response)).toBe("too_large");
-    expect((await settingsOf(boss)).logoUrl).toBe(kept.logoUrl);
+    expect((await settingsOf(boss)).logoUrl).toBe(kept);
   });
 
   test("a member can neither set nor remove the logo", async () => {
@@ -228,9 +229,7 @@ describe("uploading a logo", () => {
 
   test("removing the logo clears its address and stops serving it", async () => {
     const boss = await person("owner");
-    const { logoUrl } = (await (await upload(boss, await png(10, 10))).json()) as {
-      logoUrl: string;
-    };
+    const logoUrl = await uploadLogo(boss, 10);
     const response = await removeLogo(boss);
     expect(response.status).toBe(200);
     expect(((await response.json()) as { logoUrl: string | null }).logoUrl).toBeNull();
@@ -242,9 +241,7 @@ describe("uploading a logo", () => {
 describe("the public logo route", () => {
   test("serves the logo to an <img>, with no Origin, cached for good and safe to open", async () => {
     const boss = await person("owner");
-    const { logoUrl } = (await (await upload(boss, await png(10, 10))).json()) as {
-      logoUrl: string;
-    };
+    const logoUrl = await uploadLogo(boss, 10);
     const response = await app.request(logoUrl);
     expect(response.status).toBe(200);
     expect(Object.fromEntries(response.headers)).toMatchObject({
@@ -265,9 +262,7 @@ describe("the public logo route", () => {
 
   test("serves a suspended workspace's logo, for its dashboard, and stops once it is deleted", async () => {
     const boss = await person("owner");
-    const { logoUrl } = (await (await upload(boss, await png(10, 10))).json()) as {
-      logoUrl: string;
-    };
+    const logoUrl = await uploadLogo(boss, 10);
     await owner
       .update(workspace)
       .set({ suspendedAt: new Date() })
@@ -282,8 +277,9 @@ describe("the public logo route", () => {
 
   test("with a separate image origin, only that origin serves it", async () => {
     const boss = await person("owner");
-    const response = await upload(boss, await png(10, 10), "image/png", filesApp);
+    const response = await upload(boss, await png(10, 10), filesApp);
     const { logoUrl } = (await response.json()) as { logoUrl: string };
+    expect(response.status).toBe(200);
     expect(logoUrl.startsWith(`${FILES_ORIGIN}/v1/widget/${space.publicKey}/logo?v=`)).toBe(true);
     expect((await filesApp.request(logoUrl)).status).toBe(200);
     const onAppOrigin = logoUrl.replace(FILES_ORIGIN, PUBLIC_URL);
@@ -293,10 +289,10 @@ describe("the public logo route", () => {
 
 describe("an operator's picture", () => {
   const picturePath = "/v1/operator/me/picture";
-  const setPicture = (as: Person, body: BodyInit, contentType = "image/png") =>
+  const setPicture = (as: Person, body: BodyInit) =>
     app.request(picturePath, {
       method: "PUT",
-      headers: { cookie: as.cookie, origin: ORIGIN, "content-type": contentType },
+      headers: { cookie: as.cookie, origin: ORIGIN, "content-type": "image/png" },
       body,
     });
   const meOf = async (as: Person) =>
@@ -332,9 +328,11 @@ describe("an operator's picture", () => {
     const boss = await person("member");
     const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>');
     expect(await errorCode(await setPicture(boss, svg))).toBe("not_an_image");
-    const large = await setPicture(boss, new Uint8Array(PUBLIC_IMAGE_MAX_BYTES + 1));
+    const large = await setPicture(boss, new Uint8Array(TWO_MB + 1));
     expect(large.status).toBe(413);
+    expect(await errorCode(large)).toBe("too_large");
     expect((await meOf(boss)).pictureUrl).toBeNull();
+    expect((await setPicture(boss, await pngAtLimit())).status).toBe(200);
   });
 
   test("removing it clears its address and stops serving it", async () => {

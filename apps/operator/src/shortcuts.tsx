@@ -2,6 +2,7 @@
 import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { enterSends } from "../../../packages/widget/src/compose.ts";
 import { Icon, type IconName } from "./icons.tsx";
+import type { View } from "./sidebar.tsx";
 import { readStored, store } from "./stored.ts";
 import { type TextId, t } from "./text.ts";
 import { DocLink, Modal } from "./ui.tsx";
@@ -42,9 +43,9 @@ const shown = (element: Element) => element.getClientRects().length > 0;
 
 /** Where a key types or picks something itself: a field, the composer, a menu or a dialog. */
 const OWNS_KEYS =
-  "input, textarea, select, [contenteditable='true'], [role='menu'], [role='listbox'], dialog";
+  "input, textarea, select, [contenteditable='true'], [contenteditable='plaintext-only'], [role='menu'], [role='listbox'], dialog";
 /** Open over the page, so Escape is for it, even when a click left the focus elsewhere. */
-const OPEN_OVER = "[role='menu'], [role='listbox'], dialog[open]";
+const OPEN_OVER = "[role='menu'], [role='listbox'], dialog[open], [role='dialog']";
 
 /** The key went to something that takes keys itself, such as a field or a menu. */
 const takesKeys = (target: EventTarget | null) =>
@@ -130,6 +131,22 @@ export function Keys({ keys }: { keys: string }) {
   );
 }
 
+/** Each view's keys: G, then its letter. */
+export const NAV: { view: View; label: TextId; icon: IconName; keys: string; help: TextId }[] = [
+  { view: "inbox", label: "inbox", icon: "inbox", keys: "g i", help: "keysGoInbox" },
+  { view: "contacts", label: "contacts", icon: "contacts", keys: "g c", help: "keysGoContacts" },
+  { view: "visitors", label: "visitors", icon: "globe", keys: "g v", help: "keysGoVisitors" },
+  { view: "analytics", label: "analytics", icon: "chart", keys: "g a", help: "keysGoAnalytics" },
+  {
+    view: "campaigns",
+    label: "campaigns",
+    icon: "megaphone",
+    keys: "g m",
+    help: "keysGoCampaigns",
+  },
+  { view: "settings", label: "settings", icon: "gear", keys: "g s", help: "keysGoSettings" },
+];
+
 type Shortcut = [keys: string, text: TextId];
 function shortcutGroups(
   sendOnEnter: boolean,
@@ -147,12 +164,7 @@ function shortcutGroups(
       rows: [
         ["?", "keysHelp"],
         ["/", "keysSearch"],
-        ["g i", "keysGoInbox"],
-        ["g c", "keysGoContacts"],
-        ["g v", "keysGoVisitors"],
-        ["g a", "keysGoAnalytics"],
-        ["g m", "keysGoCampaigns"],
-        ["g s", "keysGoSettings"],
+        ...NAV.map(({ keys, help }): Shortcut => [keys, help]),
       ],
     },
     {

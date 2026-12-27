@@ -93,7 +93,7 @@ export function MessageQuote({
   );
 }
 
-function InfoSheet({
+export function InfoSheet({
   api,
   bottomInset,
   conversationId,
@@ -114,10 +114,8 @@ function InfoSheet({
   visible: boolean;
   visitorName: string;
 }) {
-  const [receipt, setReceipt] = useState<{
-    readAt: string | null;
-    emailedAt: string | null;
-  } | null>(null);
+  type Receipt = Awaited<ReturnType<DinghyApi["messageReceipt"]>>;
+  const [receipt, setReceipt] = useState<Receipt | "failed" | null>(null);
   const wantsReceipt = hasReceipt(message);
   useEffect(() => {
     if (!visible || !wantsReceipt) return;
@@ -128,7 +126,7 @@ function InfoSheet({
         if (active) setReceipt(found);
       },
       () => {
-        if (active) setReceipt({ readAt: null, emailedAt: null });
+        if (active) setReceipt("failed");
       },
     );
     return () => {
@@ -150,12 +148,15 @@ function InfoSheet({
           : message.via === "draft"
             ? t("infoViaDraft", { name: author })
             : t("infoViaEmail", { name: author });
-  const seen = receipt
-    ? [
-        receipt.emailedAt && t("infoEmailedAt", { time: shortTime(receipt.emailedAt) }),
-        receipt.readAt && t("infoReadAt", { time: shortTime(receipt.readAt) }),
-      ].filter((line): line is string => Boolean(line))
-    : [];
+  const seen =
+    receipt === null
+      ? [t("loading")]
+      : receipt === "failed"
+        ? [t("mobileReceiptUnavailable")]
+        : [
+            receipt.emailedAt && t("infoEmailedAt", { time: shortTime(receipt.emailedAt) }),
+            receipt.readAt && t("infoReadAt", { time: shortTime(receipt.readAt) }),
+          ].filter((line): line is string => Boolean(line));
   return (
     <Sheet
       bottomInset={bottomInset}
@@ -200,13 +201,11 @@ function InfoSheet({
               {t("infoSeenLabel")}
             </Text>
             <View style={messageStyles.infoValues}>
-              {(receipt === null ? [t("loading")] : seen.length ? seen : [t("infoNotSeen")]).map(
-                (line) => (
-                  <Text key={line} style={[messageStyles.infoValue, { color: palette.ink }]}>
-                    {line}
-                  </Text>
-                ),
-              )}
+              {(seen.length ? seen : [t("infoNotSeen")]).map((line) => (
+                <Text key={line} style={[messageStyles.infoValue, { color: palette.ink }]}>
+                  {line}
+                </Text>
+              ))}
             </View>
           </View>
         )}
@@ -369,8 +368,7 @@ export const ThreadMessage = memo(function ThreadMessage({
   meId,
   message,
   meta,
-  onAttachmentError,
-  onChanged,
+  onReload,
   onEdit,
   onError,
   onReply,
@@ -390,8 +388,7 @@ export const ThreadMessage = memo(function ThreadMessage({
   meId: string;
   message: Message;
   meta: string | null;
-  onAttachmentError(): void | Promise<void>;
-  onChanged(): void;
+  onReload(): void;
   onEdit(message: Message): void;
   onError(error: unknown): void;
   onReply(message: Message): void;
@@ -450,7 +447,7 @@ export const ThreadMessage = memo(function ThreadMessage({
       {
         text: t("messageDeleteYes"),
         style: "destructive",
-        onPress: () => void api.deleteMessage(conversationId, message.id).then(onChanged, onError),
+        onPress: () => void api.deleteMessage(conversationId, message.id).then(onReload, onError),
       },
     ]);
   const icon = (name: MessageIconName) => (color: string) => (
@@ -492,7 +489,7 @@ export const ThreadMessage = memo(function ThreadMessage({
   }
   const quote = message.replyTo && (
     <MessageQuote
-      onImageError={onAttachmentError}
+      onImageError={onReload}
       palette={palette}
       quote={message.replyTo}
       visitorName={visitorName}
@@ -546,7 +543,7 @@ export const ThreadMessage = memo(function ThreadMessage({
         fromVisitor={message.fromVisitor}
         messageId={message.id}
         onLongPress={openMenu}
-        onReload={onAttachmentError}
+        onReload={onReload}
         palette={palette}
       />
     </View>
@@ -579,7 +576,7 @@ export const ThreadMessage = memo(function ThreadMessage({
         />
       )}
       {!message.deleted && message.link && (
-        <LinkCardView link={message.link} onImageError={onAttachmentError} palette={palette} />
+        <LinkCardView link={message.link} onImageError={onReload} palette={palette} />
       )}
     </View>
   );
@@ -661,13 +658,7 @@ export const ThreadMessage = memo(function ThreadMessage({
         >
           <MessageIcon color={palette.sub} name="checks" size={14} />
           <Text style={[messageStyles.receiptText, { color: palette.sub, fontFamily: fonts.body }]}>
-            {receipt === "sent"
-              ? t("receiptSent")
-              : receipt === "emailed"
-                ? t("receiptEmailed")
-                : receipt === "emailFailed"
-                  ? t("receiptEmailFailed")
-                  : t("receiptRead")}
+            {receiptLabel}
           </Text>
         </View>
       )}

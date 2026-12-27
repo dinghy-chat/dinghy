@@ -31,7 +31,14 @@ function nodesOf(text: string, wordsOf: (path: string) => string): Node[] {
 }
 
 /** The template that the box's nodes hold. A browser may break lines with elements. */
-function textOf(parent: Node): string {
+export function textOf(parent: Node): string {
+  // A single break fills an empty editor. A copied range can contain a real break alone.
+  if (
+    parent instanceof HTMLElement &&
+    parent.childNodes.length === 1 &&
+    parent.firstChild?.nodeName === "BR"
+  )
+    return "";
   let text = "";
   for (const node of parent.childNodes) {
     if (node instanceof HTMLElement && node.dataset.tag !== undefined) text += node.dataset.tag;

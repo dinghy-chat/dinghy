@@ -1,6 +1,6 @@
 import type { JSONContent } from "@tiptap/react";
 import { expect, test } from "vitest";
-import { markdownHtml } from "../../../packages/widget/src/markdown.ts";
+import { markdownHtml, parseMarkdown, plainText } from "../../../packages/widget/src/markdown.ts";
 import { hasFormatting, linkHref, toMarkdown } from "./rich-text.ts";
 
 const text = (words: string, ...marks: (string | [string, string])[]): JSONContent => ({
@@ -59,6 +59,32 @@ test("a link keeps its words, and only an address the parser links by itself sta
       doc(paragraph(text("Docs", ["link", href]), text(" or "), link(href), text(" "), link(mail))),
     ),
   ).toBe(`[Docs](${href}) or ${href} [${mail}](${mail})`);
+});
+
+test("adjoining words stay outside the link and cannot hide it", () => {
+  const href = "https://example.com";
+  const link = text(href, ["link", href]);
+  for (const [before, after] of [
+    ["See", " now"],
+    ["See ", "now"],
+  ] as const) {
+    const markdown = toMarkdown(doc(paragraph(text(before), link, text(after))));
+    expect(parseMarkdown(markdown)).toEqual([
+      { tag: "p", children: [before, expect.objectContaining({ tag: "a", href }), after] },
+    ]);
+    expect(plainText(markdown)).toBe(before + href + after);
+  }
+});
+
+test("a backtick in inline code or a list's code block survives as literal text", () => {
+  const words = "a`b";
+  const list = {
+    type: "bulletList",
+    content: [{ type: "listItem", content: [{ type: "codeBlock", content: [text(words)] }] }],
+  };
+  for (const block of [paragraph(text(words, "code")), list]) {
+    expect(plainText(toMarkdown(doc(block)))).toBe(words);
+  }
 });
 
 test("paragraphs, line breaks, lists, quotes and code blocks", () => {

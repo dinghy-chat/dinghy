@@ -19,7 +19,7 @@ const menu = (page: Page) => page.getByRole("navigation", { name: "Main menu" })
 
 test("each screen has its own address, so a reload stays on it", async ({ browser }) => {
   const page = await signedIn(browser, server, "owner@example.com");
-  const workspace = `workspace=${server.workspaceId()}`;
+  const workspace = `workspace=${server.workspace.id}`;
 
   await page.locator(".row", { hasText: "Address message 0" }).click();
   await expect(page).toHaveURL(new RegExp(`/\\?${workspace}&conversation=`));
@@ -40,7 +40,6 @@ test("each screen has its own address, so a reload stays on it", async ({ browse
     );
   }
 
-  // Back returns to the Inbox with the conversation still open.
   await page.goBack();
   await page.goBack();
   await page.goBack();
@@ -55,7 +54,7 @@ test("each screen has its own address, so a reload stays on it", async ({ browse
 test("Back to another workspace's conversation opens that workspace", async ({ browser }) => {
   const page = await signedIn(browser, server, "owner@example.com");
   const switcher = page.getByRole("button", { name: /^Workspace:/ });
-  await page.goto(`${server.apiOrigin}/?workspace=${server.workspaceId()}`);
+  await page.goto(`${server.apiOrigin}/?workspace=${server.workspace.id}`);
   await page.locator(".row", { hasText: "Address message 0" }).click();
   await expect(page).toHaveURL(/conversation=/);
   // A switch replaces the address it leaves, so a view comes first.
@@ -80,20 +79,20 @@ test("a link to a workspace the operator cannot open gives way to the one shown"
 }) => {
   const page = await signedIn(browser, server, "owner@example.com");
   // The app opens the workspace used last in place of the one it cannot open.
-  await page.goto(`${server.apiOrigin}/?workspace=${server.workspaceId()}`);
+  await page.goto(`${server.apiOrigin}/?workspace=${server.workspace.id}`);
   await expect(page.getByRole("button", { name: /^Workspace: E2E/ })).toBeVisible();
   const gone = "00000000-0000-4000-8000-000000000000";
   await page.goto(`${server.apiOrigin}/?workspace=${gone}&conversation=${gone}`);
   await expect(page.getByRole("button", { name: /^Workspace: E2E/ })).toBeVisible();
   await page.locator(".row", { hasText: "Address message 0" }).click();
-  await expect(page).toHaveURL(new RegExp(`workspace=${server.workspaceId()}&conversation=`));
+  await expect(page).toHaveURL(new RegExp(`workspace=${server.workspace.id}&conversation=`));
 });
 
 test("a reload with a conversation open asks for the list at once, and once", async ({
   browser,
 }) => {
   const page = await signedIn(browser, server, "owner@example.com");
-  await page.goto(`${server.apiOrigin}/?workspace=${server.workspaceId()}`);
+  await page.goto(`${server.apiOrigin}/?workspace=${server.workspace.id}`);
   await page.locator(".row", { hasText: "Address message 0" }).click();
   await expect(page).toHaveURL(/conversation=/);
   const lists: string[] = [];
@@ -102,10 +101,7 @@ test("a reload with a conversation open asks for the list at once, and once", as
   });
   // The list loads once more when the stream is ready, so the stream waits.
   await page.route("**/stream*", () => {});
-  let answerMe = () => {};
-  const held = new Promise<void>((resolve) => {
-    answerMe = resolve;
-  });
+  const { promise: held, resolve: answerMe } = Promise.withResolvers<void>();
   await page.route("**/v1/operator/me", async (route) => {
     await held;
     await route.continue();
@@ -127,11 +123,8 @@ test("a reload with a conversation open asks for the list at once, and once", as
   await page.context().close();
 });
 
-test("a link opened signed out asks to sign in, and shows nothing else first", async ({
-  browser,
-}) => {
-  const page = await (await browser.newContext()).newPage();
-  const link = `/?workspace=${server.workspaceId()}&conversation=00000000-0000-4000-8000-000000000000`;
+test("a link opened signed out asks to sign in, and shows nothing else first", async ({ page }) => {
+  const link = `/?workspace=${server.workspace.id}&conversation=00000000-0000-4000-8000-000000000000`;
   const refused = page.waitForResponse((response) =>
     response.url().includes("/conversations?status="),
   );
@@ -147,5 +140,4 @@ test("a link opened signed out asks to sign in, and shows nothing else first", a
   expect((await refused).status()).toBe(401);
   await expect(page.getByRole("heading", { name: "Sign in to Dinghy" })).toBeVisible();
   expect(await page.evaluate(() => (window as { seen?: string[] }).seen)).toEqual([]);
-  await page.context().close();
 });

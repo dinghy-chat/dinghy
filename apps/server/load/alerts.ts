@@ -11,7 +11,7 @@ import { pino } from "pino";
 import { generateVAPIDKeys } from "web-push";
 import { ROLES } from "../src/db/roles.ts";
 import * as schema from "../src/db/schema.ts";
-import { type Database, withWorkspace } from "../src/db/tenant.ts";
+import { withWorkspace } from "../src/db/tenant.ts";
 import { appendMessage } from "../src/messages.ts";
 import { createPush } from "../src/push.ts";
 import { startWorker } from "../src/worker.ts";
@@ -33,7 +33,7 @@ const asRole = (role: string) => {
   return parsed.toString();
 };
 const connect = (role: string, max: number) =>
-  drizzle(new pg.Pool({ connectionString: asRole(role), max }), { schema }) as Database;
+  drizzle(new pg.Pool({ connectionString: asRole(role), max }), { schema });
 
 let pushes = 0;
 const pushed: (() => void)[] = [];
@@ -59,8 +59,8 @@ const untilPushes = (count: number, timeoutMs: number) =>
     check();
   });
 
-const app = connect(ROLES.app, 2);
 // The pool sizes of main.ts.
+const app = connect(ROLES.app, 3);
 const workerDb = connect(ROLES.worker, 5);
 const space = await createWorkspace(app, "Alerts", ["https://load.example.com"]);
 const admin = new pg.Client({ connectionString: url });

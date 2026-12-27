@@ -29,7 +29,7 @@ function databaseErrorWithStack(error: unknown, code: string | undefined): Error
  * every cause.
  */
 export function safeErrorFields(error: unknown): Record<string, unknown> {
-  const chain: unknown[] = [];
+  const chain: object[] = [];
   for (
     let current = error;
     typeof current === "object" && current !== null && !chain.includes(current);
@@ -37,10 +37,7 @@ export function safeErrorFields(error: unknown): Record<string, unknown> {
   ) {
     chain.push(current);
   }
-  const database = chain.find(
-    (item): item is DatabaseError =>
-      typeof item === "object" && item !== null && "severity" in item,
-  );
+  const database = chain.find((item): item is DatabaseError => "severity" in item);
   if (database !== undefined) {
     const { code, constraint, table, routine } = database;
     return {
@@ -70,6 +67,7 @@ export const ERROR_CODES = [
   "blocked",
   "bots_paused",
   "busy",
+  "campaign_changed",
   "campaign_ended",
   "campaign_key_taken",
   "campaign_live",
@@ -212,6 +210,11 @@ export const okContent = { "application/json": { schema: z.object({ ok: z.litera
 /** An error answer in a route's OpenAPI responses. */
 export const errorAnswer = (description: string) => ({ description, content: errorContent });
 
+export const binaryBody = {
+  required: true,
+  content: { "application/octet-stream": { schema: { type: "string", format: "binary" } } },
+} as const;
+
 /** A required JSON request body. */
 export const jsonBody = <T extends z.ZodType>(schema: T) => ({
   required: true,
@@ -225,6 +228,7 @@ export const jsonAnswer = <T extends z.ZodType>(description: string, schema: T) 
 });
 
 /** The description of a JSON body over the server's 64 KB limit. */
+export const SMALL_BODY_BYTES = 64 * 1024;
 const TOO_LARGE_BODY = "too_large: the body is over 64 KB";
 /** The description of an operator write that another site sent. */
 export const WRONG_ORIGIN_TEXT =
@@ -294,11 +298,20 @@ export const MEMBER_ERRORS = {
   402: errorAnswer("payment_required: the workspace waits for payment"),
   404: errorAnswer("not_found: it does not exist, or this operator is not a member"),
 };
+/** These writes remain available while suspended or read-only. */
+export const CLOSED_WORKSPACE_ERRORS = { ...MEMBER_ERRORS, ...OPERATOR_WRITE_ERRORS, ...BUSY };
+export const CLOSED_ROLE_ERRORS = {
+  ...CLOSED_WORKSPACE_ERRORS,
+  403: errorAnswer(`forbidden: this role may not do this. ${WRONG_ORIGIN_TEXT}`),
+};
+export const RESTRICTED_READ = {
+  ...MEMBER_ERRORS,
+  403: errorAnswer("forbidden: this role or key may not do this"),
+};
+
 /** A write in a workspace: a suspended or read-only workspace refuses it. */
 export const MEMBER_WRITE_ERRORS = {
-  ...MEMBER_ERRORS,
-  ...OPERATOR_WRITE_ERRORS,
-  ...BUSY,
+  ...CLOSED_WORKSPACE_ERRORS,
   402: errorAnswer(
     "payment_required: the workspace waits for payment. read_only: the subscription ended, so " +
       "operators can only read and export",

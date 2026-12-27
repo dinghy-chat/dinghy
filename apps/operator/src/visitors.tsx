@@ -12,29 +12,25 @@ import { VisitorsSkeleton } from "./skeleton.tsx";
 import { Sparkline, Tipped } from "./stat.tsx";
 import { plural, type TextId, t } from "./text.ts";
 import { Choices, FlagBadge, initials, type Option, Page } from "./ui.tsx";
-import { bare, pageName, sourceName, visitorName, webLink } from "./visitor.ts";
+import { pageName, sourceName, visitorName, webLink } from "./visitor.ts";
 import { type Lit, WorldMap } from "./visitor-map.tsx";
 
-/** The live list loads again this often while the page shows. */
 const REFRESH_MS = 15_000;
-/** Daytime where the visitor is: from 07:00 to 20:59. */
 const DAY_STARTS_HOUR = 7;
 const NIGHT_STARTS_HOUR = 21;
 const HOUR_MINUTES = 60;
 const DB_IP_URL = "https://db-ip.com";
-/** How many rows each tile shows. */
 const TILE_ROWS = 4;
 /** The shortest bar, in percent, so a count of one still shows a bar. */
 const BAR_MIN_PERCENT = 8;
 type Show = "all" | "chatting" | "waiting" | "known";
 
-/** The live list: not loaded yet, unknown as Valkey cannot answer, or loaded. */
+/** The live list: not loaded yet, unknown when the server or Valkey cannot answer, or loaded. */
 type VisitorList =
   | { state: "loading" }
   | { state: "unknown" }
   | { state: "ready"; visitors: LiveVisitor[]; lastHour: number[] | null };
 
-/** Whole minutes since a moment, never below 0. */
 const minutesSince = (at: string, now: number) =>
   Math.max(0, Math.floor((now - new Date(at).getTime()) / MINUTE_MS));
 
@@ -53,7 +49,6 @@ const onSite = (startedAt: string, now: number) =>
 
 const isChatting = (one: LiveVisitor) => one.visitor?.conversationId != null;
 
-/** Each filter: its words, its list's titles, and who it keeps. */
 const FILTERS: Record<
   Show,
   {
@@ -93,7 +88,6 @@ function pageTitle(one: LiveVisitor): string {
   return pageName(one.title, one.page);
 }
 
-/** Counts by a key, most first, as the rows of a tile. */
 interface Tally {
   key: string;
   label: string;
@@ -115,7 +109,6 @@ function tally(
   return [...counts.values()].sort((one, other) => other.count - one.count).slice(0, TILE_ROWS);
 }
 
-/** Initials on a tile with a flag badge for a known person, or the flag alone for anyone else. */
 function Face({ one }: { one: LiveVisitor }) {
   if (one.visitor !== null) {
     return (
@@ -138,9 +131,11 @@ function personName(one: LiveVisitor): string {
   return t("visitorFrom", { country: countryName(one.country) });
 }
 
+type Tabs = [LiveVisitor, ...LiveVisitor[]];
+
 /** Keep anonymous tabs separate and put a waiting conversation first in each group. */
 function visitorGroups(rows: LiveVisitor[], waiting: boolean) {
-  const groups = new Map<string, LiveVisitor[]>();
+  const groups = new Map<string, Tabs>();
   for (const row of rows) {
     const key = row.visitor?.id ?? `tab-${row.tab}`;
     const group = groups.get(key);
@@ -150,14 +145,13 @@ function visitorGroups(rows: LiveVisitor[], waiting: boolean) {
   const priority = (row: LiveVisitor) => row.visitor?.waitingSince ?? (isChatting(row) ? "x" : "y");
   const compare = (a: LiveVisitor, b: LiveVisitor) => priority(a).localeCompare(priority(b));
   const result = Array.from(groups.values(), (group) => group.sort(compare));
-  return waiting ? result.sort(([a], [b]) => (a && b ? compare(a, b) : 0)) : result;
+  return waiting ? result.sort(([a], [b]) => compare(a, b)) : result;
 }
 
 function PersonRow({
   tabs,
   members,
   api,
-  one,
   now,
   isLit,
   onLight,
@@ -166,14 +160,14 @@ function PersonRow({
 }: {
   api: WorkspaceApi;
   members: Member[];
-  tabs: LiveVisitor[];
-  one: LiveVisitor;
+  tabs: Tabs;
   now: number;
   isLit: boolean;
   onLight(lit: Lit): void;
   onOpenConversation(id: string): void;
   onOpenContact(visitorId: string): void;
 }) {
+  const one = tabs[0];
   const time = one.timeZone === null ? null : localTime(one.timeZone, new Date(now));
   const person = one.visitor;
   const conversationId = person?.conversationId ?? null;
@@ -233,7 +227,7 @@ function PersonRow({
           {one.referrer !== null && (
             <span>
               <Icon name="arrowRight" size={13} />
-              {t("cameFrom", { site: bare(one.referrer) })}
+              {t("cameFrom", { site: sourceName(one.referrer) })}
             </span>
           )}
         </div>
@@ -259,7 +253,6 @@ function PersonRow({
   );
 }
 
-/** A tile of counts drawn as bars, such as the pages people are on. */
 function Bars({
   title,
   rows,
@@ -330,7 +323,6 @@ function PeopleSummary({ listed, now }: { listed: LiveVisitor[]; now: number }) 
   return <p className="live-summary">{parts.join(" ")}</p>;
 }
 
-/** Where and on what the listed people are now. */
 type TileFilter = { kind: "page" | "source"; row: Tally };
 function LiveTiles({
   listed,
@@ -391,7 +383,6 @@ function listTitle(show: Show, country: string | null): string {
     : t(titles.inPlace, { country: countryName(country) });
 }
 
-/** Who is on the site now: a map, each open tab, and which pages and sites they came through. */
 function LiveVisitors({
   api,
   members,
@@ -451,20 +442,17 @@ function LiveVisitors({
             {groups.map((tabs) => {
               const one = tabs[0];
               return (
-                one && (
-                  <PersonRow
-                    tabs={tabs}
-                    members={members}
-                    key={one.visitor?.id ?? one.tab}
-                    api={api}
-                    one={one}
-                    now={now}
-                    isLit={lit?.from === "map" && lit.country === one.country}
-                    onLight={setLit}
-                    onOpenConversation={onOpenConversation}
-                    onOpenContact={onOpenContact}
-                  />
-                )
+                <PersonRow
+                  tabs={tabs}
+                  members={members}
+                  key={one.visitor?.id ?? one.tab}
+                  api={api}
+                  now={now}
+                  isLit={lit?.from === "map" && lit.country === one.country}
+                  onLight={setLit}
+                  onOpenConversation={onOpenConversation}
+                  onOpenContact={onOpenContact}
+                />
               );
             })}
           </ul>
@@ -487,10 +475,6 @@ function showOptions(visitors: LiveVisitor[]): Option<Show>[] {
   }));
 }
 
-/**
- * "7 people on your site now.", and the last hour as a small line that ends at the count now. The
- * pointer on a minute shows its count and time.
- */
 function LiveCount({
   count,
   lastHour,
@@ -538,7 +522,9 @@ export function VisitorsPage({
   const [show, setShow] = useState<Show>("all");
   const visible = useTabVisible();
   const load = useLatestLoad(async () => {
-    const { visitors, lastHour } = await api.liveVisitors();
+    const { visitors, lastHour } = await api
+      .liveVisitors()
+      .catch(() => ({ visitors: null, lastHour: null }));
     setList(visitors === null ? { state: "unknown" } : { state: "ready", visitors, lastHour });
     setNow(Date.now());
   });

@@ -29,7 +29,6 @@ async function matching(condition: unknown): Promise<string[]> {
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 5).db;
   owner = database.connect("migrator").db;
   space = await createWorkspace(db, "Conditions", [SITE]);
@@ -39,7 +38,7 @@ beforeAll(async () => {
       {
         workspaceId: space.id,
         userId: "ada",
-        name: "Ada Lovelace",
+        name: "Ada\u00a0Lovelace",
         email: "ada@example.com",
         attributes: { plan: "pro", seats: 12, domainVerified: true, tags: ["beta"] },
         country: "GB",
@@ -50,7 +49,7 @@ beforeAll(async () => {
         workspaceId: space.id,
         userId: "bob",
         name: "Bob",
-        attributes: { plan: "trial", seats: "many" },
+        attributes: { plan: "trial", seats: "many", domainVerified: "zebra" },
         country: "FR",
         locale: "fr",
         lastSeenAt: new Date(),
@@ -86,13 +85,21 @@ describe("the SQL", () => {
     [{ field: "attributes.plan", op: "missing" }, ["cy"]],
     // A comparison reads only a value of its own type.
     [{ field: "attributes.seats", op: "gte", value: 10 }, ["ada"]],
+    [{ field: "attributes.seats", op: "gt", value: "few" }, ["bob"]],
+    [{ field: "attributes.domainVerified", op: "gt", value: false }, ["ada"]],
+    [{ field: "attributes.domainVerified", op: "gte", value: true }, ["ada"]],
     [{ field: "attributes.tags", op: "contains", value: "beta" }, ["ada"]],
     [{ field: "firstName", op: "eq", value: "Ada" }, ["ada"]],
+    [{ not: { field: "email", op: "in", value: ["ada@example.com"] } }, ["bob", "cy"]],
+    [{ field: "email", op: "not_in", value: ["ada@example.com"] }, ["bob", "cy"]],
     [{ field: "email", op: "contains", value: "EXAMPLE" }, ["ada"]],
     [{ field: "language", op: "eq", value: "fr" }, ["bob"]],
     [{ field: "signedIn", op: "eq", value: true }, ["ada", "bob", "cy"]],
     [{ field: "hasChatted", op: "eq", value: true }, ["bob"]],
     [{ field: "conversationCount", op: "lt", value: 1 }, ["ada", "cy"]],
+    [{ field: "conversationCount", op: "gt", value: 0.5 }, ["bob"]],
+    [{ field: "conversationCount", op: "in", value: [1, 1.5] }, ["bob"]],
+    [{ field: "events.export.finished.count", op: "lt", value: 1.5 }, ["bob", "cy"]],
     [{ field: "lastSeenAt", op: "older_than", value: "7d" }, ["ada"]],
     // A contact with no event counts 0 and has no last time.
     [{ field: "events.export.finished.count", op: "gte", value: 2 }, ["ada"]],
@@ -131,7 +138,6 @@ describe("the schema", () => {
     [{ field: "events.signup.count", op: "eq", value: "1" }, "events.signup.count takes a number"],
   ])("refuses %j", (condition, message) => {
     const parsed = ConditionSchema.safeParse(condition);
-    expect(parsed.success).toBe(false);
     expect(parsed.error?.issues.map((issue) => issue.message)).toContain(message);
   });
 

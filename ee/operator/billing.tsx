@@ -174,7 +174,10 @@ export function WaitingBanner({
   );
 }
 
-/** Above the inbox, for a read-only workspace, and for an owner whose payment failed. */
+const hasEnded = (billing: BillingState) =>
+  billing.state === "ending" && billing.payWith === "checkout";
+
+/** Above the inbox for a read-only workspace or an owner who needs to pay. */
 export function BillingBanner({
   api,
   workspaceId,
@@ -186,18 +189,23 @@ export function BillingBanner({
   readOnly: boolean;
   billing: BillingState | null;
 }) {
-  if (billing?.state === "read_only" || billing?.state === "payment_failed") {
-    const readOnlyNow = billing.state === "read_only";
+  if (
+    billing &&
+    (billing.state === "read_only" || billing.state === "payment_failed" || hasEnded(billing))
+  ) {
+    const message = hasEnded(billing)
+      ? "billingEnded"
+      : billing.state === "read_only"
+        ? "readOnlyBanner"
+        : "paymentFailedBanner";
     return (
       <div className="banner billing-banner" role="status">
-        <span>
-          {withDate(readOnlyNow ? "readOnlyBanner" : "paymentFailedBanner", billing.date)}
-        </span>
+        <span>{withDate(message, billing.date)}</span>
         <PayButton
           api={api}
           workspaceId={workspaceId}
           billing={billing}
-          label={readOnlyNow && billing.payWith === "checkout" ? "payAgain" : "updateCard"}
+          label={billing.payWith === "checkout" ? "payAgain" : "updateCard"}
           className="btn light small"
         />
       </div>
@@ -247,24 +255,10 @@ const day = (date: string) =>
   new Date(date).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 
 /** What the owner can do about the plan now: manage it, fix the card or pay again. */
-function planAction(
-  billing: BillingState,
-): { label: TextId; payWith: BillingState["payWith"] } | null {
-  switch (billing.state) {
-    case "active":
-    case "ending":
-      return { label: "billingManage", payWith: "portal" };
-    case "payment_failed":
-      return { label: "updateCard", payWith: "portal" };
-    case "read_only":
-      return {
-        label: billing.payWith === "checkout" ? "payAgain" : "updateCard",
-        payWith: billing.payWith,
-      };
-    case "pending":
-    case "free":
-      return null;
-  }
+function planAction(billing: BillingState): TextId | null {
+  if (billing.state === "pending" || billing.state === "free") return null;
+  if (billing.payWith === "checkout") return "payAgain";
+  return billing.state === "active" || billing.state === "ending" ? "billingManage" : "updateCard";
 }
 
 /** The plan at the top of the page: its price, its state and what to do about it. */
@@ -281,6 +275,7 @@ function PlanCard({
 }) {
   const chip = STATE_CHIP[billing.state];
   const action = planAction(billing);
+  const changeablePlan = billing.state === "active" ? billing.plan : null;
   return (
     <section className="plan-card" aria-labelledby="plan-name">
       <div className="plan-top">
@@ -296,12 +291,14 @@ function PlanCard({
           <span>{perPeriod(price)}</span>
         </p>
       )}
-      {billing.plan && billing.state === "active" && <ComparePlans current={billing.plan} />}
+      {changeablePlan && <ComparePlans current={changeablePlan} />}
       <div className="plan-event">
-        <p className="plan-state">{withDate(STATE_TEXT[billing.state], billing.date)}</p>
+        <p className="plan-state">
+          {withDate(hasEnded(billing) ? "billingEnded" : STATE_TEXT[billing.state], billing.date)}
+        </p>
         {action !== null && (
           <div className="actions">
-            {billing.plan && billing.state === "active" && (
+            {changeablePlan && (
               <PayButton
                 api={api}
                 workspaceId={workspaceId}
@@ -314,9 +311,9 @@ function PlanCard({
             <PayButton
               api={api}
               workspaceId={workspaceId}
-              billing={{ ...billing, payWith: action.payWith }}
-              label={action.label}
-              className={billing.plan && billing.state === "active" ? "pill" : "pill dark"}
+              billing={billing}
+              label={action}
+              className={changeablePlan ? "pill" : "pill dark"}
             />
           </div>
         )}
@@ -358,7 +355,7 @@ function CardRow({
   );
 }
 
-/** The newest invoices, each with a link to Stripe's page and its PDF. */
+/** The newest invoices, each with a link to Stripe's hosted invoice. */
 function InvoicesRow({ invoices }: { invoices: BillingDetails["invoices"] }) {
   return (
     <PageRow title={t("billingInvoicesTitle")} help={t("billingInvoicesHelp")}>
@@ -436,9 +433,8 @@ export function BillingPage({
   useEffect(() => {
     if (loaded.data !== null) setLatest(loaded.data);
   }, [loaded.data]);
-  const billing = { data: latest, failure: latest === null ? loaded.failure : null };
   // biome-ignore lint/correctness/useExhaustiveDependencies: a plan change refreshes the displayed price and limits.
-  const details = useLoad(() => api.billingDetails(), [api, billing.data?.plan ?? "cloud"]);
+  const details = useLoad(() => api.billingDetails(), [api, latest?.plan ?? "cloud"]);
   return (
     <Page
       title={t("pageBilling")}
@@ -448,13 +444,13 @@ export function BillingPage({
         </>
       }
     >
-      {billing.data === null ? (
-        <Loading failure={billing.failure} />
+      {latest === null ? (
+        <Loading failure={loaded.failure} />
       ) : (
         <PlanCard
           api={api}
           workspaceId={workspaceId}
-          billing={billing.data}
+          billing={latest}
           price={details.data?.price ?? null}
         />
       )}
@@ -463,11 +459,11 @@ export function BillingPage({
         <ErrorNote text={details.failure} />
       ) : (
         <>
-          {billing.data !== null && details.data.card !== null && (
+          {latest !== null && details.data.card !== null && (
             <CardRow
               api={api}
               workspaceId={workspaceId}
-              billing={billing.data}
+              billing={latest}
               card={details.data.card}
             />
           )}

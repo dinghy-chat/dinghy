@@ -1,19 +1,22 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, isNull, like, ne, sql } from "drizzle-orm";
 import { Redis } from "iovalkey";
-import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { captureAudit } from "../test/audit.ts";
 import { turnOnTwoFactor } from "../test/authenticator.ts";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
+import { untilWaiting } from "../test/locks.ts";
 import {
   addOperator,
   captureMail,
   deletedDuring,
   openLink,
   pressLinkButton,
+  signedInOperator,
   signIn,
 } from "../test/operators.ts";
+import { asOperator, ORIGIN } from "../test/requests.ts";
 import { FORMER_MEMBER_NAME } from "./account-delete.ts";
 import { type App, createApp } from "./app.ts";
 import { type Auth, createAuth, signInLink } from "./auth.ts";
@@ -31,36 +34,20 @@ import {
 } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
 import { sha256Hex } from "./identity.ts";
-import type { Live } from "./live.ts";
+import { type Live, noLive } from "./live.ts";
 import { appendMessage } from "./messages.ts";
 import { createWorkspace } from "./workspaces.ts";
 
-const ORIGIN = new URL(PUBLIC_URL).origin;
-const lines: Record<string, unknown>[] = [];
-const logger = pino(
-  { level: "info" },
-  {
-    write: (line: string) => {
-      const parsed = JSON.parse(line) as Record<string, unknown>;
-      if (parsed.msg === "audit") lines.push(parsed);
-    },
-  },
-);
+const { logger, lines } = captureAudit();
 const audits = (event: string, operatorId: string) =>
   lines.filter((line) => line.event === event && line.operatorId === operatorId);
 const ok = async () => {};
 const wakes: string[] = [];
 const live: Live = {
+  ...noLive,
   wake(workspaceId) {
     wakes.push(workspaceId);
   },
-  revoke() {},
-  tell() {},
-  tellVisitor() {},
-  async subscribe() {
-    return () => {};
-  },
-  stop() {},
 };
 
 let database: TestDatabase;
@@ -73,18 +60,19 @@ let app: App;
 /** The same server with no mail server, which confirms with the typed email. */
 let noMailApp: App;
 const mail = captureMail();
+const options = () => ({ auth, db, logger, live, valkey, checks: { postgres: ok, valkey: ok } });
+const reviewApp = (email: string, code: string, trustedProxyHops = 0) =>
+  createApp({ ...options(), appReview: { email, code }, mailer: mail, trustedProxyHops });
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   owner = database.connect("migrator").db;
   valkey = new Redis(VALKEY_URL, { enableOfflineQueue: false, maxRetriesPerRequest: 1 });
   await new Promise((resolve) => valkey.once("ready", resolve));
   auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
-  const options = { auth, db, logger, live, valkey, checks: { postgres: ok, valkey: ok } };
-  app = createApp({ ...options, mailer: mail });
-  noMailApp = createApp(options);
+  app = createApp({ ...options(), mailer: mail });
+  noMailApp = createApp(options());
 }, 30_000);
 
 afterAll(async () => {
@@ -92,24 +80,13 @@ afterAll(async () => {
   await database.drop();
 });
 
-interface Person {
-  id: string;
-  email: string;
-  cookie: string;
-}
+type Person = Awaited<ReturnType<typeof signedInOperator>>;
 
-async function person(workspaceId: string, role: "owner" | "admin" | "member"): Promise<Person> {
-  const email = `op-${randomUUID()}@example.com`;
-  const { id } = await addOperator({ auth, owner, email, name: "Robin", workspaceId, role });
-  return { id, email, cookie: await signIn(app, auth, email) };
-}
+const person = (workspaceId: string, role: "owner" | "admin" | "member") =>
+  signedInOperator({ app, auth, owner, workspaceId, role });
 
 const askDelete = (as: Person, body: unknown = {}, server = app) =>
-  server.request("/v1/operator/account/delete", {
-    method: "POST",
-    headers: { cookie: as.cookie, origin: ORIGIN, "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
+  asOperator(server, as.cookie, "POST", "/v1/operator/account/delete", body);
 
 const me = (as: Person, server = app) =>
   server.request("/v1/operator/me", { headers: { cookie: as.cookie } });
@@ -134,7 +111,6 @@ const codeVerify = (server: App, email: string, code: string) =>
     body: JSON.stringify({ email, code }),
   });
 
-/** Asks for a delete link and returns it, from the email. */
 async function deleteLink(as: Person): Promise<string> {
   const before = mail.countTo(as.email);
   const response = await askDelete(as);
@@ -217,7 +193,7 @@ describe("a sole owner", () => {
     const admin = await person(space.id, "admin");
     const later = await person(space.id, "admin");
     const mine = (await (await me(solo)).json()) as MeAnswer;
-    expect(mine.workspaces).toMatchObject([{ soleOwner: true, heir: "Robin" }]);
+    expect(mine.workspaces).toMatchObject([{ soleOwner: true, heir: admin.email }]);
     expect((await pressLinkButton(app, await deleteLink(solo))).status).toBe(200);
     expect(await roleOf(space.id, admin.id)).toBe("owner");
     expect(await roleOf(space.id, later.id)).toBe("admin");
@@ -234,6 +210,31 @@ describe("a sole owner", () => {
     expect(done.status).toBe(200);
     expect(await roleOf(space.id, first.id)).toBe("owner");
     expect(await roleOf(space.id, second.id)).toBe("member");
+  });
+
+  test("can retry when the co-owner leaves during deletion", async () => {
+    const { space, first, second } = await team();
+    const member = await person(space.id, "member");
+    const remove = () => askDelete(first, { email: first.email }, noMailApp);
+    // The owner count still sees both owners until the removal commits. The leave then waits for it.
+    const { pending } = await owner.transaction(async (tx) => {
+      await tx
+        .update(workspaceMember)
+        .set({ removedAt: new Date() })
+        .where(
+          and(eq(workspaceMember.workspaceId, space.id), eq(workspaceMember.operatorId, second.id)),
+        );
+      const pending = remove();
+      await untilWaiting(owner);
+      return { pending };
+    });
+    const answer = await pending;
+    expect(answer.status).toBe(409);
+    expect(await answer.json()).toMatchObject({ error: { code: "team_changed" } });
+    expect((await operatorRow(first.id))?.deletedAt).toBeNull();
+    expect((await workspaceRow(space.id))?.deletedAt).toBeNull();
+    expect((await remove()).status).toBe(200);
+    expect(await roleOf(space.id, member.id)).toBe("owner");
   });
 
   test("whose co-owner left after the email deletes the workspace they are alone in", async () => {
@@ -346,7 +347,7 @@ describe("the email link", () => {
   test("the same email can make a new account after", async () => {
     const { first } = await team();
     expect((await pressLinkButton(app, await deleteLink(first))).status).toBe(200);
-    const again = await addOperator({ auth, owner, email: first.email });
+    const again = await addOperator({ owner, email: first.email });
     expect(again.id).not.toBe(first.id);
     expect((await me({ ...again, cookie: await signIn(app, auth, first.email) })).status).toBe(200);
   });
@@ -404,16 +405,7 @@ describe("the app review account", () => {
     const space = await createWorkspace(db, "Review harbor", []);
     const reviewer = await person(space.id, "owner");
     const other = await person(space.id, "member");
-    const review = createApp({
-      appReview: { email: reviewer.email, code: "024680" },
-      auth,
-      db,
-      logger,
-      live,
-      valkey,
-      mailer: mail,
-      checks: { postgres: ok, valkey: ok },
-    });
+    const review = reviewApp(reviewer.email, "024680");
     const second = { ...reviewer, cookie: await signIn(app, auth, reviewer.email) };
     await owner.insert(pushSubscription).values({
       operatorId: reviewer.id,
@@ -456,16 +448,7 @@ describe("the app review account", () => {
   test("each reviewer deletes the same account, with no limit", async () => {
     const space = await createWorkspace(db, "Review harbor limit", []);
     const reviewer = await person(space.id, "owner");
-    const review = createApp({
-      appReview: { email: reviewer.email, code: "024680" },
-      auth,
-      db,
-      logger,
-      live,
-      valkey,
-      mailer: mail,
-      checks: { postgres: ok, valkey: ok },
-    });
+    const review = reviewApp(reviewer.email, "024680");
     for (let round = 0; round < 7; round += 1) {
       const signedIn = { ...reviewer, cookie: await signIn(app, auth, reviewer.email) };
       expect((await askDelete(signedIn, {}, review)).status).toBe(200);
@@ -476,17 +459,7 @@ describe("the app review account", () => {
     const space = await createWorkspace(db, "Review harbor window", []);
     const reviewer = await person(space.id, "owner");
     const other = await person(space.id, "member");
-    const review = createApp({
-      appReview: { email: reviewer.email, code: "024680" },
-      auth,
-      db,
-      logger,
-      live,
-      valkey,
-      mailer: mail,
-      trustedProxyHops: 1,
-      checks: { postgres: ok, valkey: ok },
-    });
+    const review = reviewApp(reviewer.email, "024680", 1);
     const confirmation = async (as: Person) =>
       ((await (await me(as, review)).json()) as { deleteConfirmation: string }).deleteConfirmation;
     expect(await confirmation(reviewer)).toBe("typed");
@@ -503,17 +476,7 @@ describe("the app review account", () => {
     }
 
     // A new review account set during the window signs in.
-    const next = createApp({
-      appReview: { email: other.email, code: "135791" },
-      auth,
-      db,
-      logger,
-      live,
-      valkey,
-      mailer: mail,
-      trustedProxyHops: 1,
-      checks: { postgres: ok, valkey: ok },
-    });
+    const next = reviewApp(other.email, "135791", 1);
     expect((await codeRequest(next, other.email, "203.0.113.74")).status).toBe(200);
     expect((await codeVerify(next, other.email, "135791")).status).toBe(200);
 
@@ -529,16 +492,7 @@ describe("the app review account", () => {
     const space = await createWorkspace(db, "Review harbor link", []);
     const reviewer = await person(space.id, "owner");
     const link = await deleteLink(reviewer);
-    const review = createApp({
-      appReview: { email: reviewer.email, code: "024680" },
-      auth,
-      db,
-      logger,
-      live,
-      valkey,
-      mailer: mail,
-      checks: { postgres: ok, valkey: ok },
-    });
+    const review = reviewApp(reviewer.email, "024680");
     expect((await pressLinkButton(review, link)).status).toBe(200);
     expect((await me(reviewer)).status).toBe(401);
     expect(await operatorRow(reviewer.id)).toMatchObject({ deletedAt: null });
@@ -558,13 +512,6 @@ describe("the app review account", () => {
 });
 
 describe("a request that passed the session check before the delete committed", () => {
-  const send = (as: Person, method: string, path: string, body: unknown) =>
-    app.request(path, {
-      method,
-      headers: { cookie: as.cookie, origin: ORIGIN, "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
-
   test("the session check refuses a deleted account, even with a session left", async () => {
     const { first } = await team();
     await owner.update(operator).set({ deletedAt: new Date() }).where(eq(operator.id, first.id));
@@ -574,7 +521,7 @@ describe("a request that passed the session check before the delete committed", 
   test("cannot write its name over the erased one", async () => {
     const { first } = await team();
     const answer = await deletedDuring(owner, first.id, () =>
-      send(first, "POST", "/v1/auth/update-user", { name: "Back again" }),
+      asOperator(app, first.cookie, "POST", "/v1/auth/update-user", { name: "Back again" }),
     );
     expect(answer.status).toBe(401);
     expect(await operatorRow(first.id)).toMatchObject({ name: FORMER_MEMBER_NAME });
@@ -595,7 +542,7 @@ describe("a request that passed the session check before the delete committed", 
       expiresAt: new Date(Date.now() + 3_600_000),
     });
     const answer = await deletedDuring(owner, first.id, () =>
-      send(first, "POST", "/v1/operator/invites/accept", { token }),
+      asOperator(app, first.cookie, "POST", "/v1/operator/invites/accept", { token }),
     );
     expect(answer.status).toBe(401);
     expect(

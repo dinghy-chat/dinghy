@@ -40,7 +40,6 @@
   max-height: 28vh;
   overflow: auto;
   gap: 6px;
-  margin-block: 0;
 }
 .shift-list label {
   display: flex;

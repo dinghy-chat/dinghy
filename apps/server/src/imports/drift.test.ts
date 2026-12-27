@@ -167,7 +167,9 @@ describe("the Drift source", () => {
       ]),
     );
     const http = await sourceHttp(driftSource, credential, tool.transport);
-    await expect(driftSource.check(credential, http)).rejects.toBeInstanceOf(SourceError);
+    const refused = driftSource.check(credential, http);
+    await expect(refused).rejects.toBeInstanceOf(SourceError);
+    await expect(refused).rejects.toThrow("answered 401: Invalid token");
   });
 
   test("conversations page by token on driftapi.com, each with its contact and messages", async () => {
@@ -226,6 +228,17 @@ describe("the Drift source", () => {
     ]);
   });
 
+  test.each([
+    [{ status: 403 }, "answered 403"],
+    [{ status: 500 }, "answered 500"],
+    [{ json: { data: {} } }, "shape Dinghy reads"],
+  ] as const)("a contact failure stops Check and the page (%s)", async (answer, reason) => {
+    const tool = fakeTool(routes().set(`${API}/contacts/903182234`, answer));
+    const http = await sourceHttp(driftSource, credential, tool.transport);
+    await expect(driftSource.check(credential, http)).rejects.toThrow(reason);
+    await expect(readAll(["conversations"], tool)).rejects.toThrow(reason);
+  });
+
   test("a deleted contact leaves the conversation without one", async () => {
     const tool = fakeTool(
       new Map([
@@ -264,6 +277,7 @@ describe("the Drift source", () => {
       ]),
     );
     const { items, pages } = await readAll(["conversations"], tool);
+    expect(messagesOf(items)).toHaveLength(120);
     expect(new Set(messagesOf(items).map((one) => one.sourceId)).size).toBe(120);
     for (const one of pages) expect(messagesOf(one).length).toBeLessThanOrEqual(100);
   });

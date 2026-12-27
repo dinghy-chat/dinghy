@@ -15,6 +15,7 @@ import {
   nps,
   npsVerdict,
   PERIOD_SECONDS,
+  queryNumber,
   slaLadder,
   slaVerdict,
   staffing,
@@ -40,9 +41,11 @@ const LOG_TICKS = [
 const numberText = (value, digits = 1) =>
   Number(value.toFixed(digits)).toLocaleString("en-US", { maximumFractionDigits: digits });
 const percentText = (value, digits = 1) => `${numberText(value, digits)}%`;
-const signedText = (value) => (value > 0 ? `+${numberText(value)}` : numberText(value));
+const signedText = (value) => {
+  const rounded = Number(value.toFixed(1));
+  return rounded > 0 ? `+${rounded}` : String(rounded);
+};
 const plural = (count, one, many) => `${numberText(count, 0)} ${count === 1 ? one : many}`;
-export const pct = (share) => `${Math.max(0, Math.min(100, share))}%`;
 
 const ICONS = {
   boat: '<svg viewBox="0 0 32 32"><path class="sail" d="M15 3v18H5z"/><path class="sail" d="M17 8v13h8z"/><path class="hull" d="M2 23h28l-4.5 6h-19z"/></svg>',
@@ -57,11 +60,13 @@ function skeleton(visual, html) {
   return (selector) => visual.querySelector(selector);
 }
 
-export const setVar = (element, name, value) => element.style.setProperty(name, value);
+export function setPercent(element, name, share) {
+  element.style.setProperty(name, `${Math.max(0, Math.min(100, share))}%`);
+}
 
 /** Places each [data-at] mark along a track, as a percent of the track. */
 function placeMarks(visual, toShare) {
-  for (const mark of visual.querySelectorAll("[data-at]")) setVar(mark, "--at", pct(toShare(Number(mark.dataset.at))));
+  for (const mark of visual.querySelectorAll("[data-at]")) setPercent(mark, "--at", toShare(Number(mark.dataset.at)));
 }
 
 const scaleLabel = (at, text, side) => `<span data-at="${at}" class="${side}">${text}</span>`;
@@ -79,14 +84,14 @@ function drawNps(visual, result) {
   const toShare = (score) => (score + 100) / 2;
   placeMarks(visual, toShare);
   const [good, fair, poor] = find(".viz-split").children;
-  setVar(poor, "--share", pct(result.detractors));
-  setVar(fair, "--share", pct(result.passives));
-  setVar(good, "--share", pct(result.promoters));
+  setPercent(poor, "--share", result.detractors);
+  setPercent(fair, "--share", result.passives);
+  setPercent(good, "--share", result.promoters);
   const at = toShare(result.score);
-  setVar(find(".viz-pin"), "--at", pct(at));
+  setPercent(find(".viz-pin"), "--at", at);
   const fill = find(".viz-fill");
-  setVar(fill, "--from", pct(Math.min(50, at)));
-  setVar(fill, "--size", pct(Math.abs(at - 50)));
+  setPercent(fill, "--from", Math.min(50, at));
+  setPercent(fill, "--size", Math.abs(at - 50));
   fill.dataset.tone = result.score < 0 ? "poor" : "good";
 }
 
@@ -109,7 +114,7 @@ function drawCsat(visual, percent) {
   }
   find("[data-caption]").textContent = `About ${happy} in ${FACE_COUNT} people were satisfied.`;
   const fill = find(".viz-fill");
-  setVar(fill, "--size", pct(percent));
+  setPercent(fill, "--size", percent);
   fill.dataset.tone = percent >= BENCHMARKS.csatChat ? "good" : "fair";
 }
 
@@ -125,15 +130,15 @@ function drawAht(visual, chatEach, wrapEach) {
     <div class="viz-labels" aria-hidden="true">${ticks.map((tick) => scaleLabel(tick, tick === 0 ? "0" : `${tick} min`, tick === axis.end ? "is-before" : tick === 0 ? "is-after" : "")).join("")}</div>`;
   placeMarks(visual, toShare);
   const band = visual.querySelector(".viz-band");
-  setVar(band, "--from", pct(toShare(BENCHMARKS.chatMinutesLow)));
-  setVar(band, "--size", pct(toShare(BENCHMARKS.chatMinutesHigh - BENCHMARKS.chatMinutesLow)));
+  setPercent(band, "--from", toShare(BENCHMARKS.chatMinutesLow));
+  setPercent(band, "--size", toShare(BENCHMARKS.chatMinutesHigh - BENCHMARKS.chatMinutesLow));
   updateAht(visual, toShare, chatEach, wrapEach);
 }
 
 function updateAht(visual, toShare, chatEach, wrapEach) {
   const [chat, wrap] = visual.querySelector(".viz-stack").children;
-  setVar(chat, "--size", pct(toShare(chatEach)));
-  setVar(wrap, "--size", pct(toShare(wrapEach)));
+  setPercent(chat, "--size", toShare(chatEach));
+  setPercent(wrap, "--size", toShare(wrapEach));
 }
 
 function syncFleet(fleet, onChat, cover) {
@@ -169,7 +174,7 @@ function drawStaffing(visual, result, input) {
     placeMarks(meterBox, (value) => value);
   }
   const fill = meterBox.querySelector(".viz-fill");
-  setVar(fill, "--size", pct(result.serviceLevel));
+  setPercent(fill, "--size", result.serviceLevel);
   fill.dataset.tone = "good";
 }
 
@@ -187,7 +192,7 @@ function drawUptime(visual, down) {
   for (const period of PERIODS) {
     const value = find(`[data-period="${period}"]`);
     value.textContent = formatDuration(down[period]);
-    setVar(value.nextElementSibling.querySelector(".viz-fill"), "--size", pct(logShare(down[period]) * 100));
+    setPercent(value.nextElementSibling.querySelector(".viz-fill"), "--size", logShare(down[period]) * 100);
   }
 }
 
@@ -259,21 +264,21 @@ export const TOOLS = {
       verdict: ahtVerdict(chatEach),
       summary: `Average handle time ${formatDuration(minutes * 60)}, over ${plural(input.conversations, "conversation", "conversations")}.`,
       draw: (visual) => drawAht(visual, chatEach, wrapEach),
-      links: { handleMinutes: Number(minutes.toFixed(2)) },
+      links: minutes > 0 ? { handleMinutes: queryNumber(String(minutes)) } : null,
     };
   },
   uptime: (input) => {
-    if (input.uptime < 0 || input.uptime > 100) return null;
     const down = downtimeFor(input.uptime);
+    const downShare = percentText(100 - input.uptime, 6);
     const text = (period) => formatDuration(down[period]);
     return {
       out: {
         month: durationParts(down.month),
         monthText: text("month"),
-        downShare: `${numberText(100 - input.uptime, 6)}%`,
+        downShare: input.uptime < 100 && downShare === "0%" ? "under 0.000001%" : downShare,
       },
       verdict: uptimeVerdict(input.uptime),
-      summary: `${numberText(input.uptime, 6)}% uptime allows ${text("day")} of downtime a day, ${text("week")} a week, ${text("month")} a month and ${text("year")} a year.`,
+      summary: `${input.uptime}% uptime allows ${text("day")} of downtime a day, ${text("week")} a week, ${text("month")} a month and ${text("year")} a year.`,
       draw: (visual) => drawUptime(visual, down),
     };
   },

@@ -4,6 +4,11 @@ import { defineConfig } from "vitest/config";
 // pull request that changes only site/ runs them in a short job. See .github/workflows/site.yml.
 export default defineConfig({
   test: {
-    include: ["tests/site.test.ts", "tests/site-comparisons.test.ts", "tests/tools.test.ts"],
+    include: [
+      "tests/site.test.ts",
+      "tests/site-comparisons.test.ts",
+      "tests/site-interactions.test.ts",
+      "tests/tools.test.ts",
+    ],
   },
 });

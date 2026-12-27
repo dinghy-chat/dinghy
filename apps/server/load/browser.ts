@@ -57,8 +57,9 @@ function recorder(page: Page) {
 }
 
 const median = (values: number[]) => {
-  const sorted = [...values].sort((a, b) => a - b);
-  return Math.round(sorted[Math.floor(sorted.length / 2)] ?? 0);
+  const sorted = values.filter(Number.isFinite).sort((a, b) => a - b);
+  const middle = sorted[Math.floor(sorted.length / 2)];
+  return middle === undefined ? null : Math.round(middle);
 };
 const pathOf = (request: Request) =>
   new URL(request.url()).pathname.replace(/[0-9a-f-]{36}/g, ":id");

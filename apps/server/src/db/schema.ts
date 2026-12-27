@@ -48,6 +48,11 @@ import type { Condition } from "../conditions.ts";
 import type { ImportCounts, ImportCursor, ImportOptions, Skipped } from "../imports/types.ts";
 
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+const updatedAt = () =>
+  timestamp("updated_at", { withTimezone: true })
+    .notNull()
+    .defaultNow()
+    .$onUpdate(() => new Date());
 const id = () => uuid("id").notNull().default(sql`gen_random_uuid()`);
 const workspaceId = () =>
   uuid("workspace_id")
@@ -237,10 +242,7 @@ export const operator = pgTable("operator", {
   // Cloud only. When the cloud's welcome email went out, so an account gets it once, whatever it does after.
   welcomedAt: timestamp("welcomed_at", { withTimezone: true }),
   createdAt: createdAt(),
-  updatedAt: timestamp("updated_at", { withTimezone: true })
-    .notNull()
-    .defaultNow()
-    .$onUpdate(() => new Date()),
+  updatedAt: updatedAt(),
 });
 
 // BetterAuth's tables. They are global and hold no tenant data, so they have no policy.
@@ -259,10 +261,7 @@ export const session = pgTable(
     // with two-step sign-in on can use only the check, `me` and sign-out until it is set.
     twoFactorAt: timestamp("two_factor_at", { withTimezone: true }),
     createdAt: createdAt(),
-    updatedAt: timestamp("updated_at", { withTimezone: true })
-      .notNull()
-      .defaultNow()
-      .$onUpdate(() => new Date()),
+    updatedAt: updatedAt(),
   },
   (table) => [index("session_user_idx").on(table.userId)],
 );
@@ -284,10 +283,7 @@ export const account = pgTable(
     refreshTokenExpiresAt: timestamp("refresh_token_expires_at", { withTimezone: true }),
     scope: text("scope"),
     createdAt: createdAt(),
-    updatedAt: timestamp("updated_at", { withTimezone: true })
-      .notNull()
-      .defaultNow()
-      .$onUpdate(() => new Date()),
+    updatedAt: updatedAt(),
   },
   (table) => [index("account_user_idx").on(table.userId)],
 );
@@ -300,10 +296,7 @@ export const verification = pgTable(
     value: text("value").notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     createdAt: createdAt(),
-    updatedAt: timestamp("updated_at", { withTimezone: true })
-      .notNull()
-      .defaultNow()
-      .$onUpdate(() => new Date()),
+    updatedAt: updatedAt(),
   },
   (table) => [index("verification_identifier_idx").on(table.identifier)],
 );
@@ -1051,11 +1044,15 @@ export const nativePushDevice = pgTable(
   ],
 );
 
+/** One row per operator, removed with the account. */
+const operatorKey = () =>
+  uuid("operator_id")
+    .primaryKey()
+    .references(() => operator.id, { onDelete: "cascade" });
+
 /** An operator's unused link to connect Telegram. It is global, like a push subscription. */
 export const telegramPairing = pgTable("telegram_pairing", {
-  operatorId: uuid("operator_id")
-    .primaryKey()
-    .references(() => operator.id, { onDelete: "cascade" }),
+  operatorId: operatorKey(),
   codeHash: text("code_hash").notNull().unique(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   createdAt: createdAt(),
@@ -1063,9 +1060,7 @@ export const telegramPairing = pgTable("telegram_pairing", {
 
 /** The operator's Telegram chat for alerts. It is global, like a push subscription. */
 export const telegramChat = pgTable("telegram_chat", {
-  operatorId: uuid("operator_id")
-    .primaryKey()
-    .references(() => operator.id, { onDelete: "cascade" }),
+  operatorId: operatorKey(),
   chatId: text("chat_id").notNull(),
   chatName: text("chat_name").notNull(),
   createdAt: createdAt(),
@@ -1220,9 +1215,9 @@ export const apiKey = pgTable(
       foreignColumns: [workspaceMember.workspaceId, workspaceMember.operatorId],
     }),
     check("api_key_name_length", sql`char_length(${table.name}) between 1 and 60`),
-    check("api_key_level", sql`${table.level} in ('conversations', 'setup')`),
-    check("api_key_source", sql`${table.source} in ('static', 'oauth')`),
-    check("api_key_reply_mode", sql`${table.replyMode} in ('send', 'draft')`),
+    enumCheck("api_key_level", table.level, API_KEY_LEVELS),
+    enumCheck("api_key_source", table.source, API_KEY_SOURCES),
+    enumCheck("api_key_reply_mode", table.replyMode, REPLY_MODES),
     check(
       "api_key_permissions",
       sql`${table.permissions} <@ array[${sql.raw(API_KEY_PERMISSIONS.map((one) => `'${one}'`).join(", "))}]::text[]`,
@@ -1270,7 +1265,7 @@ export const apiKeyCredential = pgTable(
     unique("api_key_credential_token_hash_key").on(table.tokenHash),
     index("api_key_credential_api_key_idx").on(table.workspaceId, table.apiKeyId),
     index("api_key_credential_expires_idx").on(table.expiresAt),
-    check("api_key_credential_kind", sql`${table.kind} in ('code', 'access', 'refresh')`),
+    enumCheck("api_key_credential_kind", table.kind, CREDENTIAL_KINDS),
     // Only a code carries the values its exchange checks.
     check(
       "api_key_credential_code",
@@ -1631,9 +1626,6 @@ export const subscription = pgTable("subscription", {
   paymentFailedAt: timestamp("payment_failed_at", { withTimezone: true }),
   // The widget is off and operators cannot write from here on. Deletion follows after 90 days.
   readOnlyAt: timestamp("read_only_at", { withTimezone: true }),
-  // Unused since lifecycle_email replaced it. The column stays one release, so an instance of the
-  // previous release that still runs during a deploy can read it. Drop it in the next release.
-  notice: text("notice"),
   // A worker holds this row until then, so two workers do not act on it at once.
   claimedUntil: timestamp("claimed_until", { withTimezone: true }),
   // Part of the Checkout create's idempotency key, and tagged on each session it makes. Requests at
@@ -1648,10 +1640,7 @@ export const subscription = pgTable("subscription", {
   // Each write adds one, so a slow webhook cannot overwrite a newer state that it did not read.
   revision: integer("revision").notNull().default(0),
   createdAt: createdAt(),
-  updatedAt: timestamp("updated_at", { withTimezone: true })
-    .notNull()
-    .defaultNow()
-    .$onUpdate(() => new Date()),
+  updatedAt: updatedAt(),
 });
 
 export const lifecycleEmailKind = pgEnum("lifecycle_email_kind", [
@@ -1719,10 +1708,7 @@ const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({ dataTyp
  * When it last changed is in `widget_settings`, which the widget reads.
  */
 export const workspaceLogo = pgTable("workspace_logo", {
-  workspaceId: uuid("workspace_id")
-    .primaryKey()
-    .references(() => workspace.id, { onDelete: "cascade" }),
-  // Always WebP: the server encodes every logo again before it stores it.
+  workspaceId: ownedByWorkspace().primaryKey(),
   data: bytea("data").notNull(),
 });
 
@@ -1731,9 +1717,7 @@ export const workspaceLogo = pgTable("workspace_logo", {
  * global, like the operator: one face in every workspace. It does not count as stored images and files.
  */
 export const operatorPicture = pgTable("operator_picture", {
-  operatorId: uuid("operator_id")
-    .primaryKey()
-    .references(() => operator.id, { onDelete: "cascade" }),
+  operatorId: operatorKey(),
   data: bytea("data").notNull(),
 });
 
@@ -1742,9 +1726,7 @@ export const operatorPicture = pgTable("operator_picture", {
  * account, not to a workspace.
  */
 export const operatorTwoFactor = pgTable("operator_two_factor", {
-  operatorId: uuid("operator_id")
-    .primaryKey()
-    .references(() => operator.id, { onDelete: "cascade" }),
+  operatorId: operatorKey(),
   // The TOTP secret, encrypted with a key derived from AUTH_SECRET: nonce, ciphertext and tag.
   secret: bytea("secret").notNull(),
   // Null while the setup waits for its first code. Two-step sign-in is on once this is set.
@@ -1814,9 +1796,7 @@ export const twoFactorRemoval = pgTable(
 export const widgetSettings = pgTable(
   "widget_settings",
   {
-    workspaceId: uuid("workspace_id")
-      .primaryKey()
-      .references(() => workspace.id, { onDelete: "cascade" }),
+    workspaceId: ownedByWorkspace().primaryKey(),
     title: text("title"),
     greeting: text("greeting"),
     away: text("away"),
@@ -1880,9 +1860,7 @@ export const widgetSettings = pgTable(
 export const businessHours = pgTable(
   "business_hours",
   {
-    workspaceId: uuid("workspace_id")
-      .primaryKey()
-      .references(() => workspace.id, { onDelete: "cascade" }),
+    workspaceId: ownedByWorkspace().primaryKey(),
     enabled: boolean("enabled").notNull().default(false),
     // IANA, such as Europe/Paris. The server checks the name with Intl, which the database cannot.
     timeZone: text("time_zone").notNull(),
@@ -2375,8 +2353,7 @@ export const outboundMessage = pgTable(
     index("outbound_message_dedupe_key_idx")
       .on(table.workspaceId, table.dedupeKey)
       .where(sql`${table.dedupeKey} is not null`),
-    // A key's, a conversation's and a message's delete check these foreign keys.
-    index("outbound_message_api_key_idx").on(table.workspaceId, table.authorApiKeyId),
+    // The unique key above already covers (workspace_id, author_api_key_id) on deletion.
     index("outbound_message_conversation_idx").on(table.workspaceId, table.conversationId),
     index("outbound_message_message_idx").on(table.workspaceId, table.messageId),
   ],
@@ -2623,15 +2600,20 @@ export const importJob = pgTable(
   ],
 );
 
+/** A record's identity in the old tool. */
+const sourceIdentity = () => ({
+  source: text("source").notNull(),
+  sourceAccount: text("source_account").notNull(),
+  sourceId: text("source_id").notNull(),
+});
+
 /** A person from the old tool. Operators find their history by email, or by a confirmed user ID. */
 export const importedContact = pgTable(
   "imported_contact",
   {
     workspaceId: ownedByWorkspace(),
     id: id(),
-    source: text("source").notNull(),
-    sourceAccount: text("source_account").notNull(),
-    sourceId: text("source_id").notNull(),
+    ...sourceIdentity(),
     email: text("email"),
     name: text("name"),
     // The team's own user ID, set only when the team confirmed that the tool holds its app's IDs.
@@ -2672,9 +2654,7 @@ export const importedConversation = pgTable(
   {
     workspaceId: ownedByWorkspace(),
     id: id(),
-    source: text("source").notNull(),
-    sourceAccount: text("source_account").notNull(),
-    sourceId: text("source_id").notNull(),
+    ...sourceIdentity(),
     // The person who started it. Null when the tool named nobody.
     contactId: uuid("contact_id"),
     subject: text("subject"),
@@ -2733,10 +2713,8 @@ export const importedMessage = pgTable(
   {
     workspaceId: ownedByWorkspace(),
     id: id(),
-    source: text("source").notNull(),
-    sourceAccount: text("source_account").notNull(),
-    // Includes the conversation's ID where the tool's message IDs are local to a conversation.
-    sourceId: text("source_id").notNull(),
+    // sourceId includes the conversation's ID where message IDs are local to a conversation.
+    ...sourceIdentity(),
     conversationId: uuid("conversation_id").notNull(),
     // Its order in the source, such as a timestamp in milliseconds. The thread sorts by it.
     position: bigint("position", { mode: "number" }).notNull(),
@@ -2789,9 +2767,7 @@ export const importedFile = pgTable(
   {
     workspaceId: ownedByWorkspace(),
     id: id(),
-    source: text("source").notNull(),
-    sourceAccount: text("source_account").notNull(),
-    sourceId: text("source_id").notNull(),
+    ...sourceIdentity(),
     messageId: uuid("message_id").notNull(),
     // The cleaned file name. An image has none.
     name: text("name"),

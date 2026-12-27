@@ -6,6 +6,7 @@ import type { Logger } from "pino";
 import { KeyName } from "./api-keys.ts";
 import type { App } from "./app.ts";
 import type { Database } from "./db/tenant.ts";
+import { errorAnswer, jsonAnswer, jsonBody } from "./errors.ts";
 import { mcpResource, normalizeResource, SCOPES } from "./oauth-authorize.ts";
 import {
   CLIENT_ID_MAX_LENGTH,
@@ -55,11 +56,11 @@ const OAuthError = z
   .openapi("OAuthError", {
     example: { error: "invalid_grant", error_description: "The code is not valid." },
   });
-const oauthErrorAnswer = (description: string) => ({
-  description,
-  content: { "application/json": { schema: OAuthError } },
-});
-const LIMITED = { 429: oauthErrorAnswer("temporarily_unavailable: over the rate limit") };
+const oauthErrorAnswer = (description: string) => jsonAnswer(description, OAuthError);
+const LIMITED = {
+  413: errorAnswer(`too_large: the body exceeds ${FORM_MAX_BYTES} bytes`),
+  429: oauthErrorAnswer("temporarily_unavailable: over the rate limit"),
+};
 
 const oauthError = (error: string, description: string) => ({
   error,
@@ -82,10 +83,7 @@ const protectedResourceRoute = (path: string) =>
     path,
     summary: "OAuth protected resource metadata for the MCP endpoint (RFC 9728)",
     responses: {
-      200: {
-        description: "The metadata",
-        content: { "application/json": { schema: ProtectedResource } },
-      },
+      200: jsonAnswer("The metadata", ProtectedResource),
     },
   });
 
@@ -94,14 +92,10 @@ const authorizationServerRoute = createRoute({
   path: "/.well-known/oauth-authorization-server",
   summary: "OAuth authorization server metadata (RFC 8414)",
   responses: {
-    200: {
-      description: "The metadata",
-      content: {
-        "application/json": {
-          schema: z.record(z.string(), z.unknown()).openapi("OAuthAuthorizationServer"),
-        },
-      },
-    },
+    200: jsonAnswer(
+      "The metadata",
+      z.record(z.string(), z.unknown()).openapi("OAuthAuthorizationServer"),
+    ),
   },
 });
 
@@ -110,37 +104,33 @@ const registerRoute = createRoute({
   path: "/v1/oauth/register",
   summary: `Register a public OAuth client (RFC 7591). Dinghy stores nothing: the client ID holds the name and redirect URIs, signed. ${REGISTRATIONS_PER_HOUR} an hour per address`,
   request: {
-    body: {
-      required: true,
-      content: {
-        "application/json": {
-          schema: z.object({
-            // 1 to 60 characters on one line. Without one, the client is "MCP client".
-            client_name: z.string().max(200).optional(),
-            // https, http on a loopback host, or a private-use scheme with a dot. No fragment.
-            redirect_uris: z.array(z.string().max(2048)).min(1).max(REDIRECT_URIS_MAX),
-          }),
-        },
-      },
-    },
+    body: jsonBody(
+      z.object({
+        // 1 to 60 characters on one line. Without one, the client is "MCP client".
+        client_name: z.string().max(200).optional().openapi({
+          description:
+            "After trimming, use at most 60 characters on one line. An empty name uses the default.",
+        }),
+        redirect_uris: z.array(z.string().max(2048)).min(1).max(REDIRECT_URIS_MAX).openapi({
+          description:
+            "Use HTTPS, HTTP on a loopback host or a private scheme with a dot in the scheme or host. Use printable ASCII without spaces, credentials or fragments.",
+        }),
+      }),
+    ),
   },
   responses: {
-    201: {
-      description: "The client, as registered",
-      content: {
-        "application/json": {
-          schema: z.object({
-            client_id: z.string(),
-            client_id_issued_at: z.number().int(),
-            client_name: z.string(),
-            redirect_uris: z.array(z.string()),
-            grant_types: z.array(z.string()),
-            response_types: z.array(z.string()),
-            token_endpoint_auth_method: z.literal("none"),
-          }),
-        },
-      },
-    },
+    201: jsonAnswer(
+      "The client, as registered",
+      z.object({
+        client_id: z.string(),
+        client_id_issued_at: z.number().int(),
+        client_name: z.string(),
+        redirect_uris: z.array(z.string()),
+        grant_types: z.array(z.string()),
+        response_types: z.array(z.string()),
+        token_endpoint_auth_method: z.literal("none"),
+      }),
+    ),
     400: oauthErrorAnswer("invalid_client_metadata or invalid_redirect_uri"),
     ...LIMITED,
   },
@@ -168,20 +158,16 @@ const tokenRoute = createRoute({
     },
   },
   responses: {
-    200: {
-      description: "The tokens",
-      content: {
-        "application/json": {
-          schema: z.object({
-            access_token: z.string(),
-            token_type: z.literal("Bearer"),
-            expires_in: z.number().int(),
-            refresh_token: z.string(),
-            scope: z.string(),
-          }),
-        },
-      },
-    },
+    200: jsonAnswer(
+      "The tokens",
+      z.object({
+        access_token: z.string(),
+        token_type: z.literal("Bearer"),
+        expires_in: z.number().int(),
+        refresh_token: z.string(),
+        scope: z.string(),
+      }),
+    ),
     400: oauthErrorAnswer(
       "invalid_request, invalid_grant, unsupported_grant_type or invalid_target",
     ),

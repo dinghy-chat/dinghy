@@ -1,6 +1,6 @@
-import { expect, type Page, test } from "@playwright/test";
+import { type Browser, expect, type Page, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
-import { visitor } from "./chat.ts";
+import { SNIPPET, visitor } from "./chat.ts";
 import { signedIn, signInOn, signOut } from "./links.ts";
 
 let server: Awaited<ReturnType<typeof startE2EServer>>;
@@ -12,9 +12,7 @@ const discard = (page: Page) => page.getByRole("button", { name: "Discard", exac
 
 test.beforeAll(async () => {
   server = await startE2EServer({
-    "/plain": {
-      html: '<!doctype html><title>Host</title><script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>',
-    },
+    "/plain": { html: `<!doctype html><title>Host</title>${SNIPPET}` },
   });
   await server.createOperator(email);
   await server.createOperator("ben@example.com");
@@ -31,12 +29,17 @@ async function failReply(page: Page, text: string) {
   await expect(page.getByText("Not sent. Select to try again.")).toBeVisible();
 }
 
+async function openConversation(browser: Browser, question: string) {
+  const customer = await visitor(browser, server, "/plain", question);
+  const page = await signedIn(browser, server, email);
+  await page.locator(".row", { hasText: question }).click();
+  return { customer, page };
+}
+
 test("a closed tab recovers the original send ID and waits for an explicit retry", async ({
   browser,
 }) => {
-  const customer = await visitor(browser, server, "/plain", "Which ferry?");
-  const page = await signedIn(browser, server, email);
-  await page.locator(".row", { hasText: "Which ferry?" }).click();
+  const { customer, page } = await openConversation(browser, "Which ferry?");
   const first = page.waitForRequest(messages);
   await failReply(page, "The five o'clock sailing.");
   const id = (await first).postDataJSON().clientId;
@@ -93,9 +96,7 @@ test("reopening a tab after a lost response confirms the send from history", asy
 });
 
 test("a quoted reply saved before quotes had images still opens", async ({ browser }) => {
-  const customer = await visitor(browser, server, "/plain", "Is the crane loose?");
-  const page = await signedIn(browser, server, email);
-  await page.locator(".row", { hasText: "Is the crane loose?" }).click();
+  const { customer, page } = await openConversation(browser, "Is the crane loose?");
   await page.locator(".bubble-row", { hasText: "Is the crane loose?" }).hover();
   await page.getByRole("button", { name: "Message actions" }).click();
   await page.getByRole("menuitem", { name: "Reply", exact: true }).click();
@@ -104,15 +105,19 @@ test("a quoted reply saved before quotes had images still opens", async ({ brows
     () =>
       new Promise<void>((resolve, reject) => {
         const opened = indexedDB.open("dinghy-outbox");
+        opened.onerror = () => reject(opened.error);
         opened.onsuccess = () => {
           const tx = opened.result.transaction("sends", "readwrite");
           const store = tx.objectStore("sends");
           const rows = store.getAll();
           rows.onsuccess = () => {
-            for (const row of rows.result) {
-              delete row.line.replyTo.image;
-              store.put(row);
+            const row = rows.result.find((one) => one.line.replyTo?.text === "Is the crane loose?");
+            if (!row || !("image" in row.line.replyTo)) {
+              reject(new Error("Missing saved quote or image field"));
+              return;
             }
+            delete row.line.replyTo.image;
+            store.put(row);
           };
           tx.oncomplete = () => {
             opened.result.close();
@@ -132,9 +137,7 @@ test("a quoted reply saved before quotes had images still opens", async ({ brows
 test("a recovered internal note stays private and discard reaches another tab", async ({
   browser,
 }) => {
-  const customer = await visitor(browser, server, "/plain", "My booking");
-  const page = await signedIn(browser, server, email);
-  await page.locator(".row", { hasText: "My booking" }).click();
+  const { customer, page } = await openConversation(browser, "My booking");
   await page.route(messages, (route) => route.abort());
   await page.getByRole("radio", { name: "Note" }).check();
   const note = page.getByRole("textbox", { name: "Your note" });
@@ -166,9 +169,7 @@ test("a recovered internal note stays private and discard reaches another tab", 
 test("sign-out removes saved replies before another operator uses the browser", async ({
   browser,
 }) => {
-  const customer = await visitor(browser, server, "/plain", "Account switch");
-  const page = await signedIn(browser, server, email);
-  await page.locator(".row", { hasText: "Account switch" }).click();
+  const { customer, page } = await openConversation(browser, "Account switch");
   await failReply(page, "Unconfirmed and private");
   await page.reload();
   await expect(retry(page)).toBeVisible();
@@ -187,9 +188,7 @@ test("sign-out removes saved replies before another operator uses the browser", 
 });
 
 test("a failed sign-out keeps the reply in other tabs and after reload", async ({ browser }) => {
-  const customer = await visitor(browser, server, "/plain", "Still here");
-  const page = await signedIn(browser, server, email);
-  await page.locator(".row", { hasText: "Still here" }).click();
+  const { customer, page } = await openConversation(browser, "Still here");
   await failReply(page, "Keep my reply");
   const second = await page.context().newPage();
   await second.goto(page.url());
@@ -256,9 +255,7 @@ test("a temporary storage error does not disable recovery for later sends", asyn
 });
 
 test("the inbox can save again after the browser closes its database", async ({ browser }) => {
-  const customer = await visitor(browser, server, "/plain", "Storage reset");
-  const page = await signedIn(browser, server, email);
-  await page.locator(".row", { hasText: "Storage reset" }).click();
+  const { customer, page } = await openConversation(browser, "Storage reset");
   await expect(reply(page)).toBeVisible();
   await page.evaluate(
     () =>
@@ -276,9 +273,7 @@ test("the inbox can save again after the browser closes its database", async ({ 
 });
 
 test("a stalled storage transaction cannot hold a reply indefinitely", async ({ browser }) => {
-  const customer = await visitor(browser, server, "/plain", "Slow storage");
-  const page = await signedIn(browser, server, email);
-  await page.locator(".row", { hasText: "Slow storage" }).click();
+  const { customer, page } = await openConversation(browser, "Slow storage");
   await expect(reply(page)).toBeVisible();
   await page.evaluate(() => {
     const add = IDBObjectStore.prototype.add;
@@ -303,9 +298,7 @@ test("a stalled storage transaction cannot hold a reply indefinitely", async ({ 
 test("when storage is full a failed reply can still be retried in this tab", async ({
   browser,
 }) => {
-  const customer = await visitor(browser, server, "/plain", "Storage full");
-  const page = await signedIn(browser, server, email);
-  await page.locator(".row", { hasText: "Storage full" }).click();
+  const { customer, page } = await openConversation(browser, "Storage full");
   await page.evaluate(() => {
     IDBObjectStore.prototype.add = () => {
       throw new DOMException("Full", "QuotaExceededError");
@@ -323,9 +316,7 @@ test("when storage is full a failed reply can still be retried in this tab", asy
 });
 
 test("an interrupted send survives closing the tab before a response", async ({ browser }) => {
-  const customer = await visitor(browser, server, "/plain", "Which platform?");
-  const page = await signedIn(browser, server, email);
-  await page.locator(".row", { hasText: "Which platform?" }).click();
+  const { customer, page } = await openConversation(browser, "Which platform?");
   // Closing a tab can release a request held by Playwright. Stop it before the network.
   await page.evaluate(() => {
     const send = window.fetch.bind(window);
@@ -352,9 +343,7 @@ test("an interrupted send survives closing the tab before a response", async ({ 
 });
 
 test("saved replies expire after a day even if the clock moves back later", async ({ browser }) => {
-  const customer = await visitor(browser, server, "/plain", "Old itinerary");
-  const page = await signedIn(browser, server, email);
-  await page.locator(".row", { hasText: "Old itinerary" }).click();
+  const { customer, page } = await openConversation(browser, "Old itinerary");
   await failReply(page, "Depart today");
   const address = page.url();
   const later = await page.context().newPage();
@@ -376,7 +365,7 @@ test("each workspace keeps its own pending sends", async ({ browser }) => {
   await server.createSecondWorkspace("Harbor", owner);
   const customer = await visitor(browser, server, "/plain", "Switch workspace");
   const page = await signedIn(browser, server, owner);
-  await page.goto(new URL(`/?workspace=${server.workspaceId()}`, page.url()).href);
+  await page.goto(new URL(`/?workspace=${server.workspace.id}`, page.url()).href);
   await page.locator(".row", { hasText: "Switch workspace" }).click();
   await failReply(page, "Back in E2E");
   const switcher = page.getByRole("button", { name: /^Workspace:/ });

@@ -8,9 +8,10 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { png } from "../test/images.ts";
-import { SITE } from "../test/visitors.ts";
+import { newVisitor, SITE, visitorStarts } from "../test/visitors.ts";
 import { type App, createApp } from "./app.ts";
-import type { Database } from "./db/tenant.ts";
+import { message } from "./db/schema.ts";
+import { type Database, withWorkspace } from "./db/tenant.ts";
 import { createRateLimit, type RateLimit } from "./rate-limit.ts";
 import { localStore } from "./storage.ts";
 import { createUploads } from "./uploads.ts";
@@ -31,7 +32,6 @@ let space: NewWorkspace;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app").db;
   valkey = new Redis(VALKEY_URL, { maxRetriesPerRequest: 1 });
   rateLimit = createRateLimit(valkey, logger);
@@ -50,15 +50,7 @@ afterAll(async () => {
   await database.drop();
 });
 
-async function newVisitor() {
-  const response = await app.request(`/v1/widget/${space.publicKey}/visitors`, {
-    method: "POST",
-    headers: { origin: SITE },
-  });
-  return (await response.json()) as { visitorId: string; token: string };
-}
-
-const upload = async (token: string, clientId = randomUUID()) =>
+const upload = async (token: string, clientId: string = randomUUID()) =>
   app.request(`/v1/widget/${space.publicKey}/uploads?clientId=${clientId}`, {
     method: "POST",
     headers: { origin: SITE, authorization: `Bearer ${token}` },
@@ -66,8 +58,8 @@ const upload = async (token: string, clientId = randomUUID()) =>
   });
 
 test("a visitor who stored a day's bytes waits, and nothing more is kept", async () => {
-  const heavy = await newVisitor();
-  const other = await newVisitor();
+  const heavy = await newVisitor(app, space.publicKey);
+  const other = await newVisitor(app, space.publicKey);
   const from = { workspaceId: space.id, visitorId: heavy.visitorId, clientAddress: null };
   expect(await spendVisitorUpload(rateLimit, from, 100 * MB)).toBeNull();
   const refused = await upload(heavy.token);
@@ -78,8 +70,8 @@ test("a visitor who stored a day's bytes waits, and nothing more is kept", async
 });
 
 test("a retry of a stored upload answers with its message, also after the day's bytes are spent", async () => {
-  const { visitorId, token } = await newVisitor();
-  const clientId = randomUUID();
+  const { visitorId, token } = await newVisitor(app, space.publicKey);
+  const clientId: string = randomUUID();
   const first = await upload(token, clientId);
   expect(first.status).toBe(201);
   await spendVisitorUpload(
@@ -104,9 +96,28 @@ test("one address has a budget across its visitors, and a workspace across its a
   expect(await spend(workspaceId, "203.0.113.1", 1)).toBeGreaterThan(0);
   expect(await spend(workspaceId, "203.0.113.2", 1)).toBeNull();
   // 5 GB a day in all, of which 500 MB and a byte are spent.
-  for (let address = 10; address < 57; address += 1) {
-    await spend(workspaceId, `203.0.113.${address}`, 100 * MB);
+  for (let address = 10; address < 56; address += 1) {
+    expect(await spend(workspaceId, `203.0.113.${address}`, 100 * MB)).toBeNull();
   }
   expect(await spend(workspaceId, "203.0.113.99", 100 * MB)).toBeGreaterThan(0);
   expect(await spend(randomUUID(), "203.0.113.99", 100 * MB)).toBeNull();
+});
+
+test("an old close line with the same client ID does not bypass the upload limit", async () => {
+  const { visitorId, token, conversationId } = await visitorStarts(app, space.publicKey, "Hello");
+  const seq = 1000n;
+  const clientId = `status-${seq}`;
+  await withWorkspace(db, space.id, async (tx) => {
+    await tx.insert(message).values({
+      workspaceId: space.id,
+      conversationId,
+      kind: "closed",
+      authorVisitorId: visitorId,
+      seq,
+      clientId,
+    });
+  });
+  const from = { workspaceId: space.id, visitorId, clientAddress: null };
+  expect(await spendVisitorUpload(rateLimit, from, 100 * MB)).toBeNull();
+  expect((await upload(token, clientId)).status).toBe(429);
 });

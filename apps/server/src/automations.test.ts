@@ -20,6 +20,7 @@ import {
   conversationLabel,
   message,
   visitor,
+  workspace,
   workspaceMember,
 } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
@@ -42,7 +43,6 @@ let app: Server;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   workerDb = database.connect("worker").db;
   owner = database.connect("migrator").db;
@@ -66,7 +66,6 @@ afterAll(async () => {
   await database.drop();
 });
 
-/** A workspace of its own, with an owner and the calls the tests make in it. */
 async function team() {
   const space = await createWorkspace(owner, "Acme", [SITE]);
   const base = `/v1/operator/workspaces/${space.id}`;
@@ -102,6 +101,30 @@ async function team() {
 }
 
 describe("the settings", () => {
+  test("a second pause keeps the time and name of the first operator", async () => {
+    const { space, base, person, boss } = await team();
+    const other = await person("owner");
+    const pause = async (cookie: string) => {
+      const response = await asOperator(app, cookie, "PUT", `${base}/bots-paused`, {
+        paused: true,
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ paused: true, pausedBy: boss.email });
+    };
+    const stored = async () =>
+      (
+        await owner
+          .select({ at: workspace.botsPausedAt, by: workspace.botsPausedBy })
+          .from(workspace)
+          .where(eq(workspace.id, space.id))
+      )[0];
+    await pause(boss.cookie);
+    const first = await stored();
+    expect(first).toEqual({ at: expect.any(Date), by: boss.id });
+    await pause(other.cookie);
+    expect(await stored()).toEqual(first);
+  });
+
   test("everything is off until an owner saves it, and a member cannot", async () => {
     const { base, person, boss, save, addLabel } = await team();
     const read = async () =>
@@ -184,7 +207,6 @@ describe("a new chat", () => {
 describe("the wait alert", () => {
   const channels = { push: false, telegram: false, email: true };
 
-  /** A chat whose visitor wrote this many minutes ago. */
   async function waiting(publicKey: string, minutes: number) {
     const chat = await visitorStarts(app, publicKey, "Is anyone there?");
     await owner
@@ -194,7 +216,6 @@ describe("the wait alert", () => {
     return chat;
   }
 
-  /** The alerts made for the workspace, after one pass. */
   async function alerted(workspaceId: string, now?: number) {
     await alertLongWaits(workerDb, channels, now);
     return owner
@@ -205,23 +226,24 @@ describe("the wait alert", () => {
       );
   }
 
+  const withEmail = async (who: { id: string; cookie: string }) => {
+    await owner
+      .update(workspaceMember)
+      .set({ alertEmail: true })
+      .where(eq(workspaceMember.operatorId, who.id));
+    return who;
+  };
+
   /** The alert turned on long ago, so the chats that wait now are new to it. */
   async function teamWithAlert(minutes = 10) {
     const made = await team();
-    const withEmail = async (who: { id: string; cookie: string }) => {
-      await owner
-        .update(workspaceMember)
-        .set({ alertEmail: true })
-        .where(eq(workspaceMember.operatorId, who.id));
-      return who;
-    };
     await withEmail(made.boss);
     await made.save({ waitAlertMinutes: minutes });
     await owner
       .update(automation)
       .set({ waitAlertSince: sql`now() - interval '1 day'` })
       .where(eq(automation.workspaceId, made.space.id));
-    return { ...made, person: async () => withEmail(await made.person()) };
+    return made;
   }
 
   const planOf = (row: typeof alertDelivery.$inferSelect | undefined) => {
@@ -241,11 +263,7 @@ describe("the wait alert", () => {
 
   test("goes once to each member who wants it, for a wait past the limit only", async () => {
     const { space, boss, person } = await teamWithAlert();
-    const quiet = await person();
-    await owner
-      .update(workspaceMember)
-      .set({ alertEmail: false })
-      .where(eq(workspaceMember.operatorId, quiet.id));
+    await person();
     const long = await waiting(space.publicKey, 11);
     await waiting(space.publicKey, 9);
     const rows = await alerted(space.id);
@@ -335,10 +353,6 @@ describe("the wait alert", () => {
       .update(workspaceMember)
       .set({ alertScope: "mine" })
       .where(eq(workspaceMember.operatorId, boss.id));
-    await owner
-      .update(workspaceMember)
-      .set({ alertEmail: false })
-      .where(eq(workspaceMember.operatorId, mate.id));
     // One more than a pass takes, all of them the teammate's.
     await withWorkspace(db, space.id, async (tx) => {
       const people = Array.from({ length: WAITS_PER_PASS + 1 }, () => ({
@@ -368,10 +382,20 @@ describe("the wait alert", () => {
   });
 
   test("leaves out closed chats, blocked visitors and waits from before it was on", async () => {
-    const { space, save } = await team();
+    const { space, boss, save } = await team();
+    await withEmail(boss);
     await waiting(space.publicKey, 60);
     await save({ waitAlertMinutes: 10 });
     expect(await alerted(space.id)).toEqual([]);
+    // Move the activation between the old and new waits.
+    await owner
+      .update(automation)
+      .set({ waitAlertSince: sql`now() - interval '30 minutes'` })
+      .where(eq(automation.workspaceId, space.id));
+    const recent = await waiting(space.publicKey, 15);
+    expect(await alerted(space.id)).toMatchObject([
+      { operatorId: boss.id, conversationId: recent.conversationId },
+    ]);
 
     const other = await teamWithAlert();
     const closed = await waiting(other.space.publicKey, 60);
@@ -391,7 +415,7 @@ describe("the wait alert", () => {
 
   test("a member who gets alerts for their own chats gets none for a teammate's", async () => {
     const { space, boss, person } = await teamWithAlert();
-    const mate = await person();
+    const mate = await withEmail(await person());
     await owner
       .update(workspaceMember)
       .set({ alertScope: "mine" })

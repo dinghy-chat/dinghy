@@ -27,7 +27,7 @@ export async function signHostToken(
   publicKey: string,
 ): Promise<string> {
   const lifetime = user.expiresInSeconds ?? DEFAULT_LIFETIME_SECONDS;
-  if (lifetime <= 0 || lifetime > MAX_LIFETIME_SECONDS) {
+  if (!Number.isFinite(lifetime) || lifetime <= 0 || lifetime > MAX_LIFETIME_SECONDS) {
     throw new RangeError("expiresInSeconds must be more than 0 and at most 86400 (24 hours).");
   }
   const iat = Math.floor(Date.now() / 1000);

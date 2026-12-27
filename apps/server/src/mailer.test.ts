@@ -39,6 +39,7 @@ test.each([
       "Hi",
       "Hello",
     );
+    await expect(sent).rejects.toMatchObject({ response: endOfMessage });
     const err = await sent.catch((error: unknown) => error);
     expect(recipientRejected(err)).toBe(refused);
   } finally {

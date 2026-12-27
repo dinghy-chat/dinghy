@@ -14,7 +14,7 @@ DINGHY_PORT=
 
 # The address people open, such as https://chat.example.com, with no path. CHAT_DOMAIN sets it to
 # https:// and the domain, so leave it empty unless that is wrong, such as behind a proxy on another
-# port. Without either, it is http://localhost:3000, and sign-in and the widget tag point there.
+# port. Without either, sign-in and the widget tag use http://localhost on DINGHY_PORT (default 3000).
 PUBLIC_URL=
 
 # Optional. With a mail server, a visitor who left the page gets an email with the reply.

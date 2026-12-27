@@ -32,6 +32,37 @@ export const newDefinition = (): CampaignDefinition => ({
 
 type Message = CampaignDefinition["message"];
 
+/** Anonymous page views and variants without their own message use the base message. */
+export function deliveryMessages(definition: CampaignDefinition) {
+  const { variants, trigger } = definition;
+  const messages = messagesOf(definition);
+  const usesBase =
+    !variants ||
+    trigger.type === "page" ||
+    variants.some((one) => !("control" in one) && one.message === undefined);
+  return usesBase ? messages : messages.slice(1);
+}
+
+/** Page campaigns cannot open the chat or start a conversation before a reply. */
+export function withTrigger(
+  definition: CampaignDefinition,
+  trigger: CampaignDefinition["trigger"],
+): CampaignDefinition {
+  const { presentation } = definition;
+  return {
+    ...definition,
+    trigger,
+    presentation:
+      trigger.type === "page"
+        ? {
+            ...presentation,
+            startConversation: "on_reply",
+            show: presentation.show === "chat" ? "preview" : presentation.show,
+          }
+        : presentation,
+  };
+}
+
 /** The languages that one of the messages lacks: the campaign's own, or a variant's own. */
 export const missingLocales = (definition: Pick<CampaignDefinition, "message" | "variants">) =>
   LOCALES.filter((locale) =>

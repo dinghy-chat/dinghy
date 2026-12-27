@@ -22,7 +22,7 @@ export const tooMuch = () =>
 
 function inflate(packed: Uint8Array, maxBytes: number) {
   try {
-    return new Uint8Array(inflateRawSync(packed, { maxOutputLength: Math.max(maxBytes, 1) }));
+    return inflateRawSync(packed, { maxOutputLength: Math.max(maxBytes, 1) });
   } catch (error) {
     // Node throws ERR_BUFFER_TOO_LARGE past maxOutputLength.
     if ((error as { code?: unknown }).code === "ERR_BUFFER_TOO_LARGE") throw tooMuch();

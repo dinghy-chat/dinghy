@@ -125,7 +125,6 @@ export function useFitScale(pane: RefObject<HTMLDivElement | null>): number {
   return scale;
 }
 
-/** A gull on its canvas, and its flights at the same scale. */
 function useGull(size: PerchSize, scale: number) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const perch = useRef<Perch | null>(null);
@@ -198,7 +197,6 @@ function useMode(perch: RefObject<Perch | null>, mode: PerchMode, extra: PondExt
   }, [perch, mode, extra]);
 }
 
-/** A line with the key that opens the first conversation in it. */
 function KeyLine({ text }: { text: TextId }) {
   const [before, after] = t(text).split("{key}");
   return (
@@ -257,6 +255,7 @@ function Board({
       onSubmit={send}
     >
       <input
+        disabled={isSending}
         aria-label={t("boardLabel")}
         placeholder={t("boardPlaceholder")}
         autoComplete="off"
@@ -276,7 +275,6 @@ function Board({
   );
 }
 
-/** The gull's big scene in the empty pane, with its title and line under it. */
 function GullScene({
   look,
   why,

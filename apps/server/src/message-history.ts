@@ -1,7 +1,8 @@
 import { and, asc, desc, eq, gt, lt, sql } from "drizzle-orm";
-import { message, workspace } from "./db/schema.ts";
+import { message } from "./db/schema.ts";
 import type { Transaction } from "./db/tenant.ts";
 import { type Cursor, formatCursor, messageColumns, stored } from "./messages.ts";
+import { workspaceCursor } from "./workspace-events.ts";
 
 export type HistoryPosition =
   | { after: bigint }
@@ -20,13 +21,7 @@ export async function listConversationMessages(
   const newest = backward && from.before === null;
   const byChange = "changesAfter" in from;
   // Read the cursor first. A concurrent write may appear twice but cannot fall in a gap.
-  const [feed] =
-    newest || byChange
-      ? await tx
-          .select({ generation: workspace.feedGeneration, seq: workspace.eventSeq })
-          .from(workspace)
-          .where(eq(workspace.id, workspaceId))
-      : [];
+  const [feed] = newest || byChange ? await workspaceCursor(tx, workspaceId) : [];
   const cursor = byChange ? from.changesAfter : null;
   const resync = cursor !== null && cursor.generation !== feed?.generation;
   const after = "after" in from ? from.after : cursor && !resync ? cursor.seq : 0n;

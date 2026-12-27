@@ -49,6 +49,7 @@ const gated: ServerResponse[] = [];
 
 const page = (head: string) => `<!doctype html><html><head>${head}</head><body>Hi</body></html>`;
 
+let closedRequests = 0;
 const PAGES: Record<string, (response: ServerResponse) => void> = {
   "/reset": (response) => {
     response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
@@ -101,9 +102,18 @@ const PAGES: Record<string, (response: ServerResponse) => void> = {
     response.writeHead(200, { "content-type": "text/html", "content-encoding": "gzip" });
     response.end(page("<title>Zipped</title>"));
   },
-  "/large": (response) => {
+  "/inside": (response) => {
     response.writeHead(200, { "content-type": "text/html" });
-    response.end(`<html><head>${" ".repeat(600 * 1024)}<title>Too far</title></head></html>`);
+    response.end(`${"<title>Inside".padStart(64 * 1024)}</title>`);
+  },
+  "/outside": (response) => {
+    response.writeHead(200, { "content-type": "text/html" });
+    response.end(`${"<title>".padStart(64 * 1024)}Outside</title>`);
+  },
+  "/closed": (response) => {
+    closedRequests++;
+    response.writeHead(200, { "content-type": "text/html" });
+    response.end(page("<title>Closed</title>"));
   },
   "/slow": () => {},
   "/stalls": (response) => {
@@ -178,7 +188,8 @@ describe("fetching a page", () => {
   });
 
   test("only the first 64 KB of a page are read", async () => {
-    expect(await fetchPreview("http://docs.example/large", network)).toBeNull();
+    expect((await fetchPreview("http://docs.example/inside", network))?.title).toBe("Inside");
+    expect(await fetchPreview("http://docs.example/outside", network)).toBeNull();
   });
 
   test("a page that does not answer within 5 seconds gets none", async () => {
@@ -258,6 +269,13 @@ describe("fetching a page", () => {
       '<title>Head</title></head><body><meta property="og:image" content="/body.png"><meta property="og:title" content="Body">';
     expect(pageFields(body)).toEqual({ title: "Head", image: null });
     expect(pageFields('<body><meta property="og:title" content="Body">').title).toBeNull();
+  });
+
+  test("only complete end tag names end raw text or the head", () => {
+    const html = `<script>"</scripture><title>Script</title>"</SCRIPT >
+      <style>p{content:"</stylesheet><title>Style</title>"}</style/>
+      </header><title>Real </titlecase> title</title></head>`;
+    expect(pageFields(html).title).toBe("Real </titlecase> title");
   });
 
   test("named entities decode, and a blank image tag gives way to the next", () => {
@@ -366,7 +384,6 @@ describe("a reply with a link's card", () => {
 
   beforeAll(async () => {
     database = await createTestDatabase();
-    await database.migrate();
     db = database.connect("app", 10).db;
     owner = database.connect("migrator").db;
     valkey = new Redis(VALKEY_URL);
@@ -438,6 +455,10 @@ describe("a reply with a link's card", () => {
     expect(keyLines.at(-1)?.id).toBe(sent.id);
     expect(keyLines.at(-1)).not.toHaveProperty("link");
     const tool = await callTool(app, keyToken, "get_conversation", { conversationId });
+    expect(tool.isError).toBe(false);
+    const toolLines = tool.structuredContent.messages as Line[];
+    expect(toolLines.at(-1)?.id).toBe(sent.id);
+    expect(toolLines.at(-1)).not.toHaveProperty("link");
     expect(JSON.stringify(tool.structuredContent)).not.toContain("Reset your password");
   });
 
@@ -507,7 +528,8 @@ describe("a reply with a link's card", () => {
       },
     );
     expect(closed.status).toBe(200);
-    expect(await preview(conversationId, "http://docs.example/reset")).toBeNull();
+    expect(await preview(conversationId, "http://docs.example/closed")).toBeNull();
+    expect(closedRequests).toBe(0);
   });
 
   test("a workspace gets 30 previews a minute, and is asked to wait past them", async () => {
@@ -536,7 +558,7 @@ describe("a reply with a link's card", () => {
   test("the longest text reply with the largest card fits the body limit", async () => {
     const { conversationId } = await visitorStarts(app, space.publicKey, "Long");
     const card = await preview(conversationId, "http://docs.example/noisy");
-    expect(card?.image).not.toBeNull();
+    expect(card?.image?.data).toMatch(/^data:image\/webp;base64,.+/);
     const text = "See http://docs.example/noisy ";
     // A control character takes six bytes of JSON, the most any character takes.
     const sent = await reply(
@@ -544,7 +566,7 @@ describe("a reply with a link's card", () => {
       text + "\u0001".repeat(MESSAGE_MAX - text.length),
       card,
     );
-    expect(sent.link?.image).not.toBeNull();
+    expect(sent.link?.image?.url).toContain("/v1/files/");
   });
 
   test("a thumbnail the store cannot take leaves the card without it, and the reply goes", async () => {
@@ -637,15 +659,13 @@ describe("a reply with a link's card", () => {
     });
     const directory = await mkdtemp(join(tmpdir(), "dinghy-link-slow-"));
     const local = localStore(directory);
-    let isStoring = false;
-    let finishStoring = () => {};
+    const started = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
     const slow: ObjectStore = {
       ...local,
       put: async (...args) => {
-        isStoring = true;
-        await new Promise<void>((resolve) => {
-          finishStoring = resolve;
-        });
+        started.resolve();
+        await finish.promise;
         return local.put(...args);
       },
     };
@@ -658,9 +678,9 @@ describe("a reply with a link's card", () => {
       server: serverWith(slow),
       cookie: cy.cookie,
     });
-    await vi.waitFor(() => expect(isStoring).toBe(true));
+    await started.promise;
     await owner.delete(session).where(eq(session.userId, cy.id));
-    finishStoring();
+    finish.resolve();
     expect((await sending).status).toBe(404);
     const sent = await owner
       .select()

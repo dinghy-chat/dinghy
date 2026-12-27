@@ -2,8 +2,9 @@ import { describe, expect, test } from "vitest";
 import { fakeTool, messagesOf, readAllPages, type ToolAnswer } from "../../test/import-tool.ts";
 import { sourceHttp } from "./http.ts";
 import { papercupsSource } from "./papercups.ts";
-import { RetryLater } from "./source.ts";
-import type { ImportKind, SourceCursor } from "./types.ts";
+import { RetryLater, UNKNOWN } from "./source.ts";
+import { ok } from "./test-answers.ts";
+import type { ImportKind } from "./types.ts";
 
 const BASE = "https://help.acme.test/api/v1";
 const credential = papercupsSource.credential.parse({
@@ -11,8 +12,6 @@ const credential = papercupsSource.credential.parse({
   apiKey: "SFMyNTY.papercups-key",
 });
 const customersPage = (page: number) => `${BASE}/customers?page=${page}&page_size=100`;
-
-const ok = (json: unknown): ToolAnswer => ({ json });
 
 const user = {
   id: 1,
@@ -244,6 +243,26 @@ describe("the Papercups source", () => {
     expect(items.some((item) => item.kind === "label")).toBe(false);
   });
 
+  test("omitted external IDs differ from explicit clears", async () => {
+    const map = routes();
+    map.set(
+      `${BASE}/conversations/conv-1`,
+      ok({ data: { ...conversation("conv-1", thread), customer: { id: customer.id } } }),
+    );
+    map.set(
+      `${BASE}/conversations/conv-2`,
+      ok({
+        data: { ...conversation("conv-2", []), customer: { id: customer.id, external_id: null } },
+      }),
+    );
+    const { items } = await readAll(["contacts", "conversations"], fakeTool(map));
+    expect(items.filter((item) => item.kind === "contact").map((one) => one.appUserId)).toEqual([
+      "user-42",
+      UNKNOWN,
+      null,
+    ]);
+  });
+
   test("a long thread is split into pages of at most 100 messages", async () => {
     const long = Array.from({ length: 230 }, (_, index) =>
       message(`m${index}`, {
@@ -258,21 +277,9 @@ describe("the Papercups source", () => {
         [`${BASE}/conversations/conv-1`, ok({ data: conversation("conv-1", long) })],
       ]),
     );
-    const http = await sourceHttp(papercupsSource, credential, tool.transport);
-    let cursor: SourceCursor | null = null;
-    const ids: string[] = [];
-    do {
-      const page = await papercupsSource.page({
-        cursor,
-        credential,
-        bring: new Set(["conversations"]),
-        http,
-      });
-      const found = messagesOf(page.items);
-      expect(found.length).toBeLessThanOrEqual(100);
-      ids.push(...found.map((one) => one.sourceId));
-      cursor = page.next;
-    } while (cursor !== null);
+    const { items, pages } = await readAll(["conversations"], tool);
+    for (const page of pages) expect(messagesOf(page).length).toBeLessThanOrEqual(100);
+    const ids = messagesOf(items).map((one) => one.sourceId);
     expect(ids).toEqual(long.map((one) => one.id));
   });
 

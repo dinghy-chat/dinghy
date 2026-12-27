@@ -16,7 +16,7 @@ CLAUDE.local.md
 *.jks
 *.keystore
 GoogleService-Info.plist
-# Built from docs/*.md, site/content/, site/home/, site/styles/ and site/llms.md by `bun run docs:build`. The Site workflow
+# Built from docs/*.md, site/content/, site/home/, site/static/, site/styles/ and site/llms.md by `bun run docs:build`. The Site workflow
 # builds them before it tests and deploys.
 site/public/css/
 site/public/img/import-tools.svg
@@ -29,14 +29,7 @@ site/public/guides/
 site/public/switch/
 site/public/blog/
 site/public/changelog/
-# Content pages at the site's root. The hand-written pages are the exceptions.
 site/public/*.html
-!site/public/404.html
-!site/public/about.html
-!site/public/privacy.html
-!site/public/terms.html
-!site/public/support.html
-!site/public/demo.html
 # The inbox that /demo shows, built from apps/operator/ by the same command.
 site/public/assets/
 site/public/sitemap.xml

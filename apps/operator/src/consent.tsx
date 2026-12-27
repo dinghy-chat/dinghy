@@ -11,7 +11,7 @@ import {
   type Me,
   type ReplyMode,
 } from "./api.ts";
-import { LEVEL_LABEL, REPLY_MODES } from "./bots.tsx";
+import { LEVELS, REPLY_MODE_HELP, REPLY_MODES } from "./bots.tsx";
 import { Icon } from "./icons.tsx";
 import { useLoad } from "./load.ts";
 import { navigate } from "./nav.ts";
@@ -59,7 +59,6 @@ function DoneCard({ title, note }: { title: TextId; note: string }) {
   );
 }
 
-/** A calm card for a request that cannot go on, with a way into the app. */
 function Refused({ text }: { text: TextId }) {
   return (
     <AuthPage>
@@ -85,7 +84,6 @@ function useLeave(): [done: TextId | null, leave: (to: string, done: TextId) => 
   return [done, leave];
 }
 
-/** The words of each access level's card: who it is for, what it can do, and what it can't. */
 const LEVEL_CARDS: Record<ApiKeyLevel, { for: TextId; can: TextId[]; cannot?: TextId }> = {
   conversations: {
     for: "levelChatsFor",
@@ -97,13 +95,7 @@ const LEVEL_CARDS: Record<ApiKeyLevel, { for: TextId; can: TextId[]; cannot?: Te
     cannot: "levelFullCannot",
   },
 };
-const LEVELS: ApiKeyLevel[] = ["conversations", "setup"];
-const REPLY_HELP: Record<ReplyMode, TextId> = {
-  draft: "replyModeDraftHelp",
-  send: "replyModeSendHelp",
-};
 
-/** A choice drawn as cards side by side, each a radio button for the keys and screen readers. */
 function OptionCards<T extends string>({
   label,
   value,
@@ -294,7 +286,6 @@ function ConsentChoices({
   onLevel(level: ApiKeyLevel): void;
   onReplyMode(mode: ReplyMode): void;
 }) {
-  const membership = (id: string) => me.workspaces.find((one) => one.workspaceId === id);
   return (
     <>
       <div className="consent-field">
@@ -307,12 +298,12 @@ function ConsentChoices({
           className="consent-workspace"
           value={workspaceId}
           choices={workspaces.map((one) => {
-            const role = membership(one.id)?.role;
+            const membership = me.workspaces.find((item) => item.workspaceId === one.id);
             return {
               value: one.id,
               label: one.name,
-              lead: <WorkspaceTile name={one.name} logoUrl={membership(one.id)?.logoUrl ?? null} />,
-              ...(role === undefined ? {} : { note: t(ROLE_TEXT[role]) }),
+              lead: <WorkspaceTile name={one.name} logoUrl={membership?.logoUrl ?? null} />,
+              ...(membership === undefined ? {} : { note: t(ROLE_TEXT[membership.role]) }),
             };
           })}
           onChange={onWorkspace}
@@ -321,10 +312,10 @@ function ConsentChoices({
       <OptionCards<ApiKeyLevel>
         label={t("apiKeyLevel")}
         value={level}
-        options={LEVELS.map((one) => ({
-          value: one,
-          title: t(LEVEL_LABEL[one]),
-          children: <LevelCard level={one} />,
+        options={LEVELS.map(({ value, label }) => ({
+          value,
+          title: t(label),
+          children: <LevelCard level={value} />,
         }))}
         onChange={onLevel}
       />
@@ -335,7 +326,7 @@ function ConsentChoices({
           value: mode.value,
           title: t(mode.label),
           ...(mode.value === "draft" ? { tag: t("recommended") } : {}),
-          children: <span className="opt-text">{t(REPLY_HELP[mode.value])}</span>,
+          children: <span className="opt-text">{t(REPLY_MODE_HELP[mode.value])}</span>,
         }))}
         onChange={onReplyMode}
       />

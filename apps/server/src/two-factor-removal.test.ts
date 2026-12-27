@@ -1,19 +1,18 @@
-import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { Redis } from "iovalkey";
-import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { captureAudit } from "../test/audit.ts";
 import { authenticatorCode, turnOnTwoFactor } from "../test/authenticator.ts";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { untilWaiting } from "../test/locks.ts";
 import {
-  addOperator,
   captureMail,
   cookieOf,
   openLink,
   pressLinkButton,
+  signedInOperator,
   signIn,
 } from "../test/operators.ts";
 import { asOperator } from "../test/requests.ts";
@@ -30,24 +29,13 @@ import {
 } from "./db/schema.ts";
 import { type Database, lockAccount } from "./db/tenant.ts";
 import type { Mailer } from "./mailer.ts";
-import type { Push, PushPayload } from "./push.ts";
-import { localStore } from "./storage.ts";
+import type { Push } from "./push.ts";
 import type { Role } from "./team.ts";
 import { HOUR_MS, MINUTE_MS } from "./time.ts";
 import { removalWorkerStep, removeTwoFactor } from "./two-factor-removal.ts";
-import { createUploads } from "./uploads.ts";
 import { createWorkspace } from "./workspaces.ts";
 
-const lines: Record<string, unknown>[] = [];
-const logger = pino(
-  { level: "info" },
-  {
-    write: (line: string) => {
-      const parsed = JSON.parse(line) as Record<string, unknown>;
-      if (parsed.msg === "audit") lines.push(parsed);
-    },
-  },
-);
+const { logger, lines } = captureAudit();
 const audits = (event: string, operatorId: string) =>
   lines.filter((line) => line.event === event && line.operatorId === operatorId);
 const mail = captureMail();
@@ -73,11 +61,11 @@ const workerMail: Mailer = {
 const woken: string[] = [];
 const RETRY_MS = 60_000;
 
-const pushes: { endpoint: string; payload: PushPayload }[] = [];
+const pushes: string[] = [];
 const push: Push = {
   publicKey: "test",
-  async send(target, payload) {
-    pushes.push({ endpoint: target.endpoint, payload });
+  async send(target) {
+    pushes.push(target.endpoint);
     return "sent";
   },
 };
@@ -92,7 +80,6 @@ let workerStep: () => Promise<boolean>;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   owner = database.connect("migrator").db;
   valkey = new Redis(VALKEY_URL);
@@ -103,12 +90,6 @@ beforeAll(async () => {
     logger,
     valkey,
     mailer: mail,
-    alerts: { push, emailAvailable: true, secret: AUTH_SECRET },
-    uploads: createUploads({
-      store: localStore(tmpdir()),
-      secret: AUTH_SECRET,
-      publicUrl: PUBLIC_URL,
-    }),
     checks: { postgres: async () => {}, valkey: async () => {} },
   });
   // The worker's own role, so the test also proves its grants.
@@ -156,10 +137,8 @@ async function newWorkspace() {
   return createWorkspace(db, "Acme", []);
 }
 
-async function member(workspaceId: string, role: Role = "owner") {
-  const added = await addOperator({ auth, owner, workspaceId, role });
-  return { ...added, cookie: await signIn(app, auth, added.email) };
-}
+const member = (workspaceId: string, role: Role = "owner") =>
+  signedInOperator({ app, auth, owner, workspaceId, role });
 
 /** Adds an existing operator to another workspace. */
 const join = (workspaceId: string, operatorId: string, role: Role) =>
@@ -179,13 +158,12 @@ async function lostApp(
   return { ...person, ...factor, waiting: await signIn(app, auth, person.email) };
 }
 
-/** A team: an owner who lost their authenticator app, a second owner and a member, in a new workspace. */
+/** Two owners, one of whom lost their authenticator app. */
 async function team() {
   const space = await newWorkspace();
   const lost = await lostApp(space.id);
   const coOwner = await member(space.id, "owner");
-  const plain = await member(space.id, "member");
-  return { space, lost, coOwner, plain };
+  return { space, lost, coOwner };
 }
 
 const requestOf = async (operatorId: string) =>
@@ -342,14 +320,8 @@ describe("asking for a removal", () => {
   test("reads the session and the account again under the lock, so a reset that came first wins", async () => {
     const { lost } = await team();
     // A teammate's reset holds the account's lock while the ask passes the session check.
-    let release = () => {};
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let locked = () => {};
-    const isLocked = new Promise<void>((resolve) => {
-      locked = resolve;
-    });
+    const { promise: released, resolve: release } = Promise.withResolvers<void>();
+    const { promise: isLocked, resolve: locked } = Promise.withResolvers<void>();
     const reset = owner.transaction(async (tx) => {
       await lockAccount(tx, lost.id);
       await removeTwoFactor(tx, lost.id);
@@ -385,10 +357,14 @@ describe("asking for a removal", () => {
 });
 
 describe("the warnings", () => {
+  const retryNow = (operatorId: string) =>
+    owner
+      .update(twoFactorRemoval)
+      .set({ nextWarningAt: new Date() })
+      .where(eq(twoFactorRemoval.operatorId, operatorId));
+
   test("email the account with a cancel link, push its devices, email the owners and admins, and mark the member", async () => {
-    const space = await newWorkspace();
-    const lost = await lostApp(space.id);
-    const coOwner = await member(space.id, "owner");
+    const { space, lost, coOwner } = await team();
     const admin = await member(space.id, "admin");
     const plain = await member(space.id, "member");
     const endpoint = `https://fcm.googleapis.com/fcm/send/${lost.id}`;
@@ -397,7 +373,7 @@ describe("the warnings", () => {
       .values({ operatorId: lost.id, endpoint, p256dh: "key", auth: "auth" });
     expect((await askRemoval(lost.waiting)).status).toBe(200);
     // The answer marks the member and shows the banner before the worker runs.
-    expect((await me(lost.cookie)).removalCompletesAt).not.toBeNull();
+    expect((await me(lost.cookie)).removalCompletesAt).toBeTypeOf("string");
     const listed = await call(coOwner.cookie, "GET", `/v1/operator/workspaces/${space.id}/members`);
     const { members } = (await listed.json()) as { members: { id: string; twoFactor: string }[] };
     expect(members.find((one) => one.id === lost.id)?.twoFactor).toBe("removal_requested");
@@ -413,14 +389,13 @@ describe("the warnings", () => {
       expect(sent.text).not.toContain("/link?");
     }
     expect(subjectsTo(plain.email)).toEqual([]);
-    expect(pushes.some((one) => one.endpoint === endpoint)).toBe(true);
+    expect(pushes).toContain(endpoint);
     const [request] = await requestOf(lost.id);
-    expect(request?.warnedAt).not.toBeNull();
+    expect(request?.warnedAt).toBeInstanceOf(Date);
     // The wait counts from the warning.
     expect(request?.completesAt.getTime()).toBeGreaterThanOrEqual(
       (request?.warnedAt?.getTime() ?? 0) + 72 * HOUR_MS,
     );
-    // Sent once.
     await workerStep();
     expect(removalMails()).toHaveLength(1);
   });
@@ -440,16 +415,13 @@ describe("the warnings", () => {
     expect((await me(lost.cookie)).twoFactor).toBe("on");
 
     failing.delete(lost.email);
-    await owner
-      .update(twoFactorRemoval)
-      .set({ nextWarningAt: new Date() })
-      .where(eq(twoFactorRemoval.operatorId, lost.id));
+    await retryNow(lost.id);
     await workerStep();
     await mailTo(lost.email, "Someone asked to remove");
     await mailTo(coOwner.email, "asked to remove two-step sign-in");
     const [warned] = await requestOf(lost.id);
     expect(warned).toMatchObject({ warningAttempts: 0, completedAt: null });
-    expect(warned?.warnedAt).not.toBeNull();
+    expect(warned?.warnedAt).toBeInstanceOf(Date);
     expect(warned?.completesAt.getTime()).toBeGreaterThan(Date.now() + 71 * HOUR_MS);
   });
 
@@ -464,12 +436,9 @@ describe("the warnings", () => {
     await workerStep();
     expect((await requestOf(lost.id))[0]?.warnedAt).toBeNull();
     failing.delete(admin.email);
-    await owner
-      .update(twoFactorRemoval)
-      .set({ nextWarningAt: new Date() })
-      .where(eq(twoFactorRemoval.operatorId, lost.id));
+    await retryNow(lost.id);
     await workerStep();
-    expect((await requestOf(lost.id))[0]?.warnedAt).not.toBeNull();
+    expect((await requestOf(lost.id))[0]?.warnedAt).toBeInstanceOf(Date);
     failing.delete(coOwner.email);
   });
 
@@ -517,10 +486,7 @@ describe("the warnings", () => {
     await workerStep();
     expect((await requestOf(lost.id))[0]?.remindedAt).toBeNull();
     failing.delete(lost.email);
-    await owner
-      .update(twoFactorRemoval)
-      .set({ nextWarningAt: new Date() })
-      .where(eq(twoFactorRemoval.operatorId, lost.id));
+    await retryNow(lost.id);
     await workerStep();
     await mailTo(lost.email, "24 hours");
     expect((await requestOf(lost.id))[0]).toMatchObject({ nextWarningAt: null });
@@ -538,7 +504,7 @@ describe("cancelling", () => {
     await app.request(`/v1/account/two-factor-removal/cancel?token=${token}`);
     expect((await requestOf(lost.id))[0]?.cancelledAt).toBeNull();
     expect((await pressLinkButton(app, link)).status).toBe(200);
-    expect((await requestOf(lost.id))[0]?.cancelledAt).not.toBeNull();
+    expect((await requestOf(lost.id))[0]?.cancelledAt).toBeInstanceOf(Date);
     // The token ended with its request.
     const again = await pressLinkButton(app, link);
     expect(await codeOf(again)).toBe("link_invalid");
@@ -586,7 +552,7 @@ describe("cancelling", () => {
     await askRemoval(lost.waiting);
     const found = await signIn(app, auth, lost.email);
     expect((await check(found, await authenticatorCode(lost.secret))).status).toBe(200);
-    expect((await requestOf(lost.id))[0]?.cancelledAt).not.toBeNull();
+    expect((await requestOf(lost.id))[0]?.cancelledAt).toBeInstanceOf(Date);
     expect(await isSignedOut(lost.waiting)).toBe(true);
     expect(await isSignedOut(found)).toBe(false);
     expect(audits("two_factor.removal_cancelled", lost.id)).toEqual([
@@ -597,7 +563,7 @@ describe("cancelling", () => {
     await askRemoval(other.lost.waiting);
     const typed = await signIn(app, auth, other.lost.email);
     expect((await check(typed, other.lost.recoveryCodes[0] ?? "")).status).toBe(200);
-    expect((await requestOf(other.lost.id))[0]?.cancelledAt).not.toBeNull();
+    expect((await requestOf(other.lost.id))[0]?.cancelledAt).toBeInstanceOf(Date);
   });
 });
 
@@ -616,14 +582,13 @@ describe("the end of the wait", () => {
     expect(await owner.select().from(session).where(eq(session.userId, lost.id))).toEqual([]);
     const [account] = await owner.select().from(operator).where(eq(operator.id, lost.id));
     expect(account?.twoFactorOn).toBe(false);
-    expect((await requestOf(lost.id))[0]?.completedAt).not.toBeNull();
+    expect((await requestOf(lost.id))[0]?.completedAt).toBeInstanceOf(Date);
     expect(audits("two_factor.removal_completed", lost.id)).toHaveLength(1);
     await mailTo(lost.email, "Two-step sign-in is off");
     await mailTo(coOwner.email, "was removed");
     // The Team pages read the members again, and the mark is gone.
     expect(await teamChanges(space.id)).toBe(before + 1);
     expect(woken).toContain(space.id);
-    // Done once.
     expect(await workerStep()).toBe(false);
     const listed = await call(coOwner.cookie, "GET", `/v1/operator/workspaces/${space.id}/members`);
     const { members } = (await listed.json()) as { members: { id: string; twoFactor: string }[] };
@@ -748,7 +713,7 @@ describe("a teammate's reset", () => {
         .where(eq(operatorTwoFactor.operatorId, plain.id)),
     ).toEqual([]);
     // The waiting request ended with it.
-    expect((await requestOf(plain.id))[0]?.completedAt).not.toBeNull();
+    expect((await requestOf(plain.id))[0]?.completedAt).toBeInstanceOf(Date);
     const sent = await mailTo(plain.email, "Two-step sign-in is off");
     expect(sent.text).toContain(boss.email);
     await mailTo(coOwner.email, "was reset");
@@ -765,14 +730,8 @@ describe("a teammate's reset", () => {
     const boss = await member(space.id, "owner");
     const plain = await lostApp(space.id, { role: "member" });
     // A foreign key check on the operator row, as a reply's author or an assignment takes it.
-    let release = () => {};
-    let locked = () => {};
-    const isLocked = new Promise<void>((resolve) => {
-      locked = resolve;
-    });
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: released, resolve: release } = Promise.withResolvers<void>();
+    const { promise: isLocked, resolve: locked } = Promise.withResolvers<void>();
     const holding = owner.transaction(async (tx) => {
       await tx.execute(sql`select 1 from operator where id = ${plain.id} for key share`);
       locked();

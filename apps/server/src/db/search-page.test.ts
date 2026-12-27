@@ -68,7 +68,6 @@ async function seed(workspaceId: string) {
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   owner = database.connect("migrator").db;
   // One connection, so the search without a context reuses one that had a workspace set.
   app = database.connect("app", 1).db;
@@ -164,6 +163,7 @@ describe.each(SEARCHES)("$name", ({ name, index, pageSize, expected }) => {
     expect(await find(`this in ${A}`)).toHaveLength(pageSize);
     expect(await find(`this in ${B}`)).toEqual([]);
     const ofB = new Set(await find("everyone", B));
+    expect(ofB.size).toBe(pageSize);
     expect((await find("everyone")).filter((id) => ofB.has(id))).toEqual([]);
     expect(ids(await app.execute(search("everyone")))).toEqual([]);
   });

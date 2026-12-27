@@ -125,9 +125,9 @@ function OutboundLine({ outbound }: { outbound: PreviewOutbound }) {
 
 function Preview(props: PreviewProps) {
   const { appearance, outbound } = props;
-  const say = sayer(appearance, props.emailReplies === true);
   // A badge or a card waits by the closed chat, so the launcher shows alone, with its dot.
   if (outbound !== undefined && outbound.show !== "chat") {
+    const say = sayer(appearance, props.emailReplies === true);
     const { launcher } = appearance;
     return (
       <div class="stage">

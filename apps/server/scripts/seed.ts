@@ -7,10 +7,10 @@
 // visitor typing, until Ctrl-C. Without it, the live visitors leave the Visitors screen after 90 s.
 // With `--harbor`, it writes Harbor Coffee, a coffee roaster from src/demo-harbor.ts, instead of Acme.
 // The fill itself is src/demo.ts, which `chat demo` shares.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Redis } from "iovalkey";
 import pg from "pg";
@@ -23,12 +23,7 @@ import { CampaignDefinitionSchema } from "../src/campaign-schemas.ts";
 import { createCampaigns } from "../src/campaigns.ts";
 import { ROLES } from "../src/db/roles.ts";
 import * as schema from "../src/db/schema.ts";
-import {
-  type Database,
-  operatorWorkspaces,
-  type Transaction,
-  withWorkspace,
-} from "../src/db/tenant.ts";
+import { type Database, type Transaction, withWorkspace } from "../src/db/tenant.ts";
 import {
   addMembers,
   ensureOperators,
@@ -45,6 +40,7 @@ import { createPresence, createVisitorPresence } from "../src/presence.ts";
 import { createRateLimit } from "../src/rate-limit.ts";
 import { DAY_MS, MINUTE_MS } from "../src/time.ts";
 import { createWorkspace } from "../src/workspaces.ts";
+import { removeEarlierDemo } from "./dev-workspace.ts";
 
 // The same database, Valkey and port as scripts/dev.ts.
 const DATABASE = "dinghy_dev";
@@ -72,64 +68,13 @@ const data: DemoData = flags.harbor
   ? await import("../src/demo-harbor.ts")
   : await import("./seed-data.ts");
 const { CONVERSATIONS, LIVE, SITE, TEAM, WORKSPACE_NAME } = data;
-const [, { name: OWNER_NAME, email: OWNER_EMAIL }] = ownerOf(data);
+const [OWNER_KEY, { name: OWNER_NAME, email: OWNER_EMAIL }] = ownerOf(data);
 
 const appPool = new pg.Pool({ connectionString: postgres(ROLES.app), max: 2 });
 const db: Database = drizzle(appPool, { schema });
 const valkey = new Redis(VALKEY_URL, { maxRetriesPerRequest: 1 });
+const visitors = createLiveVisitors(valkey, logger);
 const live: Live = { ...noLive, ...createSignals(valkey, logger) };
-
-/** Marks the workspace that an earlier run made as deleted. The worker in `bun run dev` purges it. */
-async function removeEarlierDemo(): Promise<void> {
-  const workspaceId = existsSync(DEMO_FILE)
-    ? readFileSync(DEMO_FILE, "utf8").trim()
-    : await matchEarlierDemo();
-  if (workspaceId === undefined) return;
-  await withWorkspace(db, workspaceId, (tx) =>
-    tx
-      .update(schema.workspace)
-      .set({ deletedAt: new Date() })
-      .where(and(eq(schema.workspace.id, workspaceId), isNull(schema.workspace.deletedAt))),
-  );
-}
-
-/** Without the ID file: the one workspace the owner has with the demo's name and site, if exactly one. */
-async function matchEarlierDemo(): Promise<string | undefined> {
-  const [ownerRow] = await db
-    .select({ id: schema.operator.id })
-    .from(schema.operator)
-    .where(eq(schema.operator.email, OWNER_EMAIL));
-  if (ownerRow === undefined) return undefined;
-  const matches: string[] = [];
-  for (const { workspaceId, role } of await operatorWorkspaces(db, ownerRow.id)) {
-    if (role !== "owner") continue;
-    const [match] = await withWorkspace(db, workspaceId, (tx) =>
-      tx
-        .select({ id: schema.workspace.id })
-        .from(schema.workspace)
-        .where(
-          and(
-            eq(schema.workspace.id, workspaceId),
-            eq(schema.workspace.name, WORKSPACE_NAME),
-            sql`${SITE} = any(${schema.workspace.allowedOrigins})`,
-            isNull(schema.workspace.deletedAt),
-          ),
-        ),
-    );
-    if (match !== undefined) matches.push(match.id);
-  }
-  const [only] = matches;
-  if (only === undefined || matches.length > 1) {
-    console.log(
-      `==> No ${DEMO_FILE}, and ${matches.length} workspaces look like the demo: none deleted`,
-    );
-    return undefined;
-  }
-  console.log(
-    `==> No ${DEMO_FILE}, so deleting the one workspace that looks like the demo, ${only}`,
-  );
-  return only;
-}
 
 /** The members, and the widget seen, as a team that has used the app a while. */
 async function setUpWorkspace(tx: Transaction, workspaceId: string, team: TeamIds) {
@@ -212,7 +157,6 @@ async function arrive(workspaceId: string, tabs: Tab[]): Promise<void> {
 }
 
 async function beatAll(workspaceId: string, tabs: Tab[], arrival: Beat["arrival"] = null) {
-  const visitors = createLiveVisitors(valkey, logger);
   for (const tab of tabs) {
     if (!(await visitors.beat(workspaceId, { ...tab, arrival }))) {
       throw new Error("Valkey refused a live tab");
@@ -263,9 +207,7 @@ function stayLive(
     clearInterval(keys);
     for (const mark of open) mark.release();
     live.tell(workspaceId, { kind: "typing", ...typing, draft: "" });
-    await Promise.all(
-      tabs.map((tab) => createLiveVisitors(valkey, logger).leave(workspaceId, tab.tab)),
-    );
+    await Promise.all(tabs.map((tab) => visitors.leave(workspaceId, tab.tab)));
     await finish();
   });
 }
@@ -273,10 +215,9 @@ function stayLive(
 /** A live page campaign, and a draft that waits for review. */
 async function addCampaigns(workspaceId: string, team: TeamIds) {
   const campaigns = createCampaigns({ db, live, rateLimit: createRateLimit(null, logger) });
-  const operatorId = teammateId(team, ownerOf(data)[0]);
+  const operatorId = teammateId(team, OWNER_KEY);
   const actor = { kind: "operator", operatorId, name: OWNER_NAME } as const;
   const base = {
-    message: { body: "" },
     presentation: { startConversation: "on_reply", show: "preview", ifConversationOpen: "skip" },
     delivery: { sendEmail: false },
     rules: { frequency: "once", businessHours: false, endsAt: null },
@@ -322,7 +263,7 @@ async function finish() {
 
 async function seed() {
   console.log("==> Removing the earlier demo, if any");
-  await removeEarlierDemo();
+  await removeEarlierDemo(db, DEMO_FILE);
   console.log(`==> Creating the ${WORKSPACE_NAME} workspace`);
   const team = await ensureOperators(db, TEAM);
   const workspaceId = (await createWorkspace(db, WORKSPACE_NAME, [SITE])).id;

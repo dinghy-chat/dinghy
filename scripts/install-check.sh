@@ -9,18 +9,12 @@ port=$((38000 + $$ % 1000))
 # No PUBLIC_URL, because the app must get its address from the published port.
 export DINGHY_IMAGE="$image" DINGHY_PORT="$port"
 compose=(docker compose -p "$project" -f "$(dirname "$0")/../compose.yaml")
-failures=0
 site="https://www.example.com"
 base="http://127.0.0.1:$port"
 work="$(mktemp -d)"
 # shellcheck source=scripts/links.sh
 . "$(dirname "$0")/links.sh"
 
-pass() { echo "ok - $1"; }
-fail() {
-  echo "FAILED - $1"
-  failures=$((failures + 1))
-}
 cleanup() {
   "${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
   rm -rf "$work"
@@ -63,7 +57,6 @@ grep -q '"id"' <<<"$sent" && pass "a visitor sends a message" || fail "a visitor
 # The owner signs in, and reads it.
 cookies="$work/cookies"
 open_link() { press_link "$1" "$cookies"; }
-signin() { open_link "$("${compose[@]}" exec -T app chat sign-in-link owner@example.com | link_in)"; }
 [ "$(open_link "$link")" = ok ] && pass "the owner signs in with the link from setup" || fail "the setup's link did not sign in"
 [ "$(open_link "$link")" = ok ] && fail "the setup's link worked twice" || pass "the setup's link works once"
 operator() { curl -sf -b "$cookies" "$@"; }
@@ -75,7 +68,8 @@ grep -q "Hello from the install check" <<<"$list" && pass "the owner reads the m
 # Web push turns on after the restart that setup asks for.
 "${compose[@]}" restart app >/dev/null 2>&1
 for _ in $(seq 1 30); do curl -sf "$base/readyz" >/dev/null && break; sleep 1; done
-[ "$(signin)" = ok ] || fail "the owner could not sign in after a restart"
+link="$("${compose[@]}" exec -T app chat sign-in-link owner@example.com | link_in)"
+[ "$(open_link "$link")" = ok ] || fail "the owner could not sign in after a restart"
 alerts="$(operator "http://localhost:$port/v1/operator/workspaces/$workspace/alerts")"
 if grep -q '"pushKey":"' <<<"$alerts"; then pass "web push is on after the restart"; else fail "web push is off: $alerts"; fi
 
@@ -166,7 +160,6 @@ wait
 count="$(curl -skf -H "Origin: $site" -H "Authorization: Bearer $token" "$tls_url/v1/widget/$key/messages" | grep -o '"body":"Sent during a restart"' | wc -l || true)"
 [ "$held" = 201 ] && [ "$count" = 1 ] && pass "a message sent while the app restarts arrives once" || fail "a message sent while the app restarts got $held and arrived $count times"
 # A forged header must not escape a rate limit. Visitors are limited to 20 an hour per address.
-last=0
 for index in $(seq 1 25); do
   last="$(curl -sk -o /dev/null -w '%{http_code}' -X POST -H "Origin: $site" \
     -H "X-Forwarded-For: 192.0.2.$index" "$tls_url/v1/widget/$key/visitors" || true)"
@@ -174,9 +167,4 @@ done
 [ "$last" = 429 ] && pass "a forged X-Forwarded-For does not escape a limit behind Caddy" || fail "a forged header escaped the limit: $last"
 CHAT_DOMAIN=localhost "${compose[@]}" --profile tls down >/dev/null 2>&1
 
-echo
-if [ "$failures" != 0 ]; then
-  echo "$failures checks failed"
-  exit 1
-fi
-echo "All checks passed"
+finish_checks

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
+import { fakeTool, readAllPages } from "../../test/import-tool.ts";
 import { createImportHttp } from "./http.ts";
 import { olarkSource } from "./olark.ts";
-import { type Imported, SourceError } from "./source.ts";
-import type { SourceCursor } from "./types.ts";
+import { SourceError } from "./source.ts";
 
 /** The columns https://www.olark.com/help/email-report/ lists, in its order, and two dynamic ones. */
 const HEADER = [
@@ -51,19 +51,7 @@ const report = (...rows: string[]) => ({ transcripts: [HEADER.join(","), ...rows
 const http = createImportHttp({ api: null });
 
 async function drain(credential: { transcripts: string }) {
-  const pages: Imported[][] = [];
-  let cursor: SourceCursor | null = null;
-  do {
-    const page = await olarkSource.page({
-      cursor,
-      credential,
-      bring: new Set(["contacts"]),
-      http,
-    });
-    pages.push(page.items);
-    cursor = page.next;
-  } while (cursor !== null);
-  return pages;
+  return (await readAllPages(olarkSource, credential, ["contacts"], fakeTool(new Map()))).pages;
 }
 
 describe("Olark", () => {
@@ -104,6 +92,12 @@ describe("Olark", () => {
         createdAt: null,
       },
       { kind: "skipped", name: "Anonymous 42", reason: "no_identity" },
+    ]);
+  });
+
+  test("skipped contacts retain their row after blank records", async () => {
+    expect(await drain(report("", chatRow({})))).toEqual([
+      [{ kind: "skipped", name: "Row 3", reason: "no_identity" }],
     ]);
   });
 

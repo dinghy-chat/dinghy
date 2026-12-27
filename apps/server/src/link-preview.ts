@@ -7,7 +7,14 @@ import { SESSION } from "./api-security.ts";
 import type { App } from "./app.ts";
 import { findConversation } from "./conversation-rows.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
-import { failure, MEMBER_WRITE_ERRORS, NOT_FOUND, RATE_LIMITED } from "./errors.ts";
+import {
+  failure,
+  jsonAnswer,
+  jsonBody,
+  MEMBER_WRITE_ERRORS,
+  NOT_FOUND,
+  RATE_LIMITED,
+} from "./errors.ts";
 import { decodeEntities } from "./html-entities.ts";
 import { sha256Hex } from "./identity.ts";
 import { conversationParams, OPEN_TO_WELCOME, WORKSPACE_PREFIX as PREFIX } from "./member.ts";
@@ -197,9 +204,9 @@ function charsetOf(contentType: string | undefined) {
 const META_FIELDS = new Set(["og:title", "twitter:title", "og:image", "twitter:image"]);
 /** Elements whose text runs to their closing tag, with no tags inside. */
 const RAW_TEXT_END = new Map([
-  ["title", /<\/title/gi],
-  ["script", /<\/script/gi],
-  ["style", /<\/style/gi],
+  ["title", /<\/title(?=[ \t\n\r\f/>])/gi],
+  ["script", /<\/script(?=[ \t\n\r\f/>])/gi],
+  ["style", /<\/style(?=[ \t\n\r\f/>])/gi],
 ]);
 
 /**
@@ -218,7 +225,7 @@ function scanHead(html: string) {
       const close = html.indexOf("-->", at + 4);
       if (close === -1) break;
       next = close + 3;
-    } else if (html.slice(at, at + 6).toLowerCase() === "</head") {
+    } else if (/^<\/head[ \t\n\r\f/>]/i.test(html.slice(at, at + 7))) {
       ended = true;
       break;
     } else if (/^[a-z]$/i.test(html.charAt(at + 1))) {
@@ -428,33 +435,22 @@ const previewRoute = createRoute({
     "The server fetches the page. `preview` is null when the page has no title or cannot be read. Past 30 previews a minute in the workspace, or at 2 fetches at once for the workspace or 4 on the server, it answers 429 or 503: ask again later. Send `token` and `image.data` back with the reply as `linkPreview` to show the card under it.",
   request: {
     params: conversationParams,
-    body: {
-      required: true,
-      content: {
-        "application/json": { schema: z.object({ url: z.string().max(2000) }) },
-      },
-    },
+    body: jsonBody(z.object({ url: z.string().max(2000) })),
   },
   responses: {
-    200: {
-      description: "The card, or null",
-      content: {
-        "application/json": {
-          schema: z.object({
-            preview: z
-              .object({
-                url: z.string(),
-                title: z.string(),
-                image: z
-                  .object({ data: z.string(), width: z.number(), height: z.number() })
-                  .nullable(),
-                token: z.string(),
-              })
-              .nullable(),
-          }),
-        },
-      },
-    },
+    200: jsonAnswer(
+      "The card, or null",
+      z.object({
+        preview: z
+          .object({
+            url: z.string(),
+            title: z.string(),
+            image: z.object({ data: z.string(), width: z.number(), height: z.number() }).nullable(),
+            token: z.string(),
+          })
+          .nullable(),
+      }),
+    ),
     ...MEMBER_WRITE_ERRORS,
     ...RATE_LIMITED,
   },

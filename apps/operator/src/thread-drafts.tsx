@@ -89,7 +89,6 @@ export function useSuggestedReplies({
     act(() => request(draft, instruction));
   const cancelAsk = (draft: SuggestedReply, pending: ChangeRequest) =>
     act(() => cancel(draft, pending));
-  /** Cancels the request that waits, and asks the same again. */
   const askAgain = (draft: SuggestedReply, pending: ChangeRequest) =>
     act(async () => {
       await cancel(draft, pending);
@@ -109,7 +108,12 @@ function DraftBody({ body, compact }: { body: string; compact: boolean }) {
   // biome-ignore lint/correctness/useExhaustiveDependencies: a new body asks for a new measure.
   useLayoutEffect(() => {
     const element = ref.current;
-    setIsCut(compact && element !== null && element.scrollHeight > element.clientHeight);
+    if (!element || !compact) return;
+    const measure = () => setIsCut(element.scrollHeight > element.clientHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
   }, [body, compact]);
   return (
     <>
@@ -118,7 +122,7 @@ function DraftBody({ body, compact }: { body: string; compact: boolean }) {
         { ref, className: isOpen ? "draft-body open" : "draft-body" },
         ...renderMarkdown(body, createElement),
       )}
-      {isCut && !isOpen && (
+      {compact && isCut && !isOpen && (
         <button type="button" className="draft-more" onClick={() => setIsOpen(true)}>
           {t("draftShowAll")}
         </button>
@@ -127,7 +131,6 @@ function DraftBody({ body, compact }: { body: string; compact: boolean }) {
   );
 }
 
-/** A suggested reply's buttons: Discard, Edit and Send. A stale one asks once before it goes. */
 function DraftActions({
   isStale,
   canSend,
@@ -145,7 +148,7 @@ function DraftActions({
 }) {
   const [asking, setAsking] = useState(false);
   // Keys keep React from turning one button into another, which showed a half-drawn pill.
-  if (asking) {
+  if (asking && canSend) {
     return (
       <div key="ask" className="sugg-actions" role="alert">
         <span className="draft-ask">{t("draftStaleAsk")}</span>
@@ -184,7 +187,6 @@ function DraftActions({
   );
 }
 
-/** Whether a request made at this time has waited long enough to offer asking again. */
 function useIsLate(since: string) {
   const [isLate, setIsLate] = useState(false);
   useEffect(() => {
@@ -197,7 +199,6 @@ function useIsLate(since: string) {
   return isLate;
 }
 
-/** While the bot rewrites the draft: who it waits for, Cancel, and Ask again after a while. */
 function AskWaiting({
   draft,
   pending,
@@ -234,7 +235,6 @@ function AskWaiting({
   );
 }
 
-/** One line under a draft whose bot rewrites drafts: what to change, and Ask. Enter asks too. */
 function AskForm({ draft, handlers }: { draft: SuggestedReply; handlers: DraftHandlers }) {
   const [instruction, setInstruction] = useState("");
   const [busy, setBusy] = useState(false);
@@ -266,12 +266,13 @@ function AskForm({ draft, handlers }: { draft: SuggestedReply; handlers: DraftHa
   );
 }
 
-/** What a suggested reply's card needs from the thread. */
 interface DraftHandlers {
   /** The visitor's name, as the card says who cannot see it yet. */
   visitor: string;
   /** The conversation is open and replies are on. */
   canSend: boolean;
+  editingId: string | undefined;
+  sendingIds: string[];
   onSend(draft: SuggestedReply): Promise<boolean>;
   onEdit(draft: SuggestedReply): void;
   onDiscard(draft: SuggestedReply): Promise<boolean>;
@@ -280,11 +281,6 @@ interface DraftHandlers {
   onAskAgain(draft: SuggestedReply, pending: ChangeRequest): Promise<boolean>;
 }
 
-/**
- * One suggested reply, on the operator's side, shaped like the reply it becomes but pale: who wrote
- * it and when, a line that says the visitor cannot see it, its text, Discard, Edit and Send, and
- * Ask to change when its bot rewrites drafts.
- */
 function DraftCard({
   draft,
   compact,
@@ -325,8 +321,8 @@ function DraftCard({
       </div>
       <DraftActions
         isStale={isStale}
-        canSend={handlers.canSend}
-        busy={busy}
+        canSend={handlers.canSend && handlers.editingId !== draft.id}
+        busy={busy || handlers.sendingIds.includes(draft.id)}
         onSend={() => void run(() => handlers.onSend(draft))}
         onEdit={() => handlers.onEdit(draft)}
         onDiscard={() => void run(() => handlers.onDiscard(draft))}
@@ -341,7 +337,6 @@ function DraftCard({
   );
 }
 
-/** The suggested replies that answer the newest message, under it, oldest first. */
 export function DraftCards({ drafts, ...handlers }: DraftHandlers & { drafts: SuggestedReply[] }) {
   const waiting = drafts.filter((draft) => draft.status !== "stale");
   if (waiting.length === 0) return null;
@@ -354,10 +349,6 @@ export function DraftCards({ drafts, ...handlers }: DraftHandlers & { drafts: Su
   );
 }
 
-/**
- * The suggestions that a newer visitor message made stale, folded into one stacked card where they
- * were written. It opens to show them.
- */
 export function OlderDrafts({ drafts, ...handlers }: DraftHandlers & { drafts: SuggestedReply[] }) {
   const [isOpen, setIsOpen] = useState(false);
   const stale = drafts.filter((draft) => draft.status === "stale");
@@ -405,7 +396,6 @@ export function DraftChip({ draft, onCancel }: { draft: SuggestedReply; onCancel
         type="button"
         className="icon-button"
         aria-label={t("draftEditCancel")}
-        title={t("draftEditCancel")}
         onClick={onCancel}
       >
         <Icon name="close" size={16} />

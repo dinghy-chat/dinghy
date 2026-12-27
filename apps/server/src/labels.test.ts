@@ -71,7 +71,6 @@ async function labelsOf(cookie: string, workspaceId: string, query = "") {
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   const db = database.connect("app", 10).db;
   owner = database.connect("migrator").db;
   auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
@@ -122,7 +121,6 @@ describe("labels", () => {
     expect(await changed.json()).toMatchObject({ id: billing.id, name: "Money", color: "green" });
     expect((await asOperator(app, boss.cookie, "DELETE", path)).status).toBe(200);
     expect((await asOperator(app, boss.cookie, "DELETE", path)).status).toBe(404);
-    // The delete took the label off the conversation.
     expect(await labelsOf(boss.cookie, space.id)).toEqual([
       expect.objectContaining({ labelIds: [] }),
     ]);
@@ -193,13 +191,35 @@ describe("labels", () => {
     expect(deleted.status).toBe(200);
   });
 
+  test("OpenAPI lists the label limit only for creation", async () => {
+    const response = await app.request("/v1/openapi.json");
+    const { paths } = (await response.json()) as {
+      paths: Record<string, Record<string, { responses: Record<string, { description: string }> }>>;
+    };
+    const labels = "/v1/operator/workspaces/{workspaceId}/labels";
+    expect(paths[labels]?.post?.responses[409]?.description).toContain("label_limit");
+    const conflict = paths[`${labels}/{labelId}`]?.patch?.responses[409]?.description;
+    expect(conflict).toContain("label_name_taken");
+    expect(conflict).not.toContain("label_limit");
+  });
+
   test("a workspace keeps at most 100", async () => {
-    const { space, boss } = await team();
+    const { space, boss, add } = await team();
     await owner
       .insert(label)
       .values(
-        Array.from({ length: 100 }, (_, index) => ({ workspaceId: space.id, name: `L${index}` })),
+        Array.from({ length: 99 }, (_, index) => ({ workspaceId: space.id, name: `L${index}` })),
       );
+    const last = await add(boss.cookie, "Last");
+    const edited = await asOperator(
+      app,
+      boss.cookie,
+      "PATCH",
+      inSpace(space.id, `/labels/${last.id}`),
+      { color: "red" },
+    );
+    expect(edited.status).toBe(200);
+    expect(await edited.json()).toMatchObject({ id: last.id, name: "Last", color: "red" });
     const over = await asOperator(app, boss.cookie, "POST", inSpace(space.id, "/labels"), {
       name: "One more",
     });
@@ -280,6 +300,9 @@ describe("labels", () => {
     const read = await withKey(app, token, "GET", inSpace(space.id, "/labels"));
     expect(await read.json()).toMatchObject({ labels: [{ id: billing.id, name: "Billing" }] });
     expect((await withKey(app, token, "PUT", onConversation(billing.id))).status).toBe(200);
+    expect(await labelsOf(boss.cookie, space.id)).toEqual([
+      expect.objectContaining({ id: conversationId, labelIds: [billing.id] }),
+    ]);
     expect(
       (await withKey(app, token, "POST", inSpace(space.id, "/labels"), { name: "Bot" })).status,
     ).toBe(403);

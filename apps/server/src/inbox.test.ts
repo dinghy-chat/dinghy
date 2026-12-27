@@ -3,16 +3,16 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { SignJWT } from "jose";
 import pg from "pg";
 import { pino } from "pino";
-import { afterAll, beforeAll, describe, expect, test } from "vitest";
+import { afterAll, beforeAll, describe, expect, onTestFinished, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL } from "../test/env.ts";
 import { lockWaiters, untilWaiting } from "../test/locks.ts";
-import { signedInOperator, signIn } from "../test/operators.ts";
+import { signedInOperator } from "../test/operators.ts";
 import { appPlan } from "../test/plans.ts";
 import { readStream } from "../test/sse.ts";
-import { visitorSays, visitorStarts } from "../test/visitors.ts";
+import { newVisitor, visitorSays, visitorStarts, widgetHeaders } from "../test/visitors.ts";
 import { type App, createApp } from "./app.ts";
-import { createAuth } from "./auth.ts";
+import { type Auth, createAuth } from "./auth.ts";
 import * as schema from "./db/schema.ts";
 import { session } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
@@ -28,6 +28,7 @@ const logger = pino({ level: "silent" });
 let database: TestDatabase;
 let db: Database;
 let owner: Database;
+let auth: Auth;
 let app: App;
 let a: NewWorkspace;
 let b: NewWorkspace;
@@ -52,7 +53,6 @@ const live: Live = {
 };
 
 async function operatorSession(email: string, workspaceId: string, name = "Op"): Promise<string> {
-  const auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
   return (await signedInOperator({ app, auth, owner, email, name, workspaceId })).cookie;
 }
 
@@ -67,17 +67,17 @@ const write = (method: string, path: string, body: unknown, as = cookie, origin 
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   owner = database.connect("migrator").db;
   const ok = async () => {};
+  auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
   app = createApp({
     db,
     live,
     logger,
     checks: { postgres: ok, valkey: ok },
     stream: { heartbeatMs: 25_000, lifetimeMs: 60_000 },
-    auth: createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL }),
+    auth,
   });
   a = await createWorkspace(db, "Acme", [WIDGET_ORIGIN]);
   b = await createWorkspace(db, "Beta", [WIDGET_ORIGIN]);
@@ -136,6 +136,7 @@ describe("membership", () => {
         otherCookie,
       );
       expect(foreign.status).toBe(404);
+      expect(missing.status).toBe(404);
       expect(await foreign.text()).toBe(await missing.text());
     },
   );
@@ -181,7 +182,44 @@ const pageScan = (index: string) =>
     `Limit.*\\n(\\s*->\\s+Result.*\\n\\s*One-Time Filter:.*\\n)?\\s*->\\s+Index (Only )?Scan Backward using ${index} `,
   );
 
+function tracedList(workspaceId: string) {
+  const queries: { query: string; params: unknown[] }[] = [];
+  const traced = drizzle(database.connect("app").pool, {
+    schema,
+    logger: { logQuery: (query, params) => queries.push({ query, params }) },
+  });
+  const plan = () => {
+    const list = queries.filter((one) => one.query.includes('from "conversation"'));
+    expect(list).toHaveLength(1);
+    const [listed] = list;
+    if (listed === undefined) throw new Error("No list query ran.");
+    return appPlan(database, workspaceId, listed);
+  };
+  return { traced, queries, plan };
+}
+
+async function twoOperators(name: string) {
+  const own = await createWorkspace(db, name, [WIDGET_ORIGIN]);
+  const ann = await signedInOperator({ app, auth, owner, name: "Ann", workspaceId: own.id });
+  const bo = await signedInOperator({ app, auth, owner, name: "Bo", workspaceId: own.id });
+  const base = `/v1/operator/workspaces/${own.id}/conversations`;
+  return { own, ann, bo, base };
+}
+
 describe("conversations", () => {
+  test("OpenAPI includes the visitor picture and the read position limit", async () => {
+    const response = await app.request("/v1/openapi.json");
+    const { paths } = (await response.json()) as { paths: Record<string, unknown> };
+    const conversations = "/v1/operator/workspaces/{workspaceId}/conversations";
+    expect(paths[conversations]).toHaveProperty(
+      "get.responses.200.content.application/json.example.conversations.0.visitor.pictureUrl",
+      null,
+    );
+    expect(paths[`${conversations}/{conversationId}/read`]).toMatchObject({
+      post: { responses: { 200: { description: expect.stringContaining("newest message") } } },
+    });
+  });
+
   test("a visitor's message appears with its context and last message", async () => {
     const { conversationId } = await visitorStarts(
       app,
@@ -213,11 +251,7 @@ describe("conversations", () => {
       .sign(new TextEncoder().encode(a.signingSecret));
     const sent = await app.request(`/v1/widget/${a.publicKey}/messages`, {
       method: "POST",
-      headers: {
-        origin: WIDGET_ORIGIN,
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
+      headers: widgetHeaders(WIDGET_ORIGIN, token),
       body: JSON.stringify({ clientId: "ctx", body: "Signed in" }),
     });
     const { conversationId } = (await sent.json()) as { conversationId: string };
@@ -233,7 +267,11 @@ describe("conversations", () => {
 
   test("the list shows no other workspace's conversations", async () => {
     await visitorStarts(app, b.publicKey, "Private to B");
-    const text = await (await get(inA("/conversations"))).text();
+    const { conversationId } = await visitorStarts(app, a.publicKey, "Visible to A");
+    const response = await get(inA("/conversations"));
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    expect(text).toContain(conversationId);
     expect(text).not.toContain("Private to B");
   });
 
@@ -256,7 +294,9 @@ describe("conversations", () => {
   test("paging skips nothing when rows share a millisecond", async () => {
     const own = await createWorkspace(db, "Ties", [WIDGET_ORIGIN]);
     const ownCookie = await operatorSession("ties@example.com", own.id);
-    for (let i = 0; i < 5; i++) await visitorStarts(app, own.publicKey, `t${i}`);
+    const expected: string[] = [];
+    for (let i = 0; i < 5; i++)
+      expected.push((await visitorStarts(app, own.publicKey, `t${i}`)).conversationId);
     await owner.execute(sql`
       update conversation set updated_at = '2026-01-01 00:00:00.123456+00'
       where workspace_id = ${own.id}
@@ -274,7 +314,7 @@ describe("conversations", () => {
       path = `${base}&beforeUpdatedAt=${last?.updatedAt}&beforeId=${last?.id}`;
       more = page.hasMore;
     }
-    expect(new Set(seen).size).toBe(5);
+    expect(seen.sort()).toEqual(expected.sort());
   });
 
   test("a list refresh can reuse older rows only when the first page covers the changes", async () => {
@@ -333,11 +373,7 @@ describe("conversations", () => {
   test("a later list page is one bounded index scan, with no sort, and one probe per last message", async () => {
     const own = await createWorkspace(db, "Planned", [WIDGET_ORIGIN]);
     for (let i = 0; i < 3; i++) await visitorStarts(app, own.publicKey, `p${i}`);
-    const queries: { query: string; params: unknown[] }[] = [];
-    const traced = drizzle(database.connect("app").pool, {
-      schema,
-      logger: { logQuery: (query, params) => queries.push({ query, params }) },
-    });
+    const { traced, queries, plan } = tracedList(own.id);
     const page = await withWorkspace(traced, own.id, (tx) =>
       listConversations(tx, own.id, null, "open", { assignee: { kind: "all" } }, undefined, 2),
     );
@@ -346,11 +382,7 @@ describe("conversations", () => {
     await withWorkspace(traced, own.id, (tx) =>
       listConversations(tx, own.id, null, "open", { assignee: { kind: "all" } }, last, 2),
     );
-    const list = queries.filter((one) => one.query.includes('from "conversation"'));
-    expect(list).toHaveLength(1);
-    const [listed] = list;
-    if (listed === undefined) throw new Error("No list query ran.");
-    const text = await appPlan(database, own.id, listed);
+    const text = await plan();
     // The limit sits right on the index scan, so the joins below run for the page only.
     expect(text).toMatch(pageScan("conversation_open_idx"));
     expect(text).toMatch(/Index Cond: .*ROW\(updated_at, id\) </);
@@ -375,18 +407,12 @@ describe("conversations", () => {
       select workspace_id, id, ${own.id} from conversation where workspace_id = ${own.id}
       order by updated_at limit 1000`);
     await owner.execute(sql`analyze conversation, conversation_label`);
-    const queries: { query: string; params: unknown[] }[] = [];
-    const traced = drizzle(database.connect("app").pool, {
-      schema,
-      logger: { logQuery: (query, params) => queries.push({ query, params }) },
-    });
+    const { traced, plan } = tracedList(own.id);
     const labelled = { assignee: { kind: "all" }, labelId: own.id } as const;
     await withWorkspace(traced, own.id, (tx) =>
       listConversations(tx, own.id, null, "open", labelled, undefined, 2),
     );
-    const listed = queries.find((one) => one.query.includes('from "conversation"'));
-    if (listed === undefined) throw new Error("No list query ran.");
-    const text = await appPlan(database, own.id, listed);
+    const text = await plan();
     expect(text).toMatch(/on conversation_label l/);
     expect(text).not.toMatch(/on conversation_label l .*\n\s*Index Cond: .*conversation_id =/);
   });
@@ -400,11 +426,7 @@ describe("the assignee filter", () => {
 
   /** A workspace of two operators, with conversations for each, and some for no one. */
   async function team() {
-    const own = await createWorkspace(db, "Filtered", [WIDGET_ORIGIN]);
-    const auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
-    const ann = await signedInOperator({ app, auth, owner, name: "Ann", workspaceId: own.id });
-    const bo = await signedInOperator({ app, auth, owner, name: "Bo", workspaceId: own.id });
-    const base = `/v1/operator/workspaces/${own.id}/conversations`;
+    const { own, ann, bo, base } = await twoOperators("Filtered");
     const start = async (body: string, assignee: string | null) => {
       const { conversationId } = await visitorStarts(app, own.publicKey, body);
       if (assignee !== null) {
@@ -472,12 +494,10 @@ describe("the assignee filter", () => {
 
   test("the longest wait comes first when asked, then the rest by newest activity, across pages", async () => {
     const { ann, start, list, base } = await team();
-    const [first = "", second = "", third = "", fourth = ""] = [
-      await start("first", null),
-      await start("second", null),
-      await start("third", null),
-      await start("fourth", null),
-    ];
+    const first = await start("first", null);
+    const second = await start("second", null);
+    const third = await start("third", null);
+    const fourth = await start("fourth", null);
     // Two no longer wait: the second got a reply before the first did, so the first is newer.
     for (const answered of [second, first]) {
       const sent = await write(
@@ -502,7 +522,6 @@ describe("the assignee filter", () => {
       after = `&beforeUpdatedAt=${row?.queueAt}&beforeId=${row?.id}`;
     }
     expect(walked).toEqual([third, fourth, first, second]);
-    // The usual order stays by activity.
     expect(ids(await list(""))).toEqual([first, second, fourth, third]);
   });
 
@@ -561,11 +580,7 @@ describe("the assignee filter", () => {
   test("a page of one operator's is one bounded scan of the assignee index, with no sort", async () => {
     const { own, ann, start } = await team();
     for (let i = 0; i < 3; i++) await start(`p${i}`, ann.id);
-    const queries: { query: string; params: unknown[] }[] = [];
-    const traced = drizzle(database.connect("app").pool, {
-      schema,
-      logger: { logQuery: (query, params) => queries.push({ query, params }) },
-    });
+    const { traced, queries, plan } = tracedList(own.id);
     const mine = { kind: "operator", operatorId: ann.id } as const;
     const page = await withWorkspace(traced, own.id, (tx) =>
       listConversations(tx, own.id, null, "open", { assignee: mine }, undefined, 2),
@@ -574,10 +589,7 @@ describe("the assignee filter", () => {
     await withWorkspace(traced, own.id, (tx) =>
       listConversations(tx, own.id, null, "open", { assignee: mine }, page.conversations.at(-1), 2),
     );
-    const list = queries.filter((one) => one.query.includes('from "conversation"'));
-    const [listed] = list;
-    if (listed === undefined) throw new Error("No list query ran.");
-    const text = await appPlan(database, own.id, listed);
+    const text = await plan();
     // The limit sits right on the index scan, so the joins below run for the page only.
     expect(text).toMatch(pageScan("conversation_open_assignee_idx"));
     expect(text).toMatch(/Index Cond: .*ROW\(updated_at, id\) </);
@@ -587,7 +599,7 @@ describe("the assignee filter", () => {
 
 describe("replies", () => {
   test("a reply reaches the visitor's history and wakes both streams", async () => {
-    const { token, conversationId } = await visitorStarts(app, a.publicKey, "Question");
+    const { token, conversationId, visitorId } = await visitorStarts(app, a.publicKey, "Question");
     wakes.length = 0;
     const response = await write("POST", inA(`/conversations/${conversationId}/messages`), {
       clientId: "reply-1",
@@ -601,8 +613,9 @@ describe("replies", () => {
       messages: { body: string; fromVisitor: boolean; clientId: string | null }[];
     };
     expect(messages.at(-1)).toMatchObject({ body: "Answer", fromVisitor: false, clientId: null });
-    expect(wakes.map(([, subscriber]) => subscriber)).toContain("operators");
     expect(wakes).toHaveLength(2);
+    expect(wakes).toContainEqual([a.id, "operators"]);
+    expect(wakes).toContainEqual([a.id, visitorId]);
   });
 
   test("a thread reads its newest page first, then the pages before it, in commit order", async () => {
@@ -687,10 +700,14 @@ describe("replies", () => {
     const { conversationId } = await visitorStarts(app, a.publicKey, "Question");
     const path = inA(`/conversations/${conversationId}/messages`);
     const body = { clientId: "retry", body: "Once" };
-    const first = (await (await write("POST", path, body)).json()) as { id: string };
+    const sent = await write("POST", path, body);
+    expect(sent.status).toBe(201);
+    const first = (await sent.json()) as { id: string };
     const second = await write("POST", path, body);
     expect(second.status).toBe(200);
-    expect(((await second.json()) as { id: string }).id).toBe(first.id);
+    expect(await second.json()).toMatchObject({ id: first.id, authorName: "Op" });
+    const history = (await (await get(path)).json()) as ThreadPage;
+    expect(history.messages.map((message) => message.body)).toEqual(["Question", "Once"]);
   });
 
   test("a retry after a close still returns the original", async () => {
@@ -698,7 +715,7 @@ describe("replies", () => {
     const path = inA(`/conversations/${conversationId}`);
     const body = { clientId: "before-close", body: "Sent before the close" };
     const first = (await (await write("POST", `${path}/messages`, body)).json()) as { id: string };
-    await write("PATCH", path, { status: "closed" });
+    expect((await write("PATCH", path, { status: "closed" })).status).toBe(200);
     const retry = await write("POST", `${path}/messages`, body);
     expect(retry.status).toBe(200);
     expect(((await retry.json()) as { id: string }).id).toBe(first.id);
@@ -723,12 +740,6 @@ describe("replies", () => {
           conversation: { assigneeOperatorId: string | null };
         }
       ).conversation.assigneeOperatorId;
-    const events = () =>
-      owner.execute<{ count: number }>(
-        sql`select count(*)::int as count from event
-            where workspace_id = ${a.id} and kind = 'conversation.assigned'
-              and payload->>'conversationId' = ${conversationId}`,
-      );
     expect(await assignee()).toBeNull();
     await write("POST", `${path}/messages`, { clientId: "first-reply", body: "Me" });
     const [replier] = await owner
@@ -736,20 +747,26 @@ describe("replies", () => {
       .from(schema.operator)
       .where(eq(schema.operator.email, "a@example.com"));
     expect(await assignee()).toBe(replier?.id);
-    expect((await events()).rows[0]?.count).toBe(1);
+    const events = await owner.execute<{ count: number }>(
+      sql`select count(*)::int as count from event
+          where workspace_id = ${a.id} and kind = 'conversation.assigned'
+            and payload->>'conversationId' = ${conversationId}`,
+    );
+    expect(events.rows[0]?.count).toBe(1);
     // An unassign later is kept: only the first reply assigns.
     await write("PUT", `${path}/assignee`, { operatorId: null });
-    await write("POST", `${path}/messages`, { clientId: "second-reply", body: "Again" });
+    const second = await write("POST", `${path}/messages`, {
+      clientId: "second-reply",
+      body: "Again",
+    });
+    expect(second.status).toBe(201);
     expect(await assignee()).toBeNull();
   });
 
   test("a reply keeps the assignee the conversation already has", async () => {
-    const own = await createWorkspace(db, "Kept", [WIDGET_ORIGIN]);
-    const auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
-    const ann = await signedInOperator({ app, auth, owner, name: "Ann", workspaceId: own.id });
-    const bo = await signedInOperator({ app, auth, owner, name: "Bo", workspaceId: own.id });
+    const { own, ann, bo, base } = await twoOperators("Kept");
     const { conversationId } = await visitorStarts(app, own.publicKey, "Hello");
-    const path = `/v1/operator/workspaces/${own.id}/conversations/${conversationId}`;
+    const path = `${base}/${conversationId}`;
     await write("PUT", `${path}/assignee`, { operatorId: ann.id }, ann.cookie);
     expect(
       (await write("POST", `${path}/messages`, { clientId: "bo", body: "Hi" }, bo.cookie)).status,
@@ -789,8 +806,8 @@ describe("a read-only workspace's welcome chat", () => {
     await owner
       .insert(schema.subscription)
       .values({ workspaceId: space.id, stripeCustomerId: "cus_test", readOnlyAt: new Date() });
-    const replyIn = (chat: string, by = as) =>
-      write("POST", inSpace(`/conversations/${chat}/messages`), { clientId: "r1", body: "Hi" }, by);
+    const replyIn = (chat: string) =>
+      write("POST", inSpace(`/conversations/${chat}/messages`), { clientId: "r1", body: "Hi" }, as);
 
     expect((await replyIn(welcome)).status).toBe(201);
     const refused = await replyIn(other);
@@ -825,8 +842,8 @@ describe("status", () => {
   test("closing moves a conversation between the lists, and adds one event", async () => {
     const { conversationId } = await visitorStarts(app, a.publicKey, "Question");
     const path = inA(`/conversations/${conversationId}`);
-    await write("PATCH", path, { status: "closed" });
-    await write("PATCH", path, { status: "closed" });
+    expect((await write("PATCH", path, { status: "closed" })).status).toBe(200);
+    expect((await write("PATCH", path, { status: "closed" })).status).toBe(200);
     const list = async (status: string) => {
       const response = await get(inA(`/conversations?status=${status}&limit=100`));
       const body = (await response.json()) as { conversations: { id: string }[] };
@@ -843,25 +860,26 @@ describe("status", () => {
 });
 
 describe("the stream", () => {
-  async function read(path: string, as: string, until: string) {
-    const response = await get(path, as);
+  async function read(path: string) {
+    const response = await get(path);
     expect(response.status).toBe(200);
-    return readStream(response, until);
+    const text = await readStream(response);
+    expect(text).toContain("event: ready");
+    return text;
   }
 
   test("with no cursor it starts at the present", async () => {
     await visitorStarts(app, a.publicKey, "Before connecting");
-    const text = await read(inA("/stream"), cookie, "event: ready");
+    const text = await read(inA("/stream"));
     expect(text).not.toContain("event: change");
     expect(text).toMatch(/"cursor":"\d+\.\d+"/);
   });
 
   test("from a cursor, an operator catches up on messages and closes", async () => {
-    const before = await read(inA("/stream"), cookie, "event: ready");
-    const cursor = /"cursor":"(\d+\.\d+)"/.exec(before)?.[1];
+    const cursor = lastCursor(await read(inA("/stream")));
     const { conversationId } = await visitorStarts(app, a.publicKey, "While away");
     await write("PATCH", inA(`/conversations/${conversationId}`), { status: "closed" });
-    const text = await read(inA(`/stream?after=${cursor}`), cookie, "event: ready");
+    const text = await read(inA(`/stream?after=${cursor}`));
     expect(text).toContain('"kind":"message.created"');
     expect(text).toContain(conversationId);
     // An event names what changed, and holds no chat text.
@@ -870,11 +888,10 @@ describe("the stream", () => {
   });
 
   test("it shows no other workspace's changes", async () => {
-    const before = await read(inA("/stream"), cookie, "event: ready");
-    const cursor = /"cursor":"(\d+\.\d+)"/.exec(before)?.[1];
+    const cursor = lastCursor(await read(inA("/stream")));
     await visitorStarts(app, b.publicKey, "Private to B");
-    const text = await read(inA(`/stream?after=${cursor}`), cookie, "event: ready");
-    expect(text).not.toContain("Private to B");
+    const text = await read(inA(`/stream?after=${cursor}`));
+    expect(text.match(/^event: \w+/gm)).toEqual(["event: ready"]);
   });
 
   /** Commits this many changes at once, as a busy hour does. */
@@ -892,24 +909,23 @@ describe("the stream", () => {
   const lastCursor = (text: string) => [...text.matchAll(/"cursor":"(\d+\.\d+)"/g)].at(-1)?.[1];
 
   test("a client one page behind gets each change, and further behind starts afresh", async () => {
-    const cursor = lastCursor(await read(inA("/stream"), cookie, "event: ready"));
+    const cursor = lastCursor(await read(inA("/stream")));
     await addChanges(a.id, 100);
     // Another workspace's changes do not count.
     await addChanges(b.id, 200);
-    const near = await read(inA(`/stream?after=${cursor}`), cookie, "event: ready");
+    const near = await read(inA(`/stream?after=${cursor}`));
     expect(changesIn(near)).toBe(100);
     expect(near).not.toContain("event: resync");
 
     await addChanges(a.id, 1);
-    const far = await read(inA(`/stream?after=${cursor}`), cookie, "event: ready");
-    expect(changesIn(far)).toBe(0);
+    const far = await read(inA(`/stream?after=${cursor}`));
     expect(far.match(/^event: \w+/gm)).toEqual(["event: resync", "event: ready"]);
-    const present = await read(inA("/stream"), cookie, "event: ready");
+    const present = await read(inA("/stream"));
     expect(lastCursor(far)).toBe(lastCursor(present));
   });
 
   test("a fresh start skips no change that commits at the same moment", async () => {
-    const cursor = lastCursor(await read(inA("/stream"), cookie, "event: ready"));
+    const cursor = lastCursor(await read(inA("/stream")));
     await addChanges(a.id, 101);
     let far = "";
     await owner.transaction(async (tx) => {
@@ -921,18 +937,18 @@ describe("the stream", () => {
         insert into event (workspace_id, seq, kind, payload, needs_alert)
         select ${a.id}, event_seq, 'billing.changed', '{}', false from moved
       `);
-      far = await read(inA(`/stream?after=${cursor}`), cookie, "event: ready");
+      far = await read(inA(`/stream?after=${cursor}`));
     });
     expect(far).toContain("event: resync");
-    const next = await read(inA(`/stream?after=${lastCursor(far)}`), cookie, "event: ready");
+    const next = await read(inA(`/stream?after=${lastCursor(far)}`));
     expect(changesIn(next)).toBe(1);
     expect(next).toContain('"kind":"billing.changed"');
   });
 
-  test("an open stream sends each change of a burst longer than a page", async () => {
+  async function openStream(cookie: string, streamDb: Database) {
     let wake = () => {};
     const instance = createApp({
-      db,
+      db: streamDb,
       live: {
         ...live,
         async subscribe(_workspaceId, _subscriber, session) {
@@ -942,53 +958,43 @@ describe("the stream", () => {
       },
       logger,
       checks: { postgres: async () => {}, valkey: async () => {} },
-      auth: createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL }),
+      auth:
+        streamDb === db
+          ? auth
+          : createAuth({ db: streamDb, secret: AUTH_SECRET, baseURL: PUBLIC_URL }),
     });
     const response = await instance.request(inA("/stream"), { headers: { cookie } });
+    expect(response.status).toBe(200);
     const reader = response.body?.getReader();
+    if (!reader) throw new Error("Missing stream body");
+    onTestFinished(() => reader.cancel());
     const decoder = new TextDecoder();
-    let text = "";
-    const until = async (isDone: () => boolean) => {
-      while (reader !== undefined && !isDone()) {
+    const until = async (isDone: (text: string) => boolean) => {
+      let text = "";
+      while (!isDone(text)) {
         const { done, value } = await reader.read();
-        if (done) break;
-        text += decoder.decode(value);
+        if (done) throw new Error("The stream ended early");
+        text += decoder.decode(value, { stream: true });
       }
+      return text;
     };
-    await until(() => text.includes("event: ready"));
+    await until((text) => text.includes("event: ready"));
+    return { wake, until };
+  }
+
+  test("an open stream sends each change of a burst longer than a page", async () => {
+    const { wake, until } = await openStream(cookie, db);
     await addChanges(a.id, 250);
     wake();
-    await until(() => changesIn(text) === 250 || text.includes("event: resync"));
+    const text = await until((data) => changesIn(data) >= 250 || data.includes("event: resync"));
     expect(changesIn(text)).toBe(250);
     expect(text).not.toContain("event: resync");
-    await reader?.cancel();
   });
 
   test("a stream's session check leaves renewal to requests that can set the cookie", async () => {
     const renewing = await operatorSession("no-refresh@example.com", a.id);
-    let wake = () => {};
-    const waking: Live = {
-      ...live,
-      async subscribe(_workspaceId, _subscriber, session) {
-        wake = () => session.wake();
-        return () => {};
-      },
-    };
-    const instance = createApp({
-      db,
-      live: waking,
-      logger,
-      checks: { postgres: async () => {}, valkey: async () => {} },
-      auth: createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL }),
-    });
-    const response = await instance.request(inA("/stream"), { headers: { cookie: renewing } });
-    const reader = response.body?.getReader();
     // Wait for the stream to finish opening, so the opening request's renewal is behind it.
-    const decoder = new TextDecoder();
-    for (let text = ""; reader !== undefined && !text.includes("event: ready"); ) {
-      const { value } = await reader.read();
-      text += decoder.decode(value);
-    }
+    const { wake, until } = await openStream(renewing, db);
     // A renewal is now due, and the next wake's check must not use it up.
     const aged = sql`user_id = (select id from operator where email = 'no-refresh@example.com')`;
     await owner.execute(sql`
@@ -996,13 +1002,13 @@ describe("the stream", () => {
         expires_at = now() + interval '5 days'
       where ${aged}
     `);
+    await addChanges(a.id, 1);
     wake();
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await until((text) => text.includes("event: change"));
     const { rows } = await owner.execute<{ renewed: boolean }>(
       sql`select expires_at > now() + interval '6 days' as renewed from session where ${aged}`,
     );
     expect(rows[0]?.renewed).toBe(false);
-    await reader?.cancel();
   });
 
   test("each wake of an operator stream takes one connection, for the check and the read", async () => {
@@ -1012,83 +1018,22 @@ describe("the stream", () => {
     pool.on("acquire", () => {
       checkouts += 1;
     });
-    let wake = () => {};
-    const instance = createApp({
-      db: counted,
-      live: {
-        ...live,
-        async subscribe(_workspaceId, _subscriber, session) {
-          wake = () => session.wake();
-          return () => {};
-        },
-      },
-      logger,
-      checks: { postgres: async () => {}, valkey: async () => {} },
-      auth: createAuth({ db: counted, secret: AUTH_SECRET, baseURL: PUBLIC_URL }),
-    });
-    const response = await instance.request(inA("/stream"), { headers: { cookie } });
-    const reader = response.body?.getReader();
-    const decoder = new TextDecoder();
-    let text = "";
-    const until = async (needle: string, from = 0) => {
-      while (reader !== undefined && !text.slice(from).includes(needle)) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        text += decoder.decode(value);
-      }
-    };
-    await until("event: ready");
-    const before = text.length;
+    const { wake, until } = await openStream(cookie, counted);
     await visitorStarts(app, a.publicKey, "Counted");
     checkouts = 0;
     wake();
-    await until("event: change", before);
+    await until((text) => text.includes("event: change"));
     expect(checkouts).toBe(1);
-    await reader?.cancel();
   });
 
   test("a revoked session closes the stream at the next wake", async () => {
-    const revoked = await operatorSession("revoked@example.com", a.id);
-    let wake = () => {};
-    const waking: Live = {
-      ...live,
-      async subscribe(_workspaceId, _subscriber, session) {
-        wake = () => session.wake();
-        return () => {};
-      },
-    };
-    const instance = createApp({
-      db,
-      live: waking,
-      logger,
-      checks: { postgres: async () => {}, valkey: async () => {} },
-      auth: createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL }),
-    });
-    const response = await instance.request(inA("/stream"), { headers: { cookie: revoked } });
-    const reader = response.body?.getReader();
-    const decoder = new TextDecoder();
-    let text = "";
-    const until = async (needle: string) => {
-      while (reader !== undefined && !text.includes(needle)) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        text += decoder.decode(value);
-      }
-    };
-    await until("event: ready");
-    await withWorkspace(db, a.id, async () => {});
-    await owner.delete(session);
+    const revoked = await signedInOperator({ app, auth, owner, workspaceId: a.id });
+    const { wake, until } = await openStream(revoked.cookie, db);
+    await owner.delete(session).where(eq(session.userId, revoked.id));
     wake();
-    await until("event: close");
+    const text = await until((data) => data.includes("event: close"));
     expect(text).toContain('"reason":"unauthorized"');
-    // Other tests' sessions are gone too, so sign in again.
-    cookie = await signInAgain("a@example.com");
-    otherCookie = await signInAgain("b@example.com");
   });
-
-  async function signInAgain(email: string): Promise<string> {
-    return signIn(app, createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL }), email);
-  }
 });
 
 describe("user context from older tokens", () => {
@@ -1121,13 +1066,13 @@ describe("user context from older tokens", () => {
       app.request(`/v1/widget/${a.publicKey}/me`, {
         headers: { origin: WIDGET_ORIGIN, authorization: `Bearer ${token}` },
       });
-    await me(await sign({ plan: "pro" }, now));
-    await me(await sign({ plan: "free" }, now - 60));
+    expect((await me(await sign({ plan: "pro" }, now))).status).toBe(200);
+    expect((await me(await sign({ plan: "free" }, now - 60))).status).toBe(200);
     const { rows } = await owner.execute<{ attributes: unknown }>(
       sql`select attributes from visitor where user_id = 'two-tokens'`,
     );
     expect(rows[0]?.attributes).toEqual({ plan: "pro" });
-    await me(await sign({ plan: "team" }, now + 1));
+    expect((await me(await sign({ plan: "team" }, now + 1))).status).toBe(200);
     const after = await owner.execute<{ attributes: unknown }>(
       sql`select attributes from visitor where user_id = 'two-tokens'`,
     );
@@ -1167,17 +1112,6 @@ describe("who sent a reply", () => {
     const [, fromAna, fromBen] = page.messages;
     expect(fromAna?.authorOperatorId).not.toBeNull();
     expect(fromAna?.authorOperatorId).not.toBe(fromBen?.authorOperatorId);
-  });
-
-  test("a retry of a reply still names its sender", async () => {
-    const team = await createWorkspace(db, "Retry team", [WIDGET_ORIGIN]);
-    const cleo = await operatorSession("cleo@example.com", team.id, "Cleo");
-    const { conversationId } = await visitorStarts(app, team.publicKey, "Hello");
-    const path = `/v1/operator/workspaces/${team.id}/conversations/${conversationId}/messages`;
-    await write("POST", path, { clientId: "same", body: "Once" }, cleo);
-    const retry = await write("POST", path, { clientId: "same", body: "Once" }, cleo);
-    expect(retry.status).toBe(200);
-    expect(await retry.json()).toMatchObject({ authorName: "Cleo" });
   });
 
   test("the visitor learns only the replying operator's first name, never an email or an ID", async () => {
@@ -1228,14 +1162,9 @@ describe("where a conversation started", () => {
     const { token, conversationId } = await visitorStarts(app, a.publicKey, "First", {
       page: `${WIDGET_ORIGIN}/start`,
     });
-    await app.request(`/v1/widget/${a.publicKey}/messages`, {
-      method: "POST",
-      headers: {
-        origin: WIDGET_ORIGIN,
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ clientId: "c2", body: "Second", page: `${WIDGET_ORIGIN}/later` }),
+    await visitorSays(app, a.publicKey, token, "Second", {
+      clientId: "c2",
+      page: `${WIDGET_ORIGIN}/later`,
     });
     const thread = (await (
       await get(inA(`/conversations/${conversationId}/messages`))
@@ -1281,19 +1210,12 @@ describe("waiting for a reply", () => {
     expect(await waiting("closed")).toBe(1);
 
     // The visitor writes again after the reply, so it waits again.
-    const again = await app.request(`/v1/widget/${team.publicKey}/messages`, {
-      method: "POST",
-      headers: {
-        origin: WIDGET_ORIGIN,
-        authorization: `Bearer ${first.token}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ clientId: "again", body: "Thanks, one more thing" }),
+    const { id } = await visitorSays(app, team.publicKey, first.token, "Thanks, one more thing", {
+      clientId: "again",
     });
     expect(await waiting()).toBe(2);
 
     // A deleted message no longer counts, so the reply before it is the newest again.
-    const { id } = (await again.json()) as { id: string };
     const removed = await app.request(
       `${base}/conversations/${first.conversationId}/messages/${id}`,
       { method: "DELETE", headers: { cookie: dee, origin: ORIGIN } },
@@ -1311,15 +1233,10 @@ describe("waiting for a reply", () => {
   });
 });
 
-/** The visitor with this token writes again. */
 const visitorWritesAgain = (key: string, token: string, clientId: string, body = "More") =>
   app.request(`/v1/widget/${key}/messages`, {
     method: "POST",
-    headers: {
-      origin: WIDGET_ORIGIN,
-      authorization: `Bearer ${token}`,
-      "content-type": "application/json",
-    },
+    headers: widgetHeaders(WIDGET_ORIGIN, token),
     body: JSON.stringify({ clientId, body }),
   });
 
@@ -1363,20 +1280,22 @@ describe("a visitor's message after a close", () => {
 
   test("drops an assignee who left the team, so it waits for everyone", async () => {
     const team = await createWorkspace(db, "Left", [WIDGET_ORIGIN]);
-    const gil = await operatorSession("gil-left@example.com", team.id, "Gil");
+    const { id: gilId, cookie: gil } = await signedInOperator({
+      app,
+      auth,
+      owner,
+      name: "Gil",
+      workspaceId: team.id,
+    });
     const hal = await operatorSession("hal-left@example.com", team.id, "Hal");
     const base = `/v1/operator/workspaces/${team.id}/conversations`;
     const { token, conversationId } = await visitorStarts(app, team.publicKey, "Hi");
     await write("POST", `${base}/${conversationId}/messages`, { clientId: "r", body: "Hey" }, gil);
     await write("PATCH", `${base}/${conversationId}`, { status: "closed" }, gil);
-    const [gilRow] = await owner
-      .select({ id: schema.operator.id })
-      .from(schema.operator)
-      .where(eq(schema.operator.email, "gil-left@example.com"));
     await owner
       .update(schema.workspaceMember)
       .set({ removedAt: new Date() })
-      .where(eq(schema.workspaceMember.operatorId, gilRow?.id ?? ""));
+      .where(eq(schema.workspaceMember.operatorId, gilId));
 
     await visitorWritesAgain(team.publicKey, token, "after-leave");
     const page = (await (await get(base, hal)).json()) as {
@@ -1416,7 +1335,9 @@ describe("snooze", () => {
   test("until a reply: not waiting until the visitor writes again", async () => {
     const { team, member, chat, path, list, snooze } = await waitingChat("Gus");
     expect((await list()).waiting).toBe(1);
+    wakes.length = 0;
     expect((await snooze({ snooze: { until: null } })).status).toBe(200);
+    expect(wakes).toEqual([[team.id, "operators"]]);
     const snoozed = await list();
     expect(snoozed.waiting).toBe(0);
     expect(snoozed.conversations[0]?.snooze).toEqual({ until: null });
@@ -1426,7 +1347,6 @@ describe("snooze", () => {
       conversation: { snooze: unknown };
     };
     expect(thread.conversation.snooze).toEqual({ until: null });
-    // Other operators hear of it, and the visitor's stream does not.
     const [last] = await owner
       .select({ kind: schema.event.kind })
       .from(schema.event)
@@ -1464,7 +1384,6 @@ describe("snooze", () => {
     const DAY_MS = 24 * 60 * 60 * 1000;
     await snooze({ snooze: { until: new Date(Date.now() + 30 * DAY_MS).toISOString() } });
     expect((await list()).snoozeEndsInMs).toBeGreaterThan(29 * DAY_MS);
-    await snooze({ snooze: { until: later } });
 
     await snooze({ snooze: { until: new Date(Date.now() - 1000).toISOString() } });
     const ended = await list();
@@ -1523,41 +1442,35 @@ describe("snooze", () => {
 
 describe("reply receipts", () => {
   type Read = {
-    messages: { id: string; seq: string; fromVisitor: boolean }[];
     receipts: { readSeq: string; emails: { fromSeq: string; toSeq: string; sent: boolean }[] };
   };
   const readThread = async (conversationId: string) =>
     (await (await get(inA(`/conversations/${conversationId}/messages`))).json()) as Read;
 
   test("a visitor's read moves the receipt and tells the operators, once", async () => {
-    const { token, conversationId } = await visitorStarts(app, a.publicKey, "Hi");
+    const { token, conversationId, visitorId } = await visitorStarts(app, a.publicKey, "Hi");
     const sent = await write("POST", inA(`/conversations/${conversationId}/messages`), {
       clientId: "receipt-1",
       body: "Hello",
     });
     const reply = (await sent.json()) as { seq: string };
-    expect((await readThread(conversationId)).receipts).toEqual({
+    const { receipts } = await readThread(conversationId);
+    expect(receipts).toEqual({
       readSeq: expect.any(String),
       emails: [],
       notEmailed: [],
     });
-    expect(BigInt((await readThread(conversationId)).receipts.readSeq)).toBeLessThan(
-      BigInt(reply.seq),
-    );
+    expect(BigInt(receipts.readSeq)).toBeLessThan(BigInt(reply.seq));
     tells.length = 0;
     const markRead = () =>
       app.request(`/v1/widget/${a.publicKey}/read`, {
         method: "POST",
-        headers: {
-          origin: WIDGET_ORIGIN,
-          authorization: `Bearer ${token}`,
-          "content-type": "application/json",
-        },
+        headers: widgetHeaders(WIDGET_ORIGIN, token),
         body: JSON.stringify({ seq: reply.seq }),
       });
     expect((await markRead()).status).toBe(200);
     expect((await readThread(conversationId)).receipts.readSeq).toBe(reply.seq);
-    expect(tells).toEqual([[a.id, { kind: "receipts", visitorId: expect.any(String) }]]);
+    expect(tells).toEqual([[a.id, { kind: "receipts", visitorId }]]);
     // The same position again moves nothing, so it tells nobody.
     expect((await markRead()).status).toBe(200);
     expect(tells).toHaveLength(1);
@@ -1568,11 +1481,7 @@ describe("reply receipts", () => {
     tells.length = 0;
     const response = await app.request(`/v1/widget/${a.publicKey}/read`, {
       method: "POST",
-      headers: {
-        origin: WIDGET_ORIGIN,
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
+      headers: widgetHeaders(WIDGET_ORIGIN, token),
       // Past everything there is: the read stops at the newest position, the visitor's own message.
       body: JSON.stringify({ seq: "1000000" }),
     });
@@ -1581,7 +1490,7 @@ describe("reply receipts", () => {
   });
 
   test("receipts show the replies each sent or failed email carried", async () => {
-    const { conversationId } = await visitorStarts(app, a.publicKey, "Email me");
+    const { conversationId, visitorId } = await visitorStarts(app, a.publicKey, "Email me");
     const reply = async (clientId: string) =>
       (await (
         await write("POST", inA(`/conversations/${conversationId}/messages`), {
@@ -1590,11 +1499,6 @@ describe("reply receipts", () => {
         })
       ).json()) as { id: string; seq: string };
     const first = await reply("email-first");
-    const [row] = (
-      await owner.execute<{ visitor_id: string }>(
-        sql`select visitor_id from conversation where id = ${conversationId}`,
-      )
-    ).rows;
     const delivery = (
       line: { id: string; seq: string },
       outcome: "sent" | "failed" | null,
@@ -1604,7 +1508,7 @@ describe("reply receipts", () => {
         insert into alert_delivery
           (workspace_id, event_seq, conversation_id, message_id, visitor_id, channel,
            finished_at, outcome, covered_from_seq, covered_to_seq)
-        values (${a.id}, ${seq}, ${conversationId}, ${line.id}, ${row?.visitor_id}, 'email',
+        values (${a.id}, ${seq}, ${conversationId}, ${line.id}, ${visitorId}, 'email',
                 ${outcome === null ? null : new Date().toISOString()}::timestamptz, ${outcome},
                 ${line.seq}, ${line.seq})`);
     await delivery(first, "sent", 900_001);
@@ -1626,18 +1530,14 @@ describe("the typing preview", () => {
   const typing = (key: string, token: string, draft: string) =>
     app.request(`/v1/widget/${key}/typing`, {
       method: "POST",
-      headers: {
-        origin: WIDGET_ORIGIN,
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
+      headers: widgetHeaders(WIDGET_ORIGIN, token),
       body: JSON.stringify({ draft }),
     });
   const setPreview = (enabled: boolean, as = cookie) =>
     write("PUT", inA("/widget/typing-preview"), { enabled }, as);
 
   test("a visitor's draft reaches the operators, and stores nothing", async () => {
-    const { token, conversationId } = await visitorStarts(app, a.publicKey, "First");
+    const { token, conversationId, visitorId } = await visitorStarts(app, a.publicKey, "First");
     const before = await owner.execute<{ count: number }>(
       sql`select count(*)::int as count from message where workspace_id = ${a.id}`,
     );
@@ -1649,7 +1549,7 @@ describe("the typing preview", () => {
         {
           kind: "typing",
           conversationId,
-          visitorId: expect.any(String),
+          visitorId,
           draft: "Second, half writ",
         },
       ],
@@ -1676,17 +1576,12 @@ describe("the typing preview", () => {
   });
 
   test("only an owner or an admin changes the setting", async () => {
-    const auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
     const member = await signedInOperator({ app, auth, owner, workspaceId: a.id, role: "member" });
     expect((await setPreview(false, member.cookie)).status).toBe(403);
   });
 
   test("a visitor with no open conversation, a long draft and no token send nothing", async () => {
-    const created = await app.request(`/v1/widget/${a.publicKey}/visitors`, {
-      method: "POST",
-      headers: { origin: WIDGET_ORIGIN },
-    });
-    const { token } = (await created.json()) as { token: string };
+    const { token } = await newVisitor(app, a.publicKey);
     tells.length = 0;
     expect((await typing(a.publicKey, token, "hi")).status).toBe(200);
     expect(tells).toEqual([]);
@@ -1697,7 +1592,6 @@ describe("the typing preview", () => {
 
 describe("waiting counts across workspaces", () => {
   test("each of the operator's workspaces has its count, and no other workspace shows", async () => {
-    const auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
     const first = await createWorkspace(db, "First", [WIDGET_ORIGIN]);
     const second = await createWorkspace(db, "Second", [WIDGET_ORIGIN]);
     const stranger = await createWorkspace(db, "Stranger", [WIDGET_ORIGIN]);
@@ -1729,11 +1623,7 @@ describe("unread conversations", () => {
 
   /** A workspace of two operators, Ann and Bo, and helpers that read as either. */
   async function team() {
-    const own = await createWorkspace(db, "Unread", [WIDGET_ORIGIN]);
-    const auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
-    const ann = await signedInOperator({ app, auth, owner, name: "Ann", workspaceId: own.id });
-    const bo = await signedInOperator({ app, auth, owner, name: "Bo", workspaceId: own.id });
-    const base = `/v1/operator/workspaces/${own.id}/conversations`;
+    const { own, ann, bo, base } = await twoOperators("Unread");
     const unread = async (conversationId: string, as: string) => {
       const listed = (await (await get(base, as)).json()) as Listed;
       return listed.conversations.find((row) => row.id === conversationId)?.unread;
@@ -1747,17 +1637,6 @@ describe("unread conversations", () => {
     };
     return { own, ann, bo, base, unread, markRead, newestSeq };
   }
-
-  const visitorWritesAgain = (key: string, token: string, clientId: string) =>
-    app.request(`/v1/widget/${key}/messages`, {
-      method: "POST",
-      headers: {
-        origin: WIDGET_ORIGIN,
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({ clientId, body: "One more thing" }),
-    });
 
   test("each operator reads on their own, and a later visitor message is unread again", async () => {
     const { own, ann, bo, base, unread, markRead, newestSeq } = await team();
@@ -1778,7 +1657,9 @@ describe("unread conversations", () => {
       true,
     );
 
-    expect((await visitorWritesAgain(own.publicKey, token, "again")).status).toBe(201);
+    expect((await visitorWritesAgain(own.publicKey, token, "again", "One more thing")).status).toBe(
+      201,
+    );
     expect(await unread(conversationId, ann.cookie)).toBe(true);
   });
 
@@ -1827,14 +1708,14 @@ describe("unread conversations", () => {
     const { own, ann, unread, markRead, newestSeq } = await team();
     const { token, conversationId } = await visitorStarts(app, own.publicKey, "First");
     const first = await newestSeq(conversationId);
-    await visitorWritesAgain(own.publicKey, token, "second");
+    await visitorWritesAgain(own.publicKey, token, "second", "One more thing");
     await markRead(conversationId, await newestSeq(conversationId), ann.cookie);
     expect((await markRead(conversationId, first, ann.cookie)).status).toBe(200);
     expect(await unread(conversationId, ann.cookie)).toBe(false);
 
     // A position past the newest message does not hide the next one.
     await markRead(conversationId, "999999999999", ann.cookie);
-    await visitorWritesAgain(own.publicKey, token, "third");
+    await visitorWritesAgain(own.publicKey, token, "third", "One more thing");
     expect(await unread(conversationId, ann.cookie)).toBe(true);
   });
 

@@ -1,8 +1,7 @@
 import { expect, test } from "vitest";
 import { matchesPattern } from "./page-pattern.ts";
 
-const at = (address: string) => new URL(address);
-const page = at("https://shop.example/pricing/teams?plan=pro");
+const page = new URL("https://shop.example/pricing/teams?plan=pro");
 
 test.each([
   ["/pricing/teams?plan=pro", true],
@@ -27,7 +26,7 @@ test.each([
 });
 
 test("many stars take no longer than a few", () => {
-  const long = at(`https://shop.example/${"a".repeat(5000)}`);
+  const long = new URL(`https://shop.example/${"a".repeat(5000)}`);
   const started = performance.now();
   expect(matchesPattern(`/${"*a".repeat(100)}*b`, long)).toBe(false);
   expect(performance.now() - started).toBeLessThan(200);

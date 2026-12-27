@@ -1,5 +1,5 @@
 import { z } from "@hono/zod-openapi";
-import { readAs } from "./read.ts";
+import { readAs, roster } from "./read.ts";
 import { type Imported, type ImportHttp, type ImportSource, PAGE_MESSAGES_MAX } from "./source.ts";
 
 const API = "https://api.tidio.com";
@@ -38,6 +38,7 @@ const Message = z.object({
 });
 const Messages = z.object({ messages: z.array(Message), meta: Meta });
 const Operators = z.object({
+  meta: Meta.nullish(),
   operators: z.array(z.object({ id: z.string(), name: z.string().nullish(), email: z.string() })),
 });
 
@@ -171,7 +172,10 @@ export const tidioSource: ImportSource<TidioCredential> = {
     },
   }),
   async check(_credential, http) {
-    const operators = await read(http, "/operators", Operators);
+    const operators = await roster(async (cursor: string | null) => {
+      const page = await read(http, withCursor("/operators", cursor), Operators);
+      return { items: page.operators, next: page.meta?.cursor ?? null };
+    });
     const contacts = await read(http, "/contacts", Contacts);
     return {
       counts: {
@@ -179,7 +183,7 @@ export const tidioSource: ImportSource<TidioCredential> = {
         conversations: null,
       },
       sampleAppUserIds: contacts.contacts.flatMap((one) => one.distinct_id || []).slice(0, 3),
-      teammates: operators.operators.map((operator) => ({
+      teammates: operators.map((operator) => ({
         sourceId: operator.id,
         name: operator.name || operator.email,
         email: operator.email,

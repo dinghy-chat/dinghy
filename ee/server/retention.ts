@@ -23,8 +23,8 @@ export function uploadCutoff(now: Date): Date {
  * and the stored object joins the deletions the worker already retries. Rows another worker holds
  * are skipped, so two workers never take the same one. Returns how many it removed.
  */
-export async function removeOldUploads(db: Database, now = new Date()): Promise<number> {
-  const cutoff = uploadCutoff(now);
+export async function removeOldUploads(db: Database): Promise<number> {
+  const cutoff = uploadCutoff(new Date());
   const found = await db.execute<{ workspace_id: string }>(
     sql`select workspace_id from workspaces_with_old_images(${cutoff.toISOString()}, ${BATCH})`,
   );

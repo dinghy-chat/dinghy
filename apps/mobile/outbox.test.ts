@@ -54,27 +54,23 @@ test("a lost acknowledgement and app restart retry the stored reply with its ori
 });
 
 test("another operator, workspace or instance cannot see or deliver the reply", async () => {
-  const db = new DatabaseSync(":memory:");
-  try {
-    const reply = queue(db).enqueue("conversation", "Account-specific message");
-    const post = vi.fn(async () => {});
-    for (const account of [
-      { ...scope, operatorId: "jo" },
-      { ...scope, workspaceId: "sales" },
-      { ...scope, origin: "https://team.example" },
-    ]) {
-      const other = queue(db, account);
-      expect(other.list()).toEqual([]);
-      await other.deliver(reply, post);
-      other.discard(reply);
-    }
-    expect(post).not.toHaveBeenCalled();
-    expect(queue(db).list("conversation")).toEqual([reply]);
-    expect(queue(db).discard(reply)).toBe(true);
-    expect(queue(db).list()).toEqual([]);
-  } finally {
-    db.close();
+  using db = new DatabaseSync(":memory:");
+  const reply = queue(db).enqueue("conversation", "Account-specific message");
+  const post = vi.fn(async () => {});
+  for (const account of [
+    { ...scope, operatorId: "jo" },
+    { ...scope, workspaceId: "sales" },
+    { ...scope, origin: "https://team.example" },
+  ]) {
+    const other = queue(db, account);
+    expect(other.list()).toEqual([]);
+    await other.deliver(reply, post);
+    other.discard(reply);
   }
+  expect(post).not.toHaveBeenCalled();
+  expect(queue(db).list("conversation")).toEqual([reply]);
+  expect(queue(db).discard(reply)).toBe(true);
+  expect(queue(db).list()).toEqual([]);
 });
 
 test("an unsent draft and its removed cards survive remount, scoped to the conversation and account", () => {
@@ -105,22 +101,18 @@ test("an unsent draft and its removed cards survive remount, scoped to the conve
 });
 
 test("enqueue stores the reply and clears its draft in one transaction", () => {
-  const db = new DatabaseSync(":memory:");
-  try {
-    const outbox = queue(db);
-    outbox.saveDraft("conversation", draft("Draft reply"));
+  using db = new DatabaseSync(":memory:");
+  const outbox = queue(db);
+  outbox.saveDraft("conversation", draft("Draft reply"));
 
-    const reply = outbox.enqueue("conversation", "Draft reply");
+  const reply = outbox.enqueue("conversation", "Draft reply");
 
-    expect(outbox.list()).toEqual([reply]);
-    expect(outbox.getDraft("conversation").body).toBe("");
-  } finally {
-    db.close();
-  }
+  expect(outbox.list()).toEqual([reply]);
+  expect(outbox.getDraft("conversation").body).toBe("");
 });
 
 test("a reply typed in an alert leaves the draft in the reply box alone", () => {
-  const db = new DatabaseSync(":memory:");
+  using db = new DatabaseSync(":memory:");
   const outbox = queue(db);
   outbox.saveDraft("conversation", draft("A longer answer"));
   const reply = outbox.enqueueFromAlert("conversation", "On it");
@@ -129,102 +121,84 @@ test("a reply typed in an alert leaves the draft in the reply box alone", () => 
 });
 
 test("a failed enqueue rolls back without losing the draft", () => {
-  const db = new DatabaseSync(":memory:");
-  try {
-    const outbox = queue(db);
-    outbox.saveDraft("conversation", draft("Do not lose this"));
-    db.exec(`CREATE TRIGGER reject_draft_delete
+  using db = new DatabaseSync(":memory:");
+  tuneDatabase(phone(db));
+  const outbox = queue(db);
+  outbox.saveDraft("conversation", draft("Do not lose this"));
+  db.exec(`CREATE TRIGGER reject_draft_delete
       BEFORE DELETE ON public_reply_draft
       BEGIN
         SELECT RAISE(ABORT, 'simulated clear failure');
       END`);
 
-    expect(() => outbox.enqueue("conversation", "Do not lose this")).toThrow(
-      "simulated clear failure",
-    );
-    expect(outbox.getDraft("conversation").body).toBe("Do not lose this");
-    expect(outbox.list()).toEqual([]);
-  } finally {
-    db.close();
-  }
+  expect(() => outbox.enqueue("conversation", "Do not lose this")).toThrow(
+    "simulated clear failure",
+  );
+  expect(db.prepare("PRAGMA synchronous").get()).toEqual({ synchronous: 1 });
+  expect(outbox.getDraft("conversation").body).toBe("Do not lose this");
+  expect(outbox.list()).toEqual([]);
 });
 
 test("a new edit after enqueue becomes the next durable draft", () => {
-  const db = new DatabaseSync(":memory:");
-  try {
-    const outbox = queue(db);
-    outbox.saveDraft("conversation", draft("First reply"));
-    outbox.enqueue("conversation", "First reply");
+  using db = new DatabaseSync(":memory:");
+  const outbox = queue(db);
+  outbox.saveDraft("conversation", draft("First reply"));
+  outbox.enqueue("conversation", "First reply");
 
-    outbox.saveDraft("conversation", draft("Follow-up written while delivery finishes"));
+  outbox.saveDraft("conversation", draft("Follow-up written while delivery finishes"));
 
-    expect(outbox.getDraft("conversation").body).toBe("Follow-up written while delivery finishes");
-  } finally {
-    db.close();
-  }
+  expect(outbox.getDraft("conversation").body).toBe("Follow-up written while delivery finishes");
 });
 
 test("clearing a draft is durable", () => {
-  const db = new DatabaseSync(":memory:");
-  try {
-    const outbox = queue(db);
-    outbox.saveDraft("conversation", draft("Temporary text"));
-    outbox.saveDraft("conversation", draft(""));
+  using db = new DatabaseSync(":memory:");
+  const outbox = queue(db);
+  outbox.saveDraft("conversation", draft("Temporary text"));
+  outbox.saveDraft("conversation", draft(""));
 
-    expect(queue(db).getDraft("conversation").body).toBe("");
-  } finally {
-    db.close();
-  }
+  expect(queue(db).getDraft("conversation").body).toBe("");
 });
 
 test("a failed draft update keeps the last durable text", () => {
-  const db = new DatabaseSync(":memory:");
-  try {
-    const outbox = queue(db);
-    outbox.saveDraft("conversation", draft("Last durable text"));
-    db.exec(`CREATE TRIGGER reject_draft_update
+  using db = new DatabaseSync(":memory:");
+  const outbox = queue(db);
+  outbox.saveDraft("conversation", draft("Last durable text"));
+  db.exec(`CREATE TRIGGER reject_draft_update
       BEFORE UPDATE ON public_reply_draft
       BEGIN
         SELECT RAISE(ABORT, 'simulated storage failure');
       END`);
 
-    expect(() =>
-      outbox.saveDraft("conversation", draft("Text still visible in the composer")),
-    ).toThrow("simulated storage failure");
-    expect(outbox.getDraft("conversation").body).toBe("Last durable text");
-  } finally {
-    db.close();
-  }
+  expect(() =>
+    outbox.saveDraft("conversation", draft("Text still visible in the composer")),
+  ).toThrow("simulated storage failure");
+  expect(outbox.getDraft("conversation").body).toBe("Last durable text");
 });
 
 test("an existing outbox adds the reply relation and the card without losing queued messages", () => {
-  const db = new DatabaseSync(":memory:");
-  try {
-    db.exec(`CREATE TABLE pending_reply (
+  using db = new DatabaseSync(":memory:");
+  db.exec(`CREATE TABLE pending_reply (
       sequence INTEGER PRIMARY KEY,
       account TEXT NOT NULL,
       conversationId TEXT NOT NULL,
       clientId TEXT NOT NULL UNIQUE,
       body TEXT NOT NULL
     )`);
-    const account = JSON.stringify([scope.origin, scope.workspaceId, scope.operatorId]);
-    db.prepare(
-      "INSERT INTO pending_reply (account, conversationId, clientId, body) VALUES (?, ?, ?, ?)",
-    ).run(account, "conversation", "old-client", "Already queued");
+  const account = JSON.stringify([scope.origin, scope.workspaceId, scope.operatorId]);
+  db.prepare(
+    "INSERT INTO pending_reply (account, conversationId, clientId, body) VALUES (?, ?, ?, ?)",
+  ).run(account, "conversation", "old-client", "Already queued");
 
-    expect(queue(db).list()).toEqual([
-      {
-        conversationId: "conversation",
-        clientId: "old-client",
-        body: "Already queued",
-        replyToMessageId: null,
-        linkPreview: null,
-        deliveryIssue: null,
-      },
-    ]);
-  } finally {
-    db.close();
-  }
+  expect(queue(db).list()).toEqual([
+    {
+      conversationId: "conversation",
+      clientId: "old-client",
+      body: "Already queued",
+      replyToMessageId: null,
+      linkPreview: null,
+      deliveryIssue: null,
+    },
+  ]);
 });
 
 test("a reply's link card survives a restart and goes with the retry", async () => {
@@ -253,7 +227,7 @@ test("a reply's link card survives a restart and goes with the retry", async () 
 });
 
 test("a draft saved before removed cards were kept opens with none", () => {
-  const db = new DatabaseSync(":memory:");
+  using db = new DatabaseSync(":memory:");
   db.exec(`CREATE TABLE public_reply_draft (
     account TEXT NOT NULL,
     conversationId TEXT NOT NULL,
@@ -269,19 +243,15 @@ test("a draft saved before removed cards were kept opens with none", () => {
 });
 
 test("a reply that needs manual attention keeps that state when the app reopens", () => {
-  const db = new DatabaseSync(":memory:");
-  try {
-    const outbox = queue(db);
-    const reply = outbox.enqueue("conversation", "Check this reply");
-    const next = outbox.enqueue("conversation", "This one can send automatically");
-    outbox.setDeliveryIssue(reply, "retry");
+  using db = new DatabaseSync(":memory:");
+  const outbox = queue(db);
+  const reply = outbox.enqueue("conversation", "Check this reply");
+  const next = outbox.enqueue("conversation", "This one can send automatically");
+  outbox.setDeliveryIssue(reply, "retry");
 
-    expect(queue(db).list()).toEqual([{ ...reply, deliveryIssue: "retry" }, next]);
-    outbox.setDeliveryIssue(reply, null);
-    expect(queue(db).list()).toEqual([reply, next]);
-  } finally {
-    db.close();
-  }
+  expect(queue(db).list()).toEqual([{ ...reply, deliveryIssue: "retry" }, next]);
+  outbox.setDeliveryIssue(reply, null);
+  expect(queue(db).list()).toEqual([reply, next]);
 });
 
 test("a draft's write does not wait for the disk, and a queued reply's does", () => {
@@ -304,7 +274,7 @@ test("a draft's write does not wait for the disk, and a queued reply's does", ()
 });
 
 test("signing out deletes the operator's replies, drafts and cache in every workspace, and nobody else's", () => {
-  const db = new DatabaseSync(":memory:");
+  using db = new DatabaseSync(":memory:");
   const accounts = {
     support: scope,
     sales: { ...scope, workspaceId: "sales" },
@@ -342,7 +312,7 @@ test("signing out deletes the operator's replies, drafts and cache in every work
 });
 
 test("the queue knows after a restart which workspaces have replies to send", () => {
-  const db = new DatabaseSync(":memory:");
+  using db = new DatabaseSync(":memory:");
   const sales = { ...scope, workspaceId: "sales" };
   queue(db).enqueue("chat", "Waits");
   queue(db, sales).enqueueFromAlert("chat", "Waits too");
@@ -353,10 +323,19 @@ test("the queue knows after a restart which workspaces have replies to send", ()
   expect(waitingWorkspaces(phone(db), scope)).toEqual(["support"]);
 });
 
+test("a read-only cache cannot interrupt opening a chat", () => {
+  using db = new DatabaseSync(":memory:");
+  const cache = openLocalCache(phone(db), scope);
+  db.exec("PRAGMA query_only = ON");
+  expect(() => cache.saveThread("chat", { messages: [] })).not.toThrow();
+  expect(cache.thread("chat")).toBeNull();
+});
+
 test("the cache keeps the twenty threads opened last, and drops one the server refuses", () => {
   vi.useFakeTimers();
   try {
-    const cache = openLocalCache(phone(new DatabaseSync(":memory:")), scope);
+    using db = new DatabaseSync(":memory:");
+    const cache = openLocalCache(phone(db), scope);
     cache.saveInbox({ rows: 1 });
     for (let n = 0; n < 22; n += 1) {
       vi.setSystemTime(n * 1000);

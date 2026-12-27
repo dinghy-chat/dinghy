@@ -15,16 +15,14 @@ test("each client's prompt names every install step and the safety lines", () =>
     }
     expect(prompt).toContain("at most 5 times");
     expect(prompt).toContain("Ask me before you change anything outside the install.");
-    // Every placeholder is filled.
     expect(prompt).not.toMatch(/\{\w+\}/);
   }
 });
 
 test("each client connects to this server's MCP in its own way", () => {
-  expect(agentPrompt(ORIGIN, "Acme", "claude")).toContain(
-    `claude mcp add --transport http dinghy ${MCP_URL}`,
-  );
-  expect(agentPrompt(ORIGIN, "Acme", "claude")).toContain("/mcp");
+  const claude = agentPrompt(ORIGIN, "Acme", "claude");
+  expect(claude).toContain(`claude mcp add --transport http dinghy ${MCP_URL}`);
+  expect(claude).toContain("run /mcp");
   const cursor = agentPrompt(ORIGIN, "Acme", "cursor");
   expect(cursor).toContain(".cursor/mcp.json");
   expect(cursor).toContain(`"url": "${MCP_URL}"`);

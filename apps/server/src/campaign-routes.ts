@@ -16,6 +16,7 @@ import {
   CampaignSendSchema,
   CampaignSettingsSchema,
   CampaignSettingsViewSchema,
+  CampaignUpsertSchema,
   EstimateSchema,
   ResultsQuery,
 } from "./campaign-schemas.ts";
@@ -23,6 +24,7 @@ import type { CampaignRef, Campaigns } from "./campaigns.ts";
 import {
   errorAnswer,
   FORBIDDEN,
+  failure,
   INVALID,
   jsonAnswer,
   jsonBody,
@@ -51,6 +53,12 @@ const REFUSED_TEXT =
   "campaign_key_taken: another campaign has this key. campaign_ended: an ended campaign does not change";
 const AUTHOR_TEXT =
   "send_mode_required, send_as_member_required, send_email_required: this key may not stand behind the campaign's messages";
+
+const CAMPAIGN_WRITE_ERRORS = {
+  ...ROLE_WRITE_ERRORS,
+  403: errorAnswer(`forbidden: this role or key may not. ${AUTHOR_TEXT}`),
+  409: errorAnswer(REFUSED_TEXT),
+};
 
 /** The two spellings of one campaign's path: by ID, and by key. */
 const refPaths = (tail: string) =>
@@ -104,30 +112,26 @@ const createCampaignRoute = createRoute({
   responses: {
     ...KEY_LIMITED,
     201: jsonAnswer("The new campaign", Answer),
-    ...ROLE_WRITE_ERRORS,
-    403: errorAnswer(`forbidden: this role or key may not. ${AUTHOR_TEXT}`),
-    409: errorAnswer(REFUSED_TEXT),
+    ...CAMPAIGN_WRITE_ERRORS,
   },
 });
 
 const upsertRoute = createRoute({
   method: "put",
-  path: `${PATH}/by-key/{key}`,
+  path: `${PATH}/by-key/{ref}`,
   security: SESSION_OR_SETUP_KEY,
   summary: "Create or replace the campaign with this key. Owners, admins and Full access keys only",
   description:
     "The body is the whole definition, with this key or none. A new campaign is a draft. A save never changes the status, so a deploy never resumes a campaign that support paused. A live campaign keeps its changes for new messages only.",
   request: {
-    params: workspaceParams.extend({ key: CampaignKey }),
-    body: jsonBody(CampaignDefinitionSchema),
+    params: workspaceParams.extend({ ref: CampaignKey }),
+    body: jsonBody(CampaignUpsertSchema),
   },
   responses: {
     ...KEY_LIMITED,
     200: jsonAnswer("The campaign, replaced", Answer),
     201: jsonAnswer("The new campaign", Answer),
-    ...ROLE_WRITE_ERRORS,
-    403: errorAnswer(`forbidden: this role or key may not. ${AUTHOR_TEXT}`),
-    409: errorAnswer(REFUSED_TEXT),
+    ...CAMPAIGN_WRITE_ERRORS,
   },
 });
 
@@ -181,7 +185,12 @@ const getRoutes = refPaths("").map(({ path, params }) =>
     security: SESSION_OR_KEY,
     summary: "Get one campaign",
     request: { params },
-    responses: { ...KEY_LIMITED, 200: jsonAnswer("The campaign", Answer), ...MEMBER_ERRORS },
+    responses: {
+      ...INVALID,
+      ...KEY_LIMITED,
+      200: jsonAnswer("The campaign", Answer),
+      ...MEMBER_ERRORS,
+    },
   }),
 );
 
@@ -192,14 +201,13 @@ const patchRoutes = refPaths("").map(({ path, params }) =>
     security: SESSION_OR_SETUP_KEY,
     summary: "Change parts of a campaign. Owners, admins and Full access keys only",
     description:
-      "Each part the body gives, such as `message` or `rules`, replaces that part whole, and the whole definition is checked again.",
+      "Each part the body gives, such as `message` or `rules`, replaces that part whole, and the whole definition is checked again. Omit a part to keep it. Send null for `audience` or `variants` to remove it. If supplied, `expectedVersion` and `expectedStatus` must match the saved campaign.",
     request: { params, body: jsonBody(CampaignPatchSchema) },
     responses: {
       ...KEY_LIMITED,
       200: jsonAnswer("The campaign after the change", Answer),
-      ...ROLE_WRITE_ERRORS,
-      403: errorAnswer(`forbidden: this role or key may not. ${AUTHOR_TEXT}`),
-      409: errorAnswer(REFUSED_TEXT),
+      ...CAMPAIGN_WRITE_ERRORS,
+      409: errorAnswer(`${REFUSED_TEXT}. campaign_changed: the version or status changed`),
     },
   }),
 );
@@ -367,8 +375,14 @@ export function registerCampaignRoutes(app: App, { campaigns }: { campaigns: Cam
   // Before the routes by ID, so `by-key` never reads as an ID.
   app.openapi(upsertRoute, async (c) => {
     if (!mayChange(c)) return c.json(FORBIDDEN, 403);
-    const { key } = c.req.valid("param");
+    const { ref: key } = c.req.valid("param");
     const body = c.req.valid("json");
+    if (body.key !== undefined && body.key !== key) {
+      return c.json(
+        failure("invalid_request", "The campaign key must match the key in the path."),
+        400,
+      );
+    }
     const outcome = await campaigns.upsert(c.get("memberWorkspaceId"), c.get("actor"), {
       ...body,
       key,
@@ -453,6 +467,10 @@ export function registerCampaignRoutes(app: App, { campaigns }: { campaigns: Cam
       if (actor.kind !== "operator") return c.json(FORBIDDEN, 403);
       const ref = parseRef(c.req.valid("param").ref);
       const outcome = await campaigns.test(c.get("memberWorkspaceId"), actor, ref);
+      if (outcome === "unknown_member") {
+        const { body, status } = CAMPAIGN_REFUSALS.unknown_member;
+        return c.json(body, status);
+      }
       if (outcome === "not_found" || outcome.outboundMessage === null) {
         return c.json(NOT_FOUND, 404);
       }

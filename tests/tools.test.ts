@@ -10,7 +10,6 @@ interface Load {
   shrinkagePercent: number;
 }
 interface Service {
-  waitChance: number;
   serviceLevel: number;
   averageWaitSeconds: number;
 }
@@ -20,7 +19,6 @@ interface Verdict {
   text: string;
 }
 interface Rung {
-  level: number;
   isMet: boolean;
   marginSeconds: number;
 }
@@ -135,6 +133,7 @@ describe("uptime", () => {
 
 describe("formatDuration", () => {
   test("splits seconds into days, hours, minutes and seconds", () => {
+    expect(math.formatDuration(90_061)).toBe("1 d 1 h 1 min 1 s");
     expect(math.formatDuration(31_557.6)).toBe("8 h 45 min 58 s");
     expect(math.formatDuration(86.4)).toBe("1 min 26 s");
     expect(math.formatDuration(8.64)).toBe("8.6 s");

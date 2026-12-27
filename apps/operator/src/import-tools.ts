@@ -63,7 +63,7 @@ export const IMPORT_TOOLS: ImportTool[] = [
   {
     id: "crisp",
     name: "importCrisp",
-    inSentence: "importCrispInSentence",
+    inSentence: "importCrisp",
     from: "importFromCrisp",
     brings: "importCrispBrings",
     cannot: "importCrispCannot",
@@ -78,7 +78,7 @@ export const IMPORT_TOOLS: ImportTool[] = [
   {
     id: "intercom",
     name: "importIntercom",
-    inSentence: "importIntercomInSentence",
+    inSentence: "importIntercom",
     from: "importFromIntercom",
     brings: "importIntercomBrings",
     cannot: "importIntercomCannot",
@@ -97,7 +97,7 @@ export const IMPORT_TOOLS: ImportTool[] = [
   {
     id: "help-scout",
     name: "importHelpScout",
-    inSentence: "importHelpScoutInSentence",
+    inSentence: "importHelpScout",
     from: "importFromHelpScout",
     brings: "importHelpScoutBrings",
     cannot: "importHelpScoutCannot",
@@ -116,7 +116,7 @@ export const IMPORT_TOOLS: ImportTool[] = [
   {
     id: "front",
     name: "importFront",
-    inSentence: "importFrontInSentence",
+    inSentence: "importFront",
     from: "importFromFront",
     brings: "importFrontBrings",
     cannot: "importFrontCannot",
@@ -127,7 +127,7 @@ export const IMPORT_TOOLS: ImportTool[] = [
   {
     id: "drift",
     name: "importDrift",
-    inSentence: "importDriftInSentence",
+    inSentence: "importDrift",
     from: "importFromDrift",
     brings: "importDriftBrings",
     cannot: "importDriftCannot",
@@ -138,7 +138,7 @@ export const IMPORT_TOOLS: ImportTool[] = [
   {
     id: "zendesk",
     name: "importZendesk",
-    inSentence: "importZendeskInSentence",
+    inSentence: "importZendesk",
     from: "importFromZendesk",
     brings: "importZendeskBrings",
     cannot: "importZendeskCannot",
@@ -153,7 +153,7 @@ export const IMPORT_TOOLS: ImportTool[] = [
   {
     id: "freshdesk",
     name: "importFreshdesk",
-    inSentence: "importFreshdeskInSentence",
+    inSentence: "importFreshdesk",
     from: "importFromFreshdesk",
     brings: "importFreshdeskBrings",
     cannot: "importFreshdeskCannot",
@@ -167,7 +167,7 @@ export const IMPORT_TOOLS: ImportTool[] = [
   {
     id: "freshchat",
     name: "importFreshchat",
-    inSentence: "importFreshchatInSentence",
+    inSentence: "importFreshchat",
     from: "importFromFreshchat",
     brings: "importFreshchatBrings",
     cannot: "importFreshchatCannot",
@@ -181,7 +181,7 @@ export const IMPORT_TOOLS: ImportTool[] = [
   {
     id: "gorgias",
     name: "importGorgias",
-    inSentence: "importGorgiasInSentence",
+    inSentence: "importGorgias",
     from: "importFromGorgias",
     brings: "importGorgiasBrings",
     cannot: "importGorgiasCannot",
@@ -196,7 +196,7 @@ export const IMPORT_TOOLS: ImportTool[] = [
   {
     id: "livechat",
     name: "importLivechat",
-    inSentence: "importLivechatInSentence",
+    inSentence: "importLivechat",
     from: "importFromLivechat",
     brings: "importLivechatBrings",
     cannot: "importLivechatCannot",
@@ -210,7 +210,7 @@ export const IMPORT_TOOLS: ImportTool[] = [
   {
     id: "chatwoot",
     name: "importChatwoot",
-    inSentence: "importChatwootInSentence",
+    inSentence: "importChatwoot",
     from: "importFromChatwoot",
     brings: "importChatwootBrings",
     cannot: "importChatwootCannot",
@@ -225,7 +225,7 @@ export const IMPORT_TOOLS: ImportTool[] = [
   {
     id: "papercups",
     name: "importPapercups",
-    inSentence: "importPapercupsInSentence",
+    inSentence: "importPapercups",
     from: "importFromPapercups",
     brings: "importPapercupsBrings",
     cannot: "importPapercupsCannot",
@@ -239,7 +239,7 @@ export const IMPORT_TOOLS: ImportTool[] = [
   {
     id: "tidio",
     name: "importTidio",
-    inSentence: "importTidioInSentence",
+    inSentence: "importTidio",
     from: "importFromTidio",
     brings: "importTidioBrings",
     cannot: "importTidioCannot",
@@ -253,7 +253,7 @@ export const IMPORT_TOOLS: ImportTool[] = [
   {
     id: "tawkto",
     name: "importTawkto",
-    inSentence: "importTawktoInSentence",
+    inSentence: "importTawkto",
     from: "importFromTawkto",
     brings: "importTawktoBrings",
     cannot: "importTawktoCannot",
@@ -273,7 +273,7 @@ export const IMPORT_TOOLS: ImportTool[] = [
   {
     id: "olark",
     name: "importOlark",
-    inSentence: "importOlarkInSentence",
+    inSentence: "importOlark",
     from: "importFromOlark",
     brings: "importOlarkBrings",
     cannot: "importOlarkCannot",

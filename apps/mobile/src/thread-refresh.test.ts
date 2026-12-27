@@ -1,24 +1,11 @@
 import { afterEach, expect, test, vi } from "vitest";
+import { render, resetHooks } from "./test-hooks";
 import { useThreadRefresh } from "./use-thread-refresh.ts";
 
-// Run each transition's effect with the same refs and clean up its timer before the next one.
-const hooks = vi.hoisted(() => ({
-  refs: [] as { current: unknown }[],
-  index: 0,
-  cleanup: undefined as (() => void) | undefined,
-}));
-vi.mock("react", () => ({
-  useRef: (current: unknown) => (hooks.refs[hooks.index++] ??= { current }),
-  useEffect: (effect: () => (() => void) | undefined) => {
-    hooks.cleanup?.();
-    hooks.cleanup = effect();
-  },
-}));
+vi.mock("react", async () => (await import("./test-hooks")).hooks);
 
 afterEach(() => {
-  hooks.cleanup?.();
-  hooks.cleanup = undefined;
-  hooks.refs = [];
+  resetHooks();
   vi.useRealTimers();
 });
 
@@ -28,9 +15,7 @@ function show(
   loadThread: (id: string, loading: boolean) => Promise<void>,
   isLive = false,
 ) {
-  hooks.index = 0;
-  // biome-ignore lint/correctness/useHookAtTopLevel: the test runs the effect with the refs above.
-  useThreadRefresh(openedId, active, isLive, loadThread);
+  render(() => useThreadRefresh(openedId, active, isLive, loadThread));
 }
 
 test("returning to the foreground refreshes an open chat immediately instead of waiting for the interval", () => {
@@ -41,12 +26,10 @@ test("returning to the foreground refreshes an open chat immediately instead of 
   show("chat-1", true, load);
   expect(load).not.toHaveBeenCalled();
 
-  // App goes to background: polling stops.
   show("chat-1", false, load);
   vi.advanceTimersByTime(60_000);
   expect(load).not.toHaveBeenCalled();
 
-  // App returns to foreground: refreshes right away, then resumes polling every 15 s.
   show("chat-1", true, load);
   expect(load).toHaveBeenCalledExactlyOnceWith("chat-1", false);
   vi.advanceTimersByTime(15_000);

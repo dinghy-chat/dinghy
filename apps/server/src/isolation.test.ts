@@ -1,5 +1,5 @@
 import { createHash, createHmac, randomUUID } from "node:crypto";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { and, eq, sql } from "drizzle-orm";
@@ -12,6 +12,7 @@ import { generateVAPIDKeys } from "web-push";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { pressLinkButton, signedInOperator } from "../test/operators.ts";
+import { withKey as asKey, asOperator, callTool } from "../test/requests.ts";
 import { readStream } from "../test/sse.ts";
 import { claimDeliveries } from "./alert-queue.ts";
 import { fanOutAlerts, planDelivery } from "./alerts.ts";
@@ -95,19 +96,22 @@ const pushKeys = { ...generateVAPIDKeys(), subject: "mailto:hello@dinghy.chat" }
 
 let database: TestDatabase;
 let owner: Database;
+const uploadDirs: string[] = [];
 
 // The live view lives in Valkey, so the beat's attacks need a real one.
 const valkey = new Redis(VALKEY_URL, { lazyConnect: true });
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   owner = database.connect("migrator").db;
 });
 
 afterAll(async () => {
   valkey.disconnect();
-  await database.drop();
+  await Promise.all([
+    database.drop(),
+    ...uploadDirs.map((path) => rm(path, { recursive: true, force: true })),
+  ]);
 });
 
 /**
@@ -186,8 +190,6 @@ interface ImportedB {
   contactId: string;
   conversationId: string;
   fileUrl: string;
-  /** Visitor one's email, which the other workspace's contact shares. */
-  email: string;
   secret: string;
 }
 
@@ -257,7 +259,6 @@ async function importIn(
     contactId: contact?.id ?? "",
     conversationId: conversation?.id ?? "",
     fileUrl: fileUrl(b.id, file?.id ?? ""),
-    email,
     secret,
   };
 }
@@ -291,6 +292,27 @@ const outboundRow = (id: string) =>
 const outboundPath = (id: string, action: string) => `outbound-messages/${id}/${action}`;
 const labelRow = (id: string) => owner.select().from(label).where(eq(label.id, id));
 const webhookRow = (id: string) => owner.select().from(webhook).where(eq(webhook.id, id));
+const conversationById = async (id: string) =>
+  (await owner.select().from(conversation).where(eq(conversation.id, id)))[0];
+const pairingOf = (operatorId: string) =>
+  owner.select().from(telegramPairing).where(eq(telegramPairing.operatorId, operatorId));
+const memberOf = async (workspaceId: string, operatorId: string) =>
+  (
+    await owner
+      .select()
+      .from(workspaceMember)
+      .where(
+        and(
+          eq(workspaceMember.workspaceId, workspaceId),
+          eq(workspaceMember.operatorId, operatorId),
+        ),
+      )
+  )[0];
+
+async function okText(response: Response) {
+  expect(response.status).toBe(200);
+  return response.text();
+}
 
 /** A draft by the key, waiting in the conversation, written straight to the database. */
 async function draftIn(workspaceId: string, conversationId: string, apiKeyId: string) {
@@ -458,14 +480,15 @@ const CAMPAIGN_ATTACKS: Record<string, Attack> = {
     const crossed = await owner.select().from(campaign).where(eq(campaign.key, "crossing"));
     expect(crossed).toEqual([]);
   },
-  "PUT /v1/operator/workspaces/:workspaceId/campaigns/by-key/:key": async (world) => {
+  "PUT /v1/operator/workspaces/:workspaceId/campaigns/by-key/:ref": async (world) => {
     const { operator: as, anna, a, b, campaignB } = world;
     const before = await campaignRow(campaignB.id);
     const body = campaignDefinition(campaignB.key, "Overwritten");
     const path = `/campaigns/by-key/${campaignB.key}`;
     expect((await as(anna, "PUT", inWorkspace(b.id, path), body)).status).toBe(404);
-    const own = `/campaigns/by-key/${campaignB.key}-here`;
-    expect((await as(anna, "PUT", inWorkspace(a.id, own), body)).status).toBe(201);
+    const ownKey = `${campaignB.key}-here`;
+    const own = inWorkspace(a.id, `/campaigns/by-key/${ownKey}`);
+    expect((await as(anna, "PUT", own, { ...body, key: ownKey })).status).toBe(201);
     expect(await campaignRow(campaignB.id)).toEqual(before);
   },
   "POST /v1/operator/workspaces/:workspaceId/campaigns/estimate": async (world) => {
@@ -797,13 +820,13 @@ const ATTACKS: Record<string, Attack> = {
   ...CAMPAIGN_ATTACKS,
   ...IMPORT_ATTACKS,
   "GET /v1/meta": async ({ server, secrets }) => {
-    const text = await (await server.request("/v1/meta")).text();
+    const text = await okText(await server.request("/v1/meta"));
     expect(text).not.toContain(secrets.b);
     expect(text).not.toContain(secrets.two);
   },
 
   "GET /v1/openapi.json": async ({ server, a, secrets }) => {
-    const text = await (await server.request("/v1/openapi.json")).text();
+    const text = await okText(await server.request("/v1/openapi.json"));
     expect(text).not.toContain(a.id);
     expect(text).not.toContain(secrets.b);
   },
@@ -944,7 +967,7 @@ const ATTACKS: Record<string, Attack> = {
       .update(widgetSettings)
       .set({ title: `title of ${b.id}` })
       .where(eq(widgetSettings.workspaceId, b.id));
-    const text = await (await server.request(`/v1/widget/${a.publicKey}/appearance`)).text();
+    const text = await okText(await server.request(`/v1/widget/${a.publicKey}/appearance`));
     expect(text).not.toContain(b.id);
     expect(text).not.toContain(secrets.b);
     // Members' first names and pictures only, never an email.
@@ -1063,7 +1086,6 @@ const ATTACKS: Record<string, Attack> = {
   "GET /v1/operator/me": async ({ operator: as, anna, a, b, secrets }) => {
     const text = await (await as(anna, "GET", "/v1/operator/me")).text();
     expect(text).toContain(a.id);
-    // With the name of this workspace, and no other.
     expect(text).toContain('"name":"Acme"');
     expect(text).not.toContain("Decoy");
     expect(text).not.toContain(b.id);
@@ -1303,10 +1325,7 @@ const ATTACKS: Record<string, Attack> = {
   }) => {
     const path = inWorkspace(a.id, `/conversations/${other.conversationId}`);
     expect((await as(anna, "PATCH", path, { status: "closed" })).status).toBe(404);
-    const [row] = await owner
-      .select()
-      .from(conversation)
-      .where(eq(conversation.id, other.conversationId));
+    const row = await conversationById(other.conversationId);
     expect(row?.status).toBe("open");
   },
   "PUT /v1/operator/workspaces/:workspaceId/conversations/:conversationId/assignee": async ({
@@ -1322,10 +1341,7 @@ const ATTACKS: Record<string, Attack> = {
     // Bea is real, and only in the other workspace.
     const own = inWorkspace(a.id, `/conversations/${one.conversationId}/assignee`);
     expect((await as(anna, "PUT", own, { operatorId: bea.id })).status).toBe(400);
-    const [row] = await owner
-      .select()
-      .from(conversation)
-      .where(eq(conversation.id, other.conversationId));
+    const row = await conversationById(other.conversationId);
     expect(row?.assigneeOperatorId).toBeNull();
   },
   "POST /v1/operator/workspaces/:workspaceId/conversations/:conversationId/read": async ({
@@ -1350,13 +1366,16 @@ const ATTACKS: Record<string, Attack> = {
     anna,
     a,
     b,
+    one,
     other,
   }) => {
     expect((await as(anna, "GET", inWorkspace(b.id, "/stream"))).status).toBe(404);
     // From the start of the feed, so anything from the other workspace would show.
     const own = await as(anna, "GET", inWorkspace(a.id, "/stream?after=1.0"));
     expect(own.status).toBe(200);
-    expect(await readStream(own)).not.toContain(other.conversationId);
+    const text = await readStream(own);
+    expect(text).toContain(one.conversationId);
+    expect(text).not.toContain(other.conversationId);
   },
   "PUT /v1/operator/workspaces/:workspaceId/presence": async ({ operator: as, anna, b }) => {
     const body = { viewing: null, left: null, hidden: false };
@@ -1386,10 +1405,7 @@ const ATTACKS: Record<string, Attack> = {
     expect((await as(anna, "PATCH", inWorkspace(b.id, `/members/${bea.id}`), role)).status).toBe(
       404,
     );
-    const [row] = await owner
-      .select()
-      .from(workspaceMember)
-      .where(and(eq(workspaceMember.workspaceId, b.id), eq(workspaceMember.operatorId, bea.id)));
+    const row = await memberOf(b.id, bea.id);
     expect(row?.role).toBe("owner");
   },
   "DELETE /v1/operator/workspaces/:workspaceId/members/:operatorId": async ({
@@ -1401,10 +1417,7 @@ const ATTACKS: Record<string, Attack> = {
   }) => {
     expect((await as(anna, "DELETE", inWorkspace(a.id, `/members/${bea.id}`))).status).toBe(404);
     expect((await as(anna, "DELETE", inWorkspace(b.id, `/members/${bea.id}`))).status).toBe(404);
-    const [row] = await owner
-      .select()
-      .from(workspaceMember)
-      .where(and(eq(workspaceMember.workspaceId, b.id), eq(workspaceMember.operatorId, bea.id)));
+    const row = await memberOf(b.id, bea.id);
     expect(row?.removedAt).toBeNull();
   },
   "GET /v1/operator/workspaces/:workspaceId/invites": async ({
@@ -1415,11 +1428,11 @@ const ATTACKS: Record<string, Attack> = {
     inviteB,
   }) => {
     expect((await as(anna, "GET", inWorkspace(b.id, "/invites"))).status).toBe(404);
-    const text = await (await as(anna, "GET", inWorkspace(a.id, "/invites"))).text();
+    const text = await okText(await as(anna, "GET", inWorkspace(a.id, "/invites")));
     expect(text).not.toContain(inviteB.id);
   },
   "POST /v1/operator/workspaces/:workspaceId/invites": async ({ operator: as, anna, a, b }) => {
-    const body = { email: `invited-${randomUUID()}@example.com`, role: "member" };
+    const body = invitation();
     expect((await as(anna, "POST", inWorkspace(b.id, "/invites"), body)).status).toBe(404);
     const made = await as(anna, "POST", inWorkspace(a.id, "/invites"), body);
     const { token } = (await made.json()) as { token: string };
@@ -1432,7 +1445,9 @@ const ATTACKS: Record<string, Attack> = {
     b,
     inviteB,
   }) => {
-    await as(anna, "DELETE", inWorkspace(a.id, `/invites/${inviteB.id}`));
+    expect((await as(anna, "DELETE", inWorkspace(a.id, `/invites/${inviteB.id}`))).status).toBe(
+      200,
+    );
     expect((await as(anna, "DELETE", inWorkspace(b.id, `/invites/${inviteB.id}`))).status).toBe(
       404,
     );
@@ -1460,9 +1475,18 @@ const ATTACKS: Record<string, Attack> = {
     const body = { allowedOrigins: ["https://evil.example"] };
     expect((await as(anna, "PATCH", inWorkspace(b.id, "/settings"), body)).status).toBe(404);
     // A real change here must not reach the other workspace.
-    await as(anna, "PATCH", inWorkspace(a.id, "/settings"), { allowedOrigins: [SITE_A] });
-    const [row] = await owner.select().from(workspace).where(eq(workspace.id, b.id));
-    expect(row?.allowedOrigins).toEqual([SITE_B]);
+    const setSites = async (allowedOrigins: string[]) => {
+      const changed = await as(anna, "PATCH", inWorkspace(a.id, "/settings"), { allowedOrigins });
+      expect(changed.status).toBe(200);
+      expect(await changed.json()).toMatchObject({ allowedOrigins });
+    };
+    try {
+      await setSites([SITE_A, "https://shop.example.com"]);
+      const [row] = await owner.select().from(workspace).where(eq(workspace.id, b.id));
+      expect(row?.allowedOrigins).toEqual([SITE_B]);
+    } finally {
+      await setSites([SITE_A]);
+    }
   },
   "PATCH /v1/operator/workspaces/:workspaceId": async ({ operator: as, anna, a, b }) => {
     expect((await as(anna, "PATCH", inWorkspace(b.id, ""), { name: "Taken" })).status).toBe(404);
@@ -1561,13 +1585,11 @@ const ATTACKS: Record<string, Attack> = {
       body: await png(),
     });
     expect(response.status).toBe(200);
-    // Only the caller's own picture changes.
     expect(await pictureOf(anna.id)).toBeDefined();
     expect(await pictureOf(bea.id)).toBeUndefined();
   },
   "PUT /v1/operator/me/status": async ({ operator: as, anna, bea }) => {
     expect((await as(anna, "PUT", "/v1/operator/me/status", { away: true })).status).toBe(200);
-    // Only the caller's own status changes.
     const [other] = await owner
       .select({ away: operator.away })
       .from(operator)
@@ -1578,7 +1600,6 @@ const ATTACKS: Record<string, Attack> = {
   "POST /v1/operator/two-factor/setup": async ({ operator: as, anna, bea }) => {
     const before = await pendingSetupOf(bea.id);
     expect((await as(anna, "POST", "/v1/operator/two-factor/setup")).status).toBe(200);
-    // Only the caller's own setup starts.
     expect(await pendingSetupOf(bea.id)).toEqual(before);
   },
   "POST /v1/operator/two-factor/enable": async ({ operator: as, anna, bea }) => {
@@ -1698,7 +1719,9 @@ const ATTACKS: Record<string, Attack> = {
     expect((await as(anna, "PATCH", inWorkspace(a.id, "/alerts"), delay)).status).toBe(200);
     const other = await as(bea, "GET", inWorkspace(b.id, "/alerts"));
     expect(await other.json()).toMatchObject({ replyEmailDelayMinutes: 5 });
-    await as(anna, "PATCH", inWorkspace(a.id, "/alerts"), { email: true });
+    expect((await as(anna, "PATCH", inWorkspace(a.id, "/alerts"), { email: true })).status).toBe(
+      200,
+    );
     const [row] = await owner
       .select()
       .from(workspaceMember)
@@ -1759,13 +1782,12 @@ const ATTACKS: Record<string, Attack> = {
     const body = { tab, page: `${SITE_B}/secret-page` };
     // B's site beating into B: A's operators must not see it.
     expect((await widget(b.publicKey, "POST", "beat", null, SITE_B, body)).status).toBe(200);
-    expect(await (await as(anna, "GET", inWorkspace(a.id, "/visitors/live"))).text()).not.toContain(
-      tab,
-    );
+    const live = await as(anna, "GET", inWorkspace(a.id, "/visitors/live"));
+    expect(await okText(live)).not.toContain(tab);
     // A's token sent to B's key counts the tab in B with no visitor of A's.
     expect((await widget(b.publicKey, "POST", "beat", one.token, SITE_B, body)).status).toBe(200);
     const [row] = await owner.select().from(visitor).where(eq(visitor.id, one.id));
-    expect(row?.country ?? null).toBeNull();
+    expect(row?.country).toBeNull();
   },
   "POST /v1/widget/:key/leave": async ({ widget, operator: as, anna, a, b }) => {
     const tab = `iso${randomUUID().replaceAll("-", "").slice(0, 12)}`;
@@ -1790,11 +1812,8 @@ const ATTACKS: Record<string, Attack> = {
     b,
   }) => {
     expect((await as(anna, "POST", inWorkspace(b.id, "/get-started/dismiss"))).status).toBe(404);
-    const [row] = await owner
-      .select({ dismissed: workspaceMember.getStartedDismissedAt })
-      .from(workspaceMember)
-      .where(and(eq(workspaceMember.workspaceId, b.id), eq(workspaceMember.operatorId, bea.id)));
-    expect(row?.dismissed ?? null).toBeNull();
+    const row = await memberOf(b.id, bea.id);
+    expect(row?.getStartedDismissedAt).toBeNull();
   },
   "GET /v1/operator/workspaces/:workspaceId/visitors/live": async ({ operator: as, anna, b }) => {
     expect((await as(anna, "GET", inWorkspace(b.id, "/visitors/live"))).status).toBe(404);
@@ -1953,7 +1972,7 @@ const ATTACKS: Record<string, Attack> = {
     other,
   }) => {
     expect((await as(anna, "GET", inWorkspace(b.id, "/contacts"))).status).toBe(404);
-    const text = await (await as(anna, "GET", inWorkspace(a.id, "/contacts?limit=100"))).text();
+    const text = await okText(await as(anna, "GET", inWorkspace(a.id, "/contacts?limit=100")));
     expect(text).not.toContain(other.id);
   },
   "GET /v1/operator/workspaces/:workspaceId/contacts/export": async ({
@@ -2024,7 +2043,7 @@ const ATTACKS: Record<string, Attack> = {
   }) => {
     await owner.update(visitor).set({ blockedAt: new Date() }).where(eq(visitor.id, other.id));
     expect((await as(anna, "GET", inWorkspace(b.id, "/blocked-visitors"))).status).toBe(404);
-    const text = await (await as(anna, "GET", inWorkspace(a.id, "/blocked-visitors"))).text();
+    const text = await okText(await as(anna, "GET", inWorkspace(a.id, "/blocked-visitors")));
     expect(text).not.toContain(other.id);
     await owner.update(visitor).set({ blockedAt: null }).where(eq(visitor.id, other.id));
   },
@@ -2133,7 +2152,7 @@ const ATTACKS: Record<string, Attack> = {
     const response = await as(anna, "POST", "/v1/operator/push-test", {});
     expect(response.status).toBe(200);
     // Only Anna's devices, and Bea has one.
-    expect(pushed.length - before).toBe(mine.length);
+    expect(pushed.slice(before).sort()).toEqual(mine.map((row) => row.endpoint).sort());
   },
   "GET /v1/operator/telegram": async ({ operator: as, anna, bea }) => {
     await owner
@@ -2152,14 +2171,9 @@ const ATTACKS: Record<string, Attack> = {
         expiresAt: new Date(Date.now() + 60_000),
       })
       .onConflictDoNothing();
-    const before = await owner
-      .select()
-      .from(telegramPairing)
-      .where(eq(telegramPairing.operatorId, bea.id));
+    const before = await pairingOf(bea.id);
     expect((await as(anna, "POST", "/v1/operator/telegram", {})).status).toBe(200);
-    expect(
-      await owner.select().from(telegramPairing).where(eq(telegramPairing.operatorId, bea.id)),
-    ).toEqual(before);
+    expect(await pairingOf(bea.id)).toEqual(before);
   },
   "DELETE /v1/operator/telegram": async ({ operator: as, anna, bea }) => {
     await owner
@@ -2178,10 +2192,7 @@ const ATTACKS: Record<string, Attack> = {
       .values({ operatorId: bea.id, ...pending })
       .onConflictDoUpdate({ target: telegramPairing.operatorId, set: pending });
     expect((await as(anna, "DELETE", "/v1/operator/telegram/pairing")).status).toBe(200);
-    const [row] = await owner
-      .select()
-      .from(telegramPairing)
-      .where(eq(telegramPairing.operatorId, bea.id));
+    const [row] = await pairingOf(bea.id);
     expect(row?.codeHash).toBe(pending.codeHash);
   },
   "POST /v1/operator/telegram/test": async ({ operator: as, anna, bea }) => {
@@ -2279,7 +2290,6 @@ const ATTACKS: Record<string, Attack> = {
     expect(joined).toEqual([]);
     const [row] = await owner.select().from(invite).where(eq(invite.id, inviteB.id));
     expect(row?.usedAt).toBeNull();
-    // A made-up link opens nothing.
     const forged = await pressLinkButton(server, `${PUBLIC_URL}/link?for=join&token=forged`);
     expect(await forged.json()).toMatchObject({ error: { code: "link_invalid" } });
   },
@@ -2359,7 +2369,7 @@ const ATTACKS: Record<string, Attack> = {
   },
   "DELETE /v1/operator/workspaces/:workspaceId/api-keys/:keyId": async (world) => {
     const { operator: as, withKey, anna, a, b, keyB } = world;
-    await as(anna, "DELETE", inWorkspace(a.id, `/api-keys/${keyB.id}`));
+    expect((await as(anna, "DELETE", inWorkspace(a.id, `/api-keys/${keyB.id}`))).status).toBe(200);
     expect((await as(anna, "DELETE", inWorkspace(b.id, `/api-keys/${keyB.id}`))).status).toBe(404);
     const [row] = await owner.select().from(apiKey).where(eq(apiKey.id, keyB.id));
     expect(row?.revokedAt).toBeNull();
@@ -2377,7 +2387,7 @@ const ATTACKS: Record<string, Attack> = {
     expect(own.status).toBe(200);
     expect(await own.text()).not.toContain(replyB.body);
     const keyed = await withKey(keyA.token, "GET", inWorkspace(a.id, "/saved-replies"));
-    expect(await keyed.text()).not.toContain(replyB.body);
+    expect(await okText(keyed)).not.toContain(replyB.body);
   },
   "POST /v1/operator/workspaces/:workspaceId/saved-replies": async ({ operator: as, anna, b }) => {
     const body = { shortcut: "crossing", body: "planted across" };
@@ -2415,7 +2425,7 @@ const ATTACKS: Record<string, Attack> = {
     expect(own.status).toBe(200);
     expect(await own.text()).not.toContain(labelB.name);
     const keyed = await withKey(keyA.token, "GET", inWorkspace(a.id, "/labels"));
-    expect(await keyed.text()).not.toContain(labelB.name);
+    expect(await okText(keyed)).not.toContain(labelB.name);
   },
   "POST /v1/operator/workspaces/:workspaceId/labels": async ({ operator: as, anna, b }) => {
     expect((await as(anna, "POST", inWorkspace(b.id, "/labels"), { name: "Planted" })).status).toBe(
@@ -2498,16 +2508,13 @@ const ATTACKS: Record<string, Attack> = {
     }
     expect((await bulk(a.id, { action: "assign", operatorId: anna.id })).status).toBe(200);
     expect((await bulk(a.id, { action: "label", labelId: labelB.id })).status).toBe(404);
-    const [row] = await owner
-      .select()
-      .from(conversation)
-      .where(eq(conversation.id, other.conversationId));
+    const row = await conversationById(other.conversationId);
     expect(row).toMatchObject({ status: "open", assigneeOperatorId: null });
   },
   "GET /v1/operator/workspaces/:workspaceId/webhooks": async (world) => {
     const { operator: as, withKey, anna, a, b, keyA, hookB } = world;
     expect((await as(anna, "GET", inWorkspace(b.id, "/webhooks"))).status).toBe(404);
-    const text = await (await as(anna, "GET", inWorkspace(a.id, "/webhooks"))).text();
+    const text = await okText(await as(anna, "GET", inWorkspace(a.id, "/webhooks")));
     expect(text).not.toContain(hookB.url);
     expect(text).not.toContain(hookB.secret);
     expect((await withKey(keyA.token, "GET", inWorkspace(a.id, "/webhooks"))).status).toBe(403);
@@ -2519,20 +2526,13 @@ const ATTACKS: Record<string, Attack> = {
     expect(rows.map((row) => row.url)).not.toContain(body.url);
   },
   "PATCH /v1/operator/workspaces/:workspaceId/webhooks/:webhookId": async (world) => {
-    const { operator: as, anna, a, b, hookB } = world;
+    const path = `/webhooks/${world.hookB.id}`;
     const body = { url: "https://93.184.215.14/stolen" };
-    expect((await as(anna, "PATCH", inWorkspace(a.id, `/webhooks/${hookB.id}`), body)).status).toBe(
-      404,
-    );
-    expect((await as(anna, "PATCH", inWorkspace(b.id, `/webhooks/${hookB.id}`), body)).status).toBe(
-      404,
-    );
-    const [row] = await owner.select().from(webhook).where(eq(webhook.id, hookB.id));
-    expect(row?.url).toBe(hookB.url);
+    await refusedInBoth(world, "PATCH", path, () => webhookRow(world.hookB.id), body);
   },
   "DELETE /v1/operator/workspaces/:workspaceId/webhooks/:webhookId": async (world) => {
     const { operator: as, anna, a, b, hookB } = world;
-    await as(anna, "DELETE", inWorkspace(a.id, `/webhooks/${hookB.id}`));
+    expect((await as(anna, "DELETE", inWorkspace(a.id, `/webhooks/${hookB.id}`))).status).toBe(200);
     expect((await as(anna, "DELETE", inWorkspace(b.id, `/webhooks/${hookB.id}`))).status).toBe(404);
     expect(await owner.select().from(webhook).where(eq(webhook.id, hookB.id))).toHaveLength(1);
   },
@@ -2629,7 +2629,7 @@ const ATTACKS: Record<string, Attack> = {
     expect((await as(anna, "GET", inWorkspace(b.id, "/sites"))).status).toBe(404);
     expect((await withKey(setupA.token, "GET", inWorkspace(b.id, "/sites"))).status).toBe(404);
     expect((await withKey(keyA.token, "GET", inWorkspace(a.id, "/sites"))).status).toBe(403);
-    const own = await (await withKey(setupA.token, "GET", inWorkspace(a.id, "/sites"))).text();
+    const own = await okText(await withKey(setupA.token, "GET", inWorkspace(a.id, "/sites")));
     expect(own).not.toContain(SITE_B);
   },
   "POST /v1/operator/workspaces/:workspaceId/sites": async (world) => {
@@ -2785,10 +2785,7 @@ const ATTACKS: Record<string, Attack> = {
     const own = inWorkspace(a.id, `/conversations/${one.conversationId}/handoff`);
     const toBea = { clientId: randomUUID(), reason: "crossing", operatorId: bea.id };
     expect((await withKey(keyA.token, "POST", own, toBea)).status).toBe(400);
-    const [row] = await owner
-      .select()
-      .from(conversation)
-      .where(eq(conversation.id, other.conversationId));
+    const row = await conversationById(other.conversationId);
     expect(row?.humanSince).toBeNull();
     expect(await owner.select().from(message).where(eq(message.body, "crossing over"))).toEqual([]);
   },
@@ -2808,10 +2805,7 @@ const ATTACKS: Record<string, Attack> = {
       const path = inWorkspace(id, `/conversations/${other.conversationId}/give-back`);
       expect((await as(anna, "POST", path)).status).toBe(404);
     }
-    const [row] = await owner
-      .select()
-      .from(conversation)
-      .where(eq(conversation.id, other.conversationId));
+    const row = await conversationById(other.conversationId);
     expect(row?.humanSince).toEqual(since);
     await owner
       .update(conversation)
@@ -2828,7 +2822,7 @@ const ATTACKS: Record<string, Attack> = {
     expect(
       (await as(anna, "PUT", inWorkspace(b.id, "/bots-paused"), { paused: true })).status,
     ).toBe(404);
-    // Sam is an admin in both, and a pause stays in its own workspace.
+    // Sam owns A and manages B, so the pause must stay in the workspace he chose.
     expect((await as(sam, "PUT", inWorkspace(a.id, "/bots-paused"), { paused: true })).status).toBe(
       200,
     );
@@ -2860,36 +2854,25 @@ const ATTACKS: Record<string, Attack> = {
   },
   "POST /v1/mcp": async (world) => {
     const { withKey, keyA, grantA, other, secrets } = world;
-    const call = async (name: string, args: unknown) =>
-      (await (
-        await withKey(keyA.token, "POST", "/v1/mcp", {
-          jsonrpc: "2.0",
-          id: 1,
-          method: "tools/call",
-          params: { name, arguments: args },
-        })
-      ).json()) as { result: { isError: boolean; content: { text: string }[] } };
-    const crossed = await call("get_conversation", { conversationId: other.conversationId });
-    expect(crossed.result.isError).toBe(true);
-    expect(crossed.result.content[0]?.text).toMatch(/^not_found/);
-    const replied = await call("reply", { conversationId: other.conversationId, body: "crossing" });
-    expect(replied.result.isError).toBe(true);
+    const call = (name: string, args: Record<string, unknown>) =>
+      callTool(world.server, keyA.token, name, args);
+    const crossing = { conversationId: other.conversationId, clientId: randomUUID() };
     for (const [name, args] of [
       ["list_conversations", {}],
       ["list_conversations", { status: "closed" }],
       ["search_conversations", { q: "written" }],
     ] as const) {
-      const text = JSON.stringify(await call(name, args));
+      const result = await call(name, args);
+      expect(result.isError, name).toBe(false);
+      const text = JSON.stringify(result);
       expect(text).not.toContain(other.conversationId);
       expect(text).not.toContain(secrets.b);
+      if (name === "search_conversations") expect(text).toContain("written by one");
     }
-    expect(JSON.stringify(await call("search_conversations", { q: "written" }))).toContain(
-      "written by one",
-    );
-    // The Setup tools stay in the key's workspace too.
     await setupToolsStayHome(world);
-    const crossing = { conversationId: other.conversationId, clientId: randomUUID() };
     for (const [name, args] of [
+      ["get_conversation", { conversationId: other.conversationId }],
+      ["reply", { ...crossing, body: "crossing" }],
       ["get_contact", { conversationId: other.conversationId }],
       ["get_contact", { visitorId: other.id }],
       ["add_note", { ...crossing, body: "crossing" }],
@@ -2897,7 +2880,8 @@ const ATTACKS: Record<string, Attack> = {
       ["set_typing", { conversationId: other.conversationId }],
     ] as const) {
       const answer = await call(name, args);
-      expect(answer.result.content[0]?.text, name).toMatch(/^not_found/);
+      expect(answer.isError, name).toBe(true);
+      expect(answer.content[0]?.text, name).toMatch(/^not_found/);
     }
     for (const [name, args] of [
       ["list_drafts", { status: "all" }],
@@ -2907,12 +2891,13 @@ const ATTACKS: Record<string, Attack> = {
       ["get_live_visitors", {}],
       ["get_analytics", { days: 90 }],
     ] as const) {
-      const text = JSON.stringify(await call(name, args));
+      const result = await call(name, args);
+      expect(result.isError, name).toBe(false);
+      const text = JSON.stringify(result);
       expect(text, name).not.toContain(other.conversationId);
       expect(text, name).not.toContain(other.id);
       expect(text, name).not.toContain(secrets.b);
     }
-    // The team list holds this workspace's members only.
     const members = JSON.stringify(await call("list_members", {}));
     expect(members).toContain(world.anna.id);
     expect(members).not.toContain(world.bea.id);
@@ -2925,7 +2910,6 @@ const ATTACKS: Record<string, Attack> = {
       method: "ping",
     });
     expect(crossedGrant.status).toBe(401);
-    // Without a key, nothing.
     const bare = await withKey("dk_none", "POST", "/v1/mcp", {
       jsonrpc: "2.0",
       id: 1,
@@ -2949,6 +2933,7 @@ const ATTACKS: Record<string, Attack> = {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ redirect_uris: ["http://127.0.0.1/cb"] }),
     });
+    expect(answer.status).toBe(201);
     const text = await answer.text();
     expect(text).not.toContain(a.id);
     expect(text).not.toContain(secrets.b);
@@ -2956,13 +2941,12 @@ const ATTACKS: Record<string, Attack> = {
   },
   "POST /v1/oauth/token": async ({ server, withKey, b, grantA, grantB }) => {
     // A's tokens renamed to B's workspace find nothing there.
-    for (const refresh of [grantA.refresh.replace(grantA.refresh.slice(4, 40), b.id)]) {
-      const answer = await oauthForm(server, "/v1/oauth/token", {
-        grant_type: "refresh_token",
-        refresh_token: refresh,
-      });
-      expect(((await answer.json()) as { error: string }).error).toBe("invalid_grant");
-    }
+    const refresh = grantA.refresh.replace(grantA.refresh.slice(4, 40), b.id);
+    const answer = await oauthForm(server, "/v1/oauth/token", {
+      grant_type: "refresh_token",
+      refresh_token: refresh,
+    });
+    expect(((await answer.json()) as { error: string }).error).toBe("invalid_grant");
     const code = grantA.access.replace("dko_", "dkc_").replace(grantA.access.slice(4, 40), b.id);
     const exchanged = await oauthForm(server, "/v1/oauth/token", {
       grant_type: "authorization_code",
@@ -2990,7 +2974,7 @@ const ATTACKS: Record<string, Attack> = {
     );
   },
   "GET /v1/operator/oauth/authorize-info": async (world) => {
-    const { operator: as, withKey, sam, anna, a, b, decoy, keyA, grantA } = world;
+    const { operator: as, withKey, sam, anna, a, b, keyA, grantA } = world;
     const { query } = authorizeQuery(world.oauthClientId);
     const path = `/v1/operator/oauth/authorize-info?${query}`;
     const listed = async (who: { cookie: string }) =>
@@ -2999,8 +2983,7 @@ const ATTACKS: Record<string, Attack> = {
         .sort();
     expect(await listed(anna)).toEqual([a.id]);
     // Sam manages both, and sees no workspace he is not in.
-    expect(await listed(sam)).not.toContain(decoy.id);
-    expect((await listed(sam)).every((id) => id === a.id || id === b.id)).toBe(true);
+    expect(await listed(sam)).toEqual([a.id, b.id].sort());
     for (const token of [keyA.token, grantA.access]) {
       expect((await withKey(token, "GET", path)).status).toBe(403);
     }
@@ -3043,28 +3026,21 @@ const ATTACKS: Record<string, Attack> = {
 };
 
 /** A Setup key's MCP tools, aimed at the other workspace's conversation, webhook and sites. */
-async function setupToolsStayHome({ withKey, setupA, other, hookB, a, b }: World) {
-  const call = async (name: string, args: unknown) =>
-    (await (
-      await withKey(setupA.token, "POST", "/v1/mcp", {
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: { name, arguments: args },
-      })
-    ).json()) as { result: { isError: boolean; structuredContent: Record<string, unknown> } };
+async function setupToolsStayHome({ server, setupA, other, hookB, a, b }: World) {
+  const call = (name: string, args: Record<string, unknown>) =>
+    callTool(server, setupA.token, name, args);
   const into = await call("send_test_message", {
     body: "crossing",
     conversationId: other.conversationId,
   });
-  expect(into.result.structuredContent).toMatchObject({ error: { code: "not_found" } });
+  expect(into.structuredContent).toMatchObject({ error: { code: "not_found" } });
   const listed = await call("list_webhook_deliveries", { webhookId: hookB.id });
-  expect(listed.result.structuredContent).toEqual({ deliveries: [] });
+  expect(listed.structuredContent).toEqual({ deliveries: [] });
   const replayed = await call("replay_webhook_delivery", {
     webhookId: hookB.id,
     deliveryId: randomUUID(),
   });
-  expect(replayed.result.structuredContent).toMatchObject({ error: { code: "not_found" } });
+  expect(replayed.structuredContent).toMatchObject({ error: { code: "not_found" } });
   for (const [name, args] of [
     ["verify_install", {}],
     ["list_allowed_sites", {}],
@@ -3072,15 +3048,37 @@ async function setupToolsStayHome({ withKey, setupA, other, hookB, a, b }: World
     ["get_appearance", {}],
     ["get_identity_setup", { language: "go" }],
   ] as const) {
-    const text = JSON.stringify(await call(name, args));
+    const result = await call(name, args);
+    expect(result.isError, name).toBe(false);
+    const text = JSON.stringify(result);
     expect(text).not.toContain("refused-in-b");
     expect(text).not.toContain(b.publicKey);
     expect(text).not.toContain(a.signingSecret);
   }
-  await call("remove_allowed_site", { origin: SITE_B });
-  await call("delete_test_visitors", {});
+  const removed = await call("remove_allowed_site", { origin: SITE_B });
+  expect(removed).toMatchObject({ isError: false, structuredContent: { sites: [SITE_A] } });
   const [row] = await owner.select().from(workspace).where(eq(workspace.id, b.id));
   expect(row?.allowedOrigins).toEqual([SITE_B]);
+
+  await owner.insert(visitor).values(
+    [a, b].map(({ id }) => ({
+      workspaceId: id,
+      tokenHash: randomUUID(),
+      isTest: true,
+    })),
+  );
+  const testVisitors = (workspaceId: string) =>
+    owner
+      .select({ id: visitor.id })
+      .from(visitor)
+      .where(and(eq(visitor.workspaceId, workspaceId), eq(visitor.isTest, true)))
+      .orderBy(visitor.id);
+  const before = await testVisitors(b.id);
+  expect(before.length).toBeGreaterThan(0);
+  const deleted = await call("delete_test_visitors", {});
+  expect(deleted).toMatchObject({ isError: false, structuredContent: { deleted: 1 } });
+  expect(await testVisitors(a.id)).toEqual([]);
+  expect(await testVisitors(b.id)).toEqual(before);
 }
 
 const pushed: string[] = [];
@@ -3107,8 +3105,10 @@ const signer = createUploads({
 
 async function buildWorld(db: Database): Promise<World> {
   const auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
+  const directory = await mkdtemp(join(tmpdir(), "dinghy-isolation-"));
+  uploadDirs.push(directory);
   const uploads = createUploads({
-    store: localStore(await mkdtemp(join(tmpdir(), "dinghy-isolation-"))),
+    store: localStore(directory),
     secret: AUTH_SECRET,
     publicUrl: PUBLIC_URL,
   });
@@ -3150,7 +3150,6 @@ async function buildWorld(db: Database): Promise<World> {
       app: server,
       auth,
       owner,
-      email: `${name.toLowerCase()}-${randomUUID()}@example.com`,
       name,
       workspaceId,
     });
@@ -3199,40 +3198,17 @@ async function buildWorld(db: Database): Promise<World> {
   await owner
     .insert(workspaceMember)
     .values({ workspaceId: b.id, operatorId: sam.id, role: "admin", alertEmail: false });
-  const operatorCall: World["operator"] = (as, method, path, body) =>
-    Promise.resolve(
-      server.request(path, {
-        method,
-        headers: {
-          cookie: as.cookie,
-          origin: ORIGIN,
-          ...(body === undefined ? {} : { "content-type": "application/json" }),
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      }),
-    );
+  const operatorCall: World["operator"] = async (as, method, path, body) =>
+    asOperator(server, as.cookie, method, path, body);
   await owner.insert(pushSubscription).values({
     operatorId: bea.id,
     endpoint: `https://fcm.googleapis.com/fcm/send/bea-${randomUUID()}`,
-    p256dh:
-      "BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8",
-    auth: "tBHItJI5svbpez7KI4CCXg",
+    p256dh: GOOD_P256DH,
+    auth: GOOD_AUTH,
   });
-  const madeInvite = await operatorCall(bea, "POST", inWorkspace(b.id, "/invites"), {
-    email: `invited-${randomUUID()}@example.com`,
-    role: "member",
-  });
-  const withKey: World["withKey"] = (token, method, path, body) =>
-    Promise.resolve(
-      server.request(path, {
-        method,
-        headers: {
-          authorization: `Bearer ${token}`,
-          ...(body === undefined ? {} : { "content-type": "application/json" }),
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      }),
-    );
+  const madeInvite = await operatorCall(bea, "POST", inWorkspace(b.id, "/invites"), invitation());
+  const withKey: World["withKey"] = async (token, method, path, body) =>
+    asKey(server, token, method, path, body);
   const madeKey = async (
     as: { cookie: string },
     space: NewWorkspace,
@@ -3346,13 +3322,13 @@ describe.each([
   ["the app role, with row-level security", "app"],
   ["a BYPASSRLS role, so only the application's own filters protect the data", "bypass"],
 ] as const)("as %s", (_name, kind) => {
+  let db: Database;
   let world: World;
   let bSeqAtStart: bigint | undefined;
 
   beforeAll(async () => {
-    world = await buildWorld(
-      kind === "app" ? database.connect("app", 10).db : database.connectBypass("app"),
-    );
+    db = kind === "app" ? database.connect("app", 10).db : database.connectBypass("app");
+    world = await buildWorld(db);
     bSeqAtStart = (await owner.select().from(workspace).where(eq(workspace.id, world.b.id)))[0]
       ?.eventSeq;
   }, 30_000);
@@ -3368,19 +3344,6 @@ describe.each([
     const inB = await owner.select().from(message).where(eq(message.workspaceId, b.id));
     expect(inB.map((one) => one.body).filter((body) => body?.includes("crossing"))).toEqual([]);
   });
-
-  const memberOf = async (workspaceId: string, operatorId: string) =>
-    (
-      await owner
-        .select()
-        .from(workspaceMember)
-        .where(
-          and(
-            eq(workspaceMember.workspaceId, workspaceId),
-            eq(workspaceMember.operatorId, operatorId),
-          ),
-        )
-    )[0];
 
   describe("an operator in both workspaces", () => {
     test("alert settings stay in their workspace", async () => {
@@ -3482,7 +3445,7 @@ describe.each([
     expect(there).toHaveLength(1);
     expect(here[0]?.id).not.toBe(there[0]?.id);
     const read = await widget(a.publicKey, "GET", "messages", tokenA, SITE_A);
-    expect(await read.text()).not.toContain("second workspace");
+    expect(await okText(read)).not.toContain("second workspace");
   });
 
   test("each feed's cursor comes from its own workspace", async () => {
@@ -3506,7 +3469,6 @@ describe.each([
   });
 
   test("the role is what this run says it is", async () => {
-    const db = kind === "app" ? database.connect("app", 1).db : database.connectBypass("app");
     const result = await db.execute<{ rolbypassrls: boolean }>(
       sql`select rolbypassrls from pg_roles where rolname = current_user`,
     );
@@ -3521,11 +3483,7 @@ describe("the list of routes", () => {
       alerts: { telegram: telegramBot(), emailAvailable: true, secret: AUTH_SECRET },
       auth: createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL }),
       db,
-      uploads: createUploads({
-        store: localStore(tmpdir()),
-        secret: AUTH_SECRET,
-        publicUrl: PUBLIC_URL,
-      }),
+      uploads: signer,
       inboundEmail: INBOUND,
       logger,
       checks: { postgres: async () => {}, valkey: async () => {} },
@@ -3553,14 +3511,12 @@ describe("the list of routes", () => {
       app: server,
       auth,
       owner,
-      email: `link-anna-${randomUUID()}@example.com`,
       workspaceId: a.id,
     });
     await signedInOperator({
       app: server,
       auth,
       owner,
-      email: `link-bea-${randomUUID()}@example.com`,
       workspaceId: b.id,
     });
     const me = await server.request("/v1/operator/me", { headers: { cookie: anna.cookie } });
@@ -3631,6 +3587,9 @@ describe("the worker with no row-level security", () => {
       secret: AUTH_SECRET,
       uploadsOrigin: PUBLIC_URL,
     });
-    expect(plan?.channel === "push" && plan.payload.title).toBe("The right workspace");
+    expect(plan).toMatchObject({
+      channel: "push",
+      payload: { title: "The right workspace", body: "Hello" },
+    });
   });
 });

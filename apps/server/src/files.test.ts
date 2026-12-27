@@ -6,7 +6,6 @@ const text = Buffer.from("hello");
 test("a long name keeps its extension within 100 characters", () => {
   const name = allowedFileName(`${"é".repeat(300)}.txt`, text);
   expect(name).toBe(`${"é".repeat(96)}.txt`);
-  expect(Array.from(name ?? "")).toHaveLength(100);
 });
 
 test("a path, quotes and control characters are cleaned out of a name", () => {

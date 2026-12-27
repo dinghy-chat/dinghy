@@ -1,8 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
+import { openWidget, SNIPPET, setVisibility } from "./chat.ts";
 import { signedIn } from "./links.ts";
-
-const SNIPPET = '<script src="{{API}}/widget/loader.js" data-key="{{PUBLIC_KEY}}" async></script>';
 
 let server: Awaited<ReturnType<typeof startE2EServer>>;
 
@@ -18,11 +17,11 @@ test.afterAll(async () => {
   await server.stop();
 });
 
-test("the widget says when the team is online, and names nobody", async ({ browser }) => {
-  const context = await browser.newContext();
-  const visitor = await context.newPage();
-  await visitor.goto(`${server.hostOrigin}/plain`);
-  await visitor.getByRole("button", { name: "Open chat" }).click();
+test("the widget says when the team is online, and names nobody", async ({
+  browser,
+  page: visitor,
+}) => {
+  await openWidget(visitor, server);
   await expect(visitor.getByText("Away, we reply")).toBeVisible();
   await expect(visitor.getByText("Online", { exact: true })).toHaveCount(0);
 
@@ -34,7 +33,6 @@ test("the widget says when the team is online, and names nobody", async ({ brows
   await expect(visitor.getByText("Away, we reply")).toHaveCount(0);
   await expect(visitor.getByText("anna@example.com")).toHaveCount(0);
   await anna.close();
-  await context.close();
 });
 
 test("an operator sees who has a conversation open, and it clears when they leave @smoke", async ({
@@ -67,9 +65,7 @@ test("an operator sees who has a conversation open, and it clears when they leav
   await server.closeConversations();
 });
 
-test("with no mail server, the widget does not promise a reply by email", async ({ browser }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
+test("with no mail server, the widget does not promise a reply by email", async ({ page }) => {
   await page.goto(`${server.hostOrigin}/plain`);
   const answered = page.waitForResponse((response) => response.url().endsWith("/presence"));
   await page.getByRole("button", { name: "Open chat" }).click();
@@ -79,12 +75,9 @@ test("with no mail server, the widget does not promise a reply by email", async 
   await message.press("Enter");
   await expect(page.getByText("Hello")).toBeVisible();
   await expect(page.getByLabel("Your email")).toHaveCount(0);
-  await context.close();
 });
 
-test("a closed widget asks nothing about the team", async ({ browser }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
+test("a closed widget asks nothing about the team", async ({ page }) => {
   const asked: string[] = [];
   page.on("request", (request) => {
     if (request.url().endsWith("/presence")) asked.push(request.url());
@@ -95,16 +88,12 @@ test("a closed widget asks nothing about the team", async ({ browser }) => {
   expect(asked).toEqual([]);
   await page.getByRole("button", { name: "Open chat" }).click();
   await expect.poll(() => asked.length).toBe(1);
-  await context.close();
 });
 
-test("Away makes the widget say away at its next check", async ({ browser }) => {
+test("Away makes the widget say away at its next check", async ({ browser, page: visitor }) => {
   test.setTimeout(90_000);
   const anna = await signedIn(browser, server, "anna@example.com");
-  const context = await browser.newContext();
-  const visitor = await context.newPage();
-  await visitor.goto(`${server.hostOrigin}/plain`);
-  await visitor.getByRole("button", { name: "Open chat" }).click();
+  await openWidget(visitor, server);
   await expect(visitor.getByText("Online", { exact: true })).toBeVisible();
 
   const account = anna.getByRole("button", { name: "Your account, Available" });
@@ -120,10 +109,12 @@ test("Away makes the widget say away at its next check", async ({ browser }) => 
   await anna.getByRole("menuitem", { name: "Set yourself as available" }).click();
   await expect(anna.getByRole("button", { name: "Your account, Available" })).toBeVisible();
   await anna.context().close();
-  await context.close();
 });
 
-test("a hidden tab keeps its operator online, and the header marks them", async ({ browser }) => {
+test("a hidden tab keeps its operator online, and the header marks them", async ({
+  browser,
+  page: visitor,
+}) => {
   // Ben has no other tab open: only the hidden one can keep him online.
   const ben = await signedIn(browser, server, "ben@example.com");
   const hiddenBeat = ben.waitForRequest(
@@ -132,20 +123,12 @@ test("a hidden tab keeps its operator online, and the header marks them", async 
       request.url().endsWith("/presence") &&
       request.postDataJSON().hidden === true,
   );
-  // As when the operator moves to another tab.
-  await ben.evaluate(() => {
-    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
-    document.dispatchEvent(new Event("visibilitychange"));
-  });
+  await setVisibility(ben, "hidden");
   expect((await hiddenBeat).postDataJSON().viewing).toBeNull();
 
-  const context = await browser.newContext();
-  const visitor = await context.newPage();
   await visitor.clock.install();
-  await visitor.goto(`${server.hostOrigin}/plain`);
-  await visitor.getByRole("button", { name: "Open chat" }).click();
+  await openWidget(visitor, server);
   await expect(visitor.getByText("Online", { exact: true })).toBeVisible();
-  // Online now: Ben's face, with its dot.
   const benFace = visitor.locator(".faces > span", { hasText: "B" });
   await expect(benFace).toHaveCount(1);
   await expect(benFace.locator("i")).toHaveCount(1);
@@ -156,7 +139,6 @@ test("a hidden tab keeps its operator online, and the header marks them", async 
   await expect(visitor.getByText("Online", { exact: true })).toHaveCount(0);
   await expect(visitor.locator(".faces i")).toHaveCount(0);
   await ben.context().close();
-  await context.close();
 });
 
 test("a tab hidden while the inbox opens beats as hidden, so its mark lasts", async ({

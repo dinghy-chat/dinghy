@@ -56,11 +56,7 @@ const act = {
   copyLink: noop,
   remove: noop,
 };
-const menuOf = (line: Line) =>
-  lineMenu(line, who, seenReason(line, readPast), act).map(({ label, unavailable }) => ({
-    label,
-    unavailable,
-  }));
+const menuOf = (line: Line) => lineMenu(line, who, seenReason(line, readPast), act);
 
 test("a note offers no quote in a reply, and its author edits it after the visitor read past it", () => {
   const items = menuOf(mine("note"));
@@ -87,7 +83,6 @@ test("only my sent public answers can start a saved reply", () => {
   expect(offers({ ...answer, seq: null })).toBe(false);
   expect(offers({ ...answer, deleted: true })).toBe(false);
   expect(offers({ ...answer, authorOperatorId: "other" })).toBe(false);
-  expect(offers(mine("note"))).toBe(false);
   expect(
     lineMenu(answer, { ...who, canWrite: false }, null, act).some(
       (item) => item.label === "Save as reply",

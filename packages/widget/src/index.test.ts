@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { DinghyApi, QueuedCall } from "./shared.ts";
+import type { QueuedCall } from "./shared.ts";
 
 // Tests run in Node, which has no DOM. This fake keeps the script tags the package adds.
 interface FakeScript {
@@ -9,7 +9,6 @@ interface FakeScript {
   setAttribute(name: string, value: string): void;
 }
 let scripts: FakeScript[];
-type Slot = { Dinghy?: DinghyApi | { q?: QueuedCall[] } };
 
 beforeEach(() => {
   vi.resetModules();
@@ -72,9 +71,11 @@ test("calls before the loader runs wait in its queue, and an early on() can stil
     nudging: false,
   });
 
-  const queue = (globalThis as Slot).Dinghy as { q: QueuedCall[] };
-  expect(queue.q.map(([method]) => method)).toEqual(["open", "on"]);
-  expect(queue.q[0]).toEqual(["open", { message: "Hi" }]);
+  const queue = globalThis.Dinghy as { q: QueuedCall[] };
+  expect(queue.q).toEqual([
+    ["open", { message: "Hi" }],
+    ["on", "unread", expect.any(Function)],
+  ]);
   const listener = queue.q[1]?.[2] as (count: number) => void;
   listener(2);
   stop();
@@ -87,7 +88,7 @@ test("a queued call keeps its options as they were when the page called", async 
   const options = { text: "Can we help?", message: "Error 1" };
   init({ url: "https://chat.example.com/", key: "wk_test" }).nudge(options);
   options.message = "Error 2";
-  const queue = (globalThis as Slot).Dinghy as { q: QueuedCall[] };
+  const queue = globalThis.Dinghy as { q: QueuedCall[] };
   expect(queue.q).toEqual([["nudge", { text: "Can we help?", message: "Error 1" }]]);
 });
 

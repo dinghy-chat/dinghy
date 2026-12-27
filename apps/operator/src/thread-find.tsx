@@ -1,21 +1,19 @@
 /** @jsxImportSource react */
-import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { holdsWords, wordRanges } from "./find.ts";
 import { Icon } from "./icons.tsx";
 import { t } from "./text.ts";
-import { isStatusLine } from "./thread-line.tsx";
 import type { Line } from "./thread-lines.ts";
 
 /** The names of the CSS highlights: every match, and the matches in the chosen message. */
 const MARKED = "find";
 const MARKED_NOW = "find-now";
 /** The parts of a message that hold its own words, and not a label or a quote. */
-const ITS_WORDS = ".msg, .handoff-text";
+const ITS_WORDS = ".msg:not(.removed), .handoff-text";
 const NOT_ITS_WORDS = ".note-label, .quote, .link-card";
 /** The elements that start a new line, which no match runs across. */
 const BLOCKS = "p, li, pre, blockquote, h1, h2, h3, h4, h5, h6, div";
 
-/** The find bar's words, while it is open. */
 export interface Find {
   query: string;
   /** Stands for one opening of the bar. A new one starts again at the newest match. */
@@ -25,12 +23,6 @@ export interface Find {
   setQuery(query: string): void;
   close(): void;
 }
-
-/** The IDs of the messages, notes and handoff notes that hold the words, oldest first. */
-const foundIds = (lines: Line[], words: string) =>
-  lines
-    .filter((line) => !line.deleted && !isStatusLine(line) && holdsWords(line.body, words))
-    .map((line) => line.id);
 
 /**
  * A range for each occurrence of the words in the text under `root`. It reads the text nodes as
@@ -65,7 +57,6 @@ function textRanges(root: Element, words: string): Range[] {
   return ranges;
 }
 
-/** The ranges of the words in a message's own text. */
 const messageRanges = (message: Element, words: string) =>
   [...message.querySelectorAll(ITS_WORDS)].flatMap((part) => textRanges(part, words));
 
@@ -73,30 +64,51 @@ const messageRanges = (message: Element, words: string) =>
 export const firstMatch = (message: Element, words: string): Range | null =>
   messageRanges(message, words)[0] ?? null;
 
-/** Marks the words in the found messages, without touching the DOM that React draws. */
-function useMarks(
+// Read the rendered words once for both the count and the highlights. A link can hide its
+// address in a reply and show it in a bot's note.
+function useMatches(
   log: RefObject<HTMLDivElement | null>,
   lines: Line[],
-  found: { words: string; ids: string[]; chosen: string | null },
+  editingId: string | undefined,
+  words: string,
 ) {
-  const { words, ids, chosen } = found;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: new lines draw new text to mark.
+  const [matches, setMatches] = useState<{
+    words: string;
+    lines: Line[];
+    ranges: Map<string, Range[]>;
+  } | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: an inline editor replaces its message.
+  useLayoutEffect(() => {
+    if (!words || !log.current) {
+      setMatches(null);
+      return;
+    }
+    const ranges = new Map<string, Range[]>();
+    for (const message of log.current.querySelectorAll('[id^="message-"]')) {
+      // Skip the text walk for rows that cannot match.
+      if (!holdsWords(message.textContent ?? "", words)) continue;
+      const found = messageRanges(message, words);
+      if (found.length) ranges.set(message.id.slice("message-".length), found);
+    }
+    setMatches({ words, lines, ranges });
+  }, [log, lines, editingId, words]);
+  return matches?.words === words && matches.lines === lines ? matches.ranges : null;
+}
+
+function useMarks(matches: Map<string, Range[]> | null, chosen: string | null) {
   useEffect(() => {
     // Browsers before 2024 have no CSS highlights, and still find and step through the messages.
-    if (!("highlights" in CSS) || log.current === null || ids.length === 0) return;
+    if (!("highlights" in CSS) || !matches?.size) return;
     const others: Range[] = [];
     const now: Range[] = [];
-    for (const id of ids) {
-      const message = log.current.querySelector(`#message-${CSS.escape(id)}`);
-      if (message !== null) (id === chosen ? now : others).push(...messageRanges(message, words));
-    }
+    for (const [id, ranges] of matches) (id === chosen ? now : others).push(...ranges);
     CSS.highlights.set(MARKED, new Highlight(...others));
     CSS.highlights.set(MARKED_NOW, new Highlight(...now));
     return () => {
       CSS.highlights.delete(MARKED);
       CSS.highlights.delete(MARKED_NOW);
     };
-  }, [lines, words, ids, chosen]);
+  }, [matches, chosen]);
 }
 
 /**
@@ -107,13 +119,15 @@ function useMarks(
 export function useFind(
   log: RefObject<HTMLDivElement | null>,
   lines: Line[],
+  editingId: string | undefined,
   find: Find | null,
   loaded: boolean,
   jump: (id: string, smoothly: boolean, words: string) => boolean,
 ) {
   const words = find?.query.trim() ?? "";
   const opening = find?.opening ?? null;
-  const ids = useMemo(() => (words === "" ? [] : foundIds(lines, words)), [lines, words]);
+  const matches = useMatches(log, lines, editingId, words);
+  const ids = matches ? [...matches.keys()] : [];
   const [picked, setPicked] = useState<{ opening: object; words: string; id: string } | null>(null);
   const isPicked =
     picked !== null &&
@@ -127,14 +141,14 @@ export function useFind(
   useEffect(() => {
     // Emptied words start again, so the same words typed back go to their newest match.
     if (words === "") started.current = null;
-    if (!loaded || opening === null || words === "") return;
+    if (!loaded || opening === null || matches === null) return;
     if (started.current?.opening === opening && started.current.words === words) return;
     started.current = { opening, words };
     if (newest === null) return;
     setPicked({ opening, words, id: newest });
     jump(newest, false, words);
-  }, [loaded, opening, words, newest]);
-  useMarks(log, lines, { words, ids, chosen: shown });
+  }, [loaded, opening, words, newest, matches]);
+  useMarks(matches, shown);
 
   /** Steps to the older match with -1 and the newer one with 1, around the ends. */
   const step = (by: -1 | 1) => {
@@ -204,7 +218,6 @@ export function FindBar({ find, found }: { find: Find; found: ReturnType<typeof 
         type="button"
         className="icon-button"
         aria-label={t("findOlder")}
-        title={t("findOlder")}
         disabled={count === 0}
         onClick={() => step(-1)}
       >
@@ -214,7 +227,6 @@ export function FindBar({ find, found }: { find: Find; found: ReturnType<typeof 
         type="button"
         className="icon-button"
         aria-label={t("findNewer")}
-        title={t("findNewer")}
         disabled={count === 0}
         onClick={() => step(1)}
       >
@@ -224,7 +236,6 @@ export function FindBar({ find, found }: { find: Find; found: ReturnType<typeof 
         type="button"
         className="icon-button"
         aria-label={t("findClose")}
-        title={t("findClose")}
         onClick={find.close}
       >
         <Icon name="close" size={16} />

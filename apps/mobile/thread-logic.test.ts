@@ -43,14 +43,21 @@ describe("message menu placement", () => {
 
 describe("visitor line", () => {
   const now = new Date("2026-11-19T20:41:00Z");
+  const france = new Intl.DisplayNames([], { type: "region" }).of("FR");
   test("shows the visitor's country and local time", () => {
     const { place, time } = visitorContext("FR", "Europe/Paris", now);
-    expect(place).toBe("France");
-    expect(time).toMatch(/^9:41\s?PM$/);
+    expect(place).toBe(france);
+    expect(time).toBe(
+      new Date("2026-11-19T21:41:00Z").toLocaleTimeString([], {
+        timeZone: "UTC",
+        hour: "numeric",
+        minute: "2-digit",
+      }),
+    );
   });
 
   test("omits missing countries and unknown time zones independently", () => {
-    expect(visitorContext("FR", "Not/AZone", now)).toEqual({ place: "France", time: null });
+    expect(visitorContext("FR", "Not/AZone", now)).toEqual({ place: france, time: null });
     expect(visitorContext(null, "Europe/Paris", now).time).toBeTruthy();
     expect(visitorContext(null, null, now)).toEqual({ place: null, time: null });
   });

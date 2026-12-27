@@ -4,16 +4,19 @@
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 ORIGIN=https://load.example.com
-docker compose -f apps/server/load/compose.yaml down -v --remove-orphans >/dev/null 2>&1 || true
-docker compose -f apps/server/load/compose.yaml up -d --wait postgres valkey >/dev/null 2>&1
+BASE=http://127.0.0.1:3100
+COMPOSE=(docker compose -f apps/server/load/compose.yaml)
+"${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
+"${COMPOSE[@]}" up -d --wait postgres valkey >/dev/null 2>&1
 KEY=$(node apps/server/load/setup.ts postgres://postgres@127.0.0.1:55433/postgres "$ORIGIN")
-docker compose -f apps/server/load/compose.yaml up -d --wait web >/dev/null 2>&1
-until curl -sf http://127.0.0.1:3100/readyz >/dev/null; do :; done
+"${COMPOSE[@]}" up -d --wait web >/dev/null 2>&1
+bash apps/server/load/wait-ready.sh "$BASE" "${COMPOSE[@]}"
 docker stats --no-stream --format '{{.Name}} idle {{.MemUsage}}' | grep dinghy-load
-node apps/server/load/run.ts http://127.0.0.1:3100 "$KEY" "$ORIGIN" "$1" "$2" "$3" &
-RUN=$!
-# Sample during the send phase, after the streams have opened.
-SAMPLE=$(( $3 / 2 + 5 ))
-( sleep "$SAMPLE"; docker stats --no-stream --format '{{.Name}} loaded {{.CPUPerc}} {{.MemUsage}}' | grep dinghy-load ) &
-wait "$RUN"
-wait
+# The first line marks the start of sending, after every stream has opened.
+node apps/server/load/run.ts "$BASE" "$KEY" "$ORIGIN" "$1" "$2" "$3" --before-send 'echo sending' | {
+  read -r phase
+  [[ "$phase" == sending ]]
+  sleep "$(awk -v seconds="$3" 'BEGIN { print seconds / 2 }')"
+  docker stats --no-stream --format '{{.Name}} loaded {{.CPUPerc}} {{.MemUsage}}' | grep dinghy-load
+  cat
+}

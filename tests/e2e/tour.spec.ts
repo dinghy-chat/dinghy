@@ -49,7 +49,7 @@ function cursorScript(name: string) {
       pointerEvents: "none",
       transform: "translate(-100px, -100px)",
     });
-    const svg = () => cursor.querySelector("svg");
+    const svg = cursor.querySelector("svg");
     addEventListener(
       "mousemove",
       (event) => {
@@ -57,8 +57,8 @@ function cursorScript(name: string) {
       },
       true,
     );
-    addEventListener("mousedown", () => svg()?.style.setProperty("transform", "scale(.82)"), true);
-    addEventListener("mouseup", () => svg()?.style.setProperty("transform", "none"), true);
+    addEventListener("mousedown", () => svg?.style.setProperty("transform", "scale(.82)"), true);
+    addEventListener("mouseup", () => svg?.style.setProperty("transform", "none"), true);
     document.documentElement.append(cursor);
   };
   if (document.readyState === "loading") addEventListener("DOMContentLoaded", draw);
@@ -81,7 +81,7 @@ class Hand {
   }
 
   /** Moves the mouse along a gentle arc, slow at both ends, as a hand does. */
-  async glide(target: Locator | { x: number; y: number }, ms = 700) {
+  async glide(target: Locator | { x: number; y: number }, ms: number) {
     const to = "x" in target ? target : await centerOf(target);
     ms *= PACE;
     const from = { x: this.x, y: this.y };
@@ -98,7 +98,7 @@ class Hand {
     }
   }
 
-  async click(target: Locator, ms?: number) {
+  async click(target: Locator, ms: number) {
     await this.glide(target, ms);
     await sleep(90);
     await this.page.mouse.down();

@@ -10,7 +10,7 @@ import { type App, createApp } from "./app.ts";
 import { type Auth, createAuth } from "./auth.ts";
 import { savedReply } from "./db/schema.ts";
 import type { Database } from "./db/tenant.ts";
-import type { Live } from "./live.ts";
+import { type Live, noLive } from "./live.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
 const logger = pino({ level: "silent" });
@@ -26,18 +26,10 @@ interface SavedReply {
   body: string;
 }
 
-/** A workspace of its own, with an owner, a member and a key. */
-async function team() {
+async function team(role: "owner" | "member" = "owner") {
   const space: NewWorkspace = await createWorkspace(owner, "Acme", [SITE]);
-  const person = (role: "owner" | "member") =>
-    signedInOperator({ app, auth, owner, workspaceId: space.id, role });
-  const boss = await person("owner");
-  const member = await person("member");
-  const made = await asOperator(app, boss.cookie, "POST", inSpace(space.id, "/api-keys"), {
-    name: "Helper bot",
-  });
-  const { token } = (await made.json()) as { token: string };
-  return { space, boss, member, token };
+  const { cookie } = await signedInOperator({ app, auth, owner, workspaceId: space.id, role });
+  return { space, cookie };
 }
 
 const inSpace = (workspaceId: string, path: string) =>
@@ -53,21 +45,14 @@ async function list(cookie: string, workspaceId: string) {
 /** The workspaces each write woke, so a test can see that open apps hear of it. */
 const wakes: string[] = [];
 const live: Live = {
+  ...noLive,
   wake(workspaceId) {
     wakes.push(workspaceId);
   },
-  revoke() {},
-  tell() {},
-  tellVisitor() {},
-  async subscribe() {
-    return () => {};
-  },
-  stop() {},
 };
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   const db = database.connect("app", 10).db;
   owner = database.connect("migrator").db;
   auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
@@ -81,21 +66,18 @@ afterAll(async () => {
 
 describe("saved replies", () => {
   test("any member adds, changes and deletes one, the list goes by shortcut, and each write wakes the apps", async () => {
-    const { space, member } = await team();
+    const { space, cookie } = await team("member");
     const wakesBefore = wakes.length;
     const add = (shortcut: string, body: string) =>
-      asOperator(app, member.cookie, "POST", base(space.id), { shortcut, body });
+      asOperator(app, cookie, "POST", base(space.id), { shortcut, body });
     const refund = await add("refund", "Full refund within 30 days.");
     expect(refund.status).toBe(201);
     const made = (await refund.json()) as SavedReply;
     expect(made).toMatchObject({ shortcut: "refund" });
     expect((await add("hello", "Hi there!")).status).toBe(201);
-    expect((await list(member.cookie, space.id)).map((one) => one.shortcut)).toEqual([
-      "hello",
-      "refund",
-    ]);
+    expect((await list(cookie, space.id)).map((one) => one.shortcut)).toEqual(["hello", "refund"]);
 
-    const changed = await asOperator(app, member.cookie, "PATCH", `${base(space.id)}/${made.id}`, {
+    const changed = await asOperator(app, cookie, "PATCH", `${base(space.id)}/${made.id}`, {
       body: "Full refund within 60 days.",
     });
     expect(changed.status).toBe(200);
@@ -103,19 +85,19 @@ describe("saved replies", () => {
       shortcut: "refund",
       body: "Full refund within 60 days.",
     });
-    const gone = await asOperator(app, member.cookie, "DELETE", `${base(space.id)}/${made.id}`);
+    const gone = await asOperator(app, cookie, "DELETE", `${base(space.id)}/${made.id}`);
     expect(gone.status).toBe(200);
-    expect((await list(member.cookie, space.id)).map((one) => one.shortcut)).toEqual(["hello"]);
-    const again = await asOperator(app, member.cookie, "DELETE", `${base(space.id)}/${made.id}`);
+    expect((await list(cookie, space.id)).map((one) => one.shortcut)).toEqual(["hello"]);
+    const again = await asOperator(app, cookie, "DELETE", `${base(space.id)}/${made.id}`);
     expect(again.status).toBe(404);
     // Two adds, a change and a delete. The missing one changed nothing.
     expect(wakes.slice(wakesBefore)).toEqual(Array(4).fill(space.id));
   });
 
   test("a shortcut is unique in its workspace, and only lowercase letters, digits and dashes", async () => {
-    const { space, boss } = await team();
+    const { space, cookie } = await team();
     const add = (shortcut: string) =>
-      asOperator(app, boss.cookie, "POST", base(space.id), { shortcut, body: "Hi" });
+      asOperator(app, cookie, "POST", base(space.id), { shortcut, body: "Hi" });
     expect((await add("hello")).status).toBe(201);
     const taken = await add("hello");
     expect(taken.status).toBe(409);
@@ -124,23 +106,36 @@ describe("saved replies", () => {
       expect((await add(bad)).status).toBe(400);
     }
     const other = (await (await add("other")).json()) as SavedReply;
-    const renamed = await asOperator(app, boss.cookie, "PATCH", `${base(space.id)}/${other.id}`, {
+    const renamed = await asOperator(app, cookie, "PATCH", `${base(space.id)}/${other.id}`, {
       shortcut: "hello",
     });
     expect(renamed.status).toBe(409);
-    const empty = await asOperator(app, boss.cookie, "PATCH", `${base(space.id)}/${other.id}`, {});
+    const empty = await asOperator(app, cookie, "PATCH", `${base(space.id)}/${other.id}`, {});
     expect(empty.status).toBe(400);
     // Another workspace has its own shortcuts.
     const elsewhere = await team();
-    const theirs = await asOperator(app, elsewhere.boss.cookie, "POST", base(elsewhere.space.id), {
+    const theirs = await asOperator(app, elsewhere.cookie, "POST", base(elsewhere.space.id), {
       shortcut: "hello",
       body: "Hi",
     });
     expect(theirs.status).toBe(201);
   });
 
+  test("only creating a saved reply can exceed the workspace limit", async () => {
+    const response = await app.request("/v1/openapi.json");
+    expect(response.status).toBe(200);
+    const { paths } = (await response.json()) as {
+      paths: Record<string, Record<string, { responses: Record<string, { description: string }> }>>;
+    };
+    const path = "/v1/operator/workspaces/{workspaceId}/saved-replies";
+    expect(paths[path]?.post?.responses[409]?.description).toContain("saved_reply_limit");
+    const edit = paths[`${path}/{savedReplyId}`]?.patch?.responses[409]?.description;
+    expect(edit).toContain("saved_reply_shortcut_taken");
+    expect(edit).not.toContain("saved_reply_limit");
+  });
+
   test("a workspace keeps at most 200", async () => {
-    const { space, boss } = await team();
+    const { space, cookie } = await team();
     await owner.insert(savedReply).values(
       Array.from({ length: 200 }, (_, index) => ({
         workspaceId: space.id,
@@ -148,7 +143,7 @@ describe("saved replies", () => {
         body: "Hi",
       })),
     );
-    const over = await asOperator(app, boss.cookie, "POST", base(space.id), {
+    const over = await asOperator(app, cookie, "POST", base(space.id), {
       shortcut: "one-more",
       body: "Hi",
     });
@@ -157,8 +152,13 @@ describe("saved replies", () => {
   });
 
   test("an API key reads them, through the API and MCP, and cannot change them", async () => {
-    const { space, boss, token } = await team();
-    await asOperator(app, boss.cookie, "POST", base(space.id), {
+    const { space, cookie } = await team();
+    const made = await asOperator(app, cookie, "POST", inSpace(space.id, "/api-keys"), {
+      name: "Helper bot",
+    });
+    expect(made.status).toBe(201);
+    const { token } = (await made.json()) as { token: string };
+    await asOperator(app, cookie, "POST", base(space.id), {
       shortcut: "hello",
       body: "Hi there!",
     });
@@ -176,16 +176,10 @@ describe("saved replies", () => {
   });
 
   test("a missing saved reply is not found", async () => {
-    const { space, boss } = await team();
-    const missing = await asOperator(
-      app,
-      boss.cookie,
-      "PATCH",
-      `${base(space.id)}/${randomUUID()}`,
-      {
-        body: "Hi",
-      },
-    );
+    const { space, cookie } = await team();
+    const missing = await asOperator(app, cookie, "PATCH", `${base(space.id)}/${randomUUID()}`, {
+      body: "Hi",
+    });
     expect(missing.status).toBe(404);
   });
 });

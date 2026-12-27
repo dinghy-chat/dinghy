@@ -123,16 +123,19 @@ function captureIos() {
     "100",
   ]);
   try {
-    run("xcrun", ["simctl", "uninstall", udid, "chat.dinghy.operator"]);
-  } catch {
-    // The app was not installed.
+    try {
+      run("xcrun", ["simctl", "uninstall", udid, "chat.dinghy.operator"]);
+    } catch {
+      // The app was not installed.
+    }
+    run("xcrun", ["simctl", "install", udid, values.app]);
+    // The keychain outlives the app, and an old session can point at a workspace a new seed replaced.
+    // The reset clears every app's keychain on this simulator, so keep a simulator for screenshots.
+    run("xcrun", ["simctl", "keychain", udid, "reset"]);
+    runMaestro(udid);
+  } finally {
+    run("xcrun", ["simctl", "status_bar", udid, "clear"]);
   }
-  run("xcrun", ["simctl", "install", udid, values.app]);
-  // The keychain outlives the app, and an old session can point at a workspace a new seed replaced.
-  // The reset clears every app's keychain on this simulator, so keep a simulator for screenshots.
-  run("xcrun", ["simctl", "keychain", udid, "reset"]);
-  runMaestro(udid);
-  run("xcrun", ["simctl", "status_bar", udid, "clear"]);
   collectScreens();
 }
 
@@ -168,15 +171,18 @@ function captureAndroid() {
   adb("shell", "cmd", "uimode", "night", "no");
   adb("shell", "settings", "put", "global", "sysui_demo_allowed", "1");
   demo("enter");
-  demo("clock", "-e", "hhmm", "0941");
-  demo("battery", "-e", "level", "100", "-e", "plugged", "false");
-  demo("network", "-e", "wifi", "show", "-e", "level", "4");
-  demo("network", "-e", "mobile", "show", "-e", "datatype", "none", "-e", "level", "4");
-  demo("notifications", "-e", "visible", "false");
-  adb("install", "-r", values.apk);
-  adb("shell", "pm", "clear", APP_ID);
-  runMaestro(serial);
-  demo("exit");
+  try {
+    demo("clock", "-e", "hhmm", "0941");
+    demo("battery", "-e", "level", "100", "-e", "plugged", "false");
+    demo("network", "-e", "wifi", "show", "-e", "level", "4");
+    demo("network", "-e", "mobile", "show", "-e", "datatype", "none", "-e", "level", "4");
+    demo("notifications", "-e", "visible", "false");
+    adb("install", "-r", values.apk);
+    adb("shell", "pm", "clear", APP_ID);
+    runMaestro(serial);
+  } finally {
+    demo("exit");
+  }
   collectScreens();
 }
 

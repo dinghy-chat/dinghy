@@ -33,6 +33,8 @@ import {
 import {
   errorAnswer,
   failure,
+  jsonAnswer,
+  jsonBody,
   LINK_INVALID,
   OPERATOR_WRITE_ERRORS,
   RATE_LIMITED,
@@ -44,7 +46,7 @@ import { type Live, OPERATORS } from "./live.ts";
 import { type Mailer, sendQuietly } from "./mailer.ts";
 import { limitByIp, type RateLimit, tooManyRequests } from "./rate-limit.ts";
 import { leaveWorkspace, type Role } from "./team.ts";
-import { MINUTE_MS } from "./time.ts";
+import { HOUR_SECONDS, MINUTE_MS } from "./time.ts";
 import { isOnlyWorkspace } from "./workspace-delete.ts";
 import { forgetWidgetWorkspaces } from "./workspaces.ts";
 
@@ -56,7 +58,6 @@ const erasedEmail = (operatorId: string) => `deleted-${operatorId}@invalid`;
 /** A delete link, in BetterAuth's verification table until it is used or expires. */
 const DELETE_LINK = "account-delete:";
 const PendingDelete = z.object({ operatorId: z.uuid(), email: z.string() });
-const HOUR_SECONDS = 3600;
 /** Delete requests one operator may make in an hour. Each one can send an email. */
 const REQUESTS_PER_HOUR = 5;
 
@@ -81,19 +82,13 @@ const requestRoute = createRoute({
   summary:
     "Delete your account. With a mail server, this emails a link that deletes it. Without one, send the account's email to delete it now",
   request: {
-    body: {
-      required: true,
-      content: {
-        "application/json": { schema: z.object({ email: z.string().max(254).optional() }) },
-      },
-    },
+    body: jsonBody(z.object({ email: z.string().max(254).optional() })),
   },
   responses: {
-    200: {
-      description:
-        "`deleted` is true when the account is gone, and false when a link went to its email, which works once for 15 minutes",
-      content: { "application/json": { schema: z.object({ deleted: z.boolean() }) } },
-    },
+    200: jsonAnswer(
+      "`deleted` is true when the account is gone, and false when a link went to its email, which works once for 15 minutes",
+      z.object({ deleted: z.boolean() }),
+    ),
     ...OPERATOR_WRITE_ERRORS,
     400: errorAnswer(
       "invalid_request: the request is not valid. email_mismatch: on a server with no mail server, the email sent is not the account's",
@@ -113,12 +108,10 @@ const confirmRoute = createRoute({
   path: "/v1/account/delete",
   summary: "Use a delete link's token, from the button on the page the link opens",
   request: {
-    body: {
-      required: true,
-      content: { "application/json": { schema: z.object({ token: z.string().max(200) }) } },
-    },
+    body: jsonBody(z.object({ token: z.string().max(200) })),
   },
   responses: {
+    413: errorAnswer("too_large: the body is over 8 KiB"),
     200: {
       description: "The account is deleted, and every session it had ended",
       content: { "application/json": { schema: z.object({ ok: z.literal(true) }) } },
@@ -239,7 +232,7 @@ async function deleteAccount(
 ): Promise<Deletion> {
   // Stripe cannot roll back, so its calls come before the transaction, as in a workspace's own
   // delete. A retry after a failure cancels again, which changes nothing that already ended.
-  const alone = await aloneIn(db, operatorId);
+  const alone = beforeDelete === undefined ? [] : await aloneIn(db, operatorId);
   if (beforeDelete !== undefined) {
     for (const workspaceId of alone) {
       try {
@@ -274,7 +267,7 @@ async function deleteAccount(
           }
           if (heir === null) {
             // Someone left after the subscriptions were canceled, so this one still has its own.
-            if (!alone.includes(workspaceId) && beforeDelete !== undefined) {
+            if (beforeDelete !== undefined && !alone.includes(workspaceId)) {
               throw new Refusal("team_changed");
             }
             if (keepsLastWorkspace) {
@@ -304,7 +297,7 @@ async function deleteAccount(
         // A co-owner who left at the same moment makes this the last owner. The delete then fails
         // and the operator tries again, which finds the heir.
         if ((await leaveWorkspace(tx, workspaceId, operatorId)) !== "ok") {
-          throw new Error("An account's delete could not leave a workspace");
+          throw new Refusal("team_changed");
         }
         left.push(workspaceId);
       }
@@ -357,18 +350,18 @@ const revokeInvites = (tx: Transaction, workspaceId: string) =>
 
 /** Whether the delete would stop at this server's last workspace, checked before a link goes. */
 async function keepsAccount(db: Database, operatorId: string): Promise<boolean> {
-  for (const { workspaceId, role } of await operatorWorkspaces(db, operatorId)) {
-    const stays = await withWorkspace(
-      db,
-      workspaceId,
-      async (tx) =>
-        (await isSoleOwner(tx, workspaceId, role)) &&
-        (await heirOf(tx, workspaceId, operatorId)) === null &&
-        (await isOnlyWorkspace(tx, workspaceId)),
-    );
-    if (stays) return true;
-  }
-  return false;
+  const memberships = await operatorWorkspaces(db, operatorId);
+  const only = memberships[0];
+  if (memberships.length !== 1 || only?.role !== "owner") return false;
+  const { workspaceId, role } = only;
+  return withWorkspace(
+    db,
+    workspaceId,
+    async (tx) =>
+      (await isSoleOwner(tx, workspaceId, role)) &&
+      (await heirOf(tx, workspaceId, operatorId)) === null &&
+      (await isOnlyWorkspace(tx, workspaceId)),
+  );
 }
 
 interface AccountDeleteOptions extends DeleteRules {

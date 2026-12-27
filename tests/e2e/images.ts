@@ -1,45 +1,13 @@
-import { deflateSync } from "node:zlib";
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
-/** A small valid PNG, built here so the tests need no image library or fixture file. */
-function testPng(width = 16, height = 8): Buffer {
-  const crcTable = Array.from({ length: 256 }, (_, n) => {
-    let c = n;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    return c >>> 0;
-  });
-  const crc = (bytes: Buffer) => {
-    let c = 0xffffffff;
-    for (const byte of bytes) c = (crcTable[(c ^ byte) & 0xff] ?? 0) ^ (c >>> 8);
-    return (c ^ 0xffffffff) >>> 0;
-  };
-  const chunk = (type: string, data: Buffer) => {
-    const body = Buffer.concat([Buffer.from(type), data]);
-    const length = Buffer.alloc(4);
-    length.writeUInt32BE(data.length);
-    const check = Buffer.alloc(4);
-    check.writeUInt32BE(crc(body));
-    return Buffer.concat([length, body, check]);
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(width, 0);
-  header.writeUInt32BE(height, 4);
-  header[8] = 8;
-  header[9] = 2;
-  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 3, 0x55)]);
-  const pixels = deflateSync(Buffer.concat(Array.from({ length: height }, () => row)));
-  return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk("IHDR", header),
-    chunk("IDAT", pixels),
-    chunk("IEND", Buffer.alloc(0)),
-  ]);
-}
+// A 16 × 8 PNG. The image tests check its decoded width.
+const PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAABAAAAAICAIAAAB/FOjAAAAAEUlEQVR4nGMIJREwjGqghQYApTd/gWWzk4UAAAAASUVORK5CYII=";
 
 export const pngFile = (name = "screenshot.png") => ({
   name,
   mimeType: "image/png",
-  buffer: testPng(),
+  buffer: Buffer.from(PNG, "base64"),
 });
 
 /** Pastes an image into an element, as Ctrl+V does after taking a screenshot. */
@@ -55,7 +23,7 @@ export function pasteImage(target: Locator, text = "") {
       Object.defineProperty(event, "clipboardData", { value: data });
       element.dispatchEvent(event);
     },
-    [testPng().toString("base64"), text],
+    [PNG, text],
   );
 }
 
@@ -75,5 +43,16 @@ export function dropImage(target: Locator) {
         }),
       );
     }
-  }, testPng().toString("base64"));
+  }, PNG);
+}
+
+/** Expire the first file URL on its way to the server, as in a tab left open. */
+export async function expireFirstFileUrl(page: Page, server: { expireUploadUrls(): void }) {
+  let requests = 0;
+  await page.route("**/v1/files/**", (route) => {
+    requests += 1;
+    if (requests === 1) server.expireUploadUrls();
+    return route.continue();
+  });
+  return () => requests;
 }

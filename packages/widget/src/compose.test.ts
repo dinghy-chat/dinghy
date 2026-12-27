@@ -35,7 +35,6 @@ test("Enter sends with a mouse or trackpad, and starts a line on a phone", () =>
     }));
     expect(enterSends()).toBe(fine);
   }
-  vi.unstubAllGlobals();
 });
 
 test("only PNG, JPEG and WebP images up to 5 MB are sent where files are off", () => {
@@ -152,16 +151,7 @@ test("any other failure ends the click without a new URL", async () => {
   expect(files.saved).toEqual([]);
 });
 
-test("a waiter answers the next URL offered, after asking for it", async () => {
-  const urls = urlWaiter("/old");
-  const askForUrls = vi.fn();
-  const next = urls.wait("/old", askForUrls);
-  expect(askForUrls).toHaveBeenCalledOnce();
-  urls.offer("/new");
-  expect(await next).toBe("/new");
-});
-
-test("a waiter never answers the expired URL or an empty one", async () => {
+test("a waiter asks once and ignores empty and expired URLs until a new one arrives", async () => {
   const urls = urlWaiter("/old");
   const askForUrls = vi.fn();
   const next = urls.wait("/old", askForUrls);

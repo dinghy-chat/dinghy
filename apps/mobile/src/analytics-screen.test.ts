@@ -8,26 +8,10 @@ import { DinghyApi } from "./api.ts";
 
 beforeEach(() => {
   fetchMock.mockReset();
-  fetchMock.mockResolvedValue({
-    ok: true,
-    json: async () => ({
-      days: 30,
-      timeZone: "Europe/Paris",
-      started: 0,
-      startedByTeam: 0,
-      closed: 0,
-      answered: 0,
-      firstReply: { medianSeconds: null, p90Seconds: null, fast: 0 },
-      previous: { started: 0, firstReply: { medianSeconds: null, fast: 0 } },
-      perDay: [],
-      repliers: [],
-      hours: [],
-      labels: [],
-    }),
-  });
 });
 
 test("analytics stays inside the signed-in workspace and sends the selected period", async () => {
+  fetchMock.mockResolvedValueOnce(Response.json({}));
   const api = new DinghyApi({
     origin: "https://dinghy.example",
     session: "dinghy.session=secret",

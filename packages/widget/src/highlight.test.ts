@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { expect, test } from "vitest";
 import { type CodeLanguage, highlight } from "./highlight.ts";
 
 const colored = (code: string, language: CodeLanguage) =>
@@ -23,13 +23,11 @@ const SAMPLES: [CodeLanguage, string][] = [
   ["text", "script-src https://chat.example.com;"],
 ];
 
-describe.each(SAMPLES)("%s", (language, code) => {
-  test("the tokens give back the code exactly", () => {
-    const text = highlight(code, language)
-      .map((line) => line.tokens.map((token) => token.text).join(""))
-      .join("\n");
-    expect(text).toBe(code);
-  });
+test.each(SAMPLES)("%s tokens give back the code exactly", (language, code) => {
+  const text = highlight(code, language)
+    .map((line) => line.tokens.map((token) => token.text).join(""))
+    .join("\n");
+  expect(text).toBe(code);
 });
 
 test("html colors tags, attribute names with and without a value, and values", () => {

@@ -37,7 +37,6 @@ const MAX_OPERATOR_STREAMS = PLANS.business.operators * STREAMS_PER_OPERATOR;
 const STREAMS_PER_KEY = 10;
 
 export interface LimitOptions {
-  maxOperators?: number;
   maxStoredBytes?: number;
   maxStreams?: Record<StreamKind, number>;
 }
@@ -92,7 +91,6 @@ export function createLimits(
   valkey: Redis | null,
   logger: Logger,
   {
-    maxOperators,
     maxStoredBytes,
     maxStreams = {
       widget: MAX_WIDGET_STREAMS,
@@ -106,14 +104,14 @@ export function createLimits(
     // Members and the invites that could still become members, so a link the app hands out works.
     async mayInvite(tx, workspaceId) {
       await lockWorkspace(tx, workspaceId);
-      const limit = maxOperators ?? (await workspacePlan(tx, workspaceId)).operators;
+      const limit = (await workspacePlan(tx, workspaceId)).operators;
       return (await seatsTaken(tx, workspaceId)) < limit;
     },
     // Members alone, with the new one: the invite it used was one of the pending ones. A join that
     // waited for the lock sees the members that the one before it committed.
     async operatorsFit(tx, workspaceId) {
       await lockWorkspace(tx, workspaceId);
-      const limit = maxOperators ?? (await workspacePlan(tx, workspaceId)).operators;
+      const limit = (await workspacePlan(tx, workspaceId)).operators;
       return (await memberCount(tx, workspaceId)) <= limit;
     },
     async mayStore(tx, workspaceId, bytes) {
@@ -131,7 +129,7 @@ export function createLimits(
       return {
         operators: {
           used: await memberCount(tx, workspaceId),
-          limit: maxOperators ?? plan.operators,
+          limit: plan.operators,
         },
         uploadBytes: {
           used: await storedBytes(tx, workspaceId),

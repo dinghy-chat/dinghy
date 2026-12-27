@@ -7,18 +7,22 @@ on:
     paths:
       - "Dockerfile"
       - ".dockerignore"
+      - "LICENSE"
+      - "LICENSE-NOTICE.md"
       - "package.json"
       - "bun.lock"
       - "apps/**"
-      - "packages/**"
+      - "packages/widget/**"
       - "ee/**"
       # .dockerignore leaves these out of the image.
       - "!apps/mobile/**"
       - "!apps/server/load/**"
       - "!apps/server/test/**"
       - "!ee/e2e/**"
+      - "!ee/server/test/**"
       - "!**/*.test.ts"
       - "scripts/image-check.sh"
+      - "scripts/links.sh"
       - ".github/workflows/image-pr.yml"
 
 permissions:

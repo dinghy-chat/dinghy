@@ -1,6 +1,6 @@
 import { z } from "@hono/zod-openapi";
 import { htmlText } from "../inbound-email.ts";
-import { basicAuth, nextStage, readAs, shortcutOf, subdomainOf } from "./read.ts";
+import { basicAuth, nextStage, readAs, roster, shortcutOf, subdomainOf } from "./read.ts";
 import {
   type Imported,
   type ImportHttp,
@@ -127,9 +127,7 @@ function ticketItems(ticket: Ticket, withLabels: boolean): Imported[] {
   const requester = ticket.requester;
   const labels = ticket.tags ?? [];
   return [
-    ...(requester
-      ? [contactItem({ ...requester, unique_external_id: null, created_at: null }, UNKNOWN)]
-      : []),
+    ...(requester ? [contactItem(requester, UNKNOWN)] : []),
     {
       kind: "conversation",
       sourceId: String(ticket.id),
@@ -314,7 +312,15 @@ export const freshdeskSource: ImportSource<FreshdeskCredential> = {
   }),
   async check(credential, http) {
     const base = origin(credential);
-    const agents = await read(http, `${base}/api/v2/agents?per_page=${PER_PAGE}`, z.array(Agent));
+    const agents = await roster(async (at: number | null) => {
+      const page = at ?? 1;
+      const items = await read(
+        http,
+        `${base}/api/v2/agents?per_page=${PER_PAGE}${page === 1 ? "" : `&page=${page}`}`,
+        z.array(Agent),
+      );
+      return { items, next: items.length === PER_PAGE ? page + 1 : null };
+    });
     const contacts = await read(
       http,
       `${base}/api/v2/contacts?per_page=${PER_PAGE}&page=1`,

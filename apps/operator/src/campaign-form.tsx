@@ -1,6 +1,6 @@
 /** @jsxImportSource react */
 import type { CampaignDefinition, CampaignEstimate, Member, WorkspaceApi } from "./api.ts";
-import { missingLocales, withLanguage, withPart } from "./campaign-draft.ts";
+import { missingLocales, withLanguage, withPart, withTrigger } from "./campaign-draft.ts";
 import { AddTranslation, type Language, MessageFields } from "./campaign-message.tsx";
 import { DeliveryFields, GoalFields, RulesFields, ShowCards } from "./campaign-rules.tsx";
 import { Fold, Step } from "./campaign-steps.tsx";
@@ -18,17 +18,25 @@ import { Icon } from "./icons.tsx";
 import { type Loaded, useLoad, useSettled } from "./load.ts";
 import { t } from "./text.ts";
 
-type Estimate = Loaded<CampaignEstimate>;
+type Estimate = Pick<Loaded<CampaignEstimate>, "data" | "failure">;
 
 /** How many people the audience and the trigger reach, once the editor stops changing them. */
 function useEstimate(api: WorkspaceApi, definition: CampaignDefinition): Estimate {
   const choice = JSON.stringify({ audience: definition.audience, trigger: definition.trigger });
   const settled = useSettled(choice);
-  return useLoad(
-    () =>
-      api.estimateCampaign(JSON.parse(settled) as Parameters<WorkspaceApi["estimateCampaign"]>[0]),
+  const { data, failure } = useLoad(
+    async () => ({
+      choice: settled,
+      estimate: await api.estimateCampaign(
+        JSON.parse(settled) as Parameters<WorkspaceApi["estimateCampaign"]>[0],
+      ),
+    }),
     [api, settled],
   );
+  return {
+    data: failure === null && choice === settled && data?.choice === choice ? data.estimate : null,
+    failure: choice === settled ? failure : null,
+  };
 }
 
 /** "3 people now", in the audience's header. */
@@ -58,7 +66,6 @@ function LastWeekLine({ estimate }: { estimate: Estimate }) {
   );
 }
 
-/** "+ Translation" and "+ A/B variant", in the message's header. */
 function MessageAdds({
   definition,
   onLanguage,
@@ -92,10 +99,6 @@ function MessageAdds({
   );
 }
 
-/**
- * The editor's cards: who gets it, when it goes, the message and how it shows, then the rules, the
- * goal and the delivery folded to one line each.
- */
 export function CampaignSteps({
   api,
   definition,
@@ -132,7 +135,7 @@ export function CampaignSteps({
         <TriggerFields
           trigger={definition.trigger}
           campaignKey={definition.key}
-          onChange={(trigger) => change("trigger", trigger)}
+          onChange={(trigger) => onChange(withTrigger(definition, trigger))}
         />
         <LastWeekLine estimate={estimate} />
       </Step>

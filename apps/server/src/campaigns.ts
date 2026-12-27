@@ -9,10 +9,10 @@ import type {
   CampaignDefinition,
   CampaignPatchSchema,
   CampaignRefusal,
-  CampaignSchema,
   CampaignSendSchema,
   EstimateSchema,
   ResultsQuery,
+  CampaignView as View,
 } from "./campaign-schemas.ts";
 import { CampaignDefinitionSchema } from "./campaign-schemas.ts";
 import { type Condition, fieldsOf, readsTime, toSql } from "./conditions.ts";
@@ -39,12 +39,11 @@ import { keyRefusal, sendsAs } from "./outbound-place.ts";
 import { cancelWhere, keyState } from "./outbound-rules.ts";
 import type { RateLimit } from "./rate-limit.ts";
 import { insertTestVisitor } from "./test-visitors.ts";
-import { DAY_MS } from "./time.ts";
+import { DAY_MS, iso } from "./time.ts";
 
 // Campaigns: saved rules that make outbound messages. The REST routes, MCP and the operator app go
 // through this service. A save never changes the status: only pause, resume and end do.
 
-type View = z.infer<typeof CampaignSchema>;
 type Patch = z.infer<typeof CampaignPatchSchema>;
 type SendInput = z.infer<typeof CampaignSendSchema>;
 
@@ -87,8 +86,6 @@ async function lockCampaign(tx: Transaction, workspaceId: string, ref: CampaignR
   return found;
 }
 
-const iso = (value: Date | null) => value?.toISOString() ?? null;
-
 async function viewsOf(tx: Transaction, workspaceId: string, rows: Row[]): Promise<View[]> {
   const totals = await campaignTotals(
     tx,
@@ -110,7 +107,7 @@ async function viewsOf(tx: Transaction, workspaceId: string, rows: Row[]): Promi
   }));
 }
 
-/** Views of campaigns by ID, for the webhooks, in one query. */
+/** Views of campaigns by ID, for the webhooks. */
 export async function campaignViews(tx: Transaction, workspaceId: string, ids: string[]) {
   if (ids.length === 0) return new Map<string, View>();
   const rows = await tx
@@ -274,10 +271,10 @@ async function act(tx: Transaction, workspaceId: string, row: Row, action: Actio
   const theirs = eq(outboundMessage.campaignId, row.id);
   if (to === "live") await wakeHeld(tx, workspaceId, theirs);
   if (to !== "ended") return [];
-  return cancelWhere(tx, workspaceId, sql`${theirs}`, "campaign_ended");
+  return cancelWhere(tx, workspaceId, theirs, "campaign_ended");
 }
 
-/** Runs `count` on at most COUNT_MAX contacts, within the time limit. Null when it ran out. */
+/** Runs `count` on at most COUNT_MAX contacts, within the time limit. */
 async function boundedCount(tx: Transaction, workspaceId: string, which: SQL | undefined) {
   await tx.execute(sql`set local statement_timeout = ${sql.raw(String(COUNT_TIMEOUT_MS))}`);
   const limited = tx
@@ -304,6 +301,17 @@ function lastWeekOf(trigger: z.infer<typeof EstimateSchema>["trigger"], audience
     (field) => sql`(${visitor.fieldTimes} ->> ${field})::bigint > ${since.getTime()}`,
   );
   return or(gt(visitor.createdAt, since), ...written) ?? null;
+}
+
+class UnknownSender extends Error {}
+
+/** A racing retry must roll back any changes it made to the contact. */
+class CampaignRetry extends Error {
+  readonly id: string;
+  constructor(id: string) {
+    super();
+    this.id = id;
+  }
 }
 
 interface CampaignOptions {
@@ -374,7 +382,17 @@ export function createCampaigns({ db, live, rateLimit }: CampaignOptions) {
     patch: (workspaceId: string, actor: Actor, ref: CampaignRef, patch: Patch) =>
       upsertWhere(workspaceId, actor, ref, (existing) => {
         if (existing === undefined) return "not_found";
-        const parsed = CampaignDefinitionSchema.safeParse({ ...existing.definition, ...patch });
+        const { expectedVersion, expectedStatus, ...changes } = patch;
+        // A pause, resume or end can change the status without changing the version.
+        if (
+          (expectedVersion !== undefined && expectedVersion !== existing.version) ||
+          (expectedStatus !== undefined && expectedStatus !== existing.status)
+        )
+          return "changed";
+        const definition = { ...existing.definition, ...changes };
+        if (definition.audience === null) delete definition.audience;
+        if (definition.variants === null) delete definition.variants;
+        const parsed = CampaignDefinitionSchema.safeParse(definition);
         return parsed.success ? parsed.data : parsed.error;
       }),
 
@@ -452,20 +470,26 @@ export function createCampaigns({ db, live, rateLimit }: CampaignOptions) {
         if (found === undefined) return "not_found" as const;
         if (found.status !== "live") return "not_live" as const;
         const clientId = campaignClientId(found.id, input.clientId);
+        const retry = async () => {
+          const [message] = await tx
+            .select({ id: outboundMessage.id })
+            .from(outboundMessage)
+            .where(
+              and(
+                eq(outboundMessage.workspaceId, workspaceId),
+                eq(outboundMessage.campaignId, found.id),
+                eq(outboundMessage.clientId, clientId),
+              ),
+            );
+          return message;
+        };
+        const first = await retry();
+        if (first !== undefined) return { created: false, id: first.id, visitorId: null };
         const visitorId = await sendTarget(tx, workspaceId, input.visitor);
         if (visitorId === null) return "not_found" as const;
         const { botsPaused } = await lockForSend(tx, workspaceId, [visitorId]);
-        const [retry] = await tx
-          .select({ id: outboundMessage.id })
-          .from(outboundMessage)
-          .where(
-            and(
-              eq(outboundMessage.workspaceId, workspaceId),
-              eq(outboundMessage.campaignId, found.id),
-              eq(outboundMessage.clientId, clientId),
-            ),
-          );
-        if (retry !== undefined) return { created: false, id: retry.id, visitorId };
+        const raced = await retry();
+        if (raced !== undefined) throw new CampaignRetry(raced.id);
         const entry = await enterCampaign(tx, workspaceId, found, visitorId, {
           botsPaused,
           options: { clientId: input.clientId, data: input.data },
@@ -473,9 +497,12 @@ export function createCampaigns({ db, live, rateLimit }: CampaignOptions) {
         if (entry.kind === "refused") return entry.refusal;
         if (entry.kind === "existing") return { created: false, id: entry.id, visitorId };
         return { created: true, id: entry.row.id, visitorId };
+      }).catch((error: unknown) => {
+        if (!(error instanceof CampaignRetry)) throw error;
+        return { created: false, id: error.id, visitorId: null };
       });
       if (typeof outcome === "string") return outcome;
-      tellOutbound(live, workspaceId, outcome.visitorId);
+      if (outcome.visitorId !== null) tellOutbound(live, workspaceId, outcome.visitorId);
       const view = await withWorkspace(db, workspaceId, (tx) =>
         outboundView(tx, workspaceId, outcome.id),
       );
@@ -509,11 +536,17 @@ export function createCampaigns({ db, live, rateLimit }: CampaignOptions) {
           botsPaused,
           options: {},
         });
+        // Roll back the temporary visitor if the saved sender has left.
+        if (entry.kind === "refused" && entry.refusal === "unknown_member")
+          throw new UnknownSender();
         if (entry.kind !== "entered") throw new Error("A test send did not go");
         return {
           outboundMessage: await outboundView(tx, workspaceId, entry.row.id),
           blockedBy: await blockingRule(tx, workspaceId, found),
         };
+      }).catch((error: unknown) => {
+        if (!(error instanceof UnknownSender)) throw error;
+        return "unknown_member" as const;
       });
     },
 
@@ -618,10 +651,13 @@ export async function endDueCampaigns(finder: Database, writer: Database, live: 
   for (const { workspaceId, id } of due) {
     const visitors = await withWorkspace(writer, workspaceId, async (tx) => {
       const row = await lockCampaign(tx, workspaceId, { id });
-      if (row === undefined) return [];
+      // The operator may have extended or cleared the end date while the worker waited.
+      const endsAt = row?.definition.rules.endsAt;
+      if (row === undefined || endsAt == null || Date.parse(endsAt) > Date.now()) return null;
       const done = await act(tx, workspaceId, row, "end");
       return Array.isArray(done) ? done : [];
     });
+    if (visitors === null) continue;
     for (const visitorId of visitors) tellOutbound(live, workspaceId, visitorId);
     live.wake(workspaceId, OPERATORS);
   }

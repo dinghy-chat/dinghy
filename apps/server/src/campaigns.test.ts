@@ -5,20 +5,21 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest"
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL } from "../test/env.ts";
 import { untilWaiting } from "../test/locks.ts";
-import { signedInOperator } from "../test/operators.ts";
+import { addOperator, signedInOperator } from "../test/operators.ts";
 import { asOperator, callTool, withKey } from "../test/requests.ts";
-import { newVisitor, SITE, visitorSays } from "../test/visitors.ts";
+import { newVisitor, SITE, visitorSays, widgetHeaders } from "../test/visitors.ts";
 import { type App, createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
 import { campaignRow } from "./campaign-checks.ts";
 import { enterCampaign } from "./campaign-entry.ts";
 import { latestOccurrence, openRuns, runCampaignRuns } from "./campaign-runs.ts";
-import { CampaignDefinitionSchema } from "./campaign-schemas.ts";
+import { CampaignDefinitionSchema, type CampaignView } from "./campaign-schemas.ts";
 import { endDueCampaigns } from "./campaigns.ts";
 import {
   apiKey,
   businessHours,
   campaign,
+  campaignDay,
   campaignRun,
   conversation,
   event,
@@ -37,6 +38,7 @@ import { runDueOutbound } from "./outbound.ts";
 import { signature } from "./webhooks.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
+const closed = { mon: [], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] };
 const logger = pino({ level: "silent" });
 
 let database: TestDatabase;
@@ -55,21 +57,8 @@ const inSpace = (path: string) => `/v1/operator/workspaces/${space.id}${path}`;
 
 interface Message {
   id: string;
-  status: string;
-  statusReason: string | null;
   visitorId: string;
-  body: string | null;
-  buttons: { label: string; value?: string }[];
   conversationId: string | null;
-  sendAt: string;
-}
-
-interface CampaignView {
-  id: string;
-  status: string;
-  version: number;
-  definition: Record<string, unknown> & { key: string };
-  totals: Record<string, number> & { clicks: Record<string, number> };
 }
 
 /** A unique campaign key for each test. */
@@ -123,6 +112,9 @@ const messagesOf = async (visitorId: string) =>
     .where(eq(outboundMessage.visitorId, visitorId))
     .orderBy(outboundMessage.createdAt);
 
+const resultsOf = (id: string) =>
+  withKey(app, server.token, "GET", inSpace(`/campaigns/${id}/results`));
+
 const campaignMessages = (campaignId: string) =>
   owner
     .select()
@@ -154,12 +146,17 @@ const due = (id: string) =>
     .set({ dueAt: new Date(Date.now() - 1000) })
     .where(eq(outboundMessage.id, id));
 
+const backdate = (id: string) =>
+  owner
+    .update(outboundMessage)
+    .set({ createdAt: new Date(Date.now() - 2 * 60_000) })
+    .where(eq(outboundMessage.id, id));
+
 const rowOf = async (id: string) =>
   (await owner.select().from(outboundMessage).where(eq(outboundMessage.id, id)))[0];
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   workerDb = database.connect("worker", 5).db;
   owner = database.connect("migrator").db;
@@ -196,9 +193,20 @@ beforeEach(async () => {
   await owner.delete(businessHours).where(eq(businessHours.workspaceId, space.id));
 });
 
-afterAll(async () => {
-  await database.drop();
-});
+afterAll(() => database.drop());
+
+/** A widget request, with a visitor's token or none. */
+const widget = async (path: string, body: unknown, token?: string, method = "POST") => {
+  const response = await app.request(`/v1/widget/${space.publicKey}/${path}`, {
+    method,
+    headers:
+      token === undefined
+        ? { origin: SITE, "content-type": "application/json" }
+        : widgetHeaders(SITE, token),
+    body: JSON.stringify(body),
+  });
+  return { status: response.status, json: (await response.json()) as Record<string, unknown> };
+};
 
 describe("the definition", () => {
   test("is one JSON object, saved as a draft, and a save never changes the status", async () => {
@@ -214,7 +222,6 @@ describe("the definition", () => {
     });
     const again = await withKey(app, admin.token, "POST", inSpace("/campaigns"), definitionOf(key));
     expect((await json(again)).error?.code).toBe("campaign_key_taken");
-    await withKey(app, admin.token, "POST", inSpace(`/campaigns/${created.id}/pause`));
     await withKey(app, admin.token, "POST", inSpace(`/campaigns/by-key/${key}/resume`));
     await withKey(app, admin.token, "POST", inSpace(`/campaigns/by-key/${key}/pause`));
     const upserted = await withKey(app, admin.token, "PUT", inSpace(`/campaigns/by-key/${key}`), {
@@ -238,9 +245,85 @@ describe("the definition", () => {
     expect((await json<{ campaign: CampaignView }>(byKey)).campaign.id).toBe(created.id);
   });
 
+  test("a PUT takes the path key when omitted and rejects a different body key", async () => {
+    const key = keyOf("by-key");
+    const path = inSpace(`/campaigns/by-key/${key}`);
+    const body = { ...definitionOf(key), key: undefined };
+    const made = await withKey(app, admin.token, "PUT", path, body);
+    expect(made.status).toBe(201);
+    expect(await json(made)).toMatchObject({ campaign: { definition: { key } } });
+    expect((await withKey(app, admin.token, "PUT", path, body)).status).toBe(200);
+    expect((await withKey(app, admin.token, "PUT", path, definitionOf("other"))).status).toBe(400);
+    expect((await withKey(app, admin.token, "POST", inSpace("/campaigns"), body)).status).toBe(400);
+  });
+
+  test("a patch keeps omitted parts and removes an audience or variants set to null", async () => {
+    const parts = {
+      audience: { field: "country", op: "eq", value: "FR" },
+      variants: [
+        { key: "a", weight: 1 },
+        { key: "b", weight: 1 },
+      ],
+    };
+    const made = await live(keyOf("edit"), parts, false);
+    const patch = (body: unknown) =>
+      withKey(app, admin.token, "PATCH", inSpace(`/campaigns/${made.id}`), body);
+    const renamed = await patch({ name: "Renamed" });
+    expect(renamed.status).toBe(200);
+    expect(await json(renamed)).toMatchObject({ campaign: { definition: parts, version: 2 } });
+    const updated = await patch({
+      ...made.definition,
+      name: "Revised",
+      audience: null,
+      variants: null,
+      expectedVersion: 2,
+      expectedStatus: "draft",
+    });
+    expect(updated.status).toBe(200);
+    const {
+      campaign: { definition, version },
+    } = await json<{ campaign: CampaignView }>(updated);
+    expect(version).toBe(3);
+    const { audience: _, variants: __, ...rest } = made.definition;
+    expect(definition).toEqual({ ...rest, name: "Revised" });
+  });
+
+  test("a patch refuses a stale version or status without overwriting the saved campaign", async () => {
+    const made = await live(keyOf("stale"), {}, false);
+    const path = inSpace(`/campaigns/${made.id}`);
+    expect((await withKey(app, admin.token, "POST", `${path}/resume`)).status).toBe(200);
+    const patch = (expectedVersion: number, expectedStatus: string) =>
+      withKey(app, admin.token, "PATCH", path, {
+        name: "Changed",
+        expectedVersion,
+        expectedStatus,
+      });
+    const stale = await patch(made.version, made.status);
+    expect(stale.status).toBe(409);
+    expect((await json(stale)).error?.code).toBe("campaign_changed");
+    const writes = await Promise.all([patch(made.version, "live"), patch(made.version, "live")]);
+    expect(writes.map((r) => r.status).sort()).toEqual([200, 409]);
+    const conflict = writes.find((r) => r.status === 409);
+    if (!conflict) throw new Error("Missing conflict");
+    expect((await json(conflict)).error?.code).toBe("campaign_changed");
+    const current = await withKey(app, admin.token, "GET", path);
+    expect(await json(current)).toMatchObject({
+      campaign: { version: 2, status: "live", definition: { name: "Changed" } },
+    });
+  });
+
   test("names what does not fit", async () => {
     const key = keyOf("bad");
     const refusals = [
+      {
+        trigger: {
+          type: "schedule",
+          repeat: "once",
+          time: "09:00",
+          startDate: "2026-12-10",
+          endDate: "2026-12-01",
+        },
+      },
       {
         trigger: { type: "page", url: "/pricing*", seconds: 20 },
         presentation: { startConversation: "on_reply", show: "chat", ifConversationOpen: "skip" },
@@ -394,7 +477,7 @@ describe("a match trigger", () => {
     await withKey(app, admin.token, "POST", inSpace(`/campaigns/${made.id}/end`));
   });
 
-  test("exitWhen ends the waiting messages, and repliedToCampaign stops it once they answer", async () => {
+  test("exitWhen ends waiting messages when a contact attribute changes", async () => {
     const key = keyOf("exit");
     const made = await live(key, {
       audience,
@@ -420,13 +503,8 @@ describe("a match trigger", () => {
     await upsertContact(user, { attributes: { plan: "trial" } });
     await upsertContact(user, { attributes: { domainVerified: true } });
     const [sent] = await campaignMessages(made.id);
-    expect(sent?.goalReachedAt).not.toBeNull();
-    const results = await withKey(
-      app,
-      server.token,
-      "GET",
-      inSpace(`/campaigns/${made.id}/results`),
-    );
+    expect(sent?.goalReachedAt).toBeInstanceOf(Date);
+    const results = await resultsOf(made.id);
     const { variants } = await json<{
       variants: { goalReached: number; entered: number; sent: number }[];
     }>(results);
@@ -435,6 +513,37 @@ describe("a match trigger", () => {
 });
 
 describe("a send from code", () => {
+  test("a reply ends the next waiting message when repliedToCampaign is the exit rule", async () => {
+    const key = keyOf("exit-reply");
+    await live(key, {
+      rules: {
+        frequency: { every: "1m" },
+        businessHours: true,
+        exitWhen: { field: "repliedToCampaign", op: "eq", value: true },
+      },
+    });
+    const { token, visitorId } = await newVisitor(app, space.publicKey);
+    const send = () => sendCampaign(key, { visitor: { id: visitorId } });
+    const first = await send();
+    expect(first.outboundMessage).toMatchObject({ status: "sent" });
+    await backdate(first.outboundMessage.id);
+    await owner
+      .insert(businessHours)
+      .values({ workspaceId: space.id, enabled: true, timeZone: "UTC", week: closed });
+    const next = await send();
+    expect(next.outboundMessage).toMatchObject({ status: "scheduled" });
+    const reply = await widget(
+      "messages",
+      { clientId: randomUUID(), body: "Yes", outboundIds: [first.outboundMessage.id] },
+      token,
+    );
+    expect(reply.status).toBe(201);
+    expect(await rowOf(next.outboundMessage.id)).toMatchObject({
+      status: "cancelled",
+      statusReason: "unless_matched",
+    });
+  });
+
   test("skips the audience, fills data, and keeps the frequency", async () => {
     const key = keyOf("onboarding-done");
     await live(key, {
@@ -457,9 +566,14 @@ describe("a send from code", () => {
     };
     const before = await sentLastWeek();
     const key = keyOf("last-week");
-    await live(key);
+    const made = await live(key);
     expect((await sendCampaign(key, { visitor: { userId: userId() } })).status).toBe(201);
-    expect(await sentLastWeek()).toBe(before + 1);
+    const day = { workspaceId: space.id, campaignId: made.id };
+    await owner.insert(campaignDay).values([
+      { ...day, day: sql`(now() at time zone 'UTC')::date - 6`, sent: 2 },
+      { ...day, day: sql`(now() at time zone 'UTC')::date - 7`, sent: 4 },
+    ]);
+    expect(await sentLastWeek()).toBe(before + 3);
   });
 
   test("a retry with the same client ID answers the first result", async () => {
@@ -467,10 +581,45 @@ describe("a send from code", () => {
     await live(key, { rules: { frequency: { every: "1m" } } });
     const clientId = randomUUID();
     const user = userId();
-    const first = await sendCampaign(key, { clientId, visitor: { userId: user } });
-    const second = await sendCampaign(key, { clientId, visitor: { userId: user } });
-    expect([first.status, second.status]).toEqual([201, 200]);
+    const input = { clientId, visitor: { userId: user, name: "Original" } };
+    const first = await sendCampaign(key, input);
+    expect(first.status).toBe(201);
+    await backdate(first.outboundMessage.id);
+    await upsertContact(user, { name: "Updated" });
+    const second = await sendCampaign(key, input);
+    expect(second.status).toBe(200);
     expect(second.outboundMessage.id).toBe(first.outboundMessage.id);
+    expect((await visitorOf(user))?.name).toBe("Updated");
+    const fresh = await sendCampaign(key, { visitor: { userId: user } });
+    expect(fresh.status).toBe(201);
+    expect(fresh.outboundMessage.id).not.toBe(first.outboundMessage.id);
+  });
+
+  test("simultaneous sends with one client ID commit only the winning contact", async () => {
+    const key = keyOf("retry-race");
+    const made = await live(key);
+    const clientId = randomUUID();
+    const users = [userId(), userId()];
+    const held = holdWorkspace();
+    await held.locked;
+    const sends = Promise.all(
+      users.map((userId) => sendCampaign(key, { clientId, visitor: { userId } })),
+    );
+    try {
+      await untilWaiting(db, 2);
+    } finally {
+      held.release();
+      await held.done;
+    }
+    const answers = await sends;
+    expect(answers.map((one) => one.status).sort()).toEqual([200, 201]);
+    expect(new Set(answers.map((one) => one.outboundMessage.id)).size).toBe(1);
+    expect(await campaignMessages(made.id)).toHaveLength(1);
+    const contacts = await owner
+      .select({ id: visitor.id })
+      .from(visitor)
+      .where(inArray(visitor.userId, users));
+    expect(contacts).toEqual([{ id: answers[0]?.outboundMessage.visitorId }]);
   });
 
   test("a draft or paused campaign sends nothing", async () => {
@@ -479,6 +628,15 @@ describe("a send from code", () => {
     const sent = await sendCampaign(key, { visitor: { userId: userId() } });
     expect(sent.status).toBe(409);
     expect(sent.error?.code).toBe("campaign_not_live");
+    for (const action of ["resume", "pause"]) {
+      expect(
+        (await withKey(app, admin.token, "POST", inSpace(`/campaigns/by-key/${key}/${action}`)))
+          .status,
+      ).toBe(200);
+    }
+    const paused = await sendCampaign(key, { visitor: { userId: userId() } });
+    expect(paused.status).toBe(409);
+    expect(paused.error?.code).toBe("campaign_not_live");
   });
 });
 
@@ -492,12 +650,12 @@ describe("server events", () => {
       rules: { frequency: { every: "1m" } },
     });
     const user = userId();
-    const track = (id?: string) =>
+    const track = (id: string) =>
       withKey(app, server.token, "POST", inSpace("/track"), {
         visitor: { userId: user },
         name: "export.finished",
         properties: { rows: 1200 },
-        ...(id === undefined ? {} : { id }),
+        id,
       });
     const first = await track("e-1");
     expect(await json(first)).toMatchObject({ counted: true });
@@ -524,16 +682,7 @@ describe("server events", () => {
     expect((await track()).status).toBe(200);
     expect(await campaignMessages(made.id)).toHaveLength(1);
     // The first campaign reached the contact once already, and the second's audience leaves them out.
-    const held = holdWorkspace();
-    await held.locked;
-    const tracking = (async () => (await track()).status)();
-    const waited = untilWaiting(db).then(
-      () => "waited",
-      () => "never",
-    );
-    const outcome = await Promise.race([tracking, waited]);
-    held.release();
-    await held.done;
+    const outcome = await withoutWorkspaceLock(async () => (await track()).status);
     expect(outcome).toBe(200);
     expect(await campaignMessages(made.id)).toHaveLength(1);
   });
@@ -597,7 +746,6 @@ describe("the workspace's rules", () => {
   });
 
   test("outside business hours a message waits until they open", async () => {
-    const closed = { mon: [], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] };
     await owner.insert(businessHours).values({
       workspaceId: space.id,
       enabled: true,
@@ -614,6 +762,45 @@ describe("the workspace's rules", () => {
     const dueAt = (await rowOf(held.outboundMessage.id))?.dueAt;
     expect(dueAt?.getTime()).toBeGreaterThan(Date.now() + 24 * 3_600_000);
   });
+
+  test.each(["cleared", "extended"])(
+    "an end date %s while the worker waits keeps the campaign and pending messages",
+    async (change) => {
+      const key = keyOf(change);
+      const made = await live(key, {
+        audience: { field: "attributes.plan", op: "eq", value: key },
+        trigger: { type: "match", delay: "1h" },
+        rules: { endsAt: new Date(Date.now() - 1000).toISOString() },
+      });
+      await upsertContact(userId(), { attributes: { plan: key } });
+      expect(await campaignMessages(made.id)).toMatchObject([{ status: "scheduled" }]);
+      const endsAt = change === "cleared" ? null : new Date(Date.now() + 3_600_000).toISOString();
+      const held = holdWorkspace(async (tx) => {
+        await tx
+          .update(campaign)
+          .set({
+            definition: { ...made.definition, rules: { ...made.definition.rules, endsAt } },
+          })
+          .where(and(eq(campaign.workspaceId, space.id), eq(campaign.id, made.id)));
+      });
+      await held.locked;
+      const ending = endDueCampaigns(workerDb, db, noLive);
+      try {
+        await untilWaiting(db);
+      } finally {
+        held.release();
+        await held.done;
+        await ending;
+      }
+      const [row] = await owner.select().from(campaign).where(eq(campaign.id, made.id));
+      expect(row).toMatchObject({
+        status: "live",
+        endedAt: null,
+        definition: { rules: { endsAt } },
+      });
+      expect(await campaignMessages(made.id)).toMatchObject([{ status: "scheduled" }]);
+    },
+  );
 
   test("an end cancels what waits, and an end date ends it", async () => {
     const key = keyOf("end");
@@ -641,6 +828,7 @@ describe("A/B variants", () => {
   test("each contact keeps one variant, and the control group gets a row with no text", async () => {
     const key = keyOf("ab");
     const made = await live(key, {
+      rules: { frequency: { every: "1m" } },
       variants: [
         { key: "short", weight: 1, message: { body: "Short" } },
         { key: "long", weight: 1 },
@@ -665,15 +853,17 @@ describe("A/B variants", () => {
       }
     }
     expect(seen).toEqual(new Set(["short", "long", "control"]));
-    const results = await withKey(
-      app,
-      server.token,
-      "GET",
-      inSpace(`/campaigns/${made.id}/results`),
-    );
+    const results = await resultsOf(made.id);
     const { variants } = await json<{ variants: { variant: string; entered: number }[] }>(results);
     expect(variants.map((one) => one.variant).sort()).toEqual(["control", "long", "short"]);
     expect(variants.reduce((sum, one) => sum + one.entered, 0)).toBe(entered);
+    const originals = await campaignMessages(made.id);
+    for (const first of originals) {
+      await backdate(first.id);
+      const again = await sendCampaign(key, { visitor: { id: first.visitorId } });
+      expect(again.status).toBe(201);
+      expect((await rowOf(again.outboundMessage.id))?.variant).toBe(first.variant);
+    }
   });
 });
 
@@ -695,6 +885,57 @@ describe("a schedule", () => {
     expect(latestOccurrence(once, at)).toBeNull();
     const monthly = { ...daily, repeat: "monthly" as const, startDate: "2026-10-31" };
     expect(latestOccurrence(monthly, at)?.toISOString()).toBe("2026-10-31T11:00:00.000Z");
+  });
+
+  test("a monthly schedule on the 31st skips February", () => {
+    const trigger = {
+      type: "schedule",
+      repeat: "monthly",
+      time: "09:00",
+      timeZone: "UTC",
+      startDate: "2026-01-31",
+    } as const;
+    expect(latestOccurrence(trigger, Date.parse("2026-03-10T12:00:00Z"))).toEqual(
+      new Date("2026-01-31T09:00:00Z"),
+    );
+  });
+
+  test("a monthly schedule skips a missing hour between two short months", () => {
+    const trigger = {
+      type: "schedule",
+      repeat: "monthly",
+      time: "02:30",
+      timeZone: "Europe/Paris",
+      startDate: "2024-01-31",
+    } as const;
+    expect(latestOccurrence(trigger, Date.parse("2024-05-30T12:00:00Z"))).toEqual(
+      new Date("2024-01-31T01:30:00Z"),
+    );
+  });
+
+  test("uses the previous local date after the spring clock change", () => {
+    const trigger = {
+      type: "schedule",
+      repeat: "daily",
+      time: "09:00",
+      timeZone: "Europe/Paris",
+      startDate: "2026-01-01",
+    } as const;
+    expect(latestOccurrence(trigger, Date.parse("2026-03-30T00:30:00+02:00"))).toEqual(
+      new Date("2026-03-29T07:00:00Z"),
+    );
+  });
+
+  test("an old one-time schedule cannot run after its end date", () => {
+    const trigger = {
+      type: "schedule",
+      repeat: "once",
+      time: "09:00",
+      timeZone: "UTC",
+      startDate: "2026-12-10",
+      endDate: "2026-12-01",
+    } as const;
+    expect(latestOccurrence(trigger, Date.parse("2026-12-11T00:00:00Z"))).toBeNull();
   });
 
   test("a run survives a worker restart with no double and no gap", async () => {
@@ -756,9 +997,7 @@ describe("a schedule", () => {
       .from(campaignRun)
       .where(eq(campaignRun.campaignId, made.id));
     expect(after?.cursor).toBe(ordered[274]?.id);
-    while (await runCampaignRuns(workerDb, db, noLive, 5)) {
-      /* Each pass runs one batch. */
-    }
+    while (await runCampaignRuns(workerDb, db, noLive, 5)) {}
     const sent = await campaignMessages(made.id);
     expect(sent).toHaveLength(320);
     expect(new Set(sent.map((row) => row.visitorId)).size).toBe(320);
@@ -766,29 +1005,23 @@ describe("a schedule", () => {
       .select()
       .from(campaignRun)
       .where(eq(campaignRun.campaignId, made.id));
-    expect(finished?.finishedAt).not.toBeNull();
+    expect(finished?.finishedAt).toBeInstanceOf(Date);
     // A cursor that went back, as after a lost commit, makes no double either, and contacts the
     // campaign reached already take no workspace lock.
     await owner
       .update(campaignRun)
       .set({ cursor: null, finishedAt: null })
       .where(eq(campaignRun.campaignId, made.id));
-    const held = holdWorkspace();
-    await held.locked;
-    const running = runCampaignRuns(workerDb, db, noLive, 5).then(() => "ran");
-    const waited = untilWaiting(db).then(
-      () => "waited",
-      () => "never",
-    );
-    const outcome = await Promise.race([running, waited]);
-    held.release();
-    await held.done;
+    const outcome = await withoutWorkspaceLock(async () => {
+      await runCampaignRuns(workerDb, db, noLive, 5);
+      return "ran";
+    });
     expect(outcome).toBe("ran");
     const [again] = await owner
       .select()
       .from(campaignRun)
       .where(eq(campaignRun.campaignId, made.id));
-    expect(again?.finishedAt).not.toBeNull();
+    expect(again?.finishedAt).toBeInstanceOf(Date);
     expect(await campaignMessages(made.id)).toHaveLength(320);
   }, 20_000);
 });
@@ -808,7 +1041,7 @@ describe("an unread message by email", () => {
       .where(eq(outboundMessage.id, sent.outboundMessage.id));
     await runDueOutbound(workerDb, db, noLive, 50);
     const after = await rowOf(sent.outboundMessage.id);
-    expect(after?.conversationId).not.toBeNull();
+    expect(after?.conversationId).toBeTypeOf("string");
     const [started] = await owner
       .select()
       .from(conversation)
@@ -818,6 +1051,39 @@ describe("an unread message by email", () => {
 });
 
 describe("Send a test to me", () => {
+  test("refuses a sender who left without keeping the test visitor", async () => {
+    const sender = await addOperator({ owner, workspaceId: space.id, role: "member" });
+    const made = await live(
+      keyOf("former"),
+      { message: { sender: { operatorId: sender.id }, body: "Hi" } },
+      false,
+    );
+    await owner
+      .update(workspaceMember)
+      .set({ removedAt: new Date() })
+      .where(
+        and(eq(workspaceMember.workspaceId, space.id), eq(workspaceMember.operatorId, sender.id)),
+      );
+    const testers = () =>
+      owner
+        .select({ id: visitor.id })
+        .from(visitor)
+        .where(and(eq(visitor.workspaceId, space.id), eq(visitor.isTest, true)));
+    const before = await testers();
+    const response = await asOperator(
+      app,
+      boss.cookie,
+      "POST",
+      inSpace(`/campaigns/${made.id}/test`),
+    );
+    expect(response.status).toBe(400);
+    expect(await json(response)).toMatchObject({
+      error: { code: "invalid_request", message: "The sender is not a member of this workspace." },
+    });
+    expect(await testers()).toEqual(before);
+    expect(await campaignMessages(made.id)).toEqual([]);
+  });
+
   test("shows it to a test visitor, and names the rule that would hold a real one", async () => {
     const key = keyOf("test-me");
     const made = await live(key, { message: { body: "Hi {{ firstName }}" } }, false);
@@ -831,18 +1097,13 @@ describe("Send a test to me", () => {
     expect(response.status).toBe(200);
     expect(body.blockedBy).toBe("campaign_paused");
     expect(body.outboundMessage).toMatchObject({ body: "Hi Julien", status: "sent" });
-    expect(body.outboundMessage.conversationId).not.toBeNull();
+    expect(body.outboundMessage.conversationId).toBeTypeOf("string");
     const [tester] = await owner
       .select()
       .from(visitor)
       .where(and(eq(visitor.id, body.outboundMessage.visitorId), eq(visitor.isTest, true)));
     expect(tester).toBeDefined();
-    const results = await withKey(
-      app,
-      server.token,
-      "GET",
-      inSpace(`/campaigns/${made.id}/results`),
-    );
+    const results = await resultsOf(made.id);
     expect((await json<{ days: unknown[] }>(results)).days).toEqual([]);
   });
 });
@@ -852,7 +1113,9 @@ describe("a delete", () => {
     const remove = (key: string, token = admin.token) =>
       withKey(app, token, "DELETE", inSpace(`/campaigns/by-key/${key}`));
     const trial = await live(keyOf("trial"), {}, false);
-    await asOperator(app, boss.cookie, "POST", inSpace(`/campaigns/${trial.id}/test`));
+    const sent = await asOperator(app, boss.cookie, "POST", inSpace(`/campaigns/${trial.id}/test`));
+    expect(sent.status).toBe(200);
+    expect(await campaignMessages(trial.id)).toHaveLength(1);
     const deleted = await asOperator(app, boss.cookie, "DELETE", inSpace(`/campaigns/${trial.id}`));
     expect(deleted.status).toBe(200);
     expect(await campaignMessages(trial.id)).toEqual([]);
@@ -894,21 +1157,43 @@ describe("the contact fields", () => {
 });
 
 describe("a page campaign", () => {
-  /** A widget request, with a visitor's token or none. */
-  const widget = async (path: string, body: unknown, token?: string) => {
-    const response = await app.request(`/v1/widget/${space.publicKey}/${path}`, {
-      method: "POST",
-      headers: {
-        origin: SITE,
-        "content-type": "application/json",
-        ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
-      },
-      body: JSON.stringify(body),
-    });
-    return { status: response.status, json: (await response.json()) as Record<string, unknown> };
-  };
   const beat = (token?: string) =>
     widget("beat", { tab: "tab123456", page: `${SITE}/pricing` }, token);
+
+  const page = {
+    trigger: { type: "page", url: "/pricing", seconds: 0 },
+    presentation: { startConversation: "on_reply", show: "preview", ifConversationOpen: "skip" },
+  };
+  /** The visitor's message that answers the page campaign's card. */
+  const answerCard = (campaignId: string, token: string, body = "About pricing") =>
+    widget("messages", { clientId: randomUUID(), body, pageCampaign: { id: campaignId } }, token);
+  const end = (campaignId: string) =>
+    withKey(app, admin.token, "POST", inSpace(`/campaigns/${campaignId}/end`));
+
+  const listed = async (token?: string) =>
+    ((await beat(token)).json.pages as { id: string }[]).map((one) => one.id);
+
+  test("button counts include values with object property names", async () => {
+    const made = await live(keyOf("clicks"), {
+      ...page,
+      message: {
+        body: "Choose",
+        buttons: ["constructor", "toString", "__proto__"].map((value) => ({
+          value,
+          label: value,
+          dismiss: true,
+        })),
+      },
+    });
+    for (const button of [0, 1, 2, 1]) {
+      expect((await widget(`campaigns/${made.id}/press`, { button })).status).toBe(200);
+    }
+    const results = await resultsOf(made.id);
+    expect(await json(results)).toMatchObject({
+      variants: [{ clicks: { constructor: 1, toString: 2, ["__proto__"]: 1 } }],
+    });
+    await end(made.id);
+  });
 
   test("stores nothing until the visitor answers, and counts shows, reads and clicks", async () => {
     const key = keyOf("pricing");
@@ -974,12 +1259,7 @@ describe("a page campaign", () => {
       expect.objectContaining({ id: made.id }),
     );
 
-    const results = await withKey(
-      app,
-      server.token,
-      "GET",
-      inSpace(`/campaigns/${made.id}/results`),
-    );
+    const results = await resultsOf(made.id);
     const { variants } = await json<{
       variants: (Record<string, number> & { clicks: Record<string, number> })[];
     }>(results);
@@ -1002,83 +1282,54 @@ describe("a page campaign", () => {
       audience: { field: "attributes.plan", op: "eq", value: "pro" },
       trigger: { type: "page", url: "/pricing", seconds: 0 },
     });
-    const listed = async (token?: string) =>
-      ((await beat(token)).json.pages as { id: string }[]).some((one) => one.id === made.id);
-    expect(await listed()).toBe(false);
+    expect(await listed()).not.toContain(made.id);
     const { token, visitorId } = await newVisitor(app, space.publicKey);
-    expect(await listed(token)).toBe(false);
+    expect(await listed(token)).not.toContain(made.id);
     await owner
       .update(visitor)
       .set({ attributes: { plan: "pro" } })
       .where(eq(visitor.id, visitorId));
-    expect(await listed(token)).toBe(true);
+    expect(await listed(token)).toContain(made.id);
     await owner
       .update(workspace)
       .set({ campaignsPausedAt: new Date() })
       .where(eq(workspace.id, space.id));
-    expect(await listed(token)).toBe(false);
-    await owner
-      .update(workspace)
-      .set({ campaignsPausedAt: null })
-      .where(eq(workspace.id, space.id));
+    expect(await listed(token)).not.toContain(made.id);
   });
   test("the beat lists what lets them in, and the show runs the send's rules", async () => {
-    const pricing = {
-      trigger: { type: "page", url: "/pricing", seconds: 0 },
-      presentation: { startConversation: "on_reply", show: "preview", ifConversationOpen: "skip" },
-    };
-    const listed = async (id: string, token?: string) =>
-      ((await beat(token)).json.pages as { id: string }[]).some((one) => one.id === id);
-    const hours = await live(keyOf("page-hours"), { ...pricing, rules: { businessHours: true } });
-    const closed = { mon: [], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] };
+    const hours = await live(keyOf("page-hours"), { ...page, rules: { businessHours: true } });
     await owner
       .insert(businessHours)
       .values({ workspaceId: space.id, enabled: true, timeZone: "UTC", week: closed });
-    expect(await listed(hours.id)).toBe(true);
+    expect(await listed()).toContain(hours.id);
     expect((await widget(`campaigns/${hours.id}/show`, {})).status).toBe(404);
     await withKey(app, admin.token, "POST", inSpace(`/campaigns/${hours.id}/end`));
 
     // An open conversation and `skip`: no card. The show decides, so a card shown before the
     // conversation opened still goes in with its answer.
-    const open = await live(keyOf("page-open"), pricing);
+    const open = await live(keyOf("page-open"), page);
     const { token } = await newVisitor(app, space.publicKey);
     expect((await widget(`campaigns/${open.id}/show`, {}, token)).status).toBe(200);
     await visitorSays(app, space.publicKey, token, "Hello");
     expect((await widget(`campaigns/${open.id}/show`, {}, token)).status).toBe(404);
-    const answer = await widget(
-      "messages",
-      { clientId: randomUUID(), body: "About pricing", pageCampaign: { id: open.id } },
-      token,
-    );
+    const answer = await answerCard(open.id, token);
     expect(answer.status).toBe(201);
     expect(await campaignMessages(open.id)).toMatchObject([{ status: "replied" }]);
     await withKey(app, admin.token, "POST", inSpace(`/campaigns/${open.id}/end`));
 
     // Another campaign message within the workspace's gap.
     await owner.update(workspace).set({ campaignGapHours: 24 }).where(eq(workspace.id, space.id));
-    const capped = await live(keyOf("page-gap"), pricing);
+    const capped = await live(keyOf("page-gap"), page);
     const other = keyOf("page-gap-other");
     await live(other);
     const reached = await newVisitor(app, space.publicKey);
     await sendCampaign(other, { visitor: { id: reached.visitorId } });
-    expect(await listed(capped.id, reached.token)).toBe(true);
+    expect(await listed(reached.token)).toContain(capped.id);
     expect((await widget(`campaigns/${capped.id}/show`, {}, reached.token)).status).toBe(404);
     await withKey(app, admin.token, "POST", inSpace(`/campaigns/${capped.id}/end`));
   });
 
-  const page = {
-    trigger: { type: "page", url: "/pricing", seconds: 0 },
-    presentation: { startConversation: "on_reply", show: "preview", ifConversationOpen: "skip" },
-  };
-  /** The visitor's message that answers the page campaign's card. */
-  const answerCard = (campaignId: string, token: string, body = "About pricing") =>
-    widget("messages", { clientId: randomUUID(), body, pageCampaign: { id: campaignId } }, token);
-  const end = (campaignId: string) =>
-    withKey(app, admin.token, "POST", inSpace(`/campaigns/${campaignId}/end`));
-
   test("the beat reads every campaign's audience and frequency at once, as each decides", async () => {
-    const listed = async (token: string) =>
-      ((await beat(token)).json.pages as { id: string }[]).map((one) => one.id);
     const pro = await live(keyOf("page-pro"), {
       ...page,
       audience: { field: "attributes.plan", op: "eq", value: "pro" },
@@ -1100,7 +1351,7 @@ describe("a page campaign", () => {
     expect(await listed(token)).not.toContain(trial.id);
 
     // `every` keeps them out within its time, and a goal reached keeps them out for good.
-    await answerCard(hourly.id, token);
+    expect((await answerCard(hourly.id, token)).status).toBe(201);
     expect(await listed(token)).not.toContain(hourly.id);
     const twoHoursAgo = new Date(Date.now() - 2 * 3_600_000);
     await owner
@@ -1136,9 +1387,9 @@ describe("a page campaign", () => {
       rules: { goal: { field: "repliedToCampaign", op: "eq", value: true, within: "7d" } },
     });
     const { token } = await newVisitor(app, space.publicKey);
-    await answerCard(made.id, token);
+    expect((await answerCard(made.id, token)).status).toBe(201);
     const [row] = await campaignMessages(made.id);
-    expect(row?.goalReachedAt).not.toBeNull();
+    expect(row?.goalReachedAt).toBeInstanceOf(Date);
     await end(made.id);
   });
 
@@ -1172,7 +1423,7 @@ describe("a page campaign", () => {
     const later = keyOf("after-card");
     await live(later);
     const { token, visitorId } = await newVisitor(app, space.publicKey);
-    await answerCard(made.id, token);
+    expect((await answerCard(made.id, token)).status).toBe(201);
     expect(await campaignMessages(made.id)).toMatchObject([{ status: "replied" }]);
     const capped = await sendCampaign(later, { visitor: { id: visitorId } });
     expect(capped.outboundMessage).toMatchObject({
@@ -1184,8 +1435,7 @@ describe("a page campaign", () => {
 
   test("with A/B variants, waits for a visitor who exists, so the answer keeps the variant", async () => {
     const made = await live(keyOf("page-ab"), {
-      trigger: { type: "page", url: "/pricing", seconds: 0 },
-      presentation: { startConversation: "on_reply", show: "preview", ifConversationOpen: "skip" },
+      ...page,
       variants: [
         { key: "a", weight: 1, message: { body: "Variant A" } },
         { key: "b", weight: 1, message: { body: "Variant B" } },
@@ -1196,19 +1446,14 @@ describe("a page campaign", () => {
     const { token } = await newVisitor(app, space.publicKey);
     const shown = await widget(`campaigns/${made.id}/show`, {}, token);
     const body = (shown.json.outboundMessage as { body: string }).body;
-    await widget(
-      "messages",
-      { clientId: randomUUID(), body: "Hi", pageCampaign: { id: made.id } },
-      token,
-    );
+    expect((await answerCard(made.id, token, "Hi")).status).toBe(201);
     expect(await campaignMessages(made.id)).toMatchObject([{ body }]);
     await withKey(app, admin.token, "POST", inSpace(`/campaigns/${made.id}/end`));
   });
 
   test("counts and answers the buttons of the language the card showed in", async () => {
     const made = await live(keyOf("page-fr"), {
-      trigger: { type: "page", url: "/pricing", seconds: 0 },
-      presentation: { startConversation: "on_reply", show: "preview", ifConversationOpen: "skip" },
+      ...page,
       message: {
         body: "Need a hand?",
         buttons: [
@@ -1236,12 +1481,7 @@ describe("a page campaign", () => {
     );
     expect(answer.json).toMatchObject({ body: "Oui" });
     expect(await campaignMessages(made.id)).toMatchObject([{ body: "Besoin d'aide ?" }]);
-    const results = await withKey(
-      app,
-      server.token,
-      "GET",
-      inSpace(`/campaigns/${made.id}/results`),
-    );
+    const results = await resultsOf(made.id);
     const { variants } = await json<{ variants: { dismissed: number }[] }>(results);
     expect(variants).toEqual([expect.objectContaining({ dismissed: 1 })]);
     await withKey(app, admin.token, "POST", inSpace(`/campaigns/${made.id}/end`));
@@ -1309,7 +1549,6 @@ describe("a send from code to a campaign of another trigger", () => {
 
 describe("closed business hours", () => {
   test("a week with no open hours keeps a message looking again, not stranded", async () => {
-    const closed = { mon: [], tue: [], wed: [], thu: [], fri: [], sat: [], sun: [] };
     await owner
       .insert(businessHours)
       .values({ workspaceId: space.id, enabled: true, timeZone: "UTC", week: closed });
@@ -1369,7 +1608,7 @@ describe("a goal", () => {
       .where(eq(outboundMessage.id, waiting?.id ?? ""));
     await upsertContact(user, { attributes: { paid: false } });
     await upsertContact(user, { attributes: { paid: true } });
-    expect((await rowOf(waiting?.id ?? ""))?.goalReachedAt).not.toBeNull();
+    expect((await rowOf(waiting?.id ?? ""))?.goalReachedAt).toBeInstanceOf(Date);
   });
 
   test("counts when the same change also makes the contact exit", async () => {
@@ -1383,7 +1622,7 @@ describe("a goal", () => {
     await upsertContact(user, { attributes: { stage: "onboarding" } });
     await upsertContact(user, { attributes: { paid: true } });
     const [sent] = await campaignMessages(made.id);
-    expect(sent?.goalReachedAt).not.toBeNull();
+    expect(sent?.goalReachedAt).toBeInstanceOf(Date);
   });
 });
 
@@ -1432,7 +1671,7 @@ describe("the writes that check a contact's campaigns again", () => {
     });
     expect(posted.status).toBe(200);
     const [row] = await campaignMessages(made.id);
-    expect(row?.goalReachedAt).not.toBeNull();
+    expect(row?.goalReachedAt).toBeInstanceOf(Date);
   });
 
   test("a new visitor, an email the visitor gives and the widget's language", async () => {
@@ -1446,18 +1685,8 @@ describe("the writes that check a contact's campaigns again", () => {
       { audience: { field: "signedIn", op: "eq", value: false }, trigger: { type: "match" } },
       false,
     );
-    const widget = (path: string, method: string, token: string, body: unknown) =>
-      app.request(`/v1/widget/${space.publicKey}/${path}`, {
-        method,
-        headers: {
-          origin: SITE,
-          authorization: `Bearer ${token}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify(body),
-      });
     const { token, visitorId } = await newVisitor(app, space.publicKey);
-    expect((await widget("me", "PATCH", token, { email: `ada@${domain}` })).status).toBe(200);
+    expect((await widget("me", { email: `ada@${domain}` }, token, "PATCH")).status).toBe(200);
     expect(await campaignMessages(byEmail.id)).toMatchObject([{ visitorId }]);
     await withKey(app, admin.token, "POST", inSpace(`/campaigns/${byEmail.id}/end`));
 
@@ -1467,7 +1696,7 @@ describe("the writes that check a contact's campaigns again", () => {
     });
     await visitorSays(app, space.publicKey, token, "Hola");
     expect(await campaignMessages(spanish.id)).toEqual([]);
-    expect((await widget("context", "POST", token, { locale: "es" })).status).toBe(200);
+    expect((await widget("context", { locale: "es" }, token)).status).toBe(200);
     expect(await campaignMessages(spanish.id)).toMatchObject([{ visitorId }]);
     await withKey(app, admin.token, "POST", inSpace(`/campaigns/${spanish.id}/end`));
 
@@ -1488,44 +1717,35 @@ describe("the writes that check a contact's campaigns again", () => {
       rules: { frequency: "once", exitWhen: { field: "country", op: "eq", value: "AQ" } },
     });
     const { token, visitorId } = await newVisitor(app, space.publicKey);
-    const beat = async () =>
-      await app.request(`/v1/widget/${space.publicKey}/beat`, {
-        method: "POST",
-        headers: {
-          origin: SITE,
-          authorization: `Bearer ${token}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({ tab: "tab123456", page: `${SITE}/` }),
-      });
+    const beat = () => widget("beat", { tab: "tab123456", page: `${SITE}/` }, token);
     expect(await campaignMessages(made.id)).toMatchObject([{ visitorId }]);
     // The first beat also notes that the widget loaded, which writes the workspace once.
-    await beat();
-    const held = holdWorkspace();
-    await held.locked;
-    const beating = beat().then((response) => response.status);
-    const waited = untilWaiting(db).then(
-      () => "waited",
-      () => "never",
-    );
-    const outcome = await Promise.race([beating, waited]);
-    held.release();
-    await held.done;
+    expect((await beat()).status).toBe(200);
+    const outcome = await withoutWorkspaceLock(async () => (await beat()).status);
     expect(outcome).toBe(200);
     await withKey(app, admin.token, "POST", inSpace(`/campaigns/${made.id}/end`));
   });
 });
 
+async function withoutWorkspaceLock<T>(run: () => Promise<T>) {
+  const held = holdWorkspace();
+  await held.locked;
+  try {
+    const waiting = untilWaiting(db).then(
+      () => "waited",
+      () => "timeout",
+    );
+    return await Promise.race([run(), waiting]);
+  } finally {
+    held.release();
+    await held.done;
+  }
+}
+
 /** A transaction that holds the workspace's lock until `release`, as a contact's write does. */
 function holdWorkspace(then?: (tx: Transaction) => Promise<void>, visitorId?: string) {
-  let release = () => {};
-  let ready = () => {};
-  const released = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  const locked = new Promise<void>((resolve) => {
-    ready = resolve;
-  });
+  const { promise: released, resolve: release } = Promise.withResolvers<void>();
+  const { promise: locked, resolve: ready } = Promise.withResolvers<void>();
   const done = withWorkspace(db, space.id, async (tx) => {
     if (visitorId !== undefined) await lockVisitors(tx, space.id, [visitorId]);
     await lockWorkspace(tx, space.id);
@@ -1549,9 +1769,12 @@ describe("campaign operations that cross", () => {
     }, visitorId);
     await change.locked;
     const pausing = withKey(app, admin.token, "POST", inSpace(`/campaigns/${made.id}/pause`));
-    await untilWaiting(db);
-    change.release();
-    await change.done;
+    try {
+      await untilWaiting(db);
+    } finally {
+      change.release();
+      await change.done;
+    }
     expect((await pausing).status).toBe(200);
     expect(await campaignMessages(made.id)).toHaveLength(1);
   });
@@ -1563,14 +1786,8 @@ describe("campaign operations that cross", () => {
       .insert(campaignRun)
       .values({ workspaceId: space.id, campaignId: made.id, occurrence: new Date() })
       .returning();
-    let release = () => {};
-    const released = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let ready = () => {};
-    const locked = new Promise<void>((resolve) => {
-      ready = resolve;
-    });
+    const { promise: released, resolve: release } = Promise.withResolvers<void>();
+    const { promise: locked, resolve: ready } = Promise.withResolvers<void>();
     // A batch holds its run, then takes the workspace's lock.
     const batch = withWorkspace(db, space.id, async (tx) => {
       await tx
@@ -1584,19 +1801,20 @@ describe("campaign operations that cross", () => {
     });
     await locked;
     const ending = withKey(app, admin.token, "POST", inSpace(`/campaigns/${made.id}/end`));
-    await Promise.race([ending, untilWaiting(db).catch(() => undefined)]);
-    release();
-    await batch;
+    try {
+      await Promise.race([ending, untilWaiting(db).catch(() => undefined)]);
+    } finally {
+      release();
+      await batch;
+    }
     expect((await ending).status).toBe(200);
     // The worker finishes an ended campaign's run.
-    while (await runCampaignRuns(workerDb, db, noLive, 5)) {
-      /* Each pass runs one batch. */
-    }
+    while (await runCampaignRuns(workerDb, db, noLive, 5)) {}
     const [after] = await owner
       .select()
       .from(campaignRun)
       .where(eq(campaignRun.id, run?.id ?? ""));
-    expect(after?.finishedAt).not.toBeNull();
+    expect(after?.finishedAt).toBeInstanceOf(Date);
   });
 });
 
@@ -1632,11 +1850,9 @@ describe("a workspace that paused every campaign", () => {
     await owner
       .insert(campaignRun)
       .values({ workspaceId: space.id, campaignId: made.id, occurrence: new Date() });
-    for (let pass = 0; pass < 20 && (await runCampaignRuns(workerDb, db, noLive, 1)); pass += 1) {
-      /* Each pass runs one batch. */
-    }
+    for (let pass = 0; pass < 20 && (await runCampaignRuns(workerDb, db, noLive, 1)); pass += 1) {}
     const [run] = await owner.select().from(campaignRun).where(eq(campaignRun.campaignId, made.id));
-    expect(run?.finishedAt).not.toBeNull();
+    expect(run?.finishedAt).toBeInstanceOf(Date);
   });
 });
 

@@ -10,8 +10,10 @@ import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { S3 } from "../test/env.ts";
 import { jpeg, noise, png } from "../test/images.ts";
+import { fromOwnAddress } from "../test/requests.ts";
+import { newVisitor as createVisitor, SITE as ORIGIN, widgetHeaders } from "../test/visitors.ts";
 import { type App, createApp } from "./app.ts";
-import { attachment, visitor, widgetSettings, workspace } from "./db/schema.ts";
+import { visitor, widgetSettings, workspace } from "./db/schema.ts";
 import { type Database, withWorkspace } from "./db/tenant.ts";
 import { appendMessage, ConversationClosedError } from "./messages.ts";
 import { localStore, type ObjectStore, s3Store, smallKey } from "./storage.ts";
@@ -25,7 +27,6 @@ import {
 import { purgeDeletedWorkspaces } from "./workspace-delete.ts";
 import { createWorkspace, type NewWorkspace } from "./workspaces.ts";
 
-const ORIGIN = "https://app.example.com";
 const PUBLIC_URL = "https://chat.example.com";
 const logger = pino({ level: "silent" });
 const ok = async () => {};
@@ -61,7 +62,16 @@ let a: NewWorkspace;
 let b: NewWorkspace;
 let directory: string;
 
-async function s3ForTest(): Promise<ObjectStore> {
+function trackWrites(store: ObjectStore) {
+  const keys: string[] = [];
+  const put: ObjectStore["put"] = (key, ...args) => {
+    keys.push(key);
+    return store.put(key, ...args);
+  };
+  return { keys, put };
+}
+
+async function s3ForTest() {
   const bucket = `dinghy-test-${crypto.randomUUID().slice(0, 8)}`;
   const client = new AwsClient({
     accessKeyId: S3.accessKeyId,
@@ -71,12 +81,20 @@ async function s3ForTest(): Promise<ObjectStore> {
   });
   const created = await client.fetch(`${S3.endpoint}/${bucket}`, { method: "PUT" });
   if (!created.ok) throw new Error(`Could not create the bucket: ${created.status}`);
-  return s3Store({ ...S3, bucket });
+  const store = s3Store({ ...S3, bucket });
+  const { keys, put } = trackWrites(store);
+  return {
+    store: { ...store, put },
+    async cleanup() {
+      await Promise.all(keys.map((key) => store.delete(key)));
+      const removed = await client.fetch(`${S3.endpoint}/${bucket}`, { method: "DELETE" });
+      if (!removed.ok) throw new Error(`Could not delete the bucket: ${removed.status}`);
+    },
+  };
 }
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   db = database.connect("app", 10).db;
   // One connection each, because test files share the server's connection limit.
   owner = database.connect("migrator", 1).db;
@@ -92,28 +110,35 @@ afterAll(async () => {
 });
 
 describe.each([
-  ["local storage", async () => localStore(directory)],
+  ["local storage", async () => ({ store: localStore(directory), cleanup: undefined })],
   ["S3-compatible storage", s3ForTest],
 ])("with %s", (_name, makeStore) => {
   let store: ObjectStore;
   let uploads: Uploads;
   let app: App;
 
-  const newVisitor = async (key = a.publicKey) => {
-    const response = await app.request(`/v1/widget/${key}/visitors`, {
-      method: "POST",
-      headers: { origin: ORIGIN },
+  const newVisitor = async (key = a.publicKey) => (await createVisitor(app, key)).token;
+  const keyOf = (url: string) => new URL(url).pathname.split("/").slice(3).join("/");
+  const appWith = (changed: Partial<ObjectStore>, now = Date.now) =>
+    createApp({
+      db,
+      logger,
+      checks: { postgres: ok, valkey: ok },
+      uploads: createUploads({
+        store: { ...store, ...changed },
+        now,
+        secret: "a-test-secret",
+        publicUrl: PUBLIC_URL,
+      }),
     });
-    return ((await response.json()) as { token: string }).token;
-  };
 
   const upload = (
     token: string,
     body: Uint8Array | undefined,
     clientId: string = crypto.randomUUID(),
-    key = a.publicKey,
+    server = app,
   ) =>
-    app.request(`/v1/widget/${key}/uploads?clientId=${clientId}`, {
+    server.request(`/v1/widget/${a.publicKey}/uploads?clientId=${clientId}`, {
       method: "POST",
       headers: { origin: ORIGIN, authorization: `Bearer ${token}` },
       ...(body === undefined ? {} : { body: body as Uint8Array<ArrayBuffer> }),
@@ -156,9 +181,11 @@ describe.each([
   };
 
   beforeAll(async () => {
-    store = await makeStore();
+    const fixture = await makeStore();
+    store = fixture.store;
     uploads = createUploads({ store, secret: "a-test-secret", publicUrl: PUBLIC_URL });
     app = createApp({ db, uploads, logger, checks: { postgres: ok, valkey: ok } });
+    return fixture.cleanup;
   });
 
   test("a valid image becomes a message, and its signed URL serves the re-encoded bytes", async () => {
@@ -175,12 +202,6 @@ describe.each([
     expect(file.headers.get("content-security-policy")).toContain("sandbox");
     // The app reads the file to save it on the device.
     expect(file.headers.get("access-control-allow-origin")).toBe("*");
-    // An expired URL's 404 too, so a page on another origin can tell it from a failure.
-    const expired = new URL(sent.attachment.url);
-    expired.searchParams.set("expires", "1");
-    const gone = await fetchFile(expired.toString());
-    expect(gone.status).toBe(404);
-    expect(gone.headers.get("access-control-allow-origin")).toBe("*");
     const metadata = await sharp(Buffer.from(await file.arrayBuffer())).metadata();
     expect(metadata.format).toBe("png");
   });
@@ -190,11 +211,7 @@ describe.each([
     const sent = (await (await upload(token, await png())).json()) as Sent;
     const response = await app.request(`/v1/widget/${a.publicKey}/messages`, {
       method: "POST",
-      headers: {
-        origin: ORIGIN,
-        authorization: `Bearer ${token}`,
-        "content-type": "application/json",
-      },
+      headers: widgetHeaders(ORIGIN, token),
       body: JSON.stringify({
         clientId: crypto.randomUUID(),
         body: "This one",
@@ -214,17 +231,19 @@ describe.each([
 
   test("a retry returns the original and leaves one object", async () => {
     const token = await newVisitor();
-    const first = (await (await upload(token, await png(), "retry-image")).json()) as Sent;
-    const second = await upload(token, await png(), "retry-image");
+    const { keys, put } = trackWrites(store);
+    const watching = appWith({ put });
+    const bytes = await png();
+    const send = () => upload(token, bytes, "retry-image", watching);
+    const initial = await send();
+    expect(initial.status).toBe(201);
+    const first = (await initial.json()) as Sent;
+    const second = await send();
     expect(second.status).toBe(200);
     expect(((await second.json()) as Sent).id).toBe(first.id);
-    const attachmentId = new URL(first.attachment.url).pathname.split("/").at(-1) ?? "";
-    const rows = await withWorkspace(db, a.id, (tx) =>
-      tx.select().from(attachment).where(eq(attachment.id, attachmentId)),
-    );
-    expect(rows).toHaveLength(1);
-    await expect(exists(rows[0]?.storageKey ?? "")).resolves.toBe(true);
-    // The retry's own copy was discarded, so the file serves the original.
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBe(keyOf(first.attachment.url));
+    expect(await Promise.all(keys.map(exists))).toEqual([true, false]);
     expect((await fetchFile(first.attachment.url)).status).toBe(200);
   });
 
@@ -237,18 +256,6 @@ describe.each([
       (await (await upload(await newVisitor(), photo)).json()) as Sent & {
         attachment: { previewUrl: string };
       };
-    const keyOf = (url: string) => new URL(url).pathname.split("/").slice(3).join("/");
-    const appWith = (changed: Partial<ObjectStore>) =>
-      createApp({
-        db,
-        logger,
-        checks: { postgres: ok, valkey: ok },
-        uploads: createUploads({
-          store: { ...store, ...changed },
-          secret: "a-test-secret",
-          publicUrl: PUBLIC_URL,
-        }),
-      });
 
     test("the preview URL serves it, and the URL still serves the full picture", async () => {
       const { attachment: shown } = await sendPhoto();
@@ -315,25 +322,15 @@ describe.each([
     });
 
     test("a retry leaves the first upload's 2 objects and none of its own", async () => {
-      const put: string[] = [];
-      const watching = appWith({
-        put: (key, bytes, type) => {
-          put.push(key);
-          return store.put(key, bytes, type);
-        },
-      });
+      const { keys, put } = trackWrites(store);
+      const watching = appWith({ put });
       const token = await newVisitor();
-      const send = () =>
-        watching.request(`/v1/widget/${a.publicKey}/uploads?clientId=retry-photo`, {
-          method: "POST",
-          headers: { origin: ORIGIN, authorization: `Bearer ${token}` },
-          body: photo as Uint8Array<ArrayBuffer>,
-        });
+      const send = () => upload(token, photo, "retry-photo", watching);
       const key = keyOf(((await (await send()).json()) as Sent).attachment.url);
       expect((await send()).status).toBe(200);
-      expect(put).toHaveLength(4);
+      expect(keys).toHaveLength(4);
       const left = [];
-      for (const one of put) if (await exists(one)) left.push(one);
+      for (const one of keys) if (await exists(one)) left.push(one);
       // The copy goes first, so nothing follows the full picture's write under its key.
       expect(left).toEqual([smallKey(key), key]);
     });
@@ -396,7 +393,7 @@ describe.each([
     expect((await upload(await newVisitor(), body)).status).toBe(status);
   });
 
-  test("an upload over 10 MB is refused before it is read", async () => {
+  test("an upload over 10 MB is refused with the widget origin", async () => {
     const response = await upload(await newVisitor(), new Uint8Array(MAX_FILE_BYTES + 1));
     expect(response.status).toBe(413);
     expect(response.headers.get("access-control-allow-origin")).toBe(ORIGIN);
@@ -524,15 +521,12 @@ describe.each([
 
   describe("when a commit fails", () => {
     const attempt = async (error: Error) => {
-      const put: string[] = [];
-      const watching: ObjectStore = {
-        ...store,
-        put: async (key, bytes, type) => {
-          put.push(key);
-          await store.put(key, bytes, type);
-        },
-      };
-      const failing = createUploads({ store: watching, secret: "s", publicUrl: PUBLIC_URL });
+      const { keys, put } = trackWrites(store);
+      const failing = createUploads({
+        store: { ...store, put },
+        secret: "s",
+        publicUrl: PUBLIC_URL,
+      });
       await expect(
         failing.receive(
           new Request("http://x", { method: "POST", body: await png() }),
@@ -542,7 +536,7 @@ describe.each([
           null,
         ),
       ).rejects.toBe(error);
-      return put[0] ?? "";
+      return keys[0] ?? "";
     };
 
     test("a known rollback leaves no object", async () => {
@@ -626,21 +620,11 @@ describe.each([
 
     test("HEAD answers the headers and opens no file", async () => {
       let opened = 0;
-      const counting = createApp({
-        db,
-        logger,
-        checks: { postgres: ok, valkey: ok },
-        uploads: createUploads({
-          store: {
-            ...store,
-            get: (key) => {
-              opened += 1;
-              return store.get(key);
-            },
-          },
-          secret: "a-test-secret",
-          publicUrl: PUBLIC_URL,
-        }),
+      const counting = appWith({
+        get: (key) => {
+          opened++;
+          return store.get(key);
+        },
       });
       const response = await counting.request(sent.attachment.url.replace(PUBLIC_URL, ""), {
         method: "HEAD",
@@ -651,16 +635,7 @@ describe.each([
     });
 
     test("a failed read answers 503, not the 404 of an expired URL", async () => {
-      const failing = createApp({
-        db,
-        logger,
-        checks: { postgres: ok, valkey: ok },
-        uploads: createUploads({
-          store: { ...store, get: () => Promise.reject(new Error("The store timed out")) },
-          secret: "a-test-secret",
-          publicUrl: PUBLIC_URL,
-        }),
-      });
+      const failing = appWith({ get: () => Promise.reject(new Error("The store timed out")) });
       const response = await failing.request(sent.attachment.url.replace(PUBLIC_URL, ""));
       expect(response.status).toBe(503);
       expect(response.headers.get("access-control-allow-origin")).toBe("*");
@@ -697,9 +672,18 @@ describe.each([
       }
     });
 
-    test("an expired URL fails", async () => {
-      const [workspaceId, attachmentId] = parts().pathname.split("/").slice(3);
-      expect(uploads.verify(workspaceId ?? "", attachmentId ?? "", "1000", "x")).toBe(false);
+    test("the same signed URL stops working after it expires", async () => {
+      let now = Date.now();
+      const timed = appWith({}, () => now);
+      const url = parts();
+      const get = () => timed.request(url.pathname + url.search);
+      const valid = await get();
+      expect(valid.status).toBe(200);
+      await valid.body?.cancel();
+      now = Number(url.searchParams.get("expires")) * 1000 + 1;
+      const gone = await get();
+      expect(gone.status).toBe(404);
+      expect(gone.headers.get("access-control-allow-origin")).toBe("*");
     });
 
     test("a signature for one image does not open another", async () => {
@@ -732,7 +716,10 @@ describe.each([
     const history = await app.request(`/v1/widget/${a.publicKey}/messages`, {
       headers: { origin: ORIGIN, authorization: `Bearer ${other}` },
     });
-    expect(await history.text()).not.toContain(new URL(sent.attachment.url).pathname);
+    expect(history.status).toBe(200);
+    const data = await history.json();
+    expect(data).toMatchObject({ messages: [] });
+    expect(JSON.stringify(data)).not.toContain(new URL(sent.attachment.url).pathname);
   });
 });
 
@@ -771,7 +758,6 @@ describe("uploads that stall or crawl", () => {
     const stalled = Array.from({ length: MAX_UPLOADS_PER_ADDRESS }, () =>
       shared.receive(paced([], 0, false), a.id, commit, address, null),
     );
-    await new Promise((resolve) => setTimeout(resolve, 20));
     const body = await png();
     const request = () => new Request("http://x", { method: "POST", body });
     // Another workspace does not help, because the budget this protects is shared by all of them.
@@ -782,7 +768,7 @@ describe("uploads that stall or crawl", () => {
       result: { created: true },
     });
     const outcomes = await Promise.all(stalled);
-    expect(outcomes.every((outcome) => "refused" in outcome)).toBe(true);
+    for (const outcome of outcomes) expect(outcome).toEqual({ refused: "too_slow" });
     // A finished upload frees its place.
     expect(await shared.receive(request(), a.id, commit, address, null)).toEqual({
       result: { created: true },
@@ -895,9 +881,7 @@ describe("many small files that decode to large images", () => {
     );
     const refused = outcomes.filter((outcome) => "refused" in outcome);
     expect(refused.length).toBeGreaterThan(20);
-    expect(refused.every((outcome) => "refused" in outcome && outcome.refused === "busy")).toBe(
-      true,
-    );
+    expect(refused.every((outcome) => outcome.refused === "busy")).toBe(true);
   }, 60_000);
 });
 
@@ -908,60 +892,85 @@ describe("a burst of uploads", () => {
       secret: "s",
       publicUrl: PUBLIC_URL,
     });
-    const app = createApp({ db, uploads, logger, checks: { postgres: ok, valkey: ok } });
-    const created = await app.request(`/v1/widget/${a.publicKey}/visitors`, {
-      method: "POST",
-      headers: { origin: ORIGIN },
+    const app = createApp({
+      db,
+      uploads,
+      logger,
+      trustedProxyHops: 1,
+      checks: { postgres: ok, valkey: ok },
     });
-    const { token } = (await created.json()) as { token: string };
-    // About 5 MB of JPEG that decodes to 16 million pixels, the worst that passes the limits.
-    const worst = await noise(4000, 4000).jpeg({ quality: 30 }).toBuffer();
-    expect(worst.length).toBeLessThanOrEqual(MAX_BYTES);
+    // Pad a 16 megapixel JPEG to the exact 5 MB limit so eight fill the global budget.
+    const worst = Buffer.alloc(MAX_BYTES);
+    const photo = await noise(4000, 4000).jpeg({ quality: 30 }).toBuffer();
+    expect(photo.length).toBeLessThanOrEqual(MAX_BYTES);
+    photo.copy(worst);
 
+    // Three per workspace fit its 20 MB share. Each request has its own address.
+    const others = await Promise.all(
+      Array.from({ length: 9 }, (_, i) => createWorkspace(db, `Burst ${i}`, [ORIGIN])),
+    );
+    const senders = await Promise.all(
+      [a, ...others].map(async ({ publicKey }) => ({
+        publicKey,
+        ...(await createVisitor(app, publicKey)),
+      })),
+    );
+    const count = senders.length * 3;
+    let pending = count;
+    let refusedBeforeDecode = 0;
+    const { promise: ready, resolve: release } = Promise.withResolvers<void>();
+    const counted = () => {
+      if (--pending === 0) release();
+    };
+    // Hold the bytes until every request has reached the budget check, before any decode.
+    const body = () =>
+      new ReadableStream<Uint8Array>(
+        {
+          start(controller) {
+            controller.enqueue(worst);
+          },
+          async pull(controller) {
+            counted();
+            await ready;
+            controller.close();
+          },
+          cancel() {
+            refusedBeforeDecode++;
+            counted();
+          },
+        },
+        { highWaterMark: 0 },
+      );
     const before = process.memoryUsage().rss;
     let peak = before;
     const sampler = setInterval(() => {
       peak = Math.max(peak, process.memoryUsage().rss);
     }, 20);
-    // Across several workspaces, so the global budget refuses them, not one workspace's share.
-    const others = await Promise.all(
-      Array.from({ length: 5 }, (_, i) => createWorkspace(db, `Burst ${i}`, [ORIGIN])),
-    );
-    const senders = await Promise.all(
-      [a, ...others].map(async (workspace) => {
-        const made = await app.request(`/v1/widget/${workspace.publicKey}/visitors`, {
-          method: "POST",
-          headers: { origin: ORIGIN },
-        });
-        return {
-          publicKey: workspace.publicKey,
-          token: ((await made.json()) as { token: string }).token,
-        };
-      }),
-    );
     const responses = await Promise.all(
-      Array.from({ length: 30 }, (_, i) => {
-        const sender = senders[i % senders.length] ?? { publicKey: "", token };
-        return app.request(
-          `/v1/widget/${sender.publicKey}/uploads?clientId=${crypto.randomUUID()}`,
+      Array.from({ length: count }, (_, i) => {
+        const sender = senders[i % senders.length];
+        if (!sender) throw new Error("Missing burst sender");
+        return fromOwnAddress(app).request(
+          `/v1/widget/${sender.publicKey}/uploads?clientId=${randomUUID()}`,
           {
             method: "POST",
             headers: { origin: ORIGIN, authorization: `Bearer ${sender.token}` },
-            body: worst as Uint8Array<ArrayBuffer>,
-          },
+            body: body(),
+            duplex: "half",
+          } as RequestInit,
         );
       }),
-    );
-    clearInterval(sampler);
+    ).finally(() => clearInterval(sampler));
+    expect(refusedBeforeDecode).toBe(count - 8);
     const statuses = responses.map((response) => response.status);
     expect(statuses.filter((status) => status === 201).length).toBeGreaterThan(0);
     const busy = responses.filter((response) => response.status === 503);
     expect(busy.length).toBeGreaterThan(0);
     expect(busy[0]?.headers.get("retry-after")).toBe("1");
     expect(statuses.every((status) => status === 201 || status === 503)).toBe(true);
-    // Four files' worth of bytes held, and one decoding. Far below what 30 at once would need.
+    // Eight 5 MB images fit the byte budget, and only one decodes at a time.
     expect((peak - before) / 1024 / 1024).toBeLessThan(700);
-    const files = await readdir(join(directory, a.id));
+    const files = await readdir(directory, { recursive: true });
     expect(files.some((file) => file.endsWith(".tmp"))).toBe(false);
   }, 60_000);
 });

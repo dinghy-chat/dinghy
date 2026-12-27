@@ -42,7 +42,6 @@ type Color = "primary" | "accent";
 const script = document.currentScript as HTMLScriptElement | null;
 const publicKey = script?.dataset.key;
 if (script && publicKey) {
-  // By its dataset name: data-offset-x is offsetX.
   const data = script.dataset;
   const number = (name: string) => +(data[name] || NaN);
   const base = new URL(".", script.src).href;
@@ -102,7 +101,8 @@ if (script && publicKey) {
   launcher.setAttribute("aria-label", LAUNCHER_LABEL);
   shadow.append(launcher);
 
-  const appearance = loadAppearance(base, publicKey);
+  const url = `${base}../v1/widget/${publicKey}/`;
+  const appearance = loadAppearance(url);
   const state: DinghyState = {
     ready: false,
     open: false,
@@ -197,7 +197,7 @@ if (script && publicKey) {
     },
     // The chat bundle hides the launcher while the chat is open, with a class of its own.
     show() {
-      launcher.style.display = "";
+      launcher.style.display = "grid";
     },
     hide() {
       launcher.style.display = "none";
@@ -227,12 +227,14 @@ if (script && publicKey) {
       // Right away, as a badge needs the count now. In a microtask, so a throw cannot stop the
       // queue below.
       if (event === "unread" || event === "conversation" || event === "nudge")
-        queueMicrotask(() =>
-          callback(
-            (event === "nudge"
-              ? state.nudging
-              : state[event as "unread"]) as DinghyEvents[typeof event],
-          ),
+        queueMicrotask(
+          () =>
+            set.has(callback) &&
+            callback(
+              (event === "nudge"
+                ? state.nudging
+                : state[event as "unread"]) as DinghyEvents[typeof event],
+            ),
         );
       return () => set.delete(callback);
     },
@@ -261,13 +263,12 @@ if (script && publicKey) {
     // As text, never markup: the title is the workspace's own.
     if (drawn === "label")
       launcher.appendChild(document.createElement("b")).textContent = saved?.title ?? DEFAULT_TITLE;
-    if (kind === "hidden") api.hide();
+    if (!launcher.style.display && kind === "hidden") api.hide();
     (document.body ?? document.documentElement).append(host);
 
     // The operators' live view: a beat now and each minute while the tab shows. The tab's ID lives
     // only in this page's memory: no cookie and no storage.
     const tab = Math.random().toString(36).slice(2, 14);
-    const url = `${base}../v1/widget/${publicKey}/`;
     let referrer: string | undefined = document.referrer;
     // Each page campaign once per page load, and once in this tab of a single-page app: the
     // memory is this page's, and nothing is stored.

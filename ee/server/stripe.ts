@@ -32,7 +32,6 @@ const collected = <S extends string | undefined>(
 ): S | "unpaid" =>
   paused != null && status !== undefined && PAUSABLE.has(status) ? "unpaid" : status;
 
-/** A Stripe list, of which only the IDs and URLs matter here. */
 export const stripeList = z.object({
   data: z.array(
     z
@@ -132,9 +131,9 @@ export function verifyStripeSignature(
   payload: string,
   header: string | undefined,
   secret: string,
-  nowSeconds = Math.floor(Date.now() / 1000),
 ): boolean {
   if (header === undefined) return false;
+  const nowSeconds = Math.floor(Date.now() / 1000);
   const parts = header.split(",").map((part) => part.split("="));
   const timestamp = Number(parts.find(([key]) => key === "t")?.[1]);
   if (!Number.isInteger(timestamp) || Math.abs(nowSeconds - timestamp) > TOLERANCE_SECONDS) {

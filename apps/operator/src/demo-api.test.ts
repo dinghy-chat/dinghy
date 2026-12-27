@@ -1,15 +1,18 @@
 import { readdirSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterAll, beforeAll, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { loadTexts } from "../../../packages/widget/src/locale.ts";
 import { LOCALES } from "../../../packages/widget/src/shared.ts";
-import { workspaceApi } from "./api.ts";
+import { getWaiting, type Queue, type WorkspaceApi } from "./api.ts";
+import { contactFilters } from "./contacts-filter.ts";
 
 const network = vi.fn<typeof fetch>();
-let api: ReturnType<typeof workspaceApi>;
+let api: WorkspaceApi;
 
-beforeAll(async () => {
+beforeEach(async () => {
+  vi.resetModules();
+  vi.useFakeTimers({ now: new Date("2026-03-10T01:00:00Z") });
   vi.stubGlobal("location", { origin: "https://dinghy.chat" });
   vi.stubGlobal("fetch", network);
   // The app follows the browser's history from its first import.
@@ -17,23 +20,23 @@ beforeAll(async () => {
   vi.stubGlobal("addEventListener", () => {});
   await import("./demo-api.ts");
   const { WORKSPACE_ID } = await import("./demo-story.ts");
+  const { workspaceApi } = await import("./api.ts");
   api = workspaceApi(WORKSPACE_ID);
 });
-afterAll(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
-const list = async (query = "") => {
-  const { WORKSPACE_ID } = await import("./demo-story.ts");
-  const response = await fetch(
-    `/v1/operator/workspaces/${WORKSPACE_ID}/conversations?status=open${query}`,
-  );
-  return (await response.json()) as Awaited<ReturnType<typeof api.list>>;
-};
+const list = (queue: Queue | null = null) =>
+  api.list("open", null, null, false, { changesAfter: "0" }, queue);
 /** The newest page, as a thread asks for it when it opens. */
 const newest = (id: string) => api.messages(id, { before: "end" });
 
 test("the inbox opens with people waiting, and each thread has its messages", async () => {
   const { conversations, waiting } = await list();
   expect(waiting).toBeGreaterThan(0);
+  expect(conversations.length).toBeGreaterThan(0);
   for (const { id, lastMessage } of conversations) {
     const { messages } = await newest(id);
     expect(messages.findIndex((one) => one.body === lastMessage?.body)).toBeGreaterThanOrEqual(0);
@@ -144,11 +147,13 @@ test("a draft from Claude goes out as a reply, once", async () => {
 });
 
 test("a reply takes the chat, and the visitor answers it once, over the stream", async () => {
-  vi.useFakeTimers();
   const stop = new AbortController();
   try {
-    const { conversations, waiting } = await list("&queue=waiting");
-    const id = conversations[0]?.id ?? "";
+    const { conversations, waiting } = await list("waiting");
+    const free = conversations.find((row) => row.assigneeOperatorId === null);
+    expect(free?.assigneeOperatorId).toBeNull();
+    const id = free?.id ?? "";
+    const { me } = await import("./demo-story.ts");
     const heard: [string, string | null, boolean][] = [];
     const typed: string[] = [];
     const stream = api
@@ -167,7 +172,7 @@ test("a reply takes the chat, and the visitor answers it once, over the stream",
     await send("On its way.");
     expect((await list()).waiting).toBe(waiting - 1);
     const { sync, conversation } = await newest(id);
-    expect(conversation.assigneeOperatorId).not.toBeNull();
+    expect(conversation.assigneeOperatorId).toBe(me.id);
 
     await vi.advanceTimersByTimeAsync(10_000);
     const answer = await api.messages(id, { changesAfter: sync?.cursor ?? "" });
@@ -185,7 +190,6 @@ test("a reply takes the chat, and the visitor answers it once, over the stream",
     await stream;
   } finally {
     stop.abort();
-    vi.useRealTimers();
   }
 });
 
@@ -223,4 +227,147 @@ test("an action that the demo leaves out says so, and not as an error", async ()
   const note = renderToStaticMarkup(createElement(ErrorNote, { text: failureText(refusal, {}) }));
   expect(note).toContain("This is turned off in the demo.");
   expect(note).not.toContain("bad");
+});
+
+test("deleting a live chat removes its tab without moving the others", async () => {
+  const { visitors } = await api.liveVisitors();
+  const id = visitors?.[0]?.visitor?.conversationId;
+  expect(id).toBeTruthy();
+  await api.remove(id ?? "");
+  expect((await api.liveVisitors()).visitors).toEqual(visitors?.slice(1));
+});
+
+test("the contact total follows the filters and the chatted count covers all chats", async () => {
+  const contacts = (filters = "") => api.contacts(filters, "lastSeen", null);
+  const chatted = await contacts();
+  const everyone = await contacts("hasChatted=false");
+  expect(everyone.contacts.length).toBeGreaterThan(chatted.contacts.length);
+  expect(chatted.contacts).toEqual(everyone.contacts.filter((one) => one.conversationCount > 0));
+  const result = await contacts(
+    contactFilters("everyone", "", "BLUE", "whole", { kind: "attribute", name: "plan" }),
+  );
+  expect(result).toMatchObject({
+    total: 1,
+    contacts: [{ company: "Blue Door Café" }],
+    chattedTotal: chatted.contacts.length,
+  });
+  for (const filters of [
+    contactFilters("chatted", "missing", "", "", null),
+    contactFilters("everyone", "", "blue", "subscriber", null),
+    contactFilters("everyone", "", "", "", { kind: "attribute", name: "missing" }),
+  ])
+    expect(await contacts(filters)).toMatchObject({
+      total: 0,
+      contacts: [],
+      chattedTotal: chatted.contacts.length,
+    });
+});
+
+test("editing an anonymous visitor updates their contact and chat", async () => {
+  const row = (await list()).conversations.find((one) => one.visitor.userId === null);
+  const id = row?.visitor.id ?? "";
+  const identity = { name: "Lena", email: "lena@example.org" };
+  await api.changeContact(id, identity);
+  expect(await api.contact(id)).toMatchObject(identity);
+  expect((await newest(row?.id ?? "")).conversation.visitor).toMatchObject(identity);
+});
+
+test("the waiting badges count only chats I can answer, including team assignments", async () => {
+  const { members, me } = await import("./demo-story.ts");
+  const other = [...members.values()].find((member) => member.id !== me.id);
+  const { conversations } = await list("personal");
+  const id = conversations[0]?.id ?? "";
+  await api.assign(id, other?.id ?? null);
+  const total = conversations.length - 1;
+  expect((await list("personal")).conversations).toHaveLength(total);
+  expect((await list()).waiting).toBe(total);
+  expect((await getWaiting()).workspaces[0]?.waiting).toBe(total);
+  await api.bulk([id], { action: "assign", operatorId: null });
+  expect((await newest(id)).conversation.handler?.kind).toBe("team");
+  expect((await list()).waiting).toBe(conversations.length);
+});
+
+test("wait order puts every wait before other chats, newest activity next", async () => {
+  const waiting = (await list("waiting")).conversations;
+  const { conversations } = await api.list(
+    "open",
+    null,
+    null,
+    false,
+    { changesAfter: "0" },
+    null,
+    undefined,
+    "wait",
+  );
+  expect(conversations.slice(0, waiting.length)).toEqual(waiting);
+  const other = conversations.slice(waiting.length).map((one) => one.updatedAt);
+  expect(other.length).toBeGreaterThan(0);
+  expect(other).toEqual([...other].sort().reverse());
+});
+
+test("reopening restores the first unanswered message and timed snoozes expire", async () => {
+  const [first, second] = (await list("waiting")).conversations;
+  const id = first?.id ?? "";
+  await api.setStatus(id, "closed");
+  await api.setStatus(id, "open");
+  expect((await list("waiting")).conversations[0]?.waitingSince).toBe(first?.waitingSince);
+  await api.setSnooze(id, { until: new Date(Date.now() + 60_000).toISOString() });
+  await api.setSnooze(second?.id ?? "", { until: null });
+  const snoozed = await list("snoozed");
+  expect(snoozed.snoozeEndsInMs).toBe(60_000);
+  expect(snoozed.conversations[0]?.id).toBe(id);
+  expect(snoozed.conversations.at(-1)?.id).toBe(second?.id);
+  vi.advanceTimersByTime(60_000);
+  expect((await newest(id)).conversation.snooze).toBeNull();
+  expect((await list("waiting")).conversations[0]?.id).toBe(id);
+});
+
+test.each(["close", "snooze", "delete"])("a delayed visitor reply respects %s", async (action) => {
+  const id = (await list("personal")).conversations[0]?.id ?? "";
+  const stop = new AbortController();
+  const notice = vi.fn();
+  const change = vi.fn();
+  const stream = api
+    .stream(null, stop.signal, { change, notice, ready: () => {}, resync: () => {} })
+    .catch(() => null);
+  try {
+    await api.reply(id, crypto.randomUUID(), "Thanks", undefined, false, [], undefined);
+    if (action === "close") await api.setStatus(id, "closed");
+    if (action === "snooze") await api.setSnooze(id, { until: null });
+    if (action === "delete") await api.remove(id);
+    await vi.advanceTimersByTimeAsync(10_000);
+    if (action === "delete") {
+      expect(notice).not.toHaveBeenCalled();
+      expect(
+        change.mock.calls.some(
+          ([, kind, , fromVisitor]) => kind === "message.created" && fromVisitor,
+        ),
+      ).toBe(false);
+      await expect(newest(id)).rejects.toMatchObject({ status: 404 });
+    } else {
+      expect((await newest(id)).conversation).toMatchObject({
+        status: "open",
+        snooze: null,
+        unread: true,
+      });
+      expect((await list("waiting")).conversations.map((one) => one.id)).toContain(id);
+    }
+  } finally {
+    stop.abort();
+    await stream;
+  }
+});
+
+test("analytics counts the same seven local dates as its daily rows", async () => {
+  const { threads } = await import("./demo-story.ts");
+  const { started, perDay } = await api.analytics(7, "America/New_York");
+  // The clocks changed on March 8. March 3 began at 05:00 UTC.
+  expect(perDay[0]?.date).toBe("2026-03-03");
+  expect(perDay.at(-1)?.date).toBe("2026-03-09");
+  expect(started).toBe(
+    threads.filter(
+      (one) => one.createdAt >= Date.parse("2026-03-03T05:00:00Z") && one.createdAt <= Date.now(),
+    ).length,
+  );
+  expect(started).toBe(perDay.reduce((sum, row) => sum + row.conversations, 0));
 });

@@ -33,8 +33,8 @@ import { DAY_MS } from "./time.ts";
 
 type Schedule = Extract<CampaignTrigger, { type: "schedule" }>;
 
-/** How far back the newest occurrence may be: a monthly schedule's longest month. */
-const LOOK_BACK_DAYS = 31;
+/** A monthly date can skip a short month, or a skipped hour between two short months. */
+const LOOK_BACK_DAYS = 4 * 31;
 /**
  * Contacts per batch and transaction, so a send in the workspace waits for a few at most. Messages
  * that start `on_reply` go in with one insert. Each of the others writes a conversation of its own.
@@ -48,9 +48,7 @@ const BATCHES_PER_PASS = 10;
 
 /** Whether a schedule runs on this day of its zone's clock. */
 function runsOn(trigger: Schedule, day: string): boolean {
-  if (day < trigger.startDate || (trigger.endDate !== undefined && day > trigger.endDate)) {
-    return false;
-  }
+  if (trigger.endDate !== undefined && day > trigger.endDate) return false;
   if (trigger.repeat === "daily") return true;
   if (trigger.repeat === "monthly") return day.slice(8) === trigger.startDate.slice(8);
   // `YYYY-MM-DD` at noon UTC names the same weekday as the date.
@@ -67,12 +65,16 @@ const notPaused = (workspaceId: AnyColumn) =>
 
 /** The schedule's newest occurrence at or before `now`, or null. */
 export function latestOccurrence(trigger: Schedule, now: number): Date | null {
+  if (trigger.endDate !== undefined && trigger.endDate < trigger.startDate) return null;
   if (trigger.repeat === "once") {
     const at = zonedTime(trigger.startDate, trigger.time, trigger.timeZone);
     return at === null || at > now ? null : new Date(at);
   }
+  // Step through calendar dates in UTC. A day on the schedule's clock can last 23 or 25 hours.
+  const today = Date.parse(zonedDay(now, trigger.timeZone));
   for (let back = 0; back <= LOOK_BACK_DAYS; back += 1) {
-    const day = zonedDay(now - back * DAY_MS, trigger.timeZone);
+    const day = new Date(today - back * DAY_MS).toISOString().slice(0, 10);
+    if (day < trigger.startDate) break;
     const at = runsOn(trigger, day) ? zonedTime(day, trigger.time, trigger.timeZone) : null;
     if (at !== null && at <= now) return new Date(at);
   }

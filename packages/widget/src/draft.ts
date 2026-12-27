@@ -90,8 +90,8 @@ export function useDraft(publicKey: string, anonymous: boolean, prefill: { text:
       }
       return id;
     },
-    confirmed(id: string | null) {
-      if (id === null || pending.current !== id) return;
+    confirmed(id: string) {
+      if (pending.current !== id) return;
       pending.current = null;
       edited.current = "";
       if (pageMessage.current === null) setDraft("");

@@ -26,7 +26,6 @@ async function createAccount(
   await openLink(page, await server.linkTo(email, index), button);
 }
 
-/** The onboarding step: the operator's name and the workspace's. */
 async function onboard(page: Page, workspaceName: string) {
   await expect(page.getByRole("heading", { name: "Set up your workspace" })).toBeVisible();
   await page.getByLabel("Your name").fill("Nora");
@@ -60,7 +59,7 @@ async function onCheckout(page: Page, server: Server) {
   const stripe = server.stripe;
   if (stripe === null) throw new Error("Billing is off");
   await expect(page.getByRole("heading", { name: "Fake Checkout" })).toBeVisible();
-  expect(page.url().startsWith(`${stripe.apiBase}/pay/`)).toBe(true);
+  expect(page.url().startsWith(`${stripe.billing.apiBase}/pay/`)).toBe(true);
   const sessionId = page.url().split("/").at(-1) ?? "";
   const workspaceId = stripe.sessions.get(sessionId)?.params.get("client_reference_id") ?? "";
   return { sessionId, workspaceId };
@@ -172,7 +171,6 @@ test.describe("with billing on", () => {
     await page.goto(server.apiOrigin);
     await expect(page.getByRole("heading", { name: "Activate your workspace" })).toBeVisible();
 
-    // The owner deletes the workspace here, before it was ever paid.
     await page.getByRole("button", { name: "Delete workspace" }).click();
     const dialog = page.getByRole("alertdialog");
     await dialog.getByLabel("Type Never Paid to confirm").fill("Never Paid");
@@ -284,7 +282,6 @@ test.describe("with early signup and no Stripe keys", () => {
     await page.goto(server.apiOrigin);
     await page.getByRole("link", { name: "Create an account" }).click();
     await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible();
-    // One line about the product, and no payment.
     await expect(page.locator(".card .note")).toHaveText(/live chat for your website/);
     await expect(page.getByText(/pay|Stripe/i)).toHaveCount(0);
     await createAccount(page, server, email);
@@ -358,7 +355,6 @@ test.describe("with early signup and no Stripe keys", () => {
     // The widget does not run before the cloud opens, so the welcome does not ask for it.
     expect(sent[1]?.text).not.toContain("widget");
     expect(sent[2]?.text).not.toContain("sign up");
-    // The link opens the account's workspace, as a sign-in does.
     const picked = page.getByRole("button", { name: /^Workspace:/ });
     await expect(picked).toHaveAccessibleName(/^Workspace: First Shop/);
     // On Dinghy Cloud the switcher starts another workspace, at the signup's second step.

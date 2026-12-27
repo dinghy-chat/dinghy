@@ -58,7 +58,6 @@ function BuoyMark({ tone }: { tone: BuoyTone }) {
   );
 }
 
-/** An empty list: the buoy, a title, one line and at most one action, in the column's middle. */
 export function ListEmpty({
   tone,
   title,

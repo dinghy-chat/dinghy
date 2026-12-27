@@ -1,5 +1,5 @@
-// A small sea in the landing page's style (site/public/js/water.js), for the widget and the
-// operator app: layers of swell with crests and drifting wavelets, a boat that rides the swell
+// The operator app's sea follows the landing page (site/public/js/water.js). It draws
+// layers of swell with crests and drifting wavelets, a boat that rides the swell
 // with its shadow, and the sun's path when asked. It draws at most 30 frames a second, only while
 // on screen, and stops when the visitor asks for less motion, even while the page is open. The
 // host holds two canvases and the boat:
@@ -26,7 +26,7 @@ export interface SeaOptions {
   /** Where the boat rests, as a share of the width. */
   boatAt: number;
   /** How far the boat drifts each way, in pixels. */
-  drift?: number;
+  drift: number;
   /** Where the sun's path lies on the far layer, as a share of the width. */
   sunAt?: number | undefined;
 }
@@ -51,7 +51,7 @@ export function startSea(host: HTMLElement, options: SeaOptions): () => void {
   const backContext = back?.getContext("2d");
   const frontContext = front?.getContext("2d");
   if (!back || !front || !float || !backContext || !frontContext) return () => {};
-  const { layers, boatLayer, drift = 0 } = options;
+  const { layers, boatLayer, drift } = options;
   // Read each frame, so a host that changes them sees the boat and the sun's path glide there.
   let { boatAt, sunAt } = options;
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
@@ -104,7 +104,7 @@ export function startSea(host: HTMLElement, options: SeaOptions): () => void {
       const x =
         ((((i * 137.5 + index * 53 + speed * t) % (width + 40)) + width + 40) % (width + 40)) - 20;
       const top = surfaceY(x, index, t);
-      const y = top + (below - top) * (0.3 + ((i * 7) % 10) / 22) + Math.sin(t + i) * 1;
+      const y = top + (below - top) * (0.3 + ((i * 7) % 10) / 22) + Math.sin(t + i);
       if (y < top + 5 || y > height - 2) continue;
       const length = Math.min(18, width / 14) + (i % 3) * 3;
       context.beginPath();
@@ -187,11 +187,11 @@ export function startSea(host: HTMLElement, options: SeaOptions): () => void {
   const tick = (now: number) => {
     request = requestAnimationFrame(tick);
     if (now - last < FRAME_MS) return;
-    const step = Math.min(Math.max(now - last, 0) / 1000, 0.1);
+    const step = Math.min((now - last) / 1000, 0.1);
     seconds += step;
     last = now;
     // About half a second to settle on a new place.
-    const share = Math.min(1, step * 7);
+    const share = step * 7;
     boatAt += (options.boatAt - boatAt) * share;
     sunAt =
       sunAt === undefined || options.sunAt === undefined

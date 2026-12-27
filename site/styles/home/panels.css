@@ -257,10 +257,6 @@
   border-radius: calc(11 * var(--u));
 }
 
-.saved-list .is-on {
-  background: #f1efea;
-}
-
 .saved-list b {
   display: block;
   font-weight: 600;
@@ -417,7 +413,6 @@
 .phones {
   display: flex;
   justify-content: center;
-  gap: calc(52 * var(--u));
   align-items: flex-start;
 }
 
@@ -925,7 +920,6 @@
 
 .auto-art {
   position: relative;
-  padding-left: 0;
 }
 
 .shop-site {
@@ -1092,13 +1086,6 @@
   font-size: calc(14.5 * var(--u));
 }
 
-.an {
-  display: grid;
-  grid-template-columns: 1.12fr 1fr;
-  gap: calc(18 * var(--u));
-  align-items: end;
-}
-
 .stats {
   padding: calc(17 * var(--u)) calc(19 * var(--u)) calc(19 * var(--u));
 }
@@ -1132,7 +1119,7 @@
 .day-bars {
   display: block;
   width: 100%;
-  height: calc(92 * var(--u));
+  height: calc(104 * var(--u));
   border-bottom: calc(1.5 * var(--u)) solid var(--navy);
   fill: var(--navy);
 }
@@ -1170,10 +1157,6 @@
   background-size: 78% 100%;
 }
 
-.top-pages + .art-title {
-  margin-top: calc(19 * var(--u));
-}
-
 .code-editor {
   border-radius: calc(16 * var(--u));
   overflow: hidden;
@@ -1192,7 +1175,7 @@
 .code-editor pre {
   margin: 0;
   padding: calc(13 * var(--u)) 0 calc(17 * var(--u));
-  font: calc(13.6 * var(--u))/1.85 "Geist Mono", "SFMono-Regular", Menlo, monospace;
+  font: calc(15.5 * var(--u))/1.85 "Geist Mono", "SFMono-Regular", Menlo, monospace;
   letter-spacing: -.03em;
   color: #dbe6f3;
   background: none;
@@ -1233,10 +1216,10 @@
 
 .guide-links {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
-  gap: 12px 8px;
-  margin: 20px 0 28px;
-  font-size: 14px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px 8px;
+  margin: 24px 0 32px;
+  font-size: 15px;
   font-weight: 500;
 }
 
@@ -1319,7 +1302,6 @@
 .panel .widget,
 .app {
   --w: #0b2239;
-  --c: #e5352b;
 }
 
 .shop-form .red-ring {
@@ -1524,7 +1506,6 @@
   justify-content: center;
   gap: calc(8 * var(--u));
   width: calc(145 * var(--u));
-  height: calc(44 * var(--u));
   border-radius: 99px;
   background: #e5352b;
   font-weight: 600;
@@ -1734,8 +1715,7 @@
   animation-delay: 1.3s;
 }
 
-.is-animated .is-playing .typing-dots i,
-.app .typing-dots i {
+.is-animated .is-playing .typing-dots i {
   animation: dot 1.2s infinite;
 }
 
@@ -1823,34 +1803,6 @@
   margin-top: calc(18 * var(--u));
 }
 
-.span-5 .day-bars {
-  height: calc(104 * var(--u));
-}
-
-.span-7 .code-editor pre {
-  font-size: calc(15.5 * var(--u));
-}
-
-.span-7 .guide-links {
-  grid-template-columns: repeat(4, 1fr);
-  gap: 14px 8px;
-  margin: 24px 0 32px;
-  font-size: 15px;
-}
-
-.js {
-  display: flex;
-  gap: 3px;
-}
-
-.js svg {
-  width: 17px;
-  height: 17px;
-  fill: var(--yellow);
-  stroke: #d9a400;
-  stroke-width: .8;
-}
-
 @media (max-width: 1180px) {
   .import-tools {
     grid-template-columns: repeat(3, 1fr);
@@ -1884,7 +1836,6 @@
 
   .span-4 .panel-art {
     max-width: 460px;
-    width: 100%;
   }
 
   .span-5 .panel-art {
@@ -1914,32 +1865,13 @@
     --u: min(1px, calc(100cqw/430));
   }
 
-  .email-art,
-  .an {
+  .email-art {
     grid-template-columns: 1fr;
-  }
-
-  .email-art .widget,
-  .an .stats:first-child {
-    border-radius: calc(18 * var(--u));
-  }
-
-  .email-art .widget-log {
-    padding-bottom: calc(18 * var(--u));
   }
 
   /* The phone layout skips the address form. */
   .email-art .mail-body {
     --d: 0s;
-  }
-
-  .phones {
-    gap: calc(18 * var(--u));
-  }
-
-  .phones .iphone,
-  .phones .pixel {
-    zoom: 1;
   }
 
   .shop-site {
@@ -1973,7 +1905,6 @@
   }
 
   .import-tools {
-    grid-template-columns: repeat(3, 1fr);
     gap: 7px;
   }
 

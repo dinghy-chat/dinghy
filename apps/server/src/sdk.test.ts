@@ -5,7 +5,6 @@ import { afterAll, beforeAll, expect, test } from "vitest";
 import { Dinghy, DinghyError } from "../../../packages/sdk/src/index.ts";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL } from "../test/env.ts";
-import { setReplyMode } from "../test/keys.ts";
 import { signedInOperator } from "../test/operators.ts";
 import { asOperator } from "../test/requests.ts";
 import { SITE } from "../test/visitors.ts";
@@ -22,7 +21,6 @@ let dinghy: Dinghy;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.migrate();
   const { db } = database.connect("app", 10);
   owner = database.connect("migrator").db;
   const auth = createAuth({ db, secret: AUTH_SECRET, baseURL: PUBLIC_URL });
@@ -52,8 +50,8 @@ beforeAll(async () => {
       replyMode: "send",
     },
   );
-  const key = (await made.json()) as { id: string; token: string };
-  await setReplyMode(owner, key.id, "send");
+  expect(made.status).toBe(201);
+  const key = (await made.json()) as { token: string };
   dinghy = new Dinghy({
     url: PUBLIC_URL,
     apiKey: key.token,

@@ -31,7 +31,6 @@ export function deviceLine(agent: string | undefined): string {
   if (agent === undefined) return UNKNOWN;
   const browser = find(BROWSERS, agent);
   const system = find(SYSTEMS, agent);
-  if (browser === undefined && system === undefined) return UNKNOWN;
   if (browser === undefined) return system ?? UNKNOWN;
   if (system === undefined) return browser;
   return `${browser} on ${system}`;

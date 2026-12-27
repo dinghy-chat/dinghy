@@ -185,7 +185,6 @@ function AskForm({
   );
 }
 
-/** One suggested reply: who wrote it, that nobody else sees it, its text, and what to do with it. */
 function DraftCard({
   canSend,
   draft,

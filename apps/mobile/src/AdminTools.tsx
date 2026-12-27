@@ -26,18 +26,7 @@ import { inboxStyles as screen } from "./inbox-styles";
 import { LabelPill, labelTone, sortedLabels } from "./labels";
 import { Sheet } from "./sheet";
 import { night, type Palette } from "./theme";
-import type { Label, LabelColor, Session } from "./types";
-
-const labelColors: LabelColor[] = [
-  "gray",
-  "red",
-  "orange",
-  "yellow",
-  "green",
-  "teal",
-  "blue",
-  "purple",
-];
+import type { Label, LabelColor } from "./types";
 
 const colorName: Record<LabelColor, string> = {
   gray: t("colorGray"),
@@ -49,6 +38,8 @@ const colorName: Record<LabelColor, string> = {
   blue: t("colorBlue"),
   purple: t("colorPurple"),
 };
+
+const labelColors = Object.keys(colorName) as LabelColor[];
 
 // The web's `--code-*` tokens. The block stays navy in both themes, as on the web and in the docs.
 const code = {
@@ -440,7 +431,7 @@ function LabelSheet({
               else open({ ...label });
             }}
             onPress={() => open({ ...label })}
-            style={({ pressed }) => pressed && s.pressedRow}
+            style={({ pressed }) => pressed && s.pressed}
           >
             {index > 0 && <View style={[s.divider, { backgroundColor: palette.line }]} />}
             <View style={s.labelRow}>
@@ -455,7 +446,7 @@ function LabelSheet({
           <Pressable
             accessibilityRole="button"
             onPress={newLabel}
-            style={({ pressed }) => pressed && s.pressedRow}
+            style={({ pressed }) => pressed && s.pressed}
           >
             <View style={[s.divider, { backgroundColor: palette.line }]} />
             <View style={s.labelRow}>
@@ -762,7 +753,6 @@ export function AdminTools({
   canWrite,
 }: {
   api: DinghyApi;
-  session: Session;
   palette: Palette;
   canWrite: boolean;
 }) {
@@ -847,7 +837,6 @@ const s = StyleSheet.create({
   loadError: { alignItems: "center", gap: 12, paddingVertical: 28 },
   center: { textAlign: "center" },
   pressed: { opacity: 0.6 },
-  pressedRow: { opacity: 0.6 },
   sectionTitle: {
     marginTop: 10,
     paddingHorizontal: 4,

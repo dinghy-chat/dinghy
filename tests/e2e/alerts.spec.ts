@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { startE2EServer } from "../../apps/server/test/e2e-server.ts";
-import { signInOn, signOut } from "./links.ts";
+import { conversationId, signInOn, signOut } from "./links.ts";
 import { openSettings } from "./settings.ts";
 
 let server: Awaited<ReturnType<typeof startE2EServer>>;
@@ -125,12 +125,11 @@ const FAKE_PUSH = () => {
 };
 
 test("an operator turns on notifications and receives a test, and sign-out ends them @smoke", async ({
-  browser,
+  page,
+  context,
   browserName,
 }) => {
   test.skip(browserName !== "chromium", "Only Chromium grants notifications in a headless test");
-  const context = await browser.newContext();
-  const page = await context.newPage();
   await context.grantPermissions(["notifications"], { origin: server.apiOrigin });
   await page.addInitScript(FAKE_PUSH);
   await signInOn(page, server, "anna@example.com");
@@ -159,12 +158,12 @@ test("an operator turns on notifications and receives a test, and sign-out ends 
     return registration?.pushManager.getSubscription();
   });
   expect(remaining).toBeNull();
-  await context.close();
 });
 
-test("an operator connects Telegram, sends a test there and disconnects", async ({ browser }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
+test("an operator connects Telegram, sends a test there and disconnects", async ({
+  page,
+  context,
+}) => {
   await signInOn(page, server, "anna@example.com");
   await context.route("https://t.me/**", (route) => route.fulfill({ body: "Telegram" }));
   await openSettings(page, "Notifications");
@@ -187,43 +186,28 @@ test("an operator connects Telegram, sends a test there and disconnects", async 
 
   await page.getByRole("button", { name: "Disconnect" }).click();
   await expect(page.getByRole("button", { name: "Connect Telegram" })).toBeVisible();
-  await context.close();
 });
 
-test("the service worker registers from the root under the page's CSP", async ({ browser }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
+test("the service worker registers from the root under the page's CSP", async ({ page }) => {
   await page.goto(server.apiOrigin);
   const scope = await page.evaluate(async () => {
     const registration = await navigator.serviceWorker.register("/sw.js");
     return registration.scope;
   });
   expect(scope).toBe(`${server.apiOrigin}/`);
-  await context.close();
 });
 
-test("a link from a notification opens its conversation", async ({ browser }) => {
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  await server.seedConversations(1, "deep link");
+test("a link from a notification opens its conversation", async ({ page, context }) => {
+  await server.seedConversations(2, "deep link");
   await signInOn(page, server, "anna@example.com");
-  await expect(page.locator(".row", { hasText: "deep link" })).toBeVisible();
-  await page.locator(".row", { hasText: "deep link" }).click();
+  const target = page.locator(".row", { hasText: "deep link message 0" });
+  await expect(target).toBeVisible();
+  const id = await conversationId(target);
+  await target.click();
   await expect(page.getByRole("textbox", { name: "Your reply" })).toBeVisible();
-  const target = await page.evaluate(async () => {
-    const me = await (await fetch("/v1/operator/me")).json();
-    const base = `/v1/operator/workspaces/${me.workspaces[0].workspaceId}`;
-    const list = await (await fetch(`${base}/conversations?status=open&limit=1`)).json();
-    return {
-      workspaceId: me.workspaces[0].workspaceId as string,
-      conversationId: list.conversations[0].id as string,
-    };
-  });
   const fresh = await context.newPage();
-  await fresh.goto(
-    `${server.apiOrigin}/?workspace=${target.workspaceId}&conversation=${target.conversationId}`,
-  );
+  await fresh.goto(`${server.apiOrigin}/?workspace=${server.workspace.id}&conversation=${id}`);
   await expect(fresh.getByRole("textbox", { name: "Your reply" })).toBeVisible();
-  await server.closeConversations();
-  await context.close();
+  await expect(fresh.locator('.row[aria-current="true"]')).toContainText("deep link message 0");
+  await expect(fresh.locator(".log .msg")).toHaveText("deep link message 0");
 });

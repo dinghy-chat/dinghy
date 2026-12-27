@@ -26,7 +26,6 @@ test("a new workspace shows Get started, whose steps open settings, until it is 
   await openLink(page, await server.signInLink("new@example.com"));
   const button = page.getByRole("button", { name: /^Get started/ });
   await expect(button).toContainText("0/3");
-  // The button names the next step, so it says what to do.
   await expect(button).toContainText("Next: Install the widget");
   await button.click();
   const steps = page.getByRole("region", { name: "Get started" });
@@ -54,7 +53,7 @@ test("a new workspace shows Get started, whose steps open settings, until it is 
   // A step's mark is a circle, filled green once the step is done.
   const mark = done.locator(".step-mark");
   await expect(mark).toHaveCSS("border-radius", "50%");
-  await expect(mark).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(mark).toHaveCSS("background-color", "rgb(15, 138, 95)");
   await expect(button).toContainText("1/3");
 
   await steps.getByRole("button", { name: "Hide for good" }).click();
@@ -62,7 +61,6 @@ test("a new workspace shows Get started, whose steps open settings, until it is 
   // The server keeps it hidden, so a reload, or another device, shows no steps either.
   await page.reload();
   await page.getByRole("button", { name: "Inbox" }).click();
-  // A new workspace with no widget yet: the board, to send the first message.
   await expect(page.getByText("No conversations yet.")).toBeVisible();
   await expect(
     page.getByRole("heading", { name: "Send yourself the first message." }),
@@ -77,7 +75,6 @@ test("a new workspace's charts show a grey placeholder until something is counte
   const menu = page.getByRole("navigation", { name: "Main menu" });
   await menu.getByRole("button", { name: /^Visitors/ }).click();
   await expect(page.locator(".live-spark.spark-empty")).toBeVisible();
-  // An empty chart has nothing to point at.
   await expect(page.locator(".live-spark .spark-point")).toHaveCount(0);
 });
 
@@ -143,7 +140,6 @@ test("a logo uploaded in Workspace shows there, in the sidebar and in the chat's
   );
 
   await page.getByLabel("Upload logo").setInputFiles(pngFile("logo.png"));
-  // The image shows the upload worked, with no note.
   const preview = page.getByRole("img", { name: "The current logo" });
   await expect(preview).toBeVisible();
   await expect
@@ -203,7 +199,6 @@ test("a new workspace sends itself a test from the board, and the chat lands in 
   await expect(page.getByRole("heading", { name: "A message came in." })).toBeVisible();
   await expect(field).toHaveValue("");
 
-  // A search that finds nothing shows the gull's telescope, and clearing it brings the row back.
   await page.getByRole("searchbox", { name: "Search conversations" }).fill("zebra");
   const telescope = page.getByRole("heading", { name: "The gull can't see it either." });
   await expect(telescope).toBeVisible();
@@ -216,7 +211,6 @@ test("a new workspace sends itself a test from the board, and the chat lands in 
   await page.getByRole("button", { name: "Clear search" }).click();
   await expect(row).toBeVisible();
   await expect(page.getByRole("heading", { name: "Select a conversation." })).toBeVisible();
-  // Opening the conversation takes the gull away.
   await row.click();
   await expect(page.locator(".gull-pane")).toHaveCount(0);
   await page.getByRole("button", { name: "Install the widget", exact: true }).click();
