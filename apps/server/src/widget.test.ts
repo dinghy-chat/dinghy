@@ -2,12 +2,14 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { SignJWT } from "jose";
 import { pino } from "pino";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { type App, createApp } from "./app.ts";
 import { createChatLink } from "./chat-link.ts";
+import * as schema from "./db/schema.ts";
 import {
   chatLink,
   conversation,
@@ -347,7 +349,13 @@ describe("browser tokens", () => {
       body: JSON.stringify({ email: "ana@example.com" }),
     });
     expect(saved.status).toBe(200);
-    expect(((await (await me(token)).json()) as { hasEmail: boolean }).hasEmail).toBe(true);
+    expect(await (await me(token)).json()).toMatchObject({
+      hasEmail: true,
+      chatted: false,
+      openConversation: false,
+      lastReadSeq: "0",
+      unread: 0,
+    });
   });
 
   test("the database stores only a hash of the token", async () => {
@@ -853,6 +861,36 @@ describe("saving an email", () => {
 });
 
 describe("open conversations", () => {
+  test("me prefers an open chat to a newer closed chat in three reads after identification", async () => {
+    const { visitorId, token } = (await (await newVisitor()).json()) as {
+      visitorId: string;
+      token: string;
+    };
+    const chat = { workspaceId: a.id, visitorId };
+    const yesterday = sql`now() - interval '1 day'`;
+    await withWorkspace(db, a.id, (tx) =>
+      tx.insert(conversation).values([
+        { ...chat, status: "closed" },
+        { ...chat, status: "open", createdAt: yesterday, updatedAt: yesterday },
+      ]),
+    );
+    const queries: string[] = [];
+    const ok = async () => {};
+    const traced = createApp({
+      db: drizzle(db.$client, { schema, logger: { logQuery: (query) => queries.push(query) } }),
+      logger: pino({ level: "silent" }),
+      checks: { postgres: ok, valkey: ok },
+    });
+    const response = await traced.request(`/v1/widget/${a.publicKey}/me`, {
+      headers: { origin: ORIGIN, authorization: `Bearer ${token}` },
+    });
+    expect(await response.json()).toMatchObject({ openConversation: true, chatted: true });
+    const context = queries.findLastIndex((query) => query.includes("set_config"));
+    const reads = queries.slice(context + 1).filter((query) => query.startsWith("select"));
+    expect(reads).toHaveLength(3);
+    expect(reads.at(-1)).toContain("feed_generation");
+  });
+
   test("me reports an open conversation, and not a closed one", async () => {
     const { token } = (await (await newVisitor()).json()) as { token: string };
     const read = async () =>
