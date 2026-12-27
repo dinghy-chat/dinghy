@@ -1276,7 +1276,13 @@ export function createInbox({
         }
         const append = () => write(tx, replyAuthor(actor, conversationId));
         const appended = copy === null ? await append() : await copy.write(tx, append);
-        if (actor.kind === "operator" && appended.created && !content.isNote) {
+        // A give-back can commit after findConversation, while the reply waits for the lock.
+        if (
+          actor.kind === "operator" &&
+          appended.created &&
+          !content.isNote &&
+          appended.humanSince == null
+        ) {
           await takeOver(tx, workspaceId, conversationId);
         }
         return { ...appended, visitorId: found.visitorId };

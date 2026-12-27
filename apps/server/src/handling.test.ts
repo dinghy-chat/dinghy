@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { and, desc, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
 import { Redis } from "iovalkey";
 import { pino } from "pino";
 import sharp from "sharp";
@@ -9,12 +10,15 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest"
 import { createTestDatabase, type TestDatabase } from "../test/database.ts";
 import { AUTH_SECRET, PUBLIC_URL, VALKEY_URL } from "../test/env.ts";
 import { setReplyMode } from "../test/keys.ts";
+import { untilWaiting } from "../test/locks.ts";
 import { signedInOperator } from "../test/operators.ts";
 import { asOperator, withKey } from "../test/requests.ts";
 import { SITE, visitorSays, visitorStarts } from "../test/visitors.ts";
 import { fanOutAlerts } from "./alerts.ts";
 import { type App, createApp } from "./app.ts";
 import { createAuth } from "./auth.ts";
+import { giveBack } from "./bots.ts";
+import * as schema from "./db/schema.ts";
 import {
   alertDelivery,
   apiKey,
@@ -25,7 +29,7 @@ import {
   workspace,
   workspaceMember,
 } from "./db/schema.ts";
-import type { Database } from "./db/tenant.ts";
+import { type Database, withWorkspace } from "./db/tenant.ts";
 import { createLive } from "./live.ts";
 import { localStore } from "./storage.ts";
 import { createUploads } from "./uploads.ts";
@@ -228,6 +232,40 @@ describe("reply modes", () => {
 });
 
 describe("a person handling a conversation", () => {
+  test("a follow-up with no draft needs no updates after the message insert", async () => {
+    const { conversationId } = await visitorStarts(app, space.publicKey, "Where is my order?");
+    const queries: string[] = [];
+    const traced = drizzle(database.connect("app").pool, {
+      schema,
+      logger: { logQuery: (query) => queries.push(query) },
+    });
+    const server = createApp({
+      db: traced,
+      logger,
+      auth: createAuth({ db: traced, secret: AUTH_SECRET, baseURL: PUBLIC_URL }),
+      checks: { postgres: ok, valkey: ok },
+    });
+    for (const body of ["Let me check.", "It ships today."]) {
+      queries.length = 0;
+      const sent = await asOperator(
+        server,
+        boss.cookie,
+        "POST",
+        inChat(conversationId, "/messages"),
+        {
+          clientId: randomUUID(),
+          body,
+        },
+      );
+      expect(sent.status).toBe(201);
+      expect(await sent.json()).not.toHaveProperty("humanSince");
+    }
+    expect(queries.some((query) => query.includes('insert into "message"'))).toBe(true);
+    expect(queries.filter((query) => /^update "(conversation|draft_reply)"/.test(query))).toEqual(
+      [],
+    );
+  });
+
   test("an operator's reply silences a send-mode key, which may still draft", async () => {
     const chat = await visitorStarts(app, space.publicKey, "Where is my order?");
     await asOperator(app, boss.cookie, "POST", inChat(chat.conversationId, "/messages"), {
@@ -394,6 +432,61 @@ describe("picking who handles a conversation", () => {
   const assign = (conversationId: string, operatorId: string | null) =>
     asOperator(app, boss.cookie, "PUT", inChat(conversationId, "/assignee"), { operatorId });
 
+  test("the first reply assigns, marks the draft stale and takes over only once", async () => {
+    const { conversationId } = await visitorStarts(app, space.publicKey, "Where is my order?");
+    await setReplyMode(owner, key.id, "draft");
+    expect((await keyReply(conversationId, "Maybe tomorrow.")).status).toBe(202);
+    const path = inChat(conversationId, "/messages");
+    const reply = { clientId: randomUUID(), body: "It ships today." };
+    const before = await lastSeq();
+    const first = await asOperator(app, boss.cookie, "POST", path, reply);
+    expect(first.status).toBe(201);
+    expect(await eventsSince(conversationId, before)).toEqual([
+      "message.created",
+      "conversation.assigned",
+      "draft.changed",
+      "conversation.handled:human",
+    ]);
+
+    await asOperator(app, boss.cookie, "POST", inChat(conversationId, "/give-back"));
+    expect((await keyReply(conversationId, "A new suggestion.")).status).toBe(202);
+    const after = await lastSeq();
+    const retry = await asOperator(app, boss.cookie, "POST", path, reply);
+    expect(retry.status).toBe(200);
+    expect(await retry.json()).toEqual(await first.json());
+    expect(await eventsSince(conversationId, after)).toEqual([]);
+    expect((await conversationRow(conversationId))?.humanSince).toBeNull();
+  });
+
+  test("a reply that waits for give-back takes over again without reassigning", async () => {
+    const { conversationId } = await visitorStarts(app, space.publicKey, "Where is my order?");
+    const reply = () =>
+      asOperator(app, boss.cookie, "POST", inChat(conversationId, "/messages"), {
+        clientId: randomUUID(),
+        body: "Let me check.",
+      });
+    expect((await reply()).status).toBe(201);
+    const before = await lastSeq();
+    const { pending } = await withWorkspace(db, space.id, async (tx) => {
+      await giveBack(tx, space.id, conversationId);
+      // The inbox still sees the previous handler until this transaction commits.
+      const pending = reply();
+      await untilWaiting(owner);
+      return { pending };
+    });
+    expect((await pending).status).toBe(201);
+    expect(await eventsSince(conversationId, before)).toEqual([
+      "conversation.assigned",
+      "conversation.handled:given_back",
+      "message.created",
+      "conversation.handled:human",
+    ]);
+    expect(await read(conversationId)).toMatchObject({
+      assigneeOperatorId: null,
+      handler: { kind: "team" },
+    });
+  });
+
   test("picking a person takes over from the bot: assigned, a person handles it, one transaction", async () => {
     const chat = await botChat();
     const before = await lastSeq();
@@ -521,6 +614,19 @@ describe("drafts", () => {
       body: "I'll take this one.",
     });
     expect((await listed(chat.conversationId)).map((one) => one.status)).toEqual(["stale"]);
+  });
+
+  test("a key's reply leaves the draft open and bots in control", async () => {
+    const { conversationId } = await drafted("Try restarting it.");
+    await setReplyMode(owner, key.id, "send");
+    const sent = await keyReply(conversationId, "Please wait.");
+    expect(sent.status).toBe(201);
+    expect(await sent.json()).not.toHaveProperty("humanSince");
+    expect((await listed(conversationId)).map((one) => one.status)).toEqual(["open"]);
+    expect(await conversationRow(conversationId)).toMatchObject({
+      humanSince: null,
+      assigneeOperatorId: null,
+    });
   });
 
   test("an operator's note leaves the drafts waiting and the bots answering", async () => {
