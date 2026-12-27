@@ -156,15 +156,19 @@ export async function advance(
   botsPaused: boolean,
 ): Promise<Row> {
   if (hasExpired(row)) return end(tx, workspaceId, row, { status: "expired" });
-  if (emailIsDue(row) && !(await hasEmail(tx, workspaceId, row.visitorId))) {
+  const emailDue = emailIsDue(row);
+  if (emailDue && !(await hasEmail(tx, workspaceId, row.visitorId))) {
     return change(tx, workspaceId, row, { dueAt: null });
   }
   const scheduled = row.status === "scheduled";
-  const state = await situation(tx, workspaceId, row, { botsPaused, atSendTime: scheduled });
-  // An `on_reply` message waits for the widget, which decides about an open conversation when it
-  // would show, unless its time to go by email came.
-  const showsLater = row.startConversation === "on_reply" && !emailIsDue(row);
-  const verdict = decide(row, showsLater ? { ...state, open: null } : state);
+  // The widget checks for an open conversation when it shows the message, unless email is due.
+  const showsLater = row.startConversation === "on_reply" && !emailDue;
+  const state = await situation(tx, workspaceId, row, {
+    botsPaused,
+    atSendTime: scheduled,
+    skipOpen: showsLater,
+  });
+  const verdict = decide(row, state);
   if (verdict.kind === "cancel") {
     return end(tx, workspaceId, row, { status: "cancelled", reason: verdict.reason });
   }
@@ -175,8 +179,8 @@ export async function advance(
   const sent = scheduled
     ? await becomeSent(tx, workspaceId, row, state.campaign?.emailIfUnread ?? null)
     : row;
-  // An `on_reply` message is sent now and waits for the widget, with the reason it would not
-  // show yet, and the worker comes back when it would go by email. A read one never does.
+  if (scheduled && showsLater) return sent;
+  // On a recheck, record why it cannot show. A read message leaves the worker's queue.
   if (showsLater || verdict.kind === "wait") {
     const reason = verdict.kind === "wait" ? verdict.reason : null;
     const dueAt = sent.readAt === null ? sent.emailIfUnreadAt : null;
@@ -203,16 +207,17 @@ const waitingFor = ({
 /** What a message gets when it becomes sent. */
 function sentNow(row: Pick<Row, "expiresAt" | "startConversation">, emailIfUnread: string | null) {
   const now = Date.now();
+  const emailIfUnreadAt =
+    emailIfUnread !== null && row.startConversation === "on_reply"
+      ? new Date(now + toMs(emailIfUnread))
+      : null;
   return {
     status: "sent" as const,
     statusReason: null,
-    dueAt: null,
+    dueAt: emailIfUnreadAt,
     sentAt: new Date(now),
     expiresAt: row.expiresAt ?? new Date(now + EXPIRES_AFTER_MS),
-    emailIfUnreadAt:
-      emailIfUnread === null || row.startConversation !== "on_reply"
-        ? null
-        : new Date(now + toMs(emailIfUnread)),
+    emailIfUnreadAt,
   };
 }
 
@@ -234,7 +239,7 @@ export function firstStep(
     { expiresAt: message.expiresAt, startConversation: "on_reply" },
     state.campaign?.emailIfUnread ?? null,
   );
-  return { values: { ...sent, dueAt: sent.emailIfUnreadAt }, kind: "outbound_message.sent" };
+  return { values: sent, kind: "outbound_message.sent" };
 }
 
 /**
