@@ -19,7 +19,6 @@ import type { LabelPicks } from "./labels.tsx";
 import { LinkCardView, useLinkPreview } from "./link-card.tsx";
 import { previewCard } from "./link-preview.ts";
 import { useTabVisible } from "./live.ts";
-import { useLoad } from "./load.ts";
 import { mentionsIn } from "./mentions.ts";
 import { type InfoLine, MessageInfo, QuoteChip } from "./message.tsx";
 import { type Act, quoteOf, useMessageActions } from "./message-actions.tsx";
@@ -32,6 +31,7 @@ import { useShortcuts } from "./shortcuts.tsx";
 import { ThreadSkeleton } from "./skeleton.tsx";
 import { type StagedFile, StagedFiles } from "./staged-files.tsx";
 import { type TextId, t } from "./text.ts";
+import { useThreadContact } from "./thread-contact.ts";
 import {
   DraftCards,
   DraftChip,
@@ -161,7 +161,7 @@ export function Thread({
   suspended: boolean;
   conversationId: string;
   /**
-   * The visitor, from the list row, so the contact loads beside the messages. Null when the
+   * The visitor from the list, so an open panel can load beside the messages. Null when the
    * conversation is not in the list, as when a link opened it.
    */
   listedVisitorId: string | null;
@@ -285,20 +285,12 @@ export function Thread({
     onLabelAdded,
   });
   const panel = usePanel();
-  const visitorId = conversation?.visitor.id ?? listedVisitorId;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: version asks for a load.
-  const contact = useLoad(
-    () => (visitorId === null ? null : api.contact(visitorId)),
-    [api, visitorId, version],
-  );
-  // Tagged with its visitor, as a visitor who signs in meanwhile makes the conversation another's.
-  const history = useLoad(
-    () =>
-      visitorId === null
-        ? null
-        : api.contactHistory(visitorId).then((found) => ({ visitorId, found })),
-    [api, visitorId],
-  );
+  // Once the panel has opened or had room beside this thread, keep the contact up to date.
+  const needsContact = panel.wide || panel.open;
+  const [contactRequested, setContactRequested] = useState(needsContact);
+  if (needsContact && !contactRequested) setContactRequested(true);
+  const contactId = contactRequested ? (conversation?.visitor.id ?? listedVisitorId) : null;
+  const details = useThreadContact(api, contactId, version);
   const [earlierId, setEarlierId] = useState<string | null>(null);
   // A read-only workspace can still answer in its welcome chat, in text: the server takes it there.
   const repliesOffReason: TextId | null = suspended
@@ -665,7 +657,7 @@ export function Thread({
       {panel.shown && (
         <VisitorPanel
           conversation={conversation}
-          contact={contact.data?.id === conversation.visitor.id ? contact.data : null}
+          {...details}
           online={online}
           pages={thread.pages}
           members={members}
@@ -678,17 +670,7 @@ export function Thread({
           onGiveBack={() => void change.giveBack()}
           onOpenContact={() => onOpenContact(conversation.visitor.id)}
           onOpenConversation={onOpenConversation}
-          earlier={
-            history.data?.visitorId === conversation.visitor.id
-              ? history.data.found.conversations
-              : []
-          }
           onOpenEarlier={setEarlierId}
-          onNote={async (note) => {
-            const saved = await api.changeContact(conversation.visitor.id, { note });
-            // A visitor who signed in meanwhile has their own contact, which this must not replace.
-            contact.setData((current) => (current?.id === saved.id ? saved : current));
-          }}
           onClose={panel.toggle}
         />
       )}
