@@ -21,7 +21,8 @@ export function createLastSeen(db: Database, logger: Logger) {
       left.clear();
       try {
         await withWorkspace(db, workspaceId, async (tx) => {
-          await lockVisitors(tx, workspaceId, ids);
+          // UPDATE locks one visitor itself. Lock a batch in ID order to avoid deadlocks.
+          if (ids.length > 1) await lockVisitors(tx, workspaceId, ids);
           await tx
             .update(visitor)
             .set({ lastSeenAt: sql`now()` })
