@@ -1,4 +1,5 @@
-/* The demo page: a line of text, then the inbox in a frame that takes the rest of the window. */
+/* The demo page: a banner that floats under the header, then the inbox in a frame that takes the rest
+   of the window. */
 .demo-page {
   height: 100dvh;
 }
@@ -8,26 +9,35 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
+  /* The inbox's own background, so the banner floats on the same surface. */
+  background: #f3f2ee;
 }
 
-.demo-text {
+.demo-banner {
+  /* Over the frame, which would cut its shadow. */
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 2px 16px;
-  padding: 10px var(--gutter) 12px;
-  background: var(--yellow);
-  color: var(--navy);
+  gap: 2px 14px;
+  width: fit-content;
+  max-width: calc(100% - 24px);
+  margin: 12px auto 4px;
+  padding: 9px 20px 10px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(11 34 57 / .08), 0 8px 24px rgb(11 34 57 / .12);
   font-size: 15px;
 }
 
-.demo-text h1 {
-  font-size: 20px;
+.demo-banner h1 {
+  font-size: 17px;
 }
 
 .demo-links {
   display: flex;
-  gap: 16px;
+  gap: 14px;
 }
 
 .demo-app {
@@ -35,4 +45,12 @@
   width: 100%;
   min-height: 0;
   border: 0;
+}
+
+@media (max-width: 640px) {
+  .demo-banner {
+    padding-inline: 16px;
+    font-size: 14px;
+    line-height: 1.4;
+  }
 }
