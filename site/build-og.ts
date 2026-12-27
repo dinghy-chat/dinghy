@@ -164,16 +164,19 @@ const HOME: Card = {
   headline: "Live chat, 80% cheaper than Crisp",
   overlay: `<span class="og-sail">$9<small>a month</small></span><span class="og-rival"><img src="/logos/crisp-256.png" alt="">$45</span>`,
 };
-/** The docs and the small pages share this card. */
+/** The docs and the other small pages share this card. */
 const SITE_CARD: Card = {
   scene: "site",
   headline: "Open-source live chat for your website",
   detail: pill("$9 a month, or self-host"),
 };
 
+const ABOUT_CARD: Card = { scene: "about", headline: "About Dinghy", detail: pill("By @JulienCoulaud") };
+
 const cards = [
   { file: join(PUBLIC, "og.png"), card: HOME },
   { file: join(PUBLIC, "img/og/site.png"), card: SITE_CARD },
+  { file: join(PUBLIC, "img/og/about.png"), card: ABOUT_CARD },
   ...CONTENT_PAGES.map((page) => ({ file: join(PUBLIC, `img/og/${shareName(page)}.png`), card: pageCard(page) })),
 ];
 const css = stylesheet();
