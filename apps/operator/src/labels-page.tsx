@@ -5,6 +5,7 @@ import type { Label, LabelColor, LabelUsage, WorkspaceApi } from "./api.ts";
 import { Icon } from "./icons.tsx";
 import { COLOR_TEXT, LabelDot } from "./labels.tsx";
 import { useAction, useLoad } from "./load.ts";
+import { MovingList } from "./moving-list.tsx";
 import { Confirm } from "./popup.tsx";
 import { plural, t } from "./text.ts";
 import {
@@ -123,7 +124,7 @@ export function LabelsPage({ api }: { api: WorkspaceApi }) {
       ) : list.length === 0 ? (
         <p className="sec-empty">{t("labelsPageNone")}</p>
       ) : (
-        <ul className="items">
+        <MovingList className="items" ids={list.map((label) => label.id)}>
           {list.map((label) => (
             <li key={label.id} className="item-row label-row">
               <span className="label-pill" data-color={label.color}>
@@ -155,7 +156,7 @@ export function LabelsPage({ api }: { api: WorkspaceApi }) {
               </div>
             </li>
           ))}
-        </ul>
+        </MovingList>
       )}
       {isFull && <StatusNote text="labelLimit" />}
       {editing !== null && (

@@ -11,6 +11,7 @@ import { useTextEditor } from "./composer.tsx";
 import { timeOrDate } from "./format.ts";
 import { Icon } from "./icons.tsx";
 import { useAction, useLoad } from "./load.ts";
+import { MovingList } from "./moving-list.tsx";
 import { Confirm } from "./popup.tsx";
 import { t } from "./text.ts";
 import { toast } from "./toast.tsx";
@@ -142,7 +143,7 @@ export function ArticlesPage({ api }: { api: WorkspaceApi }) {
       ) : list.length === 0 ? (
         <p className="sec-empty">{t("articlesNone")}</p>
       ) : (
-        <ul className="items">
+        <MovingList className="items" ids={list.map((article) => article.id)}>
           {list.map((article) => (
             <li key={article.id} className="item-row saved-reply-row">
               <span className="item-ic">
@@ -180,7 +181,7 @@ export function ArticlesPage({ api }: { api: WorkspaceApi }) {
               </div>
             </li>
           ))}
-        </ul>
+        </MovingList>
       )}
       {isFull && <StatusNote text="articleLimit" />}
       {deleting === null ? (

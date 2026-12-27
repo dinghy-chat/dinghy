@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import { type Me, type Role, setAway } from "./api.ts";
 import { Icon, type IconName } from "./icons.tsx";
+import { useBeat } from "./motion.ts";
 import { ADD_WORKSPACE_ADDRESS, leave, navigate } from "./nav.ts";
 import { leaveDevice } from "./notifications.tsx";
 import { Menu, type MenuItem } from "./popup.tsx";
@@ -342,6 +343,7 @@ export function Sidebar({
   onSignedOut(): void;
 }) {
   const waitingText = t("waitingCount", { count: waiting });
+  const count = useBeat<HTMLButtonElement>(waiting);
   return (
     <aside className="side">
       <div className="brand">
@@ -398,6 +400,7 @@ export function Sidebar({
               </button>
               {counted && (
                 <button
+                  ref={count}
                   type="button"
                   className="count"
                   title={waitingText}

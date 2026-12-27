@@ -4,6 +4,14 @@ This file lists the changes in each release of Dinghy. Its format follows [Keep 
 
 ## [Unreleased]
 
+### Changed
+
+- The operator app shows what changed with short motion, 0.3 seconds at most. A chat with a new message glides to the top of the inbox, a new message rises into the conversation, and menus and dialogs fade out when they close. Rows in Visitors, Labels, Help articles, Saved replies, Campaigns, Developers and Team move to their new places, the Analytics charts grow in, and the sidebar slides when you collapse it. A device set to reduce motion gets none of it.
+
+### Fixed
+
+- In the demo, the note "This is turned off in the demo." lines up with the fields in a dialog. Before, it touched the dialog's left edge.
+
 ## [0.96.0] - 2026-12-27
 
 ### Upgrading

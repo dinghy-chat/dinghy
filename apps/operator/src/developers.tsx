@@ -17,6 +17,7 @@ import { originLine } from "./consent.tsx";
 import { MINUTE_MS } from "./format.ts";
 import { Icon } from "./icons.tsx";
 import { type Loaded, useAction, useLoad } from "./load.ts";
+import { MovingList } from "./moving-list.tsx";
 import { Confirm } from "./popup.tsx";
 import { ListSkeleton } from "./skeleton.tsx";
 import { plural, type TextId, t } from "./text.ts";
@@ -438,7 +439,7 @@ function KeysSection({
       {list.length === 0 && keys.data !== null && !made ? (
         <p className="sec-empty">{t(app ? "appsNone" : "apiKeysNone")}</p>
       ) : (
-        <ul className="items">
+        <MovingList className="items" ids={list.map((key) => key.id)}>
           {list.map((key) => (
             <KeyItem
               key={key.id}
@@ -458,7 +459,7 @@ function KeysSection({
               {made?.id === key.id && copy}
             </KeyItem>
           ))}
-        </ul>
+        </MovingList>
       )}
       {adding && (
         <NewKeyDialog
@@ -944,7 +945,7 @@ function WebhooksSection({ api }: { api: WorkspaceApi }) {
       {hooks.length === 0 && loaded.data !== null ? (
         <p className="sec-empty">{t("webhooksNone")}</p>
       ) : (
-        <ul className="items">
+        <MovingList className="items" ids={hooks.map((hook) => hook.id)}>
           {hooks.map((hook) => (
             <WebhookItem
               key={hook.id}
@@ -954,7 +955,7 @@ function WebhooksSection({ api }: { api: WorkspaceApi }) {
               onChanged={changed}
             />
           ))}
-        </ul>
+        </MovingList>
       )}
       {secret !== null && (
         <CopyField

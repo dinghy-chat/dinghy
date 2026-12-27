@@ -8,6 +8,7 @@ import { HandlerSelect } from "./handler.tsx";
 import { Icon, type IconName } from "./icons.tsx";
 import { bySource, importedFacts, importedTitle, toolInSentence } from "./imported.tsx";
 import { LabelPicker, type LabelPicks } from "./labels.tsx";
+import { isLessMotion } from "./motion.ts";
 import { countryName, flag, languageName, localTime } from "./place.ts";
 import { readStored, store } from "./stored.ts";
 import { type TextId, t } from "./text.ts";
@@ -42,6 +43,8 @@ function Section({
 }) {
   const key = `dinghy.panel.${id}`;
   const [open, setOpen] = useState(() => readStored(key) !== "closed");
+  // One that opens with the panel is still.
+  const [isToggled, setToggled] = useState(false);
   return (
     <section className="fold" aria-label={title}>
       <h3>
@@ -51,6 +54,7 @@ function Section({
           onClick={() => {
             store(key, open ? "closed" : null);
             setOpen(!open);
+            setToggled(true);
           }}
         >
           {title}
@@ -60,7 +64,7 @@ function Section({
           </span>
         </button>
       </h3>
-      {open && <div className="fold-body">{children}</div>}
+      {open && <div className={isToggled ? "fold-body unfolding" : "fold-body"}>{children}</div>}
     </section>
   );
 }
@@ -680,7 +684,6 @@ export function VisitorPanel({
 
 const PANEL_KEY = "dinghy.panel.open";
 const WIDE = "(min-width: 1200px)";
-const STILL = "(prefers-reduced-motion: reduce)";
 
 type PanelMotion = "entering" | "leaving" | null;
 
@@ -704,7 +707,7 @@ export function usePanel() {
   const [motion, setMotion] = useState<PanelMotion>(null);
   const toggle = () => {
     if (wide) store(PANEL_KEY, open ? "closed" : null);
-    setMotion(matchMedia(STILL).matches ? null : open ? "leaving" : "entering");
+    setMotion(isLessMotion() ? null : open ? "leaving" : "entering");
     setOpen(!open);
   };
   const moved = () => setMotion(null);

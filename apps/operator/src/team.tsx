@@ -12,6 +12,7 @@ import type {
 import { shortDate } from "./format.ts";
 import { Icon } from "./icons.tsx";
 import { useAction } from "./load.ts";
+import { MovingList } from "./moving-list.tsx";
 import { Confirm, Menu, Select } from "./popup.tsx";
 import { plural, type TextId, t } from "./text.ts";
 import { toast } from "./toast.tsx";
@@ -668,7 +669,7 @@ export function BlockedRow({ api, team }: { api: WorkspaceApi; team: Team }) {
   if (team.blocked.length === 0 && team.blockedNote === null && failure === null) return null;
   return (
     <PageRow title={t("blockedTitle")} help={t("blockedHelp")}>
-      <ul className="item-list">
+      <MovingList className="item-list" ids={team.blocked.map((person) => person.id)}>
         {team.blocked.map((person) => (
           <li key={person.id}>
             <Avatar name={visitorName(person)} />
@@ -686,7 +687,7 @@ export function BlockedRow({ api, team }: { api: WorkspaceApi; team: Team }) {
             </button>
           </li>
         ))}
-      </ul>
+      </MovingList>
       <ErrorNote text={failure ?? team.blockedNote} />
       {team.moreBlocked && (
         <button type="button" className="text-button" onClick={() => void team.loadMoreBlocked()}>

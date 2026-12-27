@@ -12,6 +12,7 @@ import {
   useState,
 } from "react";
 import { Icon } from "./icons.tsx";
+import { useFadeOut } from "./motion.ts";
 import { Keys, useShortcutsOn, withKey } from "./shortcuts.tsx";
 import { t } from "./text.ts";
 import { Modal } from "./ui.tsx";
@@ -70,6 +71,7 @@ function usePopup(labels: string[], start: number) {
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
+  const attach = useFadeOut(popup);
   const typed = useRef({ text: "", at: 0 });
   const id = useId();
 
@@ -161,6 +163,7 @@ function usePopup(labels: string[], start: number) {
     wrap,
     button,
     popup,
+    attach,
     show,
     hide,
     close,
@@ -314,7 +317,7 @@ export function Select<V extends string>({
       </button>
       {popup.open && (
         <div
-          ref={popup.popup}
+          ref={popup.attach}
           className={`popup side-${side}`}
           role="listbox"
           tabIndex={-1}
@@ -487,6 +490,7 @@ export function Menu({
   const [beside, setBeside] = useState(false);
   const keysOn = useShortcutsOn();
   const flyout = useRef<HTMLDivElement>(null);
+  const attachFlyout = useFadeOut(flyout);
   const submenu = opened === null ? undefined : items[opened];
   const inPlace = submenu !== undefined && !beside;
   const shown = inPlace ? (submenu.submenu ?? []) : items;
@@ -610,7 +614,7 @@ export function Menu({
       </button>
       {popup.open && (
         <div
-          ref={popup.popup}
+          ref={popup.attach}
           className={floating ? "popup floating" : `popup side-${side} ${placement}`}
           role="menu"
           tabIndex={-1}
@@ -656,7 +660,7 @@ export function Menu({
         // The keys stay on the menu, which names the active choice here.
         <div
           id={submenuId}
-          ref={flyout}
+          ref={attachFlyout}
           className={floating ? "popup submenu floating" : "popup submenu"}
           role="menu"
           aria-label={submenu.label}
@@ -767,6 +771,7 @@ export function Popover({
   const wrap = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const card = useRef<HTMLDivElement>(null);
+  const attachCard = useFadeOut(card);
   const titleId = useId();
 
   const keysOn = useShortcutsOn();
@@ -802,7 +807,7 @@ export function Popover({
       </button>
       {open && (
         <div
-          ref={card}
+          ref={attachCard}
           className="popup popover floating"
           role="dialog"
           aria-labelledby={title ? titleId : undefined}

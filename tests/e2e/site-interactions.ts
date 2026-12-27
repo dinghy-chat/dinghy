@@ -20,7 +20,7 @@ export function siteInteractionTests(site: string) {
   });
 
   test("step badges follow the start of a continued list", async ({ page }) => {
-    await page.goto(`${site}/docs/self-hosting`);
+    await page.goto(`${site}/docs/replies-by-email`);
     const step = page.locator('article ol[start="5"] > li').first();
     expect(await step.evaluate((li) => getComputedStyle(li, "::before").content)).toBe(
       "counter(list-item)",
