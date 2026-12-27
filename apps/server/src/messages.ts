@@ -1092,23 +1092,14 @@ async function hasOperatorReply(tx: Transaction, workspaceId: string, conversati
   return found !== undefined;
 }
 
-interface ReadState {
-  lastReadSeq: bigint;
-  unread: number;
-}
-
 /** How many operator messages this visitor has not read. */
-export async function readState(
+export async function countUnreadReplies(
   tx: Transaction,
   workspaceId: string,
   visitorId: string,
-): Promise<ReadState> {
-  const [row] = await tx
-    .select({ lastReadSeq: visitor.lastReadSeq })
-    .from(visitor)
-    .where(and(eq(visitor.workspaceId, workspaceId), eq(visitor.id, visitorId)));
-  if (row === undefined) return { lastReadSeq: 0n, unread: 0 };
-  const unread = await tx.$count(
+  lastReadSeq: bigint,
+): Promise<number> {
+  return tx.$count(
     tx
       .select({ id: message.id })
       .from(message)
@@ -1127,14 +1118,10 @@ export async function readState(
           isChat(),
           isNull(message.deletedAt),
           isNull(message.readAt),
-          gt(
-            message.seq,
-            sql`greatest(${row.lastReadSeq}::bigint, ${conversation.visitorReadSeq})`,
-          ),
+          gt(message.seq, sql`greatest(${lastReadSeq}::bigint, ${conversation.visitorReadSeq})`),
         ),
       ),
   );
-  return { lastReadSeq: row.lastReadSeq, unread };
 }
 
 /**

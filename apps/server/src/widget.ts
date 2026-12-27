@@ -86,8 +86,10 @@ import {
   CURSOR_PATTERN,
   type Cursor,
   catchClosed,
+  countUnreadReplies,
   formatCursor,
   InvalidReplyToError,
+  joinVisitor,
   listNewestVisitorMessages,
   listVisitorMessages,
   type MessageAuthor,
@@ -97,7 +99,6 @@ import {
   messageAuthors,
   parseCursor,
   QuoteSchema,
-  readState,
   type VisitorMessage,
   visitorMessage,
   visitorQuote,
@@ -1122,17 +1123,20 @@ async function visitorView(db: Database, workspaceId: string, identified: Identi
   const { visitorId, signedIn } = identified;
   return withWorkspace(db, workspaceId, async (tx) => {
     // The open one first, if there is one.
-    const [newest] = await tx
-      .select({ status: conversation.status })
-      .from(conversation)
-      .where(and(eq(conversation.workspaceId, workspaceId), eq(conversation.visitorId, visitorId)))
+    const [saved] = await tx
+      .select({
+        hasEmail: sql<boolean>`${visitor.email} is not null`,
+        lastReadSeq: visitor.lastReadSeq,
+        status: conversation.status,
+      })
+      .from(visitor)
+      .leftJoin(conversation, joinVisitor())
+      .where(and(eq(visitor.workspaceId, workspaceId), eq(visitor.id, visitorId)))
       .orderBy(sql`${conversation.status} = 'open' desc`)
       .limit(1);
-    const [saved] = await tx
-      .select({ email: visitor.email })
-      .from(visitor)
-      .where(and(eq(visitor.workspaceId, workspaceId), eq(visitor.id, visitorId)));
-    const { lastReadSeq, unread } = await readState(tx, workspaceId, visitorId);
+    const lastReadSeq = saved?.lastReadSeq ?? 0n;
+    const unread =
+      saved === undefined ? 0 : await countUnreadReplies(tx, workspaceId, visitorId, lastReadSeq);
     const [current] = await tx
       .select({ generation: workspace.feedGeneration })
       .from(workspace)
@@ -1140,9 +1144,9 @@ async function visitorView(db: Database, workspaceId: string, identified: Identi
     return {
       visitorId,
       signedIn,
-      openConversation: newest?.status === "open",
-      chatted: newest !== undefined,
-      hasEmail: saved?.email != null,
+      openConversation: saved?.status === "open",
+      chatted: saved?.status != null,
+      hasEmail: saved?.hasEmail ?? false,
       lastReadSeq: lastReadSeq.toString(),
       unread,
       readCursor: formatCursor({ generation: current?.generation ?? 0, seq: lastReadSeq }),
