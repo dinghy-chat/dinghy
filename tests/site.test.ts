@@ -1,20 +1,23 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, test } from "vitest";
-import { writeSite } from "../site/build-docs.ts";
+import { writeDemo, writeSite } from "../site/build-docs.ts";
 import { shareName } from "../site/metadata.ts";
 import { CONTENT_PAGES } from "../site/pages.ts";
 import { fileForPath, filesUnder, PUBLIC, readPage } from "./site-files.ts";
 
 // The generated pages are built, not committed, so the tests check the pages the Markdown makes now.
 writeSite();
+await writeDemo();
 /** Dinghy's own chat, the one script from another origin, as its opening tag. */
 const WIDGET_TAG =
   '<script src="https://app.dinghy.chat/widget/loader.js" data-key="wk_f2dce993672e6c0e4e08e116323ffe7e" async>';
 
 const pages = filesUnder(PUBLIC)
   .filter((file) => file.endsWith(".html"))
-  .map((file) => relative(PUBLIC, file));
+  .map((file) => relative(PUBLIC, file))
+  // The demo's own app shell, which only the frame on /demo loads.
+  .filter((file) => file !== "assets/index.html");
 function hasId(html: string, id: string): boolean {
   return new RegExp(`\\sid="${id}"`).test(html);
 }
@@ -48,8 +51,9 @@ describe.each(pages)("%s", (page) => {
     for (const tag of loaded) expect(tag).not.toMatch(/\s(src|href)="https?:/);
   });
 
-  test("it has Dinghy's chat once", () => {
-    expect(html.split(`${WIDGET_TAG}</script>`)).toHaveLength(2);
+  // On the demo page the chat's button would cover the demo's own Send button.
+  test("it has Dinghy's chat once, except on the demo page", () => {
+    expect(html.split(`${WIDGET_TAG}</script>`)).toHaveLength(page === "demo.html" ? 1 : 2);
   });
 
   test("it loads the site analytics once", () => {
@@ -117,9 +121,22 @@ test("_headers sets the CSP, which allows Dinghy's chat and PostHog, and caches 
   expect(headers).toMatch(/\/fonts\/\*\n\s+Cache-Control: public, max-age=31536000, immutable/);
 });
 
+test("the demo's inbox can connect to nothing, as its page says", () => {
+  const headers = readFileSync(join(PUBLIC, "_headers"), "utf8");
+  const rule = headers.split("\n/assets/*\n")[1] ?? "";
+  expect(rule).toMatch(/^ {2}! Content-Security-Policy\n/);
+  expect(rule).toContain("connect-src 'none'");
+  // PostHog's replay of the page around it would record what the frame shows.
+  expect(readFileSync(join(PUBLIC, "js/analytics.js"), "utf8")).toContain(
+    'disable_session_recording: location.pathname.startsWith("/demo")',
+  );
+});
+
 const textFiles = filesUnder("site").filter(
   (file) =>
-    !file.includes(".wrangler") && /\.(html|css|js|toml|txt|svg|md|xml)$|_headers$/.test(file),
+    !file.startsWith(join(PUBLIC, "assets")) &&
+    !file.includes(".wrangler") &&
+    /\.(html|css|js|toml|txt|svg|md|xml)$|_headers$/.test(file),
 );
 
 test.each(textFiles.map((file) => relative("site", file)))("%s has no banned words", (file) => {
@@ -228,6 +245,7 @@ test("the sitemap lists every page, and robots.txt points to it", () => {
 const staticPages = new Set([
   "index.html",
   "404.html",
+  "demo.html",
   "privacy.html",
   "terms.html",
   "support.html",

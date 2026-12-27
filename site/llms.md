@@ -4,6 +4,8 @@
 
 The docs are in plain Markdown on GitHub, at https://github.com/dinghy-chat/dinghy/tree/main/docs, and as pages at https://dinghy.chat/docs/. Each page is also Markdown at its address plus `.md`, such as https://dinghy.chat/docs/agents.md. Every doc in one file: [llms-full.txt](https://dinghy.chat/llms-full.txt).
 
+The [live demo](https://dinghy.chat/demo) runs the inbox in the browser with the chats of a made-up company. It needs no account.
+
 Dinghy can send proactive chat campaigns and one-off outbound messages. Its Analytics screen shows support metrics and aggregate site traffic without cookies. Dinghy has no built-in AI. An external agent can draft replies via MCP or the API.
 
 ## Use Dinghy with AI agents

@@ -329,6 +329,7 @@ const en = {
     "That link has expired or was already used. Open your invite link again to get a new one.",
   tooManyAttempts: "Too many email links requested. Try again in an hour.",
   somethingFailed: "Something went wrong. Try again.",
+  offInDemo: "This is off in the demo, so nothing was saved.",
   dashboardAddressMismatch:
     "This address does not match the server’s public URL. Open Dinghy at the address your administrator provided.",
   tooManyRequests: "Too many requests. Wait a moment and try again.",

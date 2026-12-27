@@ -13,6 +13,9 @@ window.posthog = Object.assign([], {
         api_host: HOST,
         person_profiles: "identified_only",
         disable_surveys: true,
+        // A replay would include the demo's frame, and its page says that nothing typed there leaves
+        // the browser.
+        disable_session_recording: location.pathname.startsWith("/demo"),
       },
       "posthog",
     ],

@@ -1,0 +1,38 @@
+/* The demo page: a line of text, then the inbox in a frame that takes the rest of the window. */
+.demo-page {
+  height: 100dvh;
+}
+
+.demo {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.demo-text {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 16px;
+  padding: 10px var(--gutter) 12px;
+  background: var(--yellow);
+  color: var(--navy);
+  font-size: 15px;
+}
+
+.demo-text h1 {
+  font-size: 20px;
+}
+
+.demo-links {
+  display: flex;
+  gap: 16px;
+}
+
+.demo-app {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  border: 0;
+}

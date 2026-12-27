@@ -35,6 +35,9 @@ site/public/*.html
 !site/public/privacy.html
 !site/public/terms.html
 !site/public/support.html
+!site/public/demo.html
+# The inbox that /demo shows, built from apps/operator/ by the same command.
+site/public/assets/
 site/public/sitemap.xml
 site/public/llms.txt
 site/public/llms-full.txt

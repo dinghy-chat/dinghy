@@ -1,0 +1,7 @@
+// The public demo at dinghy.chat/demo: the inbox itself, on data that lives in the page. The API goes
+// in before the app, which asks for its first page as it loads.
+import "./demo-api.ts";
+
+// The app reads its screen from the address, and the page around it keeps its own.
+history.replaceState(null, "", "/");
+await import("./main.tsx");
